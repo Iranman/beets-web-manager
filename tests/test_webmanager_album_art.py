@@ -68,7 +68,14 @@ class AlbumArtEngineTests(unittest.TestCase):
         beets_web_app.config["TESTING"] = True
         self.client = beets_web_app.test_client()
         self.auth = {"Authorization": f"Bearer {TOKEN}"}
+        # BeetsPlugin.listeners is a process-global ClassVar, so an art_set
+        # listener left behind by a sibling test (e.g. embedart) can bleed onto
+        # this xdist worker and embed art into our items even when embed=False.
+        # Snapshot, then start from a clean slate: embed=False must see no
+        # listener, embed=True wires exactly its own embedart. tearDown restores
+        # the snapshot so we leave the global state as we found it.
         self._listeners_before = list(BeetsPlugin.listeners["art_set"])
+        BeetsPlugin.listeners["art_set"].clear()
         if self.embed:
             from beetsplug.embedart import EmbedCoverArtPlugin
             self.embedart = EmbedCoverArtPlugin()
