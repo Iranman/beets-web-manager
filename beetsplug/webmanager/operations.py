@@ -1198,10 +1198,40 @@ def _import_session_class(autotag: bool, tasks: List[Any], pinned_release_id: st
                     raise plugins.PluginConflictError(
                         "Only one handler for `import_task_before_choice` may return an action.")
                 if actions:
+                    # #444: a honoured before_choice skip is its own reason
+                    # (plugin_skip), not the no_strong_match the surviving
+                    # candidates would otherwise imply.
+                    if actions[0] == _skip_action():
+                        task.webmanager_plugin_skip = True
                     return self._identity_checked(task, actions[0])
                 task.webmanager_partial_match = bool(partial.extra_tracks)
                 return partial
-            return self._identity_checked(task, super().choose_match(task))
+            # Stock path: super().choose_match sends import_task_before_choice
+            # itself (exactly once). #444: watch whether a listener vetoes --
+            # without sending the event a second time, which would run observer
+            # listeners twice -- so a plugin skip here is also labelled
+            # plugin_skip rather than no_strong_match.
+            from beets.plugins import BeetsPlugin
+            _bc = "import_task_before_choice"
+            _orig = BeetsPlugin.listeners.get(_bc)
+            _acted: List[Any] = []
+            if _orig:
+                def _watch(fn):
+                    def inner(**kw):
+                        r = fn(**kw)
+                        if r is not None:
+                            _acted.append(r)
+                        return r
+                    return inner
+                BeetsPlugin.listeners[_bc] = [_watch(fn) for fn in _orig]
+            try:
+                choice = super().choose_match(task)
+            finally:
+                if _orig is not None:
+                    BeetsPlugin.listeners[_bc] = _orig
+            if _acted and choice == _skip_action():
+                task.webmanager_plugin_skip = True
+            return self._identity_checked(task, choice)
 
         def choose_item(self, task):
             tasks.append(task)
@@ -1570,6 +1600,13 @@ def run_import():
                             reason = "blank_identity"  # D3: no artist/album name to place it under
                         elif getattr(task, "webmanager_duplicate", False):
                             reason = "duplicate"
+                        elif getattr(task, "webmanager_plugin_skip", False):
+                            # #444: an import_task_before_choice listener (e.g.
+                            # badfiles' import_action_on_error: skip) vetoed the
+                            # task before any match was chosen. Candidates may
+                            # exist, so without this it was mislabelled
+                            # no_strong_match; the veto is its own reason.
+                            reason = "plugin_skip"
                         elif not getattr(task, "candidates", None):
                             reason = "no_candidates"  # nothing found, or the source was unreachable
                         else:

@@ -189,7 +189,11 @@ class PluginImportAutotagTests(unittest.TestCase):
     def test_before_choice_plugin_can_veto_a_partial_match(self):
         """QA N1 (#429): a plugin answering import_task_before_choice (badfiles'
         import_action_on_error: skip) vetoes the partial override as it does
-        stock choose_match; the listener sees the task before any choice."""
+        stock choose_match; the listener sees the task before any choice.
+
+        #444: the override path honours the veto exactly once and reports the
+        distinct ``plugin_skip`` reason -- not the ``no_strong_match`` the
+        surviving candidates would otherwise imply."""
         from unittest import mock
         from beets.importer import Action
         from beets.plugins import BeetsPlugin
@@ -201,10 +205,69 @@ class PluginImportAutotagTests(unittest.TestCase):
         with mock.patch.dict(BeetsPlugin.listeners, {"import_task_before_choice": [veto]}):
             src, data = self._import_pinned(self._pinned_release(["Track 1", "Track 2", "Track 3"]),
                                             allow_missing_tracks=True)
-        self.assertEqual(len(seen), 1)
+        self.assertEqual(len(seen), 1)  # honoured/sent exactly once on the partial path
         self.assertEqual(data["partial_matches"], 0)
-        self.assertEqual([s["path"] for s in data["skipped"]], [src])
+        self.assertEqual(_skipped_shape(data["skipped"]), [{"path": src, "reason": "plugin_skip"}])
         self.assertEqual(len(self.lib.albums()), 0)
+
+    def test_before_choice_veto_reports_plugin_skip_on_the_stock_path(self):
+        """#444: a before_choice veto on the STOCK path (super().choose_match --
+        here a missing-track pinned release without allow_missing_tracks, so the
+        pinned override returns None and candidates are still present) is also
+        reported as ``plugin_skip`` rather than ``no_strong_match``, and the
+        listener is still sent exactly once (the override observes super's send,
+        it does not send the event a second time). This is the ``allow_missing_
+        tracks``-off path for the honoured-once edge too."""
+        from unittest import mock
+        from beets.importer import Action
+        from beets.plugins import BeetsPlugin
+        seen = []
+
+        def veto(session, task):
+            seen.append(task)
+            return Action.SKIP
+        with mock.patch.dict(BeetsPlugin.listeners, {"import_task_before_choice": [veto]}):
+            # No allow_missing_tracks: the 3-track release vs the 2-file folder
+            # is one missing track, so _pinned_partial_match returns None and the
+            # stock super().choose_match path runs (candidates present) -- the
+            # same case test_missing_track_source_is_always_skipped_without_allow
+            # _missing_tracks reports as no_strong_match with no veto.
+            src, data = self._import_pinned(self._pinned_release(["Track 1", "Track 2", "Track 3"]))
+        self.assertEqual(len(seen), 1)  # sent exactly once on the stock path (no double-send)
+        self.assertEqual(_skipped_shape(data["skipped"]), [{"path": src, "reason": "plugin_skip"}])
+        self.assertEqual(len(self.lib.albums()), 0)
+
+    def test_two_before_choice_actions_conflict_like_stock(self):
+        """#444 / QA (c): two handlers each returning an action is a conflict in
+        stock beets (PluginConflictError). Web Manager preserves that on both the
+        partial override path and the stock path -- the request fails (500) and
+        nothing is imported, rather than silently honouring one action."""
+        from unittest import mock
+        from beets.importer import Action
+        from beets.plugins import BeetsPlugin
+        import beets.autotag.match as match_mod
+
+        def act_a(session, task):
+            return Action.SKIP
+
+        def act_b(session, task):
+            return Action.SKIP
+        info = self._pinned_release(["Track 1", "Track 2", "Track 3"])
+        for name, body in (("partial path", {"allow_missing_tracks": True}),
+                           ("stock path", {})):
+            with self.subTest(name):
+                src = os.path.join(self.downloads, "Some Artist - Partial")
+                _album(src, "Some Artist", "Partial")
+                with mock.patch.dict(BeetsPlugin.listeners,
+                                     {"import_task_before_choice": [act_a, act_b]}), \
+                        mock.patch.object(match_mod.metadata_plugins, "albums_for_ids",
+                                          lambda ids: iter([info])):
+                    res = self._import(paths=[src], autotag=True, search_ids=[REL], copy=True,
+                                       move=False, duplicate_action="keep", **body)
+                self.assertEqual(res.status_code, 500, res.get_json())
+                self.assertEqual(res.get_json()["error_code"], "IMPORT_FAILED")
+                self.assertEqual(len(self.lib.albums()), 0)
+                shutil.rmtree(src)
 
     def test_allow_missing_tracks_keeps_the_bar_for_everything_else(self):
         """Only the missing-track penalty is set aside: a source whose files
