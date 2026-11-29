@@ -1219,7 +1219,12 @@ def _import_session_class(autotag: bool, tasks: List[Any], pinned_release_id: st
                 def _watch(fn):
                     def inner(**kw):
                         r = fn(**kw)
-                        if r is not None:
+                        # Only a TRUTHY return is an action beets honours; it
+                        # filters the same way (if action) as the partial path
+                        # above (if a). A contract-violating falsey non-None
+                        # return is discarded by beets, so it is not a veto and
+                        # must not be mislabelled plugin_skip (#444 QA F1).
+                        if r:
                             _acted.append(r)
                         return r
                     return inner

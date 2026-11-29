@@ -237,6 +237,25 @@ class PluginImportAutotagTests(unittest.TestCase):
         self.assertEqual(_skipped_shape(data["skipped"]), [{"path": src, "reason": "plugin_skip"}])
         self.assertEqual(len(self.lib.albums()), 0)
 
+    def test_before_choice_falsey_return_is_not_a_veto(self):
+        """#444 QA F1: a contract-violating listener returning a FALSEY non-None
+        value is discarded by beets (its `if action` filter) and is NOT a veto.
+        The task skips for its real reason (no_strong_match here, candidates
+        present), never mislabelled plugin_skip. Guards the stock-path watcher's
+        truthy filter against a quiet_fallback SKIP being mis-attributed."""
+        from unittest import mock
+        from beets.plugins import BeetsPlugin
+        seen = []
+
+        def falsey(session, task):
+            seen.append(task)
+            return ""  # non-None but falsey: beets ignores it, so it is no veto
+        with mock.patch.dict(BeetsPlugin.listeners, {"import_task_before_choice": [falsey]}):
+            src, data = self._import_pinned(self._pinned_release(["Track 1", "Track 2", "Track 3"]))
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(_skipped_shape(data["skipped"]), [{"path": src, "reason": "no_strong_match"}])
+        self.assertEqual(len(self.lib.albums()), 0)
+
     def test_two_before_choice_actions_conflict_like_stock(self):
         """#444 / QA (c): two handlers each returning an action is a conflict in
         stock beets (PluginConflictError). Web Manager preserves that on both the
