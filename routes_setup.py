@@ -307,8 +307,10 @@ _SETTING_VALUE_CLOSE = {"'": "'", '"': '"', "{": "}"}
 # _CUT is dropped with its "@"; _CUT_USER (a user-only token) keeps the "@"
 # so "https://u:pass word@h/x" still trips the check.
 _CUT, _CUT_USER = "\x00", "\x01"
-# After the cuts: a user-only "TOKEN@host/path" written with %40 or U+FF20.
-_SETTING_USER_TOKEN_RE = re.compile(r"[^\s@]@[^\s@]*/")
+# After the cuts: a user-only "TOKEN@host/path" or "TOKEN@host:port" written
+# with %40 or U+FF20. A path or a port marks an authority, not an email (#595
+# item 2a); a bare "word@host" is left to the email exemption.
+_SETTING_USER_TOKEN_RE = re.compile(r"[^\s@]@[^\s@]*(?:/|:\d)")
 # Not userinfo: a digest-pinned image ("img@sha256:...") and "mailto:" (#595).
 _SETTING_DIGEST_RE = re.compile(r"@?sha(?:256|384|512):[0-9a-fA-F]+")
 _SETTING_MAILTO_RE = re.compile(r"(?i)\bmailto:")
@@ -441,7 +443,11 @@ def _redact_schemeless_userinfo(token: str) -> str:
     lead = userinfo[:7] if userinfo[:7].lower() == "mailto:" else ""
     user = userinfo[len(lead):]
     colon = colon and ":" in _decode_setting_text(user)
-    if user and (colon or "/" in host):
+    # A path or a port after the host marks a URL authority, so a user-only
+    # "TOKEN@host/path" or "TOKEN@host:port" is a credential, not an email
+    # (#595 item 2a). A bare "word@host" stays shown (email exemption).
+    authority = "/" in host or re.search(r":\d", host) is not None
+    if user and (colon or authority):
         return lead + (_CUT if colon else _CUT_USER) + at + host + token[len(head):]
     return token
 

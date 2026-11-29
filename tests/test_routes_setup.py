@@ -977,6 +977,64 @@ class RoutesSetupSettingsPersistenceTests(unittest.TestCase):
         stored = self.module._load_settings()
         self.assertEqual((stored["note"], stored["new_note"]), (f"see {mask} here", f"x{mask}y"))
 
+    def test_settings_masking_residuals_595(self):
+        # #595 item 1 (query values past a separator / lookalike separators)
+        # and item 2a (scheme-less user-only tokens that carry a port).
+        leaky = {
+            # Item 1: secret must be masked through ";", "#", a space, and
+            # when the "=" / "?" is percent-encoded or full-width.
+            "q_semi": "https://h.invalid/?token=fk595a1;fk595a2",
+            "q_hash": "https://h.invalid/?token=fk595a3#fk595a4",
+            "q_space": "https://h.invalid/?token=fk595a5 fk595a6",
+            "q_enc_eq": "https://h.invalid/?api_key%3Dfk595a7",
+            "q_wide_eq": "https://h.invalid/?api_key＝fk595a8",
+            "q_wide_q": "https://h.invalid/x？token=fk595a9",
+            # Item 2a: a user-only "TOKEN@host:port" is a URL authority, not an
+            # email, so the token is masked (plain "@", "%40" and full-width).
+            "user_port": "fk595b1@git.invalid:443",
+            "user_port_enc": "fk595b2%40git.invalid:8080",
+            "user_port_wide": "fk595b3＠git.invalid:8080",
+            "user_port_path": "fk595b4@git.invalid:443/org/repo",
+            "user_ipv6_port": "fk595b5@[::1]:8080",
+        }
+        # A bare "word@host" with no port or path is byte-for-byte an email, so
+        # it stays shown (email exemption; #595 item 3 covers over-masking).
+        plain = {
+            "email": "someone@mail.invalid",
+            "vcs_ref": "TOKEN@git.invalid",
+        }
+        stored_in = {**leaky, **plain}
+        r = self.client.post("/api/setup/settings", json=stored_in)
+        rev = r.get_json()["revision"]
+        got = self.client.get("/api/setup/settings").get_json()["settings"]
+        body = json.dumps(got, ensure_ascii=False)
+        for value in leaky.values():
+            for secret in re.findall(r"fk595[0-9a-z]{2}", value):
+                self.assertNotIn(secret, body)
+        for key, value in plain.items():
+            self.assertEqual(got[key], value, key)
+        # Partially masked user-only tokens keep the visible host:port.
+        mask = self.module._SECRET_MASK
+        self.assertEqual(got["user_port"], f"{mask}@git.invalid:443")
+        self.assertEqual(got["user_port_path"], f"{mask}@git.invalid:443/org/repo")
+        r = self.client.post("/api/setup/settings", json={**got, "expected_revision": rev})
+        self.assertTrue(r.get_json()["ok"])
+        self.assertEqual(self.module._load_settings(), stored_in)
+
+    def test_scalar_masked_value_moved_to_new_key_refused_595(self):
+        # #595 item 5: a scalar secret posted back under a DIFFERENT key must be
+        # refused like the list path, not stored as the literal masked string.
+        stored_in = {"ai_api_key": "fk595-scalar-key"}
+        r = self.client.post("/api/setup/settings", json=stored_in)
+        rev = r.get_json()["revision"]
+        mask = self.module._SECRET_MASK
+        got = self.client.get("/api/setup/settings").get_json()["settings"]
+        self.assertEqual(got["ai_api_key"], mask)
+        r = self.client.post("/api/setup/settings", json={"renamed_value": mask, "expected_revision": rev})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.get_json()["code"], "settings_unmatched_mask")
+        self.assertEqual(self.module._load_settings(), stored_in)
+
     def test_ambiguous_masked_list_entry_is_refused(self):
         # #593 QA F2: entries identical once masked were paired by position.
         urls = ["https://alice:fake-pw-a@h.invalid", "https://bob:fake-pw-b@h.invalid"]
