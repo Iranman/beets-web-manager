@@ -252,37 +252,33 @@ class TestChangedPathsIsBounded(unittest.TestCase):
             [("import", "move"), ("match", "strong_rec_thresh"), ("va_name",)],
         )
 
-    def test_aliased_doubling_structure_is_walked_once_not_combinatorially(self):
+    def test_aliased_doubling_structure_is_bounded_not_combinatorial(self):
         # safe_load turns aliased YAML into shared references; 30 doublings is
         # 2**30 logical references to one leaf. Without the id()-visited bound
         # this walk does not return in any reasonable time (issue: n=30 -> 17s
-        # and climbing). With it, each shared node is visited exactly once.
-        from backend.config_manager import _changed_paths
+        # and climbing). With it, the first shared-node revisit raises the
+        # bound signal immediately (fail closed).
+        from backend.config_manager import _DiffWalkBounded, _changed_paths
         node = {"leaf": "v"}
         for _ in range(30):
             node = {"a": node, "b": node}  # both keys share the SAME child
         start = time.monotonic()
-        changed = _changed_paths(node, {})
-        elapsed = time.monotonic() - start
-        self.assertLess(elapsed, 5.0)       # issue-requested timeout guard
-        self.assertLess(len(changed), 1000)  # structural proof of de-duplication
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths(node, {})
+        self.assertLess(time.monotonic() - start, 5.0)  # issue-requested timeout guard
 
     def test_deep_nesting_fails_closed_instead_of_recursing_unboundedly(self):
         # A linear chain far deeper than any real config. Without the depth cap
-        # this raises RecursionError (CPython ~1000 frames); with it, it reports
-        # a single "changed" (refused) path and never recurses past the cap.
-        from backend.config_manager import _MAX_DIFF_DEPTH, _changed_paths
+        # this raises RecursionError (CPython ~1000 frames); with it, it raises
+        # the bound signal at the cap and never recurses into the 5100-deep tail.
+        from backend.config_manager import _DiffWalkBounded, _changed_paths
         node = {"leaf": "v"}
-        for _ in range(_MAX_DIFF_DEPTH + 5000):
+        for _ in range(5000):
             node = {"k": node}
-        changed = _changed_paths(node, {})
-        # Capped at the depth limit (one path per level down to the cap), not
-        # the full 5100-deep chain -> no RecursionError, bounded work.
-        self.assertEqual(len(changed), _MAX_DIFF_DEPTH + 1)
-        self.assertTrue(all(step == "k" for path in changed for step in path))
-        self.assertEqual(max(len(path) for path in changed), _MAX_DIFF_DEPTH + 1)
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths(node, {})
 
-    def test_refuse_guard_handles_an_aliased_stored_config_quickly(self):
+    def test_refuse_guard_refuses_an_aliased_stored_config_quickly(self):
         # The real entry point: an aliased stored config.yaml (old_text, as a
         # server-side write could leave it) against a normal browser edit. The
         # guard must refuse (fail closed) fast, not hang in the diff walk.
@@ -296,6 +292,24 @@ class TestChangedPathsIsBounded(unittest.TestCase):
         with self.assertRaises(ConfigCodeExecutionEditRefused):
             refuse_code_execution_edits(aliased_old, "directory: /music\n")
         self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_revisited_alias_cannot_hide_a_locked_descendant(self):
+        # Fail-closed regression: a stored node shared (aliased) between a key
+        # whose child is NOT locked (match.log) and one where it IS locked
+        # (import.log). A dedup that classified the second occurrence by its own
+        # path would allow removing the locked import.log; the bound must refuse.
+        from backend.config_manager import refuse_code_execution_edits
+        old = "match: &x {log: /tmp/log}\nimport: *x\n"
+        with self.assertRaises(ConfigCodeExecutionEditRefused):
+            refuse_code_execution_edits(old, "match: null\nimport: null\n")
+
+    def test_locked_descendant_under_an_alias_is_still_refused_when_walkable(self):
+        # When the locked key is reached before any revisit, it is refused by
+        # the normal path (sanity check that the bound didn't over-broaden).
+        from backend.config_manager import refuse_code_execution_edits
+        old = "import: &x {log: /tmp/log}\nui: *x\n"
+        with self.assertRaises(ConfigCodeExecutionEditRefused):
+            refuse_code_execution_edits(old, "directory: /music\nplugins: [chroma]\n")
 
 
 if __name__ == "__main__":
