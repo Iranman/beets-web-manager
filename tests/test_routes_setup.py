@@ -996,12 +996,19 @@ class RoutesSetupSettingsPersistenceTests(unittest.TestCase):
             "user_port_wide": "fk595b3＠git.invalid:8080",
             "user_port_path": "fk595b4@git.invalid:443/org/repo",
             "user_ipv6_port": "fk595b5@[::1]:8080",
+            # Codex review follow-up: a short fake "sha256:<hex>" host must not
+            # be taken for a digest-pinned image and left unmasked.
+            "digest_host_num": "fk595c1@sha256:8080",
+            "digest_host_hex": "fk595c2@sha256:dead",
+            "digest_host_enc": "fk595c3%40sha256:8080",
         }
         # A bare "word@host" with no port or path is byte-for-byte an email, so
-        # it stays shown (email exemption; #595 item 3 covers over-masking).
+        # it stays shown (email exemption; #595 item 3 covers over-masking). A
+        # real 64-hex digest-pinned image reference is shown (not a credential).
         plain = {
             "email": "someone@mail.invalid",
             "vcs_ref": "TOKEN@git.invalid",
+            "real_digest": "ghcr.invalid/org/img@sha256:" + "ab" * 32,
         }
         stored_in = {**leaky, **plain}
         r = self.client.post("/api/setup/settings", json=stored_in)
@@ -1034,6 +1041,21 @@ class RoutesSetupSettingsPersistenceTests(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(r.get_json()["code"], "settings_unmatched_mask")
         self.assertEqual(self.module._load_settings(), stored_in)
+        # Codex review follow-up: a PARTIAL mask (the GET form of a user-only
+        # "TOKEN@host:port") moved to a different key must also be refused, not
+        # stored as the literal "********@host:port" sentinel.
+        stored2 = {"svc_url": "SCALARTOKEN@svc.invalid:8080"}
+        r = self.client.post("/api/setup/settings", json={**stored2, "expected_revision": rev})
+        self.assertTrue(r.get_json()["ok"])
+        rev = r.get_json()["revision"]
+        got = self.client.get("/api/setup/settings").get_json()["settings"]
+        self.assertEqual(got["svc_url"], f"{mask}@svc.invalid:8080")
+        r = self.client.post("/api/setup/settings", json={"moved_url": got["svc_url"], "expected_revision": rev})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.get_json()["code"], "settings_unmatched_mask")
+        loaded = self.module._load_settings()
+        self.assertEqual(loaded["svc_url"], stored2["svc_url"])
+        self.assertNotIn("moved_url", loaded)
 
     def test_ambiguous_masked_list_entry_is_refused(self):
         # #593 QA F2: entries identical once masked were paired by position.
@@ -1184,8 +1206,10 @@ class RoutesSetupSettingsPersistenceTests(unittest.TestCase):
             "password_bypass": "fake-v09",
         }
         # Policy: a dotted or localhost registry with a port and a path is an
-        # image reference by its form, so it is shown.
-        plain = {"reg_image": "reg.invalid:5000/img@sha256:abcd"}
+        # image reference by its form, so it is shown. The digest carries a
+        # real 64-hex sha256 (a short fake hex is no longer taken for a digest;
+        # #595 item 2a follow-up).
+        plain = {"reg_image": "reg.invalid:5000/img@sha256:" + "ab" * 32}
         r = self.client.post("/api/setup/settings", json={**leaky, **plain})
         self.assertTrue(r.get_json()["ok"])
         got = self.client.get("/api/setup/settings").get_json()["settings"]
