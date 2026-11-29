@@ -138,19 +138,41 @@ def _plugin_names(value: Any) -> set:
     return set()
 
 
-def _changed_paths(old: Any, new: Any, path: tuple = ()) -> list:
+# #463 NB1: real config.yaml nests only a few levels; far beyond any real
+# config, treat the walk as "changed" and stop. Bounds a maliciously
+# deep-nested stored config (see _changed_paths).
+_MAX_DIFF_DEPTH = 100
+
+
+def _changed_paths(old: Any, new: Any, path: tuple = (), _seen: Optional[set] = None, _depth: int = 0) -> list:
     """Every path whose value differs. A dict on either side is walked key by
     key (a missing or non-dict side counts as empty), so a whole new section
-    still reports each key inside it."""
+    still reports each key inside it.
+
+    #463 NB1: the walk is bounded. ``refuse_code_execution_edits`` ``safe_load``s
+    the OLD/stored text with no shape check (reachable only by a server-side
+    file write -- the browser path rejects aliased/over-deep YAML at validation),
+    so an aliased stored config loads as shared references and an unbounded walk
+    re-expands them combinatorially (measured n=30 -> 17s). An ``id()``-visited
+    set walks each shared/aliased node once, and ``_MAX_DIFF_DEPTH`` caps depth.
+    Both fail CLOSED -- an over-limit node is reported as a changed path, i.e.
+    refused, never silently allowed. Normal configs have no shared nodes and
+    nest only a few levels, so their reported paths are identical to before."""
     if old == new:
         return []
     if not isinstance(old, dict) and not isinstance(new, dict):
         return [path]
+    if _seen is None:
+        _seen = set()
+    node = (id(old), id(new))
+    if _depth > _MAX_DIFF_DEPTH or node in _seen:
+        return [path]
+    _seen.add(node)
     out = [path] if not (isinstance(old, dict) and isinstance(new, dict)) else []
     a = old if isinstance(old, dict) else {}
     b = new if isinstance(new, dict) else {}
     for key in list(a) + [k for k in b if k not in a]:
-        out += _changed_paths(a.get(key), b.get(key), path + (key,))
+        out += _changed_paths(a.get(key), b.get(key), path + (key,), _seen, _depth + 1)
     return out
 
 

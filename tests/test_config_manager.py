@@ -1,6 +1,7 @@
 """Unit tests for backend/config_manager.py."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -230,6 +231,71 @@ class TestEmbeddedCodeExecutionEditGuard(unittest.TestCase):
         self.assertEqual(resp.get_json()["code"], "CONFIG_CODE_EXECUTION_EDIT_REFUSED")
         self.assertIn("pluginpath", resp.get_json()["error"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), stored)
+
+
+class TestChangedPathsIsBounded(unittest.TestCase):
+    """#463 NB1: a maliciously aliased or deeply-nested *stored* config.yaml is
+    loaded by refuse_code_execution_edits before any shape check (reachable only
+    by a server-side file write). The diff walk must stay bounded, and the bound
+    must not change the reported changed-paths / refuse decision for normal
+    configs -- only pathological inputs are newly capped (fail closed)."""
+
+    def test_normal_config_reports_the_same_changed_paths(self):
+        # Regression: identical output to the unbounded walk for a realistic
+        # before/after edit (no shared nodes, shallow nesting).
+        from backend.config_manager import _changed_paths
+        old = {"import": {"copy": True}, "match": {"strong_rec_thresh": 0.04}}
+        new = {"import": {"copy": True, "move": True},
+               "match": {"strong_rec_thresh": 0.1}, "va_name": "VA"}
+        self.assertEqual(
+            _changed_paths(old, new),
+            [("import", "move"), ("match", "strong_rec_thresh"), ("va_name",)],
+        )
+
+    def test_aliased_doubling_structure_is_walked_once_not_combinatorially(self):
+        # safe_load turns aliased YAML into shared references; 30 doublings is
+        # 2**30 logical references to one leaf. Without the id()-visited bound
+        # this walk does not return in any reasonable time (issue: n=30 -> 17s
+        # and climbing). With it, each shared node is visited exactly once.
+        from backend.config_manager import _changed_paths
+        node = {"leaf": "v"}
+        for _ in range(30):
+            node = {"a": node, "b": node}  # both keys share the SAME child
+        start = time.monotonic()
+        changed = _changed_paths(node, {})
+        elapsed = time.monotonic() - start
+        self.assertLess(elapsed, 5.0)       # issue-requested timeout guard
+        self.assertLess(len(changed), 1000)  # structural proof of de-duplication
+
+    def test_deep_nesting_fails_closed_instead_of_recursing_unboundedly(self):
+        # A linear chain far deeper than any real config. Without the depth cap
+        # this raises RecursionError (CPython ~1000 frames); with it, it reports
+        # a single "changed" (refused) path and never recurses past the cap.
+        from backend.config_manager import _MAX_DIFF_DEPTH, _changed_paths
+        node = {"leaf": "v"}
+        for _ in range(_MAX_DIFF_DEPTH + 5000):
+            node = {"k": node}
+        changed = _changed_paths(node, {})
+        # Capped at the depth limit (one path per level down to the cap), not
+        # the full 5100-deep chain -> no RecursionError, bounded work.
+        self.assertEqual(len(changed), _MAX_DIFF_DEPTH + 1)
+        self.assertTrue(all(step == "k" for path in changed for step in path))
+        self.assertEqual(max(len(path) for path in changed), _MAX_DIFF_DEPTH + 1)
+
+    def test_refuse_guard_handles_an_aliased_stored_config_quickly(self):
+        # The real entry point: an aliased stored config.yaml (old_text, as a
+        # server-side write could leave it) against a normal browser edit. The
+        # guard must refuse (fail closed) fast, not hang in the diff walk.
+        from backend.config_manager import refuse_code_execution_edits
+        lines = ["l0: &l0 {leaf: v}"]
+        for i in range(1, 31):
+            lines.append(f"l{i}: &l{i} {{a: *l{i - 1}, b: *l{i - 1}}}")
+        lines.append("top: *l30")
+        aliased_old = "\n".join(lines) + "\n"
+        start = time.monotonic()
+        with self.assertRaises(ConfigCodeExecutionEditRefused):
+            refuse_code_execution_edits(aliased_old, "directory: /music\n")
+        self.assertLess(time.monotonic() - start, 5.0)
 
 
 if __name__ == "__main__":
