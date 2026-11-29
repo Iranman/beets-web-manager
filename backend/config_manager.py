@@ -150,6 +150,36 @@ class _DiffWalkBounded(Exception):
     closed); a normal (alias-free, shallow) config never reaches it."""
 
 
+def _values_equal(old: Any, new: Any, _depth: int = 0, _seen: Optional[set] = None) -> bool:
+    """Bounded structural equality for the non-dict *leaves* of the diff walk
+    (scalars, and the lists / nested mappings reached inside them).
+
+    #463 NB1: mirrors ``==`` for every normal value, but -- like
+    ``_changed_paths`` -- tracks each container node by ``id()`` and caps
+    nesting at ``_MAX_DIFF_DEPTH``, raising ``_DiffWalkBounded`` on a shared/
+    aliased node revisit or over-deep nesting rather than letting an aliased
+    doubling list (exponential ``==``) or a mutually-recursive list
+    (``RecursionError``) do unbounded work. A normal (alias-free, shallow) value
+    never hits the bound, so the boolean is identical to ``old == new``."""
+    if old is new:
+        return True
+    old_is_dict, new_is_dict = isinstance(old, dict), isinstance(new, dict)
+    old_is_list, new_is_list = isinstance(old, list), isinstance(new, list)
+    if not (old_is_dict and new_is_dict) and not (old_is_list and new_is_list):
+        return old == new  # scalar, or mismatched container types -- cheap
+    if _seen is None:
+        _seen = set()
+    node = (id(old), id(new))
+    if _depth > _MAX_DIFF_DEPTH or node in _seen:
+        raise _DiffWalkBounded()
+    _seen.add(node)
+    if old_is_list:
+        return len(old) == len(new) and all(
+            _values_equal(x, y, _depth + 1, _seen) for x, y in zip(old, new))
+    return old.keys() == new.keys() and all(
+        _values_equal(old[k], new[k], _depth + 1, _seen) for k in old)
+
+
 def _changed_paths(old: Any, new: Any, path: tuple = (), _seen: Optional[set] = None, _depth: int = 0) -> list:
     """Every path whose value differs. A dict on either side is walked key by
     key (a missing or non-dict side counts as empty), so a whole new section
@@ -165,14 +195,16 @@ def _changed_paths(old: Any, new: Any, path: tuple = (), _seen: Optional[set] = 
     a node, or exceeding the depth, raises ``_DiffWalkBounded``, which the
     caller refuses. This fails CLOSED and never silently allows -- in
     particular it cannot let a revisited alias hide a locked descendant under a
-    second key. Equality is tested without recursing into dicts (``old is new``
-    plus the per-key walk), so no unbounded ``==`` runs on crafted containers.
+    second key. Dict equality is tested by the per-key walk (never a recursive
+    dict ``==``), and list/scalar leaves go through ``_values_equal``, which is
+    bounded the same way -- so no crafted container (aliased or recursive dict
+    *or* list) makes equality itself do unbounded work before the bound trips.
     A normal config has no shared nodes and nests only a few levels, so it never
     hits the bound and its reported paths are identical to the unbounded walk."""
     old_is_dict = isinstance(old, dict)
     new_is_dict = isinstance(new, dict)
     if not old_is_dict and not new_is_dict:
-        return [] if old == new else [path]
+        return [] if _values_equal(old, new, _depth) else [path]
     if _seen is None:
         _seen = set()
     node = (id(old), id(new))
@@ -220,9 +252,11 @@ def refuse_code_execution_edits(old_text: str, new_text: str) -> None:
     refused = []
     try:
         changed = _changed_paths(old, new)
-    except _DiffWalkBounded:
+    except (_DiffWalkBounded, RecursionError):
         # #463 NB1: a maliciously aliased or deeply nested STORED config could
-        # not be fully compared within the diff-walk bound. Fail closed: refuse
+        # not be fully compared within the diff-walk bound (the bound raises
+        # _DiffWalkBounded; RecursionError is a belt-and-suspenders for any
+        # unbounded recursion the bound somehow missed). Fail closed: refuse
         # rather than risk an unverified (possibly code-executing) edit.
         raise ConfigCodeExecutionEditRefused(
             ["a config.yaml too aliased or deeply nested to verify"]) from None

@@ -303,6 +303,44 @@ class TestChangedPathsIsBounded(unittest.TestCase):
         with self.assertRaises(ConfigCodeExecutionEditRefused):
             refuse_code_execution_edits(old, "match: null\nimport: null\n")
 
+    def test_aliased_and_recursive_lists_are_bounded_not_unbounded(self):
+        # #463 NB1 F1 (QA): LIST leaves must be bounded too. Without the bound a
+        # mutually-recursive aliased list raised an uncaught RecursionError and
+        # an aliased doubling-list did exponential `==`; both now raise the
+        # bound signal (-> refuse), fail closed. (Not reachable via the real
+        # callers -- the NEW side is validated alias-free -- but the walk itself
+        # is now self-bounded for crafted lists.)
+        from backend.config_manager import _DiffWalkBounded, _changed_paths
+
+        cyclic_a: list = []
+        cyclic_a.append(cyclic_a)  # a = [a]
+        cyclic_b: list = []
+        cyclic_b.append(cyclic_b)
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths({"x": cyclic_a}, {"x": cyclic_b})
+
+        def doubling_list(n):
+            node = ["leaf"]
+            for _ in range(n):
+                node = [node, node]  # both elements share the SAME child
+            return node
+        start = time.monotonic()
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths({"x": doubling_list(30)}, {"x": doubling_list(30)})
+        self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_normal_lists_report_the_same_changed_paths(self):
+        # Regression: a list stays atomic (reports its own path, not per-index),
+        # and equal lists report nothing -- identical to the unbounded `==`.
+        from backend.config_manager import _changed_paths
+        self.assertEqual(
+            _changed_paths({"plugins": ["web", "chroma"]}, {"plugins": ["web", "fetchart"]}),
+            [("plugins",)])
+        self.assertEqual(_changed_paths({"plugins": ["web"]}, {"plugins": ["web"]}), [])
+        # A list of mappings (valid YAML) compares structurally, still atomic.
+        self.assertEqual(_changed_paths({"x": [{"a": 1}]}, {"x": [{"a": 1}]}), [])
+        self.assertEqual(_changed_paths({"x": [{"a": 1}]}, {"x": [{"a": 2}]}), [("x",)])
+
     def test_locked_descendant_under_an_alias_is_still_refused_when_walkable(self):
         # When the locked key is reached before any revisit, it is refused by
         # the normal path (sanity check that the bound didn't over-broaden).
