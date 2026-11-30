@@ -428,6 +428,20 @@ class Stage2Tests(_Batch):
         res = {"skipped": [{"path": "a", "reason": "no_candidates"}, {"path": "b", "reason": "duplicate"}]}
         self.assertEqual(ai._ai_batch_skip_reason(res), "duplicate")
         self.assertEqual(ai._ai_batch_skip_reason({"skipped": []}), "")
+        # #444 QA F3: a before_choice plugin veto surfaces as the distinct
+        # plugin_skip reason (not "" / "not matched"), ranked above the generic
+        # no-match reasons but below the more specific duplicate/blank_identity.
+        self.assertEqual(
+            ai._ai_batch_skip_reason({"skipped": [{"path": "a", "reason": "plugin_skip"}]}),
+            "plugin_skip")
+        self.assertEqual(
+            ai._ai_batch_skip_reason({"skipped": [{"path": "a", "reason": "no_strong_match"},
+                                                  {"path": "b", "reason": "plugin_skip"}]}),
+            "plugin_skip")
+        self.assertEqual(
+            ai._ai_batch_skip_reason({"skipped": [{"path": "a", "reason": "plugin_skip"},
+                                                  {"path": "b", "reason": "duplicate"}]}),
+            "duplicate")
 
 
 class Stage2bTests(_Batch):
