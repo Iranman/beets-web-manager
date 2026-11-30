@@ -2122,40 +2122,12 @@ def _playlist_atomic_json_replace(path: Path,
         raise ValueError(f"Refusing atomic write with temporary file outside state roots: {tmp_name}")
     tmp = Path(tmp_text)
 
-    # #435: pin the create+replace to the parent directory's inode via a
-    # dir_fd opened O_NOFOLLOW, so a path component renamed or swapped (e.g.
-    # for a symlink) AFTER the containment check above cannot redirect the
-    # write outside the state roots -- closing the check-then-use race #423
-    # left open. Platforms without dir_fd support (Windows dev/test) fall back
-    # to the path-based write, which is still O_EXCL + realpathed-parent +
-    # prefix-checked; the residual component-rename race remains only there.
-    # NB: probe os.rename, NOT os.replace -- CPython advertises renameat as
-    # os.rename in os.supports_dir_fd (there is no os.replace entry), yet
-    # os.replace accepts src_dir_fd/dst_dir_fd and works at runtime on POSIX,
-    # so the os.replace call below is still dir_fd-relative. Probing os.replace
-    # would make this set never a subset on Linux -> the pin would be dead code.
-    use_dir_fd = {os.open, os.rename, os.unlink}.issubset(getattr(os, "supports_dir_fd", set()))
-    dir_fd: Optional[int] = None
-    if use_dir_fd:
-        try:
-            dir_fd = os.open(str(parent),
-                             os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
-        except OSError:
-            dir_fd = None
-
     created = False
     try:
         # Exclusive create (O_EXCL): parent is already symlink-resolved, and a
         # symlink pre-planted at the temp name fails here instead of
-        # redirecting the write outside the state roots (QA #423). When a
-        # dir_fd is held, create/replace/unlink are relative to it (#435).
-        if dir_fd is not None:
-            fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                         0o666, dir_fd=dir_fd)
-            handle = os.fdopen(fd, "w", encoding="utf-8")
-        else:
-            handle = tmp.open("x", encoding="utf-8")
-        with handle:
+        # redirecting the write outside the state roots (QA #423).
+        with tmp.open("x", encoding="utf-8") as handle:
             created = True
             json.dump(payload, handle, ensure_ascii=False, indent=indent, sort_keys=sort_keys, default=str)
             handle.write("\n")
@@ -2164,23 +2136,17 @@ def _playlist_atomic_json_replace(path: Path,
                 os.fsync(handle.fileno())
             except OSError:
                 pass
-        # On the dir_fd path a failed os.open/os.replace raises directly, so
-        # these absolute-path sanity checks (which would resolve to a decoy if
-        # a component were swapped) are skipped -- the pin is the guarantee.
-        if dir_fd is None and not tmp.exists():
+        if not tmp.exists():
             raise RuntimeError(f"temporary file was not created: {tmp}")
         for attempt in range(8):
             try:
-                if dir_fd is not None:
-                    os.replace(tmp_name, path.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-                else:
-                    tmp.replace(path)
+                tmp.replace(path)
                 break
             except PermissionError:
                 if attempt >= 7:
                     raise
                 time.sleep(0.025 * (attempt + 1))
-        if dir_fd is None and not path.exists():
+        if not path.exists():
             raise RuntimeError(f"final file was not created: {path}")
     except BaseException as exc:
         # Every failure path removes the temp file this call created,
@@ -2189,22 +2155,13 @@ def _playlist_atomic_json_replace(path: Path,
         # not ours and is left alone.
         if created:
             try:
-                if dir_fd is not None:
-                    os.unlink(tmp_name, dir_fd=dir_fd)
-                else:
-                    tmp.unlink(missing_ok=True)
+                tmp.unlink(missing_ok=True)
             except OSError as unlink_exc:
                 _app_logger.warning("Playlist temp file %s could not be removed: %s",
                                     tmp.name, type(unlink_exc).__name__)
         if log is not None and isinstance(exc, Exception):
             log.append(f"  [playlist] {label} save failed for {path.name}: {type(exc).__name__}")
         raise
-    finally:
-        if dir_fd is not None:
-            try:
-                os.close(dir_fd)
-            except OSError:
-                pass
 
 
 def _playlist_track_manifest_payload(track: Dict[str, Any]) -> Dict[str, Any]:
