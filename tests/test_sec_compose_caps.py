@@ -57,9 +57,15 @@ class EntrypointReadOnlyRootTests(unittest.TestCase):
         # ours; the walk itself always runs so default-capability starts still
         # repair stray root-owned files.
         self.assertIn("""[ "$(stat -c '%u:%g' "$1")" = "$PUID:$PGID" ]""", ENTRYPOINT)
-        self.assertIn('if ! err="$(chown -R "$RUN_AS" "$1" 2>&1)"; then', ENTRYPOINT)
-        self.assertIn('[ "$owned" = 1 ] && return 0', ENTRYPOINT)
+        # #294: the recursive walk now runs as a backgrounded child
+        # (`chown -R ... & … wait "$chown_child"`) so a docker stop during it is
+        # serviced mid-walk, but the owned/hardened branch still TOLERATES the
+        # walk failing (root under cap_drop ALL cannot read the 0700 tree) and
+        # returns 0 without aborting -- the #282 guarantee is unchanged.
+        self.assertIn('if [ "$owned" = 1 ]; then', ENTRYPOINT)
+        self.assertIn('wait "$chown_child" || true', ENTRYPOINT)
         own_tree_body = ENTRYPOINT.split("own_tree() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("return 0", own_tree_body)
         self.assertLess(own_tree_body.index("chown -R"), own_tree_body.index("return 0"))
         self.assertIn("own_tree /web-manager-data", ENTRYPOINT)
         self.assertIn("own_tree /config", ENTRYPOINT)
