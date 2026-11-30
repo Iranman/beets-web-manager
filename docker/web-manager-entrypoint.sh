@@ -71,19 +71,48 @@ fi
 # so a walk that cannot read it is expected there and is not an error.
 # The walk still always runs: with default capabilities it repairs stray
 # root-owned files (from `docker exec`, `sudo cp`, a root restore).
+# #294: as PID 1 with no trap, bash IGNORES SIGTERM, and a trap on a *foreground*
+# command is deferred until it returns -- so a `docker stop` during the root
+# `chown -R` walk (a /config of ~400k files can take seconds) waited the full
+# stop timeout and was SIGKILLed (137) instead of stopping promptly (143). We
+# trap TERM/INT and run each recursive chown as a backgrounded child with
+# `& wait`, so the signal is handled mid-walk: kill the child and exit with the
+# conventional 128+signal code. tini takes over signal handling after the exec.
+chown_child=""
+on_root_signal() {
+    [ -n "$chown_child" ] && kill -TERM "$chown_child" 2>/dev/null
+    exit "$1"
+}
+trap 'on_root_signal 143' TERM
+trap 'on_root_signal 130' INT
+
 own_tree() {
-    local owned=0 err
+    local owned=0
     if [ "$(stat -c '%u:%g' "$1")" = "$PUID:$PGID" ]; then
         owned=1
     fi
-    if ! err="$(chown -R "$RUN_AS" "$1" 2>&1)"; then
-        # Hardened + already ours: chown's "cannot read directory" is
-        # expected on every boot, so keep it out of the logs.
-        [ "$owned" = 1 ] && return 0
-        echo "$err" >&2
+    if [ "$owned" = 1 ]; then
+        # Hardened + already ours: root (cap_drop: ALL) cannot read the private
+        # tree and chown's "cannot read directory" is expected on every boot, so
+        # discard it and ignore the failure. With default caps the walk still
+        # repairs any stray root-owned files inside.
+        chown -R "$RUN_AS" "$1" 2>/dev/null &
+        chown_child=$!
+        wait "$chown_child" || true
+        chown_child=""
+        return 0
+    fi
+    # Top level not yet PUID:PGID: the walk must succeed. chown's own errors
+    # stream to stderr; a real failure (e.g. a changed PUID under hardened caps,
+    # old private tree unreadable) is fatal.
+    chown -R "$RUN_AS" "$1" &
+    chown_child=$!
+    if ! wait "$chown_child"; then
+        chown_child=""
         echo "ERROR: cannot take ownership of $1 for $PUID:$PGID. If PUID/PGID changed under the hardened (cap_drop: ALL) settings, root cannot read the old private tree: run 'chown -R $PUID:$PGID' on the host directory once, then start again." >&2
         exit 1
     fi
+    chown_child=""
 }
 
 own_tree /web-manager-data
@@ -100,4 +129,8 @@ chown "$RUN_AS" /music /downloads 2>/dev/null || true
 # `docker stop` hung until SIGKILL ("Unexpected error when forwarding
 # signal: 'Operation not permitted'"). This script is PID 1 until here, so
 # tini still becomes PID 1 and keeps reaping zombies.
+#
+# #294: the root-phase TERM/INT trap is no longer needed; exec replaces this
+# process (dropping the trap) and tini then handles signals for the app.
+trap - TERM INT
 exec gosu "$RUN_AS" tini -- "$@"
