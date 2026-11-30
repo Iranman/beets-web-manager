@@ -2667,7 +2667,7 @@ def _ai_batch_queue_pending_review(folder: str, suggestion: Dict[str, Any], evid
 
 # Beets' own skip reasons (plugin 1.10.0), most specific first: a folder Beets
 # split into several tasks reports the first of these that any task hit.
-_AI_BATCH_SKIP_REASON_ORDER = ("duplicate", "blank_identity", "no_strong_match", "no_candidates")
+_AI_BATCH_SKIP_REASON_ORDER = ("duplicate", "blank_identity", "plugin_skip", "no_strong_match", "no_candidates")
 
 
 def _ai_batch_evidence_capabilities() -> Dict[str, Any]:

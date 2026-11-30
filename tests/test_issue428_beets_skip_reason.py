@@ -33,7 +33,7 @@ class ConfirmedImportReportsSkipReason(unittest.TestCase):
         return cw.apply_confirmed_import(plan["operation_id"], adapter=ad, store=store, timeout=60.0)
 
     def test_single_reason_is_reported(self):
-        for reason in ("no_candidates", "duplicate", "no_strong_match"):
+        for reason in ("no_candidates", "duplicate", "no_strong_match", "plugin_skip"):
             res = self._run(_skipped(reason, reason))
             self.assertEqual((res["code"], res["skip_reason"]), ("not_imported", reason))
 
@@ -59,8 +59,12 @@ class RefusalMessageCarriesCode(unittest.TestCase):
         return str(cm.exception)
 
     def test_known_reasons_become_stable_codes(self):
+        # #444: plugin_skip gains beets_plugin_skip so the confirmed-import error
+        # regains a reason_code (fail-before: without the BEETS_SKIP_REASON_CODES
+        # mapping, plugin_skip -> "" and no [reason_code=...] is appended).
         for reason, code in (("no_candidates", "beets_no_candidates"), ("duplicate", "beets_duplicate"),
-                             ("no_strong_match", "beets_no_strong_match")):
+                             ("no_strong_match", "beets_no_strong_match"),
+                             ("plugin_skip", "beets_plugin_skip")):
             msg = self._raise(reason)
             self.assertIn(f"[reason_code={code}]", msg)
             self.assertEqual(import_refusal_reason_code(f"import job failed: ERROR: {msg}"), code)
@@ -76,6 +80,8 @@ class RefusalMessageCarriesCode(unittest.TestCase):
         self.assertTrue(IMPORT_REFUSAL_REASONS["beets_no_strong_match"])
         self.assertFalse(IMPORT_REFUSAL_REASONS["beets_no_candidates"])
         self.assertFalse(IMPORT_REFUSAL_REASONS["beets_duplicate"])
+        # #444: a before_choice plugin veto (badfiles) is copy-specific -> retry.
+        self.assertTrue(IMPORT_REFUSAL_REASONS["beets_plugin_skip"])
 
     def test_unregistered_beets_code_and_peer_text_are_ignored(self):
         base = "Beets could not confidently match this source to the selected MusicBrainz release"
@@ -101,8 +107,27 @@ class SlskdLoopHonorsBeetsSkipCode(unittest.TestCase):
             self.assertIn(code, stop[0])
 
     def test_copy_specific_skip_keeps_trying_peers(self):
-        m, log = self._run("", error=_beets_skip_error("beets_no_strong_match"))
-        self.assertEqual(m["_slskd_search_and_queue"].call_count, 12)
+        for code in ("beets_no_strong_match", "beets_plugin_skip"):
+            m, log = self._run("", error=_beets_skip_error(code))
+            self.assertEqual(m["_slskd_search_and_queue"].call_count, 12, code)
+            self.assertFalse([line for line in log if "Not trying other" in line], code)
+
+    def test_plugin_veto_confirmed_import_error_drives_peer_retry_end_to_end(self):
+        """#444 end to end: a before_choice plugin veto on a confirmed
+        Import-with-ID produces skip_reason=plugin_skip, which import_service
+        stamps as [reason_code=beets_plugin_skip], and the slskd peer loop then
+        keeps trying other peers (copy-specific -> retry), not stops. Fail-before:
+        without the BEETS_SKIP_REASON_CODES mapping the error carries no
+        reason_code and the retry stays retry but loses its specific code."""
+        ctx = types.SimpleNamespace(guess_artist="A", guess_album="B", log=[])
+        with mock.patch.object(imp, "_reimport_queue_review", return_value=True), \
+                self.assertRaises(RuntimeError) as cm:
+            imp._reimport_refuse_failed_import(
+                ctx, {"ok": False, "code": "not_imported", "skip_reason": "plugin_skip"}, "/d/A", REL, 0)
+        err = f"import job failed: ERROR: {cm.exception}"
+        self.assertIn("[reason_code=beets_plugin_skip]", err)  # fail-before: absent without the mapping
+        m, log = self._run("", error=err)
+        self.assertEqual(m["_slskd_search_and_queue"].call_count, 12)  # tried every peer
         self.assertFalse([line for line in log if "Not trying other" in line])
 
 

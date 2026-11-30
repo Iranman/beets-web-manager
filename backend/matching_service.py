@@ -113,12 +113,17 @@ IMPORT_REFUSAL_REASONS: Dict[str, bool] = {
     "beets_no_strong_match": True,       # this copy's tags/lengths are too far from the pinned release
     "beets_no_candidates": False,        # the lookup of the pinned release returned nothing (outage, bad ID)
     "beets_duplicate": False,            # the release is already in the library (duplicate_action=skip)
+    # #444: an import_task_before_choice listener (e.g. badfiles with
+    # import_action_on_error: skip) vetoed THIS copy -- a copy-specific refusal,
+    # so acquisition tries another peer/source (same class as no_strong_match).
+    "beets_plugin_skip": True,
 }
 #: The plugin's skip reason -> its IMPORT_REFUSAL_REASONS code (#428).
 BEETS_SKIP_REASON_CODES: Dict[str, str] = {
     "no_strong_match": "beets_no_strong_match",
     "no_candidates": "beets_no_candidates",
     "duplicate": "beets_duplicate",
+    "plugin_skip": "beets_plugin_skip",  # #444: a before_choice veto of this copy
 }
 #: A missing-track fill imported but its merge into the existing album did not
 #: complete. Terminal for the whole acquisition: every further peer or direct
