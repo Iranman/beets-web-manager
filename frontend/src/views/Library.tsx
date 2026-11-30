@@ -68,6 +68,19 @@ function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(' ');
 }
 
+// One confident section label for the browse surface: the display serif at section scale (the same
+// voice as the liner counts and the artist name, where the base sans heading quietly opted out),
+// with a quiet tabular count beside it on the hairline rule. Shared so the artist level and the
+// album level read as the same brand, only more sure of itself. Stays an <h2> (dividers are <h3>).
+function SectionHeading({ title, meta }: { title: string; meta?: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-graphite-800 pb-2">
+      <h2 className="font-display text-2xl font-semibold tracking-[-0.01em] text-zinc-50">{title}</h2>
+      {meta ? <p className="text-sm text-zinc-400 tabular-nums">{meta}</p> : null}
+    </div>
+  );
+}
+
 const stampSuffixRe = /\s*(?:\([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)|\{(?:Album MbId|Track ArtistMbId|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12},?)\})\s*$/i;
 
 function stripStamps(value: string | undefined | null) {
@@ -495,9 +508,12 @@ function ArtistBrowser({
   return (
     <section className="space-y-2">
       <AlphabetIndex active={letter} available={availableLetters} onChange={onLetterChange} />
-      <h2 className="border-b border-graphite-800 pb-2 text-sm font-semibold text-zinc-300">
-        {letter === 'all' ? 'Artists' : `Artists starting with ${letter}`} - {numberFmt.format(visibleArtists.length)}
-      </h2>
+      {/* The count is already the liner's hero figure and the "N artists visible" line above; the
+          section heading repeats it only when a letter filter makes the shown count its own fact. */}
+      <SectionHeading
+        title={letter === 'all' ? 'Artists' : `Artists starting with ${letter}`}
+        meta={letter === 'all' ? undefined : countLabel(visibleArtists.length, 'artist')}
+      />
       <div className="crate max-h-[calc(100vh-21rem)] min-h-72 overflow-y-auto rounded-sm px-3 py-4">
         {loading ? (
           <div className="p-4 text-sm text-zinc-300">Loading library…</div>
@@ -593,10 +609,7 @@ function AlbumGrid({
 }) {
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-graphite-800 pb-2">
-        <h2 className="font-display text-lg font-semibold text-zinc-100">{title}</h2>
-        <p className="text-sm text-zinc-400">{subtitle}</p>
-      </div>
+      <SectionHeading title={title} meta={subtitle} />
       <div className="crate max-h-[calc(100vh-22rem)] min-h-72 overflow-y-auto rounded-sm px-3 py-4">
         {rows.length ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
@@ -686,10 +699,7 @@ function AlbumFlow({
       <button className="cf-back" type="button" onClick={onBack}>
         <span aria-hidden="true">←</span> All artists
       </button>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-graphite-800 pb-2">
-        <h2 className="font-display text-lg font-semibold text-zinc-100">Albums</h2>
-        <p className="text-sm text-zinc-400">{countLabel(n, 'album')}</p>
-      </div>
+      <SectionHeading title="Albums" meta={countLabel(n, 'album')} />
       {n ? (
         <CoverFlow
           autoFocus={autoFocus}
