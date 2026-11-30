@@ -2129,7 +2129,12 @@ def _playlist_atomic_json_replace(path: Path,
     # left open. Platforms without dir_fd support (Windows dev/test) fall back
     # to the path-based write, which is still O_EXCL + realpathed-parent +
     # prefix-checked; the residual component-rename race remains only there.
-    use_dir_fd = {os.open, os.replace, os.unlink}.issubset(getattr(os, "supports_dir_fd", set()))
+    # NB: probe os.rename, NOT os.replace -- CPython advertises renameat as
+    # os.rename in os.supports_dir_fd (there is no os.replace entry), yet
+    # os.replace accepts src_dir_fd/dst_dir_fd and works at runtime on POSIX,
+    # so the os.replace call below is still dir_fd-relative. Probing os.replace
+    # would make this set never a subset on Linux -> the pin would be dead code.
+    use_dir_fd = {os.open, os.rename, os.unlink}.issubset(getattr(os, "supports_dir_fd", set()))
     dir_fd: Optional[int] = None
     if use_dir_fd:
         try:

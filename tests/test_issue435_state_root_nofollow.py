@@ -28,7 +28,11 @@ import backend.playlist_service as ps
 import backend.pending_review_store as prs
 
 _CAN_SYMLINK = bool(getattr(os, "O_NOFOLLOW", 0)) and os.name != "nt"
-_HAS_DIR_FD = {os.open, os.replace, os.unlink}.issubset(getattr(os, "supports_dir_fd", set()))
+# Probe os.rename (not os.replace): CPython lists renameat as os.rename in
+# os.supports_dir_fd; os.replace works dir_fd-relative at runtime but is not in
+# the set, so probing it would wrongly skip the pin test on Linux. Mirrors the
+# production gate in backend/playlist_service._playlist_atomic_json_replace.
+_HAS_DIR_FD = {os.open, os.rename, os.unlink}.issubset(getattr(os, "supports_dir_fd", set()))
 
 
 class TransactionLeafNoFollowTests(unittest.TestCase):
