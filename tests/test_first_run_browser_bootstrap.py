@@ -21,6 +21,7 @@ from unittest import mock
 
 import app as app_module
 import routes_setup
+from backend import beets_embedded
 try:  # ARCH-001: patch app.py and the modules extracted from it
     from _app_family import patch_app_family  # noqa: E402
 except ImportError:  # pragma: no cover
@@ -39,6 +40,14 @@ _SAME_ORIGIN_CSRF_HEADERS = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
 
 class FirstRunBrowserBootstrapTests(unittest.TestCase):
     def setUp(self):
+        # The embedded-Beets engine is a process global (beets_embedded._engine
+        # + _failed_status/_lock_fd/_probe_cache). Several tests here reach
+        # /api/setup/status, which routes through the adapter and constructs it
+        # bound to this test's temp BEETSDIR. Forget any engine a sibling test
+        # on the same pytest-xdist worker left behind so each test starts from
+        # a clean slate regardless of order (#652/#826 leak guard; mirrors
+        # tests/test_beets_plugin_management.py).
+        beets_embedded.reset()
         # ignore_cleanup_errors: with a per-test BEETSDIR (below) the real
         # first-run path lets beets open musiclibrary.blb inside this temp dir.
         # On Windows an open DB file can't be unlinked, so teardown would raise
@@ -92,6 +101,11 @@ class FirstRunBrowserBootstrapTests(unittest.TestCase):
         for p in reversed(self.patches):
             p.stop()
         self.env_patch.stop()
+        # Drop any engine this test built against the temp BEETSDIR before the
+        # dir is removed: otherwise its cached Library (and, on POSIX, the
+        # flock'd .webmanager.lock fd) would leak to the next test on this
+        # xdist worker, and the open DB handle would block cleanup on Windows.
+        beets_embedded.reset()
         self.tmpdir.cleanup()
 
     def test_fresh_install_behavior(self):
@@ -419,6 +433,33 @@ class FirstRunBrowserBootstrapTests(unittest.TestCase):
         self.assertIn(409, results)
         self.assertEqual(len(results), 2)
         self.assertEqual(self.setup_state_file.read_text(encoding="utf-8").strip(), "claimed")
+
+
+    def test_engine_singleton_isolation_between_tests(self):
+        """#652/#826 regression: the embedded-Beets engine is a process global.
+        A test here that reaches /api/setup/status builds it against this
+        test's temp BEETSDIR, and the setUp/tearDown reset must stop that
+        engine leaking to a sibling test on the same pytest-xdist worker."""
+        # setUp's reset gave us a clean slate even if a sibling leaked one.
+        self.assertIsNone(beets_embedded._engine)
+        self.assertIsNone(beets_embedded._failed_status)
+
+        # Hitting the public status endpoint constructs the engine via the
+        # adapter, bound to THIS test's temp BEETSDIR (never a leaked sibling's).
+        self.client.get("/api/setup/status")
+        self.assertIsNotNone(beets_embedded._engine)
+        lib_path = beets_embedded.engine().status.get("library_path", "")
+        self.assertIn(
+            self.data_dir.name, str(lib_path),
+            "engine must bind to this test's temp BEETSDIR, not a leaked sibling's",
+        )
+
+        # reset() -- the same call setUp/tearDown make -- restores a clean slate
+        # so the next test cannot reuse this engine pointing at a deleted dir.
+        beets_embedded.reset()
+        self.assertIsNone(beets_embedded._engine)
+        self.assertIsNone(beets_embedded._failed_status)
+        self.assertIsNone(beets_embedded._lock_fd)
 
 
 if __name__ == "__main__":
