@@ -307,10 +307,16 @@ _SETTING_VALUE_CLOSE = {"'": "'", '"': '"', "{": "}"}
 # _CUT is dropped with its "@"; _CUT_USER (a user-only token) keeps the "@"
 # so "https://u:pass word@h/x" still trips the check.
 _CUT, _CUT_USER = "\x00", "\x01"
-# After the cuts: a user-only "TOKEN@host/path" written with %40 or U+FF20.
-_SETTING_USER_TOKEN_RE = re.compile(r"[^\s@]@[^\s@]*/")
+# After the cuts: a user-only "TOKEN@host/path" or "TOKEN@host:port" written
+# with %40 or U+FF20. A ":" or "/" after the host marks a URL authority, not an
+# email domain (#595 item 2a); a bare "word@host" is left to the email exemption.
+_SETTING_USER_TOKEN_RE = re.compile(r"[^\s@]@[^\s@]*[:/]")
 # Not userinfo: a digest-pinned image ("img@sha256:...") and "mailto:" (#595).
-_SETTING_DIGEST_RE = re.compile(r"@?sha(?:256|384|512):[0-9a-fA-F]+")
+# The hash length is pinned to the algorithm (sha256=64, sha384=96, sha512=128
+# hex) so a short-hex authority such as "token@sha256:8080" is not mistaken for
+# a digest and left unmasked (#595 item 2a follow-up).
+_SETTING_DIGEST_RE = re.compile(
+    r"@?sha(?:256:[0-9a-fA-F]{64}|384:[0-9a-fA-F]{96}|512:[0-9a-fA-F]{128})")
 _SETTING_MAILTO_RE = re.compile(r"(?i)\bmailto:")
 # A registry with a port in a digest-pinned image name: "localhost:5000/img"
 # or a dotted host. The host part holds one "." boundary only, so it is linear.
@@ -441,7 +447,13 @@ def _redact_schemeless_userinfo(token: str) -> str:
     lead = userinfo[:7] if userinfo[:7].lower() == "mailto:" else ""
     user = userinfo[len(lead):]
     colon = colon and ":" in _decode_setting_text(user)
-    if user and (colon or "/" in host):
+    # A ":" or "/" after the host marks a URL authority (a port or a path), so
+    # a user-only "TOKEN@host:port" / "TOKEN@host/path" is a credential, not an
+    # email -- an email domain holds neither (#595 item 2a). A real digest is
+    # exempted above, so "token@sha256:<64hex>" never reaches here. A bare
+    # "word@host" stays shown (email exemption).
+    authority = ":" in host or "/" in host
+    if user and (colon or authority):
         return lead + (_CUT if colon else _CUT_USER) + at + host + token[len(head):]
     return token
 
