@@ -1001,14 +1001,25 @@ class RoutesSetupSettingsPersistenceTests(unittest.TestCase):
             "digest_host_num": "fk595c1@sha256:8080",
             "digest_host_hex": "fk595c2@sha256:dead",
             "digest_host_enc": "fk595c3%40sha256:8080",
+            # Item 3 NB1: an over-long hex run ("sha256:<64hex>" + trailing
+            # digits) is NOT a valid pinned digest, so the encoded-"@" token is
+            # a credential and must be masked, not stripped as a digest.
+            "digest_overlong_enc": "fk595c4%40sha256:" + "ab" * 32 + "8080",
+            "digest_overlong": "fk595c5@sha256:" + "ab" * 32 + "99",
         }
         # A bare "word@host" with no port or path is byte-for-byte an email, so
         # it stays shown (email exemption; #595 item 3 covers over-masking). A
         # real 64-hex digest-pinned image reference is shown (not a credential).
+        # Item 3 NB2: a contact email whose query/fragment holds a ":" or "/"
+        # is still an email -- the authority scan stops at "?"/"#", so it is not
+        # over-masked.
         plain = {
             "email": "someone@mail.invalid",
             "vcs_ref": "TOKEN@git.invalid",
             "real_digest": "ghcr.invalid/org/img@sha256:" + "ab" * 32,
+            "email_query_colon": "contact@mail.invalid?subject=hello:world",
+            "email_query_slash": "contact@mail.invalid?next=/home",
+            "email_frag_colon": "contact@mail.invalid#anchor:2",
         }
         stored_in = {**leaky, **plain}
         r = self.client.post("/api/setup/settings", json=stored_in)
