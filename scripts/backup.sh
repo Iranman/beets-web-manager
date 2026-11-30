@@ -66,7 +66,10 @@ NAME="beets-backup-${STAMP}"
 umask 077
 mkdir -p "${BACKUP_DIR}"
 WORK="$(mktemp -d "${BACKUP_DIR}/.${NAME}.XXXXXX")"
-trap 'rm -rf "${WORK}"' EXIT
+# On any exit, drop the private staging dir. On a *failed* exit (DONE unset)
+# also drop a partial output archive, so a failed run never leaves a
+# misleading empty or half-written backup behind (#449).
+trap 'rm -rf "${WORK}"; [ -n "${DONE:-}" ] || rm -f "${BACKUP_DIR}/${NAME}.tar.gz"' EXIT
 STAGE="${WORK}/${NAME}"
 mkdir -p "${STAGE}/beets" "${STAGE}/web-manager-data"
 
@@ -149,9 +152,30 @@ find "${BEETS_CONFIG_DIR}" -maxdepth 1 -name "*.json" -exec cp -p {} "${STAGE}/b
 
 # Web Manager's own state: everything except lock files and any leftover
 # local database a very old version created (never used now).
-( cd "${WEB_MANAGER_DATA_DIR}" && tar -cf - \
+#
+# A background writer (the scheduled playlist sync) can rewrite a file under
+# web-manager-data -- notably the thousands of records in transactions/ --
+# while tar is reading it. GNU tar then warns "file changed as we read it"
+# and the create exits 1 (#449). That is not a backup failure: each record
+# is written to a temp file and renamed into place, so tar captures a
+# complete file either way. Tolerate the create tar's exit 1; only exit >=2
+# is a real tar error. The create writes to a private intermediate (not a
+# pipe) so its status is captured instead of being hidden by the extractor's.
+# --warning=no-file-changed just quiets the cosmetic warning on GNU tar; it
+# is skipped on tars that do not know it (e.g. bsdtar), which still archive
+# normally and still exit 1 on the same race. (jobs/ is excluded here and
+# copied one-by-one below, as before.)
+TAR_QUIET=""
+if tar --version 2>/dev/null | grep -qi 'GNU tar'; then TAR_QUIET="--warning=no-file-changed"; fi
+WMD_TAR="${WORK}/web-manager-data.tar"
+wmd_rc=0
+# shellcheck disable=SC2086  # TAR_QUIET is one controlled flag or empty.
+( cd "${WEB_MANAGER_DATA_DIR}" && tar ${TAR_QUIET} -cf - \
     --exclude='./musiclibrary.blb' --exclude='./musiclibrary.blb-wal' --exclude='./musiclibrary.blb-shm' \
-    --exclude='*.lock' --exclude='./jobs' . ) | ( cd "${STAGE}/web-manager-data" && tar -xf - )
+    --exclude='*.lock' --exclude='./jobs' . ) > "${WMD_TAR}" || wmd_rc=$?
+[ "${wmd_rc}" -le 1 ] || fail "backing up ${WEB_MANAGER_DATA_DIR} failed (tar exit ${wmd_rc})"
+( cd "${STAGE}/web-manager-data" && tar -xf - ) < "${WMD_TAR}"
+rm -f "${WMD_TAR}"
 # Job records are copied one by one instead: running jobs rewrite jobs/ every
 # few seconds, which makes tar fail ("file changed as we read it"). Web
 # Manager writes each record to a temp file and renames it over <id>.json, so
@@ -191,6 +215,7 @@ fi
 
 tar -czf "${BACKUP_DIR}/${NAME}.tar.gz" -C "${WORK}" "${NAME}"
 chmod 600 "${BACKUP_DIR}/${NAME}.tar.gz"
+DONE=1  # archive is complete; the EXIT trap must now keep it
 
 echo "Backup written to ${BACKUP_DIR}/${NAME}.tar.gz (database: ${METHOD}, check: ${CHECK:-n/a})"
 echo "It contains secrets -- keep it private. It does not include your music files."

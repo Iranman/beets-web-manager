@@ -95,9 +95,10 @@ class BackupRestoreRoundTripTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return res
 
-    def backup(self, method=None):
+    def backup(self, method=None, env_extra=None):
         before_main, before_wal = _sha(self.db), _sha(self.db + "-wal")
-        self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm, "--out", self.out, method=method)
+        self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm, "--out", self.out,
+                        method=method, env_extra=env_extra)
         self.assertEqual(_sha(self.db), before_main, "backup must not modify the live database")
         self.assertEqual(_sha(self.db + "-wal"), before_wal, "backup must not modify the live WAL")
         archives = sorted(n for n in os.listdir(self.out) if n.endswith(".tar.gz"))
@@ -189,6 +190,94 @@ class BackupRestoreRoundTripTests(unittest.TestCase):
         if errors:
             raise errors[0]
         self.assertGreater(passes[0], 1, "the writer must have rewritten the records during the backups")
+
+    def test_backup_succeeds_while_transactions_are_written(self):
+        """#449: the scheduled playlist sync writes records into
+        transactions/ (thousands of files) while the backup tars it, unlike
+        jobs/ which is excluded and copied one by one. tar warns "file
+        changed as we read it" and the create exits 1; the backup must
+        tolerate that and still produce a complete archive with every
+        record, rather than aborting with an empty output folder."""
+        txns = os.path.join(self.wm, "transactions")
+        ids = [f"txn_{i}" for i in range(300)]
+        for tid in ids:
+            Path(txns, f"{tid}.json").write_text(json.dumps({"id": tid}), encoding="utf-8")
+        stop = threading.Event()
+        passes, errors = [0], []
+
+        def churn():
+            try:
+                n = 0
+                while not stop.is_set():
+                    n += 1
+                    for tid in ids:
+                        # temp file + rename like the real writer, but a size
+                        # that changes each pass, so tar sees the file differ
+                        # between its header stat and its read (the #449 trigger).
+                        tmp = os.path.join(txns, f".{tid}.{n}.tmp")
+                        Path(tmp).write_text(json.dumps({"id": tid, "n": n, "pad": "x" * (n % 97 * 64)}), encoding="utf-8")
+                        os.replace(tmp, os.path.join(txns, f"{tid}.json"))
+                    passes[0] += 1
+            except BaseException as exc:  # surfaced in the main thread below
+                errors.append(exc)
+
+        writer = threading.Thread(target=churn, daemon=True)
+        writer.start()
+        try:
+            while not passes[0] and not errors:  # the churn is running before the first backup
+                stop.wait(0.01)
+            for _ in range(3):
+                archive = self.backup("python")  # asserts exactly one archive and exit 0
+                with tarfile.open(archive) as tf:
+                    present = {os.path.basename(m.name) for m in tf.getmembers()
+                               if "/transactions/" in m.name and m.isfile() and not m.name.endswith(".tmp")}
+                # No record may be dropped. A raced file may be captured
+                # inconsistently and a mid-rename temp file may even be caught
+                # too, but every committed <id>.json must be present -- a
+                # point-in-time snapshot beats aborting with no backup at all.
+                missing = {f"{t}.json" for t in ids} - present
+                self.assertFalse(missing, f"transaction records missing from the archive: {sorted(missing)}")
+                os.remove(archive)
+        finally:
+            stop.set()
+            writer.join()
+        if errors:
+            raise errors[0]
+        self.assertGreater(passes[0], 1, "the writer must have rewritten the records during the backups")
+
+    def test_tar_file_changed_exit1_is_tolerated(self):
+        """#449 deterministically: GNU tar writes a complete archive and then
+        exits 1 ("file changed as we read it") when a file under
+        web-manager-data changes during the read. The backup must keep that
+        archive and succeed, not abort."""
+        real_tar = shutil.which("tar")
+        self.assertIsNotNone(real_tar)
+        # The web-manager-data create is the only tar call carrying
+        # --exclude=./jobs; run the real tar for it (so a valid archive is
+        # produced) and then exit 1, as GNU tar does on a file-changed race.
+        env = self._shim("tar", f'case " $* " in *" --exclude=./jobs "*) '
+                                f'"{real_tar}" "$@"; echo "tar: ./transactions: file changed as we read it" >&2; '
+                                f'exit 1 ;; esac')
+        archive = self.backup("python", env_extra=env)  # asserts exactly one archive and exit 0
+        with tarfile.open(archive) as tf:
+            self.assertTrue(any(n.endswith("web-manager-data/transactions/txn_1.json") for n in tf.getnames()))
+
+    def test_real_tar_error_fails_and_cleans_up(self):
+        """A genuine tar error (exit >=2) on the web-manager-data copy must
+        fail the backup and leave neither an archive nor a staging folder
+        behind (#449): only the exit-1 "file changed" warning is tolerated."""
+        # Shim tar to exit 2 for the web-manager-data create (the only tar
+        # call carrying --exclude=./jobs); every other tar call, including the
+        # GNU-tar version probe, runs the real command.
+        env = self._shim("tar", 'for a in "$@"; do if [ "$a" = "--exclude=./jobs" ]; then '
+                                 'echo "tar: simulated fatal error" >&2; exit 2; fi; done')
+        res = self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm,
+                              "--out", self.out, method="python", check=False, env_extra=env)
+        self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual([n for n in os.listdir(self.out) if n.endswith(".tar.gz")], [],
+                         "a failed backup must leave no archive")
+        self.assertEqual([n for n in os.listdir(self.out) if n.startswith(".beets-backup-")], [],
+                         "a failed backup must leave no staging folder")
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can read any folder")
     def test_unreadable_jobs_folder_fails_the_backup(self):
