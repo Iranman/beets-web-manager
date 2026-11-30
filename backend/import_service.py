@@ -1735,12 +1735,18 @@ def _reimport_refuse_failed_import(ctx: _ReimportContext, atomic_res: Dict[str, 
             review_reason = f"{review_reason[:-1]} [reason_code={code}]."
         raise RuntimeError(f"{review_reason} Queued for Review without changing library files.")
     # A verification failure after Beets imported (release_group_mismatch,
-    # import_ambiguous) keeps the album rows and sends the folder to review.
+    # import_ambiguous, import_verify_failed, membership_changed) keeps the
+    # album rows and sends the folder to review. #455 item 4: a MOVE-mode import
+    # has already emptied `aldir`, so the Review row must be stamped terminal or
+    # it is auto-pruned (empty folder == "resolved") and the unconfirmed library
+    # album is orphaned. Any kept-album verify failure is terminal; fall back to
+    # a terminal code if the engine gave none.
     if atomic_res.get("album_ids"):
+        failure_code = _s(atomic_res.get("code")) or "import_verify_failed"
         _reimport_keep_for_review(ctx, aldir, mb_albumid,
                                   atomic_res.get("error") or "Beets import failed verification.",
                                   atomic_res["album_ids"],
-                                  failure_code=_s(atomic_res.get("code")))
+                                  failure_code=failure_code)
     raise RuntimeError(atomic_res.get("error") or "Beets import failed.")
 
 
@@ -4300,7 +4306,13 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                     removed_selected += 1
                 except Exception as ex:
                     log.append(f"  [cleanup] WARN could not remove imported source file {src}: {ex}")
-            partial_remaining_audio = _remaining_audio_files(source_folder_path)
+            try:
+                partial_remaining_audio = _remaining_audio_files(source_folder_path)
+            except OSError as ex:
+                # #455 item 1: an unreadable source scan keeps the source folder
+                # (the clean-up below only removes a verified-empty folder).
+                log.append(f"  [cleanup] WARN source scan failed; keeping source folder: {type(ex).__name__}")
+                partial_remaining_audio = []
             if keep_selected_sources:  # the kept, imported files are not unmatched
                 imported = {Path(p).resolve(strict=False) for p in active_selected_source_files}
                 partial_remaining_audio = [p for p in partial_remaining_audio

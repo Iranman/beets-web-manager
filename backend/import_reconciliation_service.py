@@ -65,21 +65,23 @@ def _remaining_audio_files(folder_path: str) -> List[Path]:
     ) if _s(folder_path).strip() else (None, "source path missing")
     if error or source is None:
         return []
-    try:
-        if source.is_file() and source.suffix.lower() in AUDIO_EXT:
-            return [source]
-        if source.is_dir():
-            files: List[Path] = []
-            for path in sorted(
-                [p for p in source.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXT],
-                key=lambda p: str(p).lower(),
-            ):
-                resolved = _resolve_import_review_selected_audio_file(str(path), source)
-                if resolved:
-                    files.append(resolved)
-            return files
-    except Exception:
-        pass
+    # #455 item 1: a genuine scan error (EACCES/EIO/ESTALE on an unreadable or
+    # stale mount) must PROPAGATE, never collapse to "no audio". Callers that
+    # read "no audio" as resolved/safe-to-delete would otherwise prune a Review
+    # row or delete a staged folder on an errored scan -- the deletion-safety
+    # hole. Only a genuinely non-audio / non-existent source returns [].
+    if source.is_file() and source.suffix.lower() in AUDIO_EXT:
+        return [source]
+    if source.is_dir():
+        files: List[Path] = []
+        for path in sorted(
+            [p for p in source.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXT],
+            key=lambda p: str(p).lower(),
+        ):
+            resolved = _resolve_import_review_selected_audio_file(str(path), source)
+            if resolved:
+                files.append(resolved)
+        return files
     return []
 
 
@@ -171,10 +173,19 @@ def _reconcile_pending_review_enqueue_item(item: Dict[str, Any]) -> Tuple[Option
         if job.status == "success":
             if _import_job_resolved_as_already_in_library(job):
                 return None, True
-            remaining = _remaining_audio_files(path)
-            if remaining:
+            try:
+                remaining = _remaining_audio_files(path)
+            except OSError:
+                # #455 item 1: an unreadable source scan must not prune the row
+                # (pruning unprotects the staged folder for deletion). Keep it
+                # for review until the folder can be read again.
+                remaining = None
+            if remaining is None or remaining:
                 item["status"] = "remaining_files_review"
-                item["status_note"] = f"Partial import complete. {len(remaining)} unmatched file(s) remain in review."
+                item["status_note"] = (
+                    "Partial import complete. The source folder could not be scanned; kept for review."
+                    if remaining is None
+                    else f"Partial import complete. {len(remaining)} unmatched file(s) remain in review.")
                 suggestion = item.get("suggestion") if isinstance(item.get("suggestion"), dict) else {}
                 item["suggestion"] = suggestion
                 suggestion["reason"] = item["status_note"]
@@ -186,7 +197,12 @@ def _reconcile_pending_review_enqueue_item(item: Dict[str, Any]) -> Tuple[Option
         except Exception:
             last = ""
         if _is_music_format_policy_handled_error(last):
-            if not _remaining_audio_files(path):
+            try:
+                empty = not _remaining_audio_files(path)
+            except OSError:
+                # #455 item 1: an unreadable scan must not resolve the row.
+                empty = False
+            if empty:
                 return None, True
             return _set_pending_review_format_policy_rejected_item(item, last), True
         item["status"] = "auto_enqueue_failed"
