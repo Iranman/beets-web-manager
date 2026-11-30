@@ -18,6 +18,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests._module_time import module_time
+
 import app as app_module
 import routes_setup
 try:  # ARCH-001: patch app.py and the modules extracted from it
@@ -183,7 +185,7 @@ class AuthAndSetupTests(unittest.TestCase):
             # ... and the correct password works again once the window passes.
             import backend.auth_service as _auth_service
             later = _auth_service.time.time() + 11
-            with mock.patch.object(_auth_service.time, "time", return_value=later):
+            with module_time(_auth_service, time=mock.Mock(return_value=later)):
                 recovered = self.client.post("/api/login", json={"username": "admin", "password": admin_pass}, headers=headers)
             self.assertEqual(recovered.status_code, 200)
             self.assertTrue(recovered.get_json()["ok"])

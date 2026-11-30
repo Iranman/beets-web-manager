@@ -17,6 +17,7 @@ from unittest import mock
 from backend import provider_boundary as pb
 from backend import security
 from backend.security import LimitedHTTPResponse, OutboundDeadlineExceeded, PinnedTarget, open_public_url
+from tests._module_time import module_time
 
 _A, _B = "93.184.216.34", "93.184.216.35"
 
@@ -137,7 +138,7 @@ class TotalDeadlineUnitTests(unittest.TestCase):
                 return b"x"
 
         resp = LimitedHTTPResponse(Drip(), 10_000, deadline=clock.now + 5.0, op_timeout=20.0)
-        with mock.patch.object(security.time, "monotonic", clock.monotonic):
+        with module_time(security, monotonic=clock.monotonic):
             with self.assertRaises(OutboundDeadlineExceeded):
                 resp.read()
         self.assertLessEqual(clock.now - 1000.0, 6.0)

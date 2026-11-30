@@ -17,7 +17,9 @@ import unittest
 from unittest import mock
 
 import app as app_module
+import routes_library
 from backend.beets_adapter import BeetsUnavailableError, BeetsError
+from tests._module_time import module_time
 try:  # ARCH-001: patch app.py and the modules extracted from it
     from _app_family import patch_app_family  # noqa: E402
 except ImportError:  # pragma: no cover
@@ -206,7 +208,7 @@ class TestTimeoutHandlingAndCleanup(M2AdversarialBase):
              mock.patch.object(app_module.composite_workflows, "get_job", return_value={"status": "running"}), \
              mock.patch.object(app_module.composite_workflows, "cancel_job", side_effect=fake_cancel), \
              mock.patch.object(app_module.composite_workflows, "plan_folder_cleanup") as mock_plan, \
-             mock.patch.object(app_module.time, "time", side_effect=fake_time):
+             module_time(routes_library, time=mock.Mock(side_effect=fake_time)):
 
             job = self._run_job_sync(app_module.library_move_all, "/api/library/move-all")
 

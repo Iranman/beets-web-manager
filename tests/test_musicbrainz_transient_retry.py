@@ -8,6 +8,7 @@ from unittest import mock
 import app as app_module  # noqa: F401  -- loads the module family in order
 import backend.musicbrainz_service as mbs
 import backend.provider_boundary as pb
+from tests._module_time import module_time
 
 
 class MusicBrainzTransientRetryTests(unittest.TestCase):
@@ -17,7 +18,7 @@ class MusicBrainzTransientRetryTests(unittest.TestCase):
         for patcher in (mock.patch.dict("os.environ", {"PROVIDER_MAX_ATTEMPTS": ""}),
                         mock.patch.dict(pb.POLICIES, {"musicbrainz": pb.ProviderPolicy(3, 0.0)}),
                         mock.patch.object(mbs, "_folder_track_search_titles", return_value=["One"]),
-                        mock.patch.object(mbs.time, "sleep")):
+                        module_time(mbs, sleep=mock.Mock())):
             patcher.start()
             self.addCleanup(patcher.stop)
 

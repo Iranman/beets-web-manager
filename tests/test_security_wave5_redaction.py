@@ -12,6 +12,7 @@ from unittest import mock
 import backend.artwork_service as aws
 import backend.matching_service as ms
 import backend.musicbrainz_service as mbs
+from tests._module_time import module_time
 
 SECRET = "Sup3rSecretPw"
 DISCOGS = "discogs-test-token-0123"
@@ -60,7 +61,7 @@ class DiscogsTokenPlacementTests(unittest.TestCase):
         with mock.patch.object(aws, "DISCOGS_TOKEN", DISCOGS), mock.patch.object(mbs, "DISCOGS_TOKEN", DISCOGS), \
                 mock.patch.object(aws.provider_boundary, "opened", side_effect=opened), \
                 mock.patch.object(mbs.provider_boundary, "opened", side_effect=opened), \
-                mock.patch.object(mbs.time, "sleep"):
+                module_time(mbs, sleep=mock.Mock()):
             result = call()
         return result, seen
 

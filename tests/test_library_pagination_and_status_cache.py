@@ -3,6 +3,7 @@ import threading
 import time
 import unittest
 from unittest import mock
+from tests._module_time import module_time
 import app as app_module
 import routes_setup
 
@@ -107,7 +108,7 @@ class SetupStatusCacheTests(unittest.TestCase):
         fake_payload = {"ok": True, "status": "ready", "version": "1.0", "paths": {}, "beets": {"remote_reachable": True}}
 
         with mock.patch.object(routes_setup, "_build_setup_status_payload", return_value=fake_payload) as mock_build, \
-             mock.patch("time.time", side_effect=AssertionError("must not read wall-clock time.time() for cache aging")):
+             module_time(routes_setup, time=mock.Mock(side_effect=AssertionError("must not read wall-clock time.time() for cache aging"))):
             res1 = self.client.get("/api/setup/status")
             self.assertEqual(res1.status_code, 200)
             res2 = self.client.get("/api/setup/status")

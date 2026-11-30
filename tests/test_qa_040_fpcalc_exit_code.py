@@ -24,6 +24,7 @@ from unittest import mock
 import helpers_mb
 from backend import acoustid_service
 from backend.provider_boundary import ProviderOutcome, ProviderResult
+from tests._module_time import module_time
 
 FPCALC_STDOUT = json.dumps({"duration": 40.0, "fingerprint": "AQADtEmUaEkSRZEK" * 8})
 EOF_STDERR = "ERROR: Error decoding audio frame (End of file)\n"
@@ -35,7 +36,7 @@ def _run_lookup(fpcalc_result, opened=None):
          mock.patch.object(helpers_mb.shutil, "which", return_value=sys.executable), \
          mock.patch.object(helpers_mb.subprocess, "run", return_value=fpcalc_result), \
          mock.patch.object(helpers_mb, "_ACOUSTID_MIN_INTERVAL_SECONDS", 0), \
-         mock.patch("backend.provider_boundary.time.sleep"), \
+         module_time(helpers_mb.provider_boundary, sleep=mock.Mock()), \
          mock.patch.object(helpers_mb.provider_boundary, "opened", opened):
         return helpers_mb.acoustid_lookup_outcome("/music/x.flac"), opened
 
