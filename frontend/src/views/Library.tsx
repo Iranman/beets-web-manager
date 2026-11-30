@@ -1149,6 +1149,18 @@ export default function Library() {
     void loadLibrary(tracksIncludedForPoll, true);
   }, reconcilePollDelay);
 
+  // A fresh payload (reconciled && !reconciling) ends one reconcile cycle. Zero
+  // the budget so a LATER cycle on the same mount -- e.g. the cache goes stale
+  // past its 180s TTL and the backend starts reconciling again -- gets its full
+  // poll budget instead of continuing from the previous cycle's leftover count
+  // (which could already be exhausted, freezing the page on stale disk state
+  // until a remount) (#482). Keyed on `needsReconcile` only, NOT on
+  // library_version: a backend that churns the version must never reset the
+  // budget, or the infinite-poll bug returns.
+  useEffect(() => {
+    if (!needsReconcile) setReconcilePolls(0);
+  }, [needsReconcile]);
+
   useEffect(() => {
     const needsTrackRows = query.trim().length >= 2 && (scope === 'all' || scope === 'tracks');
     if (!needsTrackRows || data?.tracks_included || trackSearchLoading || trackSearchTried) return;

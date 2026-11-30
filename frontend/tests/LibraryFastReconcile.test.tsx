@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
+import { EngineOfflineContext } from '../src/components/EngineOfflineBanner';
 import Library from '../src/views/Library';
 import { apiGet } from '../src/lib/api';
 import type { LibraryResponse } from '../src/types/api';
@@ -9,7 +10,10 @@ import type { LibraryResponse } from '../src/types/api';
 // pulls artist-image / album-track data through api/client. Stub
 // the client calls as never-resolving so they stay out of the way; the test is
 // only about the /api/library fast-path + background disk reconciliation poll.
-vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
+// ENGINE_OFFLINE_MESSAGE is referenced by panelError whenever the engine is
+// offline (the #482 two-cycle test drives the engine down and back to trigger a
+// reload), so the mock must export it or that read throws.
+vi.mock('../src/lib/api', () => ({ apiGet: vi.fn(), ENGINE_OFFLINE_MESSAGE: 'Beets engine is unavailable.' }));
 vi.mock('../src/api/client', () => ({
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
@@ -223,5 +227,96 @@ describe('Library fast-path + disk reconciliation polling', () => {
       });
     }
     expect(mockApiGet.mock.calls.length).toBe(finalCalls);
+  });
+
+  it('resets the poll budget on a FRESH payload so a SECOND cycle on the same mount polls again (#482)', async () => {
+    // Cycle 1: cold polls (each at a DIFFERENT library_version, to prove version
+    // churn does NOT reset the budget) back off 2s -> 4s -> 8s, then a FRESH tree
+    // lands and polling stops. Cycle 2: the engine-return reload brings a STALE
+    // (reconciled:true + reconciling:true) cache -- the budget must have been
+    // reset by cycle 1's fresh payload so cycle 2 polls again at the 2s base,
+    // instead of continuing from cycle 1's leftover count (which would poll on a
+    // long backoff, or not at all).
+    mockApiGet
+      .mockResolvedValueOnce(libraryResponse({ reconciled: false, reconciling: true, library_version: 10 }))
+      .mockResolvedValueOnce(libraryResponse({ reconciled: false, reconciling: true, library_version: 11 }))
+      .mockResolvedValueOnce(libraryResponse({ reconciled: false, reconciling: true, library_version: 12 }))
+      .mockResolvedValueOnce(libraryResponse({ reconciled: true, reconciling: false, library_version: 13 }));
+
+    const engineOffline = { current: false };
+    function renderWithEngine() {
+      return render(
+        <MemoryRouter>
+          <EngineOfflineContext.Provider value={engineOffline.current}>
+            <Library />
+          </EngineOfflineContext.Provider>
+        </MemoryRouter>,
+      );
+    }
+    const { rerender } = renderWithEngine();
+    function setEngineOffline(offline: boolean) {
+      engineOffline.current = offline;
+      rerender(
+        <MemoryRouter>
+          <EngineOfflineContext.Provider value={offline}>
+            <Library />
+          </EngineOfflineContext.Provider>
+        </MemoryRouter>,
+      );
+    }
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mockApiGet).toHaveBeenCalledTimes(1); // initial cold load
+
+    // poll1 at 2s base (budget 0 -> 1).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(mockApiGet).toHaveBeenCalledTimes(2);
+    // Version churned (10 -> 11) but the budget was NOT reset: the next poll is
+    // backed off to 4s, so 2s more elapses with no fetch...
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(mockApiGet).toHaveBeenCalledTimes(2);
+    // ...and poll2 fires only at the full 4s (budget 1 -> 2).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(mockApiGet).toHaveBeenCalledTimes(3);
+    // poll3 at 8s brings the FRESH tree; polling stops and the budget resets.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+    expect(mockApiGet).toHaveBeenCalledTimes(4);
+    // Cycle 1 done: no further polling however long we wait.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(mockApiGet).toHaveBeenCalledTimes(4);
+
+    // Cycle 2: cache goes stale; the engine-return reload fetches a stale,
+    // still-reconciling payload on the SAME mount.
+    mockApiGet.mockResolvedValue(
+      libraryResponse({ reconciled: true, reconciling: true, library_version: 20 }),
+    );
+    setEngineOffline(true); // engine drops out...
+    setEngineOffline(false); // ...and returns -> triggers the reload
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const callsAfterReload = mockApiGet.mock.calls.length;
+    expect(callsAfterReload).toBe(5); // the reload fetch landed, stale+reconciling
+
+    // THE FIX: because cycle 1's fresh payload reset the budget to 0, cycle 2
+    // polls again at the 2s base cadence. Without the reset the budget would be
+    // at 3 (leftover from cycle 1), so the next poll would not fire until 8s --
+    // this 2s advance would see no new request.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(mockApiGet.mock.calls.length).toBe(callsAfterReload + 1);
   });
 });
