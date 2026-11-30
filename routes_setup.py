@@ -310,13 +310,18 @@ _CUT, _CUT_USER = "\x00", "\x01"
 # After the cuts: a user-only "TOKEN@host/path" or "TOKEN@host:port" written
 # with %40 or U+FF20. A ":" or "/" after the host marks a URL authority, not an
 # email domain (#595 item 2a); a bare "word@host" is left to the email exemption.
-_SETTING_USER_TOKEN_RE = re.compile(r"[^\s@]@[^\s@]*[:/]")
+# The authority stops at any "?"/"#" ([^\s@?#]*): a ":" or "/" that appears only
+# in a query/fragment is email content, not a port/path, and must not over-mask
+# a "word@host?subject=a:b" contact email (#595 item 3 NB2).
+_SETTING_USER_TOKEN_RE = re.compile(r"[^\s@]@[^\s@?#]*[:/]")
 # Not userinfo: a digest-pinned image ("img@sha256:...") and "mailto:" (#595).
 # The hash length is pinned to the algorithm (sha256=64, sha384=96, sha512=128
 # hex) so a short-hex authority such as "token@sha256:8080" is not mistaken for
-# a digest and left unmasked (#595 item 2a follow-up).
+# a digest and left unmasked (#595 item 2a follow-up). The trailing non-hex
+# guard also pins the *upper* bound: an over-long hex run ("sha256:<64hex>8080")
+# is a credential, not a digest, so it is not stripped as one (#595 item 3 NB1).
 _SETTING_DIGEST_RE = re.compile(
-    r"@?sha(?:256:[0-9a-fA-F]{64}|384:[0-9a-fA-F]{96}|512:[0-9a-fA-F]{128})")
+    r"@?sha(?:256:[0-9a-fA-F]{64}|384:[0-9a-fA-F]{96}|512:[0-9a-fA-F]{128})(?![0-9a-fA-F])")
 _SETTING_MAILTO_RE = re.compile(r"(?i)\bmailto:")
 # A registry with a port in a digest-pinned image name: "localhost:5000/img"
 # or a dotted host. The host part holds one "." boundary only, so it is linear.
@@ -451,8 +456,12 @@ def _redact_schemeless_userinfo(token: str) -> str:
     # a user-only "TOKEN@host:port" / "TOKEN@host/path" is a credential, not an
     # email -- an email domain holds neither (#595 item 2a). A real digest is
     # exempted above, so "token@sha256:<64hex>" never reaches here. A bare
-    # "word@host" stays shown (email exemption).
-    authority = ":" in host or "/" in host
+    # "word@host" stays shown (email exemption). Scan only the authority, up to
+    # any "?"/"#": a ":" or "/" that appears solely in a query/fragment (a
+    # "word@host?subject=a:b" contact email) is not a port/path marker and must
+    # not over-mask the email (#595 item 3 NB2).
+    authority_part = host.split("?", 1)[0].split("#", 1)[0]
+    authority = ":" in authority_part or "/" in authority_part
     if user and (colon or authority):
         return lead + (_CUT if colon else _CUT_USER) + at + host + token[len(head):]
     return token
