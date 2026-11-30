@@ -138,19 +138,86 @@ def _plugin_names(value: Any) -> set:
     return set()
 
 
-def _changed_paths(old: Any, new: Any, path: tuple = ()) -> list:
+# #463 NB1: real config.yaml nests only a few levels; nesting past this is
+# treated as unverifiable and refused (see _changed_paths / _DiffWalkBounded).
+_MAX_DIFF_DEPTH = 100
+
+
+class _DiffWalkBounded(Exception):
+    """#463 NB1: the diff walk hit its id()-visited / depth bound, so a
+    maliciously aliased or deeply nested stored config could not be fully
+    compared. ``refuse_code_execution_edits`` turns this into a refusal (fail
+    closed); a normal (alias-free, shallow) config never reaches it."""
+
+
+def _values_equal(old: Any, new: Any, _depth: int = 0, _seen: Optional[set] = None) -> bool:
+    """Bounded structural equality for the non-dict *leaves* of the diff walk
+    (scalars, and the lists / nested mappings reached inside them).
+
+    #463 NB1: mirrors ``==`` for every normal value, but -- like
+    ``_changed_paths`` -- tracks each container node by ``id()`` and caps
+    nesting at ``_MAX_DIFF_DEPTH``, raising ``_DiffWalkBounded`` on a shared/
+    aliased node revisit or over-deep nesting rather than letting an aliased
+    doubling list (exponential ``==``) or a mutually-recursive list
+    (``RecursionError``) do unbounded work. A normal (alias-free, shallow) value
+    never hits the bound, so the boolean is identical to ``old == new``."""
+    if old is new:
+        return True
+    old_is_dict, new_is_dict = isinstance(old, dict), isinstance(new, dict)
+    old_is_list, new_is_list = isinstance(old, list), isinstance(new, list)
+    if not (old_is_dict and new_is_dict) and not (old_is_list and new_is_list):
+        return old == new  # scalar, or mismatched container types -- cheap
+    if _seen is None:
+        _seen = set()
+    node = (id(old), id(new))
+    if _depth > _MAX_DIFF_DEPTH or node in _seen:
+        raise _DiffWalkBounded()
+    _seen.add(node)
+    if old_is_list:
+        return len(old) == len(new) and all(
+            _values_equal(x, y, _depth + 1, _seen) for x, y in zip(old, new))
+    return old.keys() == new.keys() and all(
+        _values_equal(old[k], new[k], _depth + 1, _seen) for k in old)
+
+
+def _changed_paths(old: Any, new: Any, path: tuple = (), _seen: Optional[set] = None, _depth: int = 0) -> list:
     """Every path whose value differs. A dict on either side is walked key by
     key (a missing or non-dict side counts as empty), so a whole new section
-    still reports each key inside it."""
-    if old == new:
+    still reports each key inside it. Lists and scalars are compared whole (a
+    changed list reports its own path, not per-index).
+
+    #463 NB1: bounded so it cannot do unbounded work on a maliciously aliased
+    or deeply nested STORED config -- ``refuse_code_execution_edits``
+    ``safe_load``s the old text with no shape check, reachable only by a
+    server-side file write (the browser path rejects aliased/over-deep YAML at
+    validation). Aliased nodes load as the *same* object, so every dict node is
+    tracked by ``id()`` and nesting is capped at ``_MAX_DIFF_DEPTH``; revisiting
+    a node, or exceeding the depth, raises ``_DiffWalkBounded``, which the
+    caller refuses. This fails CLOSED and never silently allows -- in
+    particular it cannot let a revisited alias hide a locked descendant under a
+    second key. Dict equality is tested by the per-key walk (never a recursive
+    dict ``==``), and list/scalar leaves go through ``_values_equal``, which is
+    bounded the same way -- so no crafted container (aliased or recursive dict
+    *or* list) makes equality itself do unbounded work before the bound trips.
+    A normal config has no shared nodes and nests only a few levels, so it never
+    hits the bound and its reported paths are identical to the unbounded walk."""
+    old_is_dict = isinstance(old, dict)
+    new_is_dict = isinstance(new, dict)
+    if not old_is_dict and not new_is_dict:
+        return [] if _values_equal(old, new, _depth) else [path]
+    if _seen is None:
+        _seen = set()
+    node = (id(old), id(new))
+    if _depth > _MAX_DIFF_DEPTH or node in _seen:
+        raise _DiffWalkBounded()
+    _seen.add(node)
+    if old is new:
         return []
-    if not isinstance(old, dict) and not isinstance(new, dict):
-        return [path]
-    out = [path] if not (isinstance(old, dict) and isinstance(new, dict)) else []
-    a = old if isinstance(old, dict) else {}
-    b = new if isinstance(new, dict) else {}
+    out = [path] if not (old_is_dict and new_is_dict) else []
+    a = old if old_is_dict else {}
+    b = new if new_is_dict else {}
     for key in list(a) + [k for k in b if k not in a]:
-        out += _changed_paths(a.get(key), b.get(key), path + (key,))
+        out += _changed_paths(a.get(key), b.get(key), path + (key,), _seen, _depth + 1)
     return out
 
 
@@ -183,7 +250,17 @@ def refuse_code_execution_edits(old_text: str, new_text: str) -> None:
     # so templates are then edited on the server only.
     custom_replace = "replace" in old or "include" in old
     refused = []
-    for path in _changed_paths(old, new):
+    try:
+        changed = _changed_paths(old, new)
+    except (_DiffWalkBounded, RecursionError):
+        # #463 NB1: a maliciously aliased or deeply nested STORED config could
+        # not be fully compared within the diff-walk bound (the bound raises
+        # _DiffWalkBounded; RecursionError is a belt-and-suspenders for any
+        # unbounded recursion the bound somehow missed). Fail closed: refuse
+        # rather than risk an unverified (possibly code-executing) edit.
+        raise ConfigCodeExecutionEditRefused(
+            ["a config.yaml too aliased or deeply nested to verify"]) from None
+    for path in changed:
         if path == ("plugins",):
             added = _plugin_names(new.get("plugins")) - _plugin_names(old.get("plugins"))
             refused += sorted(f"the {p} plugin" for p in added - EMBEDDED_SAFE_PLUGINS)

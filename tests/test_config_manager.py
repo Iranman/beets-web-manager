@@ -1,6 +1,7 @@
 """Unit tests for backend/config_manager.py."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -230,6 +231,123 @@ class TestEmbeddedCodeExecutionEditGuard(unittest.TestCase):
         self.assertEqual(resp.get_json()["code"], "CONFIG_CODE_EXECUTION_EDIT_REFUSED")
         self.assertIn("pluginpath", resp.get_json()["error"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), stored)
+
+
+class TestChangedPathsIsBounded(unittest.TestCase):
+    """#463 NB1: a maliciously aliased or deeply-nested *stored* config.yaml is
+    loaded by refuse_code_execution_edits before any shape check (reachable only
+    by a server-side file write). The diff walk must stay bounded, and the bound
+    must not change the reported changed-paths / refuse decision for normal
+    configs -- only pathological inputs are newly capped (fail closed)."""
+
+    def test_normal_config_reports_the_same_changed_paths(self):
+        # Regression: identical output to the unbounded walk for a realistic
+        # before/after edit (no shared nodes, shallow nesting).
+        from backend.config_manager import _changed_paths
+        old = {"import": {"copy": True}, "match": {"strong_rec_thresh": 0.04}}
+        new = {"import": {"copy": True, "move": True},
+               "match": {"strong_rec_thresh": 0.1}, "va_name": "VA"}
+        self.assertEqual(
+            _changed_paths(old, new),
+            [("import", "move"), ("match", "strong_rec_thresh"), ("va_name",)],
+        )
+
+    def test_aliased_doubling_structure_is_bounded_not_combinatorial(self):
+        # safe_load turns aliased YAML into shared references; 30 doublings is
+        # 2**30 logical references to one leaf. Without the id()-visited bound
+        # this walk does not return in any reasonable time (issue: n=30 -> 17s
+        # and climbing). With it, the first shared-node revisit raises the
+        # bound signal immediately (fail closed).
+        from backend.config_manager import _DiffWalkBounded, _changed_paths
+        node = {"leaf": "v"}
+        for _ in range(30):
+            node = {"a": node, "b": node}  # both keys share the SAME child
+        start = time.monotonic()
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths(node, {})
+        self.assertLess(time.monotonic() - start, 5.0)  # issue-requested timeout guard
+
+    def test_deep_nesting_fails_closed_instead_of_recursing_unboundedly(self):
+        # A linear chain far deeper than any real config. Without the depth cap
+        # this raises RecursionError (CPython ~1000 frames); with it, it raises
+        # the bound signal at the cap and never recurses into the 5100-deep tail.
+        from backend.config_manager import _DiffWalkBounded, _changed_paths
+        node = {"leaf": "v"}
+        for _ in range(5000):
+            node = {"k": node}
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths(node, {})
+
+    def test_refuse_guard_refuses_an_aliased_stored_config_quickly(self):
+        # The real entry point: an aliased stored config.yaml (old_text, as a
+        # server-side write could leave it) against a normal browser edit. The
+        # guard must refuse (fail closed) fast, not hang in the diff walk.
+        from backend.config_manager import refuse_code_execution_edits
+        lines = ["l0: &l0 {leaf: v}"]
+        for i in range(1, 31):
+            lines.append(f"l{i}: &l{i} {{a: *l{i - 1}, b: *l{i - 1}}}")
+        lines.append("top: *l30")
+        aliased_old = "\n".join(lines) + "\n"
+        start = time.monotonic()
+        with self.assertRaises(ConfigCodeExecutionEditRefused):
+            refuse_code_execution_edits(aliased_old, "directory: /music\n")
+        self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_revisited_alias_cannot_hide_a_locked_descendant(self):
+        # Fail-closed regression: a stored node shared (aliased) between a key
+        # whose child is NOT locked (match.log) and one where it IS locked
+        # (import.log). A dedup that classified the second occurrence by its own
+        # path would allow removing the locked import.log; the bound must refuse.
+        from backend.config_manager import refuse_code_execution_edits
+        old = "match: &x {log: /tmp/log}\nimport: *x\n"
+        with self.assertRaises(ConfigCodeExecutionEditRefused):
+            refuse_code_execution_edits(old, "match: null\nimport: null\n")
+
+    def test_aliased_and_recursive_lists_are_bounded_not_unbounded(self):
+        # #463 NB1 F1 (QA): LIST leaves must be bounded too. Without the bound a
+        # mutually-recursive aliased list raised an uncaught RecursionError and
+        # an aliased doubling-list did exponential `==`; both now raise the
+        # bound signal (-> refuse), fail closed. (Not reachable via the real
+        # callers -- the NEW side is validated alias-free -- but the walk itself
+        # is now self-bounded for crafted lists.)
+        from backend.config_manager import _DiffWalkBounded, _changed_paths
+
+        cyclic_a: list = []
+        cyclic_a.append(cyclic_a)  # a = [a]
+        cyclic_b: list = []
+        cyclic_b.append(cyclic_b)
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths({"x": cyclic_a}, {"x": cyclic_b})
+
+        def doubling_list(n):
+            node = ["leaf"]
+            for _ in range(n):
+                node = [node, node]  # both elements share the SAME child
+            return node
+        start = time.monotonic()
+        with self.assertRaises(_DiffWalkBounded):
+            _changed_paths({"x": doubling_list(30)}, {"x": doubling_list(30)})
+        self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_normal_lists_report_the_same_changed_paths(self):
+        # Regression: a list stays atomic (reports its own path, not per-index),
+        # and equal lists report nothing -- identical to the unbounded `==`.
+        from backend.config_manager import _changed_paths
+        self.assertEqual(
+            _changed_paths({"plugins": ["web", "chroma"]}, {"plugins": ["web", "fetchart"]}),
+            [("plugins",)])
+        self.assertEqual(_changed_paths({"plugins": ["web"]}, {"plugins": ["web"]}), [])
+        # A list of mappings (valid YAML) compares structurally, still atomic.
+        self.assertEqual(_changed_paths({"x": [{"a": 1}]}, {"x": [{"a": 1}]}), [])
+        self.assertEqual(_changed_paths({"x": [{"a": 1}]}, {"x": [{"a": 2}]}), [("x",)])
+
+    def test_locked_descendant_under_an_alias_is_still_refused_when_walkable(self):
+        # When the locked key is reached before any revisit, it is refused by
+        # the normal path (sanity check that the bound didn't over-broaden).
+        from backend.config_manager import refuse_code_execution_edits
+        old = "import: &x {log: /tmp/log}\nui: *x\n"
+        with self.assertRaises(ConfigCodeExecutionEditRefused):
+            refuse_code_execution_edits(old, "directory: /music\nplugins: [chroma]\n")
 
 
 if __name__ == "__main__":
