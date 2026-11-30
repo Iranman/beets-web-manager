@@ -506,18 +506,37 @@ class TransactionStore:
 
     def _read(self, transaction_id: str) -> Dict[str, Any]:
         path = self._path(transaction_id)
-        if not path.exists():
+        # #435: open the leaf no-follow. _path realpaths the store ROOT, but a
+        # symlink planted at the record leaf was still followed by read_text.
+        # A missing file and a symlink leaf (ELOOP) both fail closed as
+        # "not found" -- a linked record is untrusted and is never followed.
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except FileNotFoundError:
             raise KeyError("Transaction not found")
-        return json.loads(path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise KeyError("Transaction not found")
+            raise
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            return json.loads(fh.read())
 
     def _write(self, tx: Dict[str, Any]) -> Dict[str, Any]:
         self._ensure()
         tx["updated_at"] = _now()
         payload = _safe_json(tx)
+        path = self._path(payload["id"])
+        # #435: fail closed if the record leaf is a symlink. atomic_write_json's
+        # os.replace already refuses to follow a leaf link (it replaces the link
+        # itself, never writing through it) and its temp file is created O_EXCL,
+        # so the write is never redirected; this guard turns a tampered leaf
+        # into a clear refusal rather than silently replacing the planted link.
+        if os.path.islink(path):
+            raise ValueError("Refusing to write a transaction record over a symlink.")
         # Fsynced: a rollback claim or apply marker must survive power loss,
         # not only a process crash. Callers hold self._lock, which orders the
         # compare-and-set around this write.
-        atomic_write_json(self._path(payload["id"]), payload, indent=2, sort_keys=True)
+        atomic_write_json(path, payload, indent=2, sort_keys=True)
         return payload
 
     def create(

@@ -976,16 +976,19 @@ def _trusted_stored_review_path(raw: Any) -> Optional[str]:
         real = os.path.realpath(lexical)
     except (OSError, ValueError):
         return None
-    roots = [os.path.normpath(str(r)) for r in _serializers._import_review_cleanup_roots(allow_music=True)]
+    # #435: the configured roots come back already symlink-resolved, so a path
+    # stored through a SYMLINKED root has a lexical form that is not textually
+    # under the resolved root -- the old lexical-vs-resolved check then
+    # rejected a legitimately-contained entry, making it undeletable. Compare
+    # RESOLVED paths on BOTH sides instead.
+    real_roots = [os.path.realpath(str(r)) for r in _serializers._import_review_cleanup_roots(allow_music=True)]
 
     def _strictly_under(path: str, bases: List[str]) -> bool:
         return any(path.startswith(b.rstrip(os.sep) + os.sep) for b in bases)
 
-    if lexical in roots or not _strictly_under(lexical, roots):
-        return None
-    # A symlink may move the folder to another approved root (#392 keeps that
-    # working); it must never move it outside every root or onto one.
-    real_roots = [os.path.realpath(r) for r in roots]
+    # The resolved target must be strictly inside an approved root: never a
+    # root itself, and never escaping every root. A symlink may still move the
+    # folder to ANOTHER approved root (#392 keeps that working).
     if real in real_roots or not _strictly_under(real, real_roots):
         return None
     # Security LOW-5: never into the music library from outside it.
