@@ -44,17 +44,30 @@ def _link_dir(target: Path, link: Path) -> str:
 class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
     """#455 item 1: fail closed on an unreadable audio scan."""
 
+    @unittest.skipUnless(os.name == "posix", "needs POSIX chmod to make a directory unreadable")
     def test_remaining_audio_files_propagates_a_scan_error(self):
-        # A genuine scan error (EACCES/EIO/ESTALE) must raise, never return []
-        # (which a caller reads as "no audio" == resolved/safe-to-delete).
-        source = mock.Mock()
-        source.is_file.return_value = False
-        source.is_dir.return_value = True
-        source.rglob.side_effect = OSError("stale mount")
-        with mock.patch.object(irs, "_resolve_import_review_source_path",
-                               return_value=(source, None)):
-            with self.assertRaises(OSError):
-                irs._remaining_audio_files("/some/folder")
+        # A genuine directory-read error (EACCES/EIO/ESTALE) must RAISE, never
+        # return [] (a caller reads [] as "no audio" == resolved/safe-to-delete).
+        # Regression: pathlib.rglob SWALLOWS per-directory OSError and returns a
+        # PARTIAL list, so the fix walks with os.walk(onerror=reraise). A mocked
+        # rglob.side_effect hid that gap -- this uses a REAL unreadable subtree
+        # holding the only audio file, which rglob would silently drop.
+        geteuid = getattr(os, "geteuid", None)
+        if geteuid is not None and geteuid() == 0:
+            self.skipTest("root bypasses chmod 000 directory permissions")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp, "src")
+            locked = source / "locked"
+            locked.mkdir(parents=True)
+            (locked / "only.flac").write_bytes(b"x")  # the ONLY audio, under the locked dir
+            os.chmod(locked, 0o000)
+            try:
+                with mock.patch.object(irs, "_resolve_import_review_source_path",
+                                       return_value=(source, None)):
+                    with self.assertRaises(OSError):
+                        irs._remaining_audio_files(str(source))
+            finally:
+                os.chmod(locked, 0o755)  # so TemporaryDirectory can clean up
 
     def test_reconcile_keeps_the_row_when_the_scan_errors(self):
         # A completed import job whose source scan errors must NOT prune the row
@@ -86,6 +99,20 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
                     mock.patch.object(prs, "_load_pending_reviews", return_value=[]):
                 self.assertTrue(
                     prs._pending_review_has_path_or_overlap(folder, unknown=True))
+
+    def test_malformed_queue_list_of_scalars_fails_closed(self):
+        # #455 F1: a VALID-JSON queue that is a list of non-dict scalars must
+        # fail closed to the caller's `unknown` value (keep the folder), never
+        # raise out of the deletion guard.
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = os.path.join(tmp, "album")
+            store = Path(tmp, "pending.json")
+            store.write_text(json.dumps(["oops", 123]))
+            with mock.patch.object(prs, "_AI_PENDING_FILE", store):
+                self.assertTrue(   # unknown=True -> keep the folder
+                    prs._pending_review_has_path_or_overlap(folder, unknown=True))
+                self.assertFalse(  # unknown=False -> returns that value, no raise
+                    prs._pending_review_has_path_or_overlap(folder, unknown=False))
 
 
 class SymlinkedStageRootRefusedTests(unittest.TestCase):

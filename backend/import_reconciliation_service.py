@@ -73,11 +73,23 @@ def _remaining_audio_files(folder_path: str) -> List[Path]:
     if source.is_file() and source.suffix.lower() in AUDIO_EXT:
         return [source]
     if source.is_dir():
+        # #455 item 1 (corrected): pathlib's rglob SWALLOWS a per-directory
+        # OSError (EACCES/EIO/ESTALE on an unreadable or stale subtree) and
+        # returns a partial list without raising, so it could NOT surface the
+        # real scan error this guard must fail closed on -- an unreadable subtree
+        # holding the only unmatched audio would read as "no audio" and let the
+        # Review row be pruned / the staged folder deleted. os.walk(onerror=)
+        # re-raises a directory-read failure so it propagates to the
+        # OSError-guarded callers, which keep the row and the folder.
+        def _reraise(err: OSError) -> None:
+            raise err
+        candidates: List[Path] = []
+        for walk_root, _dirs, names in os.walk(source, onerror=_reraise):
+            for name in names:
+                if Path(name).suffix.lower() in AUDIO_EXT:
+                    candidates.append(Path(walk_root) / name)
         files: List[Path] = []
-        for path in sorted(
-            [p for p in source.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXT],
-            key=lambda p: str(p).lower(),
-        ):
+        for path in sorted(candidates, key=lambda p: str(p).lower()):
             resolved = _resolve_import_review_selected_audio_file(str(path), source)
             if resolved:
                 files.append(resolved)

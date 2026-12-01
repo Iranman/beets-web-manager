@@ -902,13 +902,17 @@ def _pending_review_has_path_or_overlap(folder_path: str, *, unknown: bool = Fal
     # an unreadable or malformed queue.
     try:
         items = json.loads(_AI_PENDING_FILE.read_text())
+        if not isinstance(items, list):
+            return unknown
+        # #455 F1: build the row set INSIDE the try. A valid-JSON queue that is a
+        # list of truthy non-dict scalars makes _pending_review_path_set raise
+        # (AttributeError on `.get`); that must fail closed to `unknown` (keep),
+        # not propagate out of a deletion guard.
+        rows = _pending_review_path_set(items)
     except FileNotFoundError:
         return False  # no queue file == empty queue == nothing to protect
     except Exception:
         return unknown
-    if not isinstance(items, list):
-        return unknown
-    rows = _pending_review_path_set(items)
     # Keys are resolved, forward-slashed and rstripped of "/", so a path
     # boundary is exactly a "/" separator -- no false prefix match between
     # sibling names like ".../album" and ".../album-2". overlap() is True for

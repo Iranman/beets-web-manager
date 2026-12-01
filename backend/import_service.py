@@ -4287,6 +4287,7 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         _record_recent_import_for_album(album_ids[0], log, mb_albumid=mb_albumid)
 
         partial_remaining_audio: List[Path] = []
+        scan_errored = False
         if selected_subset_import:
             removed_selected = 0
             music_root_path = Path(music_root).resolve(strict=False)
@@ -4309,10 +4310,13 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             try:
                 partial_remaining_audio = _remaining_audio_files(source_folder_path)
             except OSError as ex:
-                # #455 item 1: an unreadable source scan keeps the source folder
-                # (the clean-up below only removes a verified-empty folder).
-                log.append(f"  [cleanup] WARN source scan failed; keeping source folder: {type(ex).__name__}")
+                # #455 item 1: an unreadable/stale source scan must KEEP the
+                # source folder AND the Review row -- an empty list here would
+                # otherwise clean the source and prune the row, unprotecting a
+                # folder whose unmatched audio simply could not be read.
+                log.append(f"  [cleanup] WARN source scan failed; keeping source folder + Review row: {type(ex).__name__}")
                 partial_remaining_audio = []
+                scan_errored = True
             if keep_selected_sources:  # the kept, imported files are not unmatched
                 imported = {Path(p).resolve(strict=False) for p in active_selected_source_files}
                 partial_remaining_audio = [p for p in partial_remaining_audio
@@ -4326,6 +4330,8 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         if keep_selected_sources or (keep_whole_source and not selected_subset_import):
             # A copied torrent source keeps every file, its artwork included.
             log.append("  [cleanup] Source folder kept: it holds protected torrent or hardlinked files.")
+        elif scan_errored:
+            log.append("  [cleanup] Source folder kept: the source scan failed, so cleaning it is not safe.")
         else:
             _folder_import_clean_source(log, source_folder_path, album_ids, selected_subset_import,
                                         partial_remaining_audio)
@@ -4342,6 +4348,18 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                     folder_path,
                     "remaining_files_review",
                     f"Partial import complete. {len(partial_remaining_audio)} unmatched file(s) remain in review.",
+                    idempotency_key=auto_import_idempotency_key,
+                )
+        elif scan_errored:
+            # #455 item 1: never prune the Review row on an unreadable scan --
+            # that would unprotect the (kept) source folder for the recovery
+            # delete sweep. Keep it for manual review until the folder re-reads.
+            log.append("  Pending Review kept: the source scan failed; left for manual review.")
+            if auto_import_idempotency_key:
+                _mark_pending_review_status(
+                    folder_path,
+                    "remaining_files_review",
+                    "Source folder could not be scanned after import; kept for review.",
                     idempotency_key=auto_import_idempotency_key,
                 )
         else:
