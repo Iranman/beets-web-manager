@@ -2,7 +2,8 @@
 until the user EXPLICITLY dismisses it, instead of being silently pruned.
 
 The terminal import-failure codes ``existing_album_merge_failed``,
-``release_group_mismatch`` and ``import_ambiguous`` are stamped onto the Review
+``release_group_mismatch``, ``import_ambiguous`` and (added by #455 item 4)
+``import_verify_failed`` and ``membership_changed`` are stamped onto the Review
 row's evidence as ``import_failure_code``. Such a row must survive every
 auto-resolution path -- the staged folder being deleted, the move-import leaving
 no audio, and the referenced merge-target album looking healthy -- and only
@@ -21,7 +22,8 @@ from unittest import mock
 
 import backend.pending_review_store as prs
 
-TERMINAL_CODES = ["existing_album_merge_failed", "release_group_mismatch", "import_ambiguous"]
+TERMINAL_CODES = ["existing_album_merge_failed", "release_group_mismatch", "import_ambiguous",
+                  "import_verify_failed", "membership_changed"]  # last two added by #455 item 4
 
 
 def _row(path, *, code=None):
@@ -111,7 +113,7 @@ class KeepFailedImportReviewTests(unittest.TestCase):
         self._write([
             _row(term, code="import_ambiguous"),
             _row(plain, code=None),                 # ordinary review, no code
-            _row(other, code="membership_changed"),  # a code NOT in the terminal set
+            _row(other, code="some_other_failure"),  # a code NOT in the terminal set
         ])
         for p in (plain, other):
             Path(p).rmdir()
@@ -120,10 +122,10 @@ class KeepFailedImportReviewTests(unittest.TestCase):
         self.assertNotIn(plain, paths, "ordinary review must still prune when folder gone")
         self.assertNotIn(other, paths, "a non-terminal code must still prune when folder gone")
 
-    def test_predicate_matches_only_the_three_codes(self):
+    def test_predicate_matches_only_the_terminal_codes(self):
         for code in TERMINAL_CODES:
             self.assertTrue(prs._review_is_terminal_import_failure({"evidence": {"import_failure_code": code}}))
-        for bad in ("membership_changed", "import_verify_failed", "", None):
+        for bad in ("some_other_failure", "not_imported", "", None):
             self.assertFalse(prs._review_is_terminal_import_failure({"evidence": {"import_failure_code": bad}}))
         self.assertFalse(prs._review_is_terminal_import_failure({}))
 

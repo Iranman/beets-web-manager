@@ -226,7 +226,14 @@ _NO_AUDIO_NOT_RESOLVED = frozenset({"symlinked_audio", "unverifiable_folder"})
 #: calls _remove_pending_review_for_path. The code is stamped onto the Review
 #: row's evidence as ``import_failure_code`` when the folder is queued.
 _TERMINAL_IMPORT_FAILURE_CODES = frozenset(
-    {"existing_album_merge_failed", "release_group_mismatch", "import_ambiguous"}
+    # #455 item 4: every one of these means Beets imported album rows into the
+    # library but verification did not confirm them. In MOVE mode the source
+    # folder is now empty, so a non-terminal row would be auto-pruned on the
+    # next queue load ("no audio" == resolved) -- orphaning the unconfirmed
+    # library album with no Review row. Treating them all as terminal keeps the
+    # row until the user explicitly dismisses it or a re-import/repair clears it.
+    {"existing_album_merge_failed", "release_group_mismatch", "import_ambiguous",
+     "import_verify_failed", "membership_changed"}
 )
 
 
@@ -239,6 +246,21 @@ def _review_is_terminal_import_failure(item: Dict[str, Any]) -> bool:
     return code in _TERMINAL_IMPORT_FAILURE_CODES
 
 
+def _terminal_failure_code_for_kept_album(engine_code: Any) -> str:
+    """Coerce an engine result ``code`` to a TERMINAL import-failure code for a
+    Review row that kept library album rows verification did not confirm.
+
+    In MOVE mode the source folder is now empty, so a non-terminal row is
+    auto-pruned on the next queue load ("no audio" == resolved) -- orphaning the
+    unconfirmed library album. Keep the engine code only when it is ALREADY
+    terminal; any other truthy code (e.g. the engine's ``resource_busy``, which
+    is returned with ``album_ids`` set) or an empty code falls back to
+    ``import_verify_failed`` so the row survives until an explicit user dismiss
+    or a successful re-import/repair."""
+    code = _s(engine_code)
+    return code if code in _TERMINAL_IMPORT_FAILURE_CODES else "import_verify_failed"
+
+
 def _review_folder_has_audio(folder_path: str) -> bool:
     raw = _review_path_text(folder_path)
     if not raw:
@@ -249,10 +271,23 @@ def _review_folder_has_audio(folder_path: str) -> bool:
             return False
         if folder.is_file():
             return folder.suffix.lower() in AUDIO_EXT
-        return any(
-            path.is_file() and path.suffix.lower() in AUDIO_EXT
-            for path in folder.rglob("*")
-        )
+        # #455 (QA follow-up): this is the QUEUE-LOAD PRUNE path's audio probe
+        # (_pending_review_item_is_resolved -> _review_path_is_resolved). pathlib
+        # rglob SWALLOWS a per-directory OSError (EACCES/EIO/ESTALE on an
+        # unreadable or stale subtree) and returns a PARTIAL list without raising,
+        # so a folder whose ONLY audio sits under a locked subdir would read as
+        # "no audio" -> the non-terminal row is judged resolved and PRUNED on the
+        # next queue load -> the staged folder (still holding audio) loses its
+        # deletion protection. Mirror _remaining_audio_files: os.walk(onerror=)
+        # re-raises the scan error so the except below fails CLOSED (return True
+        # == "has audio" == not resolved == keep the row and the folder).
+        def _reraise(err: OSError) -> None:
+            raise err
+        for _walk_root, _dirs, names in os.walk(folder, onerror=_reraise):
+            for name in names:
+                if Path(name).suffix.lower() in AUDIO_EXT:
+                    return True
+        return False
     except Exception:
         return True
 
@@ -888,13 +923,29 @@ def _pending_review_has_path_or_overlap(folder_path: str, *, unknown: bool = Fal
     key = _pending_review_path_key(folder_path)
     if not key:
         return False
+    # #455 item 1: a DELETION decision must not run the pruning loader. The
+    # prune can drop a row (e.g. after an errored "remaining audio" scan, or a
+    # move that emptied the source) and so unprotect the very folder being
+    # deleted. Read the queue RAW -- no prune, no rewrite -- and fail closed on
+    # an unreadable or malformed queue.
     try:
-        rows = _pending_review_path_set(_load_pending_reviews(strict=unknown))
+        items = json.loads(_AI_PENDING_FILE.read_text())
+        if not isinstance(items, list):
+            return unknown
+        # #455 F1: build the row set INSIDE the try. A valid-JSON queue that is a
+        # list of non-dict scalars (truthy OR falsy) makes _pending_review_path_set
+        # raise; that must fail closed to `unknown` (keep), not propagate out of a
+        # deletion guard nor collapse to an empty set that reads as "no row".
+        rows = _pending_review_path_set(items)
+    except FileNotFoundError:
+        return False  # no queue file == empty queue == nothing to protect
     except Exception:
         return unknown
     # Keys are resolved, forward-slashed and rstripped of "/", so a path
     # boundary is exactly a "/" separator -- no false prefix match between
-    # sibling names like ".../album" and ".../album-2".
+    # sibling names like ".../album" and ".../album-2". overlap() is True for
+    # an exact match, an ANCESTOR row, or a DESCENDANT row (#455 item 3: a
+    # Review row under a folder blocks deleting that folder).
     return any(_pending_review_keys_overlap(row, key) for row in rows)
 
 
@@ -918,11 +969,20 @@ def _pending_review_path_key(folder_path: str) -> str:
 
 def _pending_review_path_set(items: Optional[List[Dict[str, Any]]] = None) -> set:
     rows = items if items is not None else (_load_pending_reviews() or [])
-    return {
-        key
-        for key in (_pending_review_path_key(_s((item or {}).get("path", ""))) for item in rows)
-        if key
-    }
+    keys = set()
+    for item in rows:
+        # #455 F1: a non-dict queue element (truthy OR falsy scalar, list, null)
+        # means the queue is malformed. The deletion guard must fail CLOSED
+        # (keep the folder), so RAISE here -- the caller treats any exception as
+        # its ``unknown`` value. `(item or {}).get(...)` silently turned a falsy
+        # scalar ([null, false, 0, ""]) into an empty set (fail OPEN) and only a
+        # truthy scalar into an AttributeError; this fails closed for all of them.
+        if not isinstance(item, dict):
+            raise TypeError(f"pending-review queue item is not a dict: {type(item).__name__}")
+        key = _pending_review_path_key(_s(item.get("path", "")))
+        if key:
+            keys.add(key)
+    return keys
 
 
 def _import_review_folder_signature(folder_path: str) -> str:
@@ -1019,8 +1079,13 @@ def _finalize_pending_review_format_policy_rejection(folder_path: str, note: Any
                                                      idempotency_key: str = "",
                                                      log: Optional[List[str]] = None) -> Dict[str, Any]:
     status_note = _music_format_policy_review_note(note)
-    remaining = _remaining_audio_files(folder_path)
-    if not remaining:
+    try:
+        remaining = _remaining_audio_files(folder_path)
+    except OSError:
+        # #455 item 1: an unreadable scan must never remove the Review row;
+        # keep it for review (fail closed) instead of resolving on no-audio.
+        remaining = None
+    if remaining is not None and not remaining:
         removed = _remove_pending_review_for_path(
             folder_path,
             log,
@@ -1045,7 +1110,7 @@ def _finalize_pending_review_format_policy_rejection(folder_path: str, note: Any
         "status": _MUSIC_FORMAT_POLICY_REVIEW_STATUS,
         "pending_review_exists": True,
         "pending_review_removed": False,
-        "remaining_audio_count": len(remaining),
+        "remaining_audio_count": len(remaining) if remaining else 0,
         "note": status_note,
     }
 

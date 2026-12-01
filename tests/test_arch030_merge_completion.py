@@ -21,6 +21,8 @@ still goes to review.
 """
 import contextlib
 import os
+import json
+import pathlib
 import tempfile
 import types
 import unittest
@@ -220,7 +222,13 @@ class PendingReviewOverlapTests(unittest.TestCase):
         return [{"path": p} for p in paths]
 
     def _check(self, folder, rows, *, unknown=False):
-        with mock.patch.object(prs, "_load_pending_reviews", return_value=rows):
+        # #455 item 1: the deletion check reads the queue RAW (no pruning
+        # loader), so rows are injected through the queue file, not a
+        # _load_pending_reviews mock.
+        store = os.path.join(self.root, "pending.json")
+        with open(store, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh)
+        with mock.patch.object(prs, "_AI_PENDING_FILE", pathlib.Path(store)):
             return prs._pending_review_has_path_or_overlap(folder, unknown=unknown)
 
     def test_exact_match_protects(self):
@@ -243,7 +251,12 @@ class PendingReviewOverlapTests(unittest.TestCase):
                                      self._rows(os.path.join(self.root, "album-2"))))
 
     def test_unreadable_queue_fails_closed(self):
-        with mock.patch.object(prs, "_load_pending_reviews", side_effect=RuntimeError):
+        # A malformed/unreadable queue file returns ``unknown`` (fail closed),
+        # so a deletion caller keeps the folder (#455 item 1).
+        store = os.path.join(self.root, "pending.json")
+        with open(store, "w", encoding="utf-8") as fh:
+            fh.write("{ not valid json")
+        with mock.patch.object(prs, "_AI_PENDING_FILE", pathlib.Path(store)):
             self.assertTrue(prs._pending_review_has_path_or_overlap(
                 os.path.join(self.root, "album"), unknown=True))
             self.assertFalse(prs._pending_review_has_path_or_overlap(

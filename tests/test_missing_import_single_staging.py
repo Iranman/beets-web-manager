@@ -119,9 +119,10 @@ class SingleStagingTests(unittest.TestCase):
         log = []
         dl, files = self._download(1)
         staged = imp._stage_selected_audio_files(dl, files, "Artist", "Album", log, target_tracks=TARGETS)
-        with mock.patch.object(prs, "_load_pending_reviews",
-                               side_effect=prs.PendingReviewLoadError("unreadable")):
-            self.assertFalse(imp._delete_staged_import_folder(staged, log))
+        # #455 item 1: the deletion check reads the queue RAW and fails closed on
+        # an unreadable/malformed queue file (no pruning loader involved).
+        self.store.write_text("{ not valid json")
+        self.assertFalse(imp._delete_staged_import_folder(staged, log))
         self.assertTrue(Path(staged).is_dir())
 
     def test_cleanup_still_removes_a_folder_without_review(self):

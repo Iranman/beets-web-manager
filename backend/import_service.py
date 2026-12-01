@@ -41,7 +41,7 @@ from backend.app_runtime import jobs
 from backend.job_service import _wait_for_child_job
 from backend.musicbrainz_service import _mb_release_track_count
 from backend.serializers import _review_path_text, _client_review_origin, _client_review_suggestion, _import_review_path_text_error, _json_from_flask_response, _resolve_import_review_source_path
-from backend.pending_review_store import _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_matches, _pending_review_path_key
+from backend.pending_review_store import _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_matches, _pending_review_path_key, _terminal_failure_code_for_kept_album
 from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, _pending_review_is_quality_upgrade
 from backend.app_runtime import PLEX_SYNC_AUTO_REFRESH
 from backend.library_service import _review_torrent_files_protected
@@ -1735,12 +1735,20 @@ def _reimport_refuse_failed_import(ctx: _ReimportContext, atomic_res: Dict[str, 
             review_reason = f"{review_reason[:-1]} [reason_code={code}]."
         raise RuntimeError(f"{review_reason} Queued for Review without changing library files.")
     # A verification failure after Beets imported (release_group_mismatch,
-    # import_ambiguous) keeps the album rows and sends the folder to review.
+    # import_ambiguous, import_verify_failed, membership_changed) keeps the
+    # album rows and sends the folder to review. #455 item 4: a MOVE-mode import
+    # has already emptied `aldir`, so the Review row must be stamped terminal or
+    # it is auto-pruned (empty folder == "resolved") and the unconfirmed library
+    # album is orphaned. #455 (QA finding D): a truthy-but-NON-terminal engine
+    # code can co-occur with kept album_ids (the engine returns ``resource_busy``
+    # with ``album_ids`` set), and `code or default` would keep that non-terminal
+    # code. Coerce any kept-album verify failure to a terminal code.
     if atomic_res.get("album_ids"):
+        failure_code = _terminal_failure_code_for_kept_album(atomic_res.get("code"))
         _reimport_keep_for_review(ctx, aldir, mb_albumid,
                                   atomic_res.get("error") or "Beets import failed verification.",
                                   atomic_res["album_ids"],
-                                  failure_code=_s(atomic_res.get("code")))
+                                  failure_code=failure_code)
     raise RuntimeError(atomic_res.get("error") or "Beets import failed.")
 
 
@@ -3770,12 +3778,20 @@ def _folder_import_refuse_failed_apply(ctx: _FolderImportContext, apply_res: Dic
     if kept_ids:
         # Verification failed after Beets imported: keep the rows (a
         # removal goes through preview/approve) and send the folder to review.
+        # #455 (QA finding B): this is the primary folder-import apply path,
+        # parallel to _reimport_refuse_failed_import. In MOVE mode the source is
+        # now empty, so the Review row MUST be stamped with a terminal
+        # import_failure_code or it is auto-pruned ("no audio" == resolved) on
+        # the next queue load -- orphaning the unconfirmed library album with no
+        # Review row. Coerce the engine code to a terminal one (handles the
+        # engine's non-terminal ``resource_busy`` returned with album_ids).
         reason = (f"{reason} Album_id {', '.join(str(i) for i in kept_ids)} "
                   "was left in the library for review.")
         _queue_folder_for_manual_review(
             folder_path, {"mb_albumid": mb_albumid, "mb_valid": True, "confidence": "low",
                           "kept_album_ids": kept_ids, "reason": reason},
-            reason, log, allow_existing=True)
+            reason, log, allow_existing=True,
+            evidence={"import_failure_code": _terminal_failure_code_for_kept_album(apply_res.get("code"))})
     elif apply_res.get("code") == "not_imported":
         # #813: Beets skipped the whole folder as a duplicate -- the release is
         # already in the library. Say that plainly (no new row was inserted)
@@ -4281,6 +4297,7 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         _record_recent_import_for_album(album_ids[0], log, mb_albumid=mb_albumid)
 
         partial_remaining_audio: List[Path] = []
+        scan_errored = False
         if selected_subset_import:
             removed_selected = 0
             music_root_path = Path(music_root).resolve(strict=False)
@@ -4300,7 +4317,16 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                     removed_selected += 1
                 except Exception as ex:
                     log.append(f"  [cleanup] WARN could not remove imported source file {src}: {ex}")
-            partial_remaining_audio = _remaining_audio_files(source_folder_path)
+            try:
+                partial_remaining_audio = _remaining_audio_files(source_folder_path)
+            except OSError as ex:
+                # #455 item 1: an unreadable/stale source scan must KEEP the
+                # source folder AND the Review row -- an empty list here would
+                # otherwise clean the source and prune the row, unprotecting a
+                # folder whose unmatched audio simply could not be read.
+                log.append(f"  [cleanup] WARN source scan failed; keeping source folder + Review row: {type(ex).__name__}")
+                partial_remaining_audio = []
+                scan_errored = True
             if keep_selected_sources:  # the kept, imported files are not unmatched
                 imported = {Path(p).resolve(strict=False) for p in active_selected_source_files}
                 partial_remaining_audio = [p for p in partial_remaining_audio
@@ -4314,6 +4340,8 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         if keep_selected_sources or (keep_whole_source and not selected_subset_import):
             # A copied torrent source keeps every file, its artwork included.
             log.append("  [cleanup] Source folder kept: it holds protected torrent or hardlinked files.")
+        elif scan_errored:
+            log.append("  [cleanup] Source folder kept: the source scan failed, so cleaning it is not safe.")
         else:
             _folder_import_clean_source(log, source_folder_path, album_ids, selected_subset_import,
                                         partial_remaining_audio)
@@ -4330,6 +4358,18 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                     folder_path,
                     "remaining_files_review",
                     f"Partial import complete. {len(partial_remaining_audio)} unmatched file(s) remain in review.",
+                    idempotency_key=auto_import_idempotency_key,
+                )
+        elif scan_errored:
+            # #455 item 1: never prune the Review row on an unreadable scan --
+            # that would unprotect the (kept) source folder for the recovery
+            # delete sweep. Keep it for manual review until the folder re-reads.
+            log.append("  Pending Review kept: the source scan failed; left for manual review.")
+            if auto_import_idempotency_key:
+                _mark_pending_review_status(
+                    folder_path,
+                    "remaining_files_review",
+                    "Source folder could not be scanned after import; kept for review.",
                     idempotency_key=auto_import_idempotency_key,
                 )
         else:
