@@ -431,13 +431,13 @@ function latestReadableLine(job: Job, max = 130) {
   const result = stateText(state, 'current_result');
   if (task || result) {
     const line = [task, result].filter(Boolean).join(' · ');
-    return line.length > max ? `${line.slice(0, max - 3)}...` : line;
+    return line.length > max ? `${line.slice(0, max - 1)}…` : line;
   }
   const line = (job.log ?? [])
     .map(cleanJobLogLine)
     .filter((entry) => entry && !isTechnicalLogNoise(entry))
     .at(-1);
-  return line ? (line.length > max ? `${line.slice(0, max - 3)}...` : line) : '';
+  return line ? (line.length > max ? `${line.slice(0, max - 1)}…` : line) : '';
 }
 
 function jobProgressText(job: Job) {
@@ -873,7 +873,7 @@ function AlbumFolderIssueDialog({
                 <Button size="small" variant="outlined" onClick={() => onSkip(issue)}>Skip issue</Button>
                 <Button size="small" variant="outlined" onClick={() => onIgnore(issue)}>Ignore issue</Button>
                 <Button disabled={busy || blocked} size="small" variant="contained" onClick={() => onApply(issue)}>
-                  {busy ? 'Applying...' : 'Apply fix'}
+                  {busy ? 'Applying…' : 'Apply fix'}
                 </Button>
                 <Button size="small" variant="text" onClick={onClose}>Close</Button>
               </div>
@@ -1051,10 +1051,10 @@ function AlbumFolderCleanupPanel({
   const running = scanJob?.status === 'running' || applyJob?.status === 'running' || issueApplyJob?.status === 'running';
   const currentTaskLine = running
     ? (applyJob?.status === 'running'
-      ? 'Applying safe album-folder fixes...'
+      ? 'Applying safe album-folder fixes…'
       : issueApplyJob?.status === 'running'
-        ? 'Applying selected cleanup issue...'
-        : latestReadableLine(scanJob!) || 'Scanning album folders...')
+        ? 'Applying selected cleanup issue…'
+        : latestReadableLine(scanJob!) || 'Scanning album folders…')
     : null;
   const stats = [
     { label: 'Safe fixes', value: safeCount, tone: safeCount ? 'text-success' : 'text-muted' },
@@ -1412,7 +1412,7 @@ function MaintenanceRunnerBar({
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button disabled={busy || running || engineOffline} size="small" variant="contained" onClick={() => void runNow()}>
-              {busy && !running ? (checkpointResumable ? 'Resuming...' : 'Starting...') : checkpointResumable ? 'Resume Clean All' : 'Clean All'}
+              {busy && !running ? (checkpointResumable ? 'Resuming…' : 'Starting…') : checkpointResumable ? 'Resume Clean All' : 'Clean All'}
             </Button>
             {running ? (
               <Button color="error" disabled={busy} size="small" variant="outlined" onClick={() => void stop()}>
@@ -1840,7 +1840,7 @@ function ConfirmDialog({
               variant="contained"
               onClick={onConfirm}
             >
-              {busy ? 'Working...' : action?.kind === 'kill' ? 'Cancel job' : 'Clear'}
+              {busy ? 'Working…' : action?.kind === 'kill' ? 'Cancel job' : 'Clear'}
             </Button>
           </div>
         </DialogPanel>
@@ -2167,12 +2167,12 @@ function JobSummaryHeader({
         className="mt-4"
         items={[
           { label: 'Started', value: formatDateTime(job.started_at ?? job.created_at) },
-          { label: 'Elapsed', value: formatDuration(job) || 'Working...' },
+          { label: 'Elapsed', value: formatDuration(job) || 'Working…' },
           {
             label: 'Progress',
             value: hasCount
               ? `${numberFmt.format(scanned!)} / ${numberFmt.format(total!)} (${pct}%)`
-              : summary.progressText || (job.status === 'running' ? 'Working...' : 'No count reported'),
+              : summary.progressText || (job.status === 'running' ? 'Working…' : 'No count reported'),
           },
           {
             label: 'Speed / ETA',
@@ -2287,7 +2287,7 @@ function HumanJobFeedPanel({
 }) {
   const model = useMemo(() => buildJobFeed(job, rawLines), [job, rawLines]);
   const emptyText = job.status === 'running'
-    ? (rawLines.length <= 1 ? 'Waiting for the next update...' : 'Still working. No new update yet.')
+    ? (rawLines.length <= 1 ? 'Waiting for the next update…' : 'Still working. No new update yet.')
     : 'No readable feed activity was recorded for this job.';
 
   return (
@@ -2609,7 +2609,7 @@ function RunningJobCard({
             </ol>
           ) : (
             <p className="mt-4 text-sm text-muted">
-              {job.status === 'running' ? 'Waiting for the next update...' : 'No readable feed activity was recorded.'}
+              {job.status === 'running' ? 'Waiting for the next update…' : 'No readable feed activity was recorded.'}
             </p>
           )}
       </div>
@@ -2669,7 +2669,7 @@ function CurrentJobFeedSection({
             <Platter playing={false} pct={null} sources={[]} />
             <div className="min-w-0 self-center">
               <p className={cx('ops-now-title', error ? 'text-danger-text' : loading ? 'text-zinc-300' : '')}>
-                {error ? error : loading ? 'Loading job activity...' : 'No job is running.'}
+                {error ? error : loading ? 'Loading job activity…' : 'No job is running.'}
               </p>
               {latestJob && latestSummary ? (
                 <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--ops-wood-rule)] pt-4 text-sm text-muted">
