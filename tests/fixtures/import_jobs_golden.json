@@ -25989,7 +25989,10 @@
      "<log>"
     ],
     {
-     "allow_existing": true
+     "allow_existing": true,
+     "evidence": {
+      "import_failure_code": "import_verify_failed"
+     }
     }
    ],
    [
@@ -26192,7 +26195,10 @@
      "<log>"
     ],
     {
-     "allow_existing": true
+     "allow_existing": true,
+     "evidence": {
+      "import_failure_code": "import_verify_failed"
+     }
     }
    ],
    [
