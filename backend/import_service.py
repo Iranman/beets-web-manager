@@ -41,7 +41,7 @@ from backend.app_runtime import jobs
 from backend.job_service import _wait_for_child_job
 from backend.musicbrainz_service import _mb_release_track_count
 from backend.serializers import _review_path_text, _client_review_origin, _client_review_suggestion, _import_review_path_text_error, _json_from_flask_response, _resolve_import_review_source_path
-from backend.pending_review_store import _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_matches, _pending_review_path_key
+from backend.pending_review_store import _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_matches, _pending_review_path_key, _terminal_failure_code_for_kept_album
 from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, _pending_review_is_quality_upgrade
 from backend.app_runtime import PLEX_SYNC_AUTO_REFRESH
 from backend.library_service import _review_torrent_files_protected
@@ -1739,10 +1739,12 @@ def _reimport_refuse_failed_import(ctx: _ReimportContext, atomic_res: Dict[str, 
     # album rows and sends the folder to review. #455 item 4: a MOVE-mode import
     # has already emptied `aldir`, so the Review row must be stamped terminal or
     # it is auto-pruned (empty folder == "resolved") and the unconfirmed library
-    # album is orphaned. Any kept-album verify failure is terminal; fall back to
-    # a terminal code if the engine gave none.
+    # album is orphaned. #455 (QA finding D): a truthy-but-NON-terminal engine
+    # code can co-occur with kept album_ids (the engine returns ``resource_busy``
+    # with ``album_ids`` set), and `code or default` would keep that non-terminal
+    # code. Coerce any kept-album verify failure to a terminal code.
     if atomic_res.get("album_ids"):
-        failure_code = _s(atomic_res.get("code")) or "import_verify_failed"
+        failure_code = _terminal_failure_code_for_kept_album(atomic_res.get("code"))
         _reimport_keep_for_review(ctx, aldir, mb_albumid,
                                   atomic_res.get("error") or "Beets import failed verification.",
                                   atomic_res["album_ids"],
@@ -3776,12 +3778,20 @@ def _folder_import_refuse_failed_apply(ctx: _FolderImportContext, apply_res: Dic
     if kept_ids:
         # Verification failed after Beets imported: keep the rows (a
         # removal goes through preview/approve) and send the folder to review.
+        # #455 (QA finding B): this is the primary folder-import apply path,
+        # parallel to _reimport_refuse_failed_import. In MOVE mode the source is
+        # now empty, so the Review row MUST be stamped with a terminal
+        # import_failure_code or it is auto-pruned ("no audio" == resolved) on
+        # the next queue load -- orphaning the unconfirmed library album with no
+        # Review row. Coerce the engine code to a terminal one (handles the
+        # engine's non-terminal ``resource_busy`` returned with album_ids).
         reason = (f"{reason} Album_id {', '.join(str(i) for i in kept_ids)} "
                   "was left in the library for review.")
         _queue_folder_for_manual_review(
             folder_path, {"mb_albumid": mb_albumid, "mb_valid": True, "confidence": "low",
                           "kept_album_ids": kept_ids, "reason": reason},
-            reason, log, allow_existing=True)
+            reason, log, allow_existing=True,
+            evidence={"import_failure_code": _terminal_failure_code_for_kept_album(apply_res.get("code"))})
     elif apply_res.get("code") == "not_imported":
         # #813: Beets skipped the whole folder as a duplicate -- the release is
         # already in the library. Say that plainly (no new row was inserted)

@@ -114,6 +114,50 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
                 self.assertFalse(  # unknown=False -> returns that value, no raise
                     prs._pending_review_has_path_or_overlap(folder, unknown=False))
 
+    def test_malformed_queue_list_of_FALSY_scalars_fails_closed(self):
+        # #455 (QA finding C): FALSY non-dict scalars ([null, false, 0, ""]) used
+        # to slip past `(item or {}).get(...)` -> empty set -> fail OPEN (folder
+        # judged unprotected). _pending_review_path_set must RAISE on any non-dict
+        # element so the deletion guard falls back to `unknown` (keep).
+        with self.assertRaises(TypeError):
+            prs._pending_review_path_set([None, False, 0, ""])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = os.path.join(tmp, "album")
+            store = Path(tmp, "pending.json")
+            store.write_text(json.dumps([None, False, 0, ""]))
+            with mock.patch.object(prs, "_AI_PENDING_FILE", store):
+                self.assertTrue(   # unknown=True -> keep the folder (fail closed)
+                    prs._pending_review_has_path_or_overlap(folder, unknown=True))
+                self.assertFalse(  # unknown=False -> returns that value, no raise
+                    prs._pending_review_has_path_or_overlap(folder, unknown=False))
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX chmod to make a directory unreadable")
+    def test_prune_path_keeps_row_when_only_audio_is_under_an_unreadable_subtree(self):
+        # #455 (QA finding A): the QUEUE-LOAD PRUNE path's audio probe
+        # (_pending_review_item_is_resolved -> _review_path_is_resolved ->
+        # _review_folder_has_audio). A non-terminal remaining_files_review row
+        # for a folder whose ONLY audio sits under a real chmod-000 subdir must
+        # NOT be judged resolved (pre-fix: pathlib rglob silently drops the
+        # locked dir -> "no audio" -> resolved -> row pruned -> staged folder
+        # with audio loses its protection). REAL unreadable subtree, not a mock.
+        geteuid = getattr(os, "geteuid", None)
+        if geteuid is not None and geteuid() == 0:
+            self.skipTest("root bypasses chmod 000 directory permissions")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp, "album")
+            locked = folder / "disc1"
+            locked.mkdir(parents=True)
+            (locked / "only.flac").write_bytes(b"x")  # the ONLY audio, under the locked dir
+            os.chmod(locked, 0o000)
+            item = {"status": "remaining_files_review", "path": str(folder), "suggestion": {}}
+            try:
+                # Isolate the no-audio branch: no library album linkage.
+                with mock.patch.object(prs, "_library_album_ids_for_folder", return_value=[]):
+                    self.assertTrue(prs._review_folder_has_audio(str(folder)))  # fail closed
+                    self.assertFalse(prs._pending_review_item_is_resolved(item))  # row kept
+            finally:
+                os.chmod(locked, 0o755)  # so TemporaryDirectory can clean up
+
 
 class SymlinkedStageRootRefusedTests(unittest.TestCase):
     """#455 item 2: a symlinked ``_beets_missing_import`` is refused."""
@@ -223,6 +267,74 @@ class MoveModeVerifyFailKeepsReviewRowTests(unittest.TestCase):
                     "/dl/_beets_missing_import/gone", "rel", 0)
         code = (captured["evidence"] or {}).get("import_failure_code")
         self.assertIn(code, prs._TERMINAL_IMPORT_FAILURE_CODES)
+
+    def test_folder_import_refuse_failed_apply_stamps_a_terminal_code(self):
+        # #455 (QA finding B): the PRIMARY folder-import apply path must also
+        # stamp a terminal code on the kept-album Review row, or a MOVE-emptied
+        # source auto-prunes it and orphans the album.
+        captured = {}
+
+        def _capture(folder, suggestion, reason, log, *, allow_existing=False, evidence=None):
+            captured["evidence"] = evidence
+            return True
+
+        ctx = imp._FolderImportContext(
+            log=[], cancel_event=None, folder_path="/dl/_beets_missing_import/gone",
+            ai_suggestion={}, raw_mb_input="rel", input_looks_like_release_group=False,
+            queue_review_on_uncertain=True, light_confirm=False, existing_album_id=0,
+            wanted_tracks=[], source_is_library=False, selected_subset_import=False)
+        with mock.patch.object(imp, "_queue_folder_for_manual_review", side_effect=_capture):
+            with self.assertRaises(RuntimeError):
+                imp._folder_import_refuse_failed_apply(
+                    ctx, {"ok": False, "album_ids": [7], "error": "verify failed"},
+                    "mbid", "rgid")
+        self.assertEqual(captured["evidence"], {"import_failure_code": "import_verify_failed"})
+
+    def test_folder_import_refuse_failed_apply_coerces_resource_busy(self):
+        # #455 (QA finding D): a truthy-but-non-terminal engine code
+        # (``resource_busy``, returned WITH album_ids) must still produce a
+        # terminal row, not be kept verbatim.
+        captured = {}
+
+        def _capture(folder, suggestion, reason, log, *, allow_existing=False, evidence=None):
+            captured["evidence"] = evidence
+            return True
+
+        ctx = imp._FolderImportContext(
+            log=[], cancel_event=None, folder_path="/dl/_beets_missing_import/gone",
+            ai_suggestion={}, raw_mb_input="rel", input_looks_like_release_group=False,
+            queue_review_on_uncertain=True, light_confirm=False, existing_album_id=0,
+            wanted_tracks=[], source_is_library=False, selected_subset_import=False)
+        with mock.patch.object(imp, "_queue_folder_for_manual_review", side_effect=_capture):
+            with self.assertRaises(RuntimeError):
+                imp._folder_import_refuse_failed_apply(
+                    ctx, {"ok": False, "album_ids": [7], "code": "resource_busy",
+                          "error": "busy"}, "mbid", "rgid")
+        code = (captured["evidence"] or {}).get("import_failure_code")
+        self.assertIn(code, prs._TERMINAL_IMPORT_FAILURE_CODES)
+        self.assertNotEqual(code, "resource_busy")
+
+    def test_reimport_refuse_coerces_resource_busy_to_terminal(self):
+        # #455 (QA finding D) on the reimport path: `code or default` kept the
+        # non-terminal ``resource_busy`` verbatim; it must be coerced terminal.
+        captured = {}
+
+        def _capture(folder, suggestion, reason, log, *, allow_existing=False, evidence=None):
+            captured["evidence"] = evidence
+            return True
+
+        ctx = imp._ReimportContext(
+            log=[], cancel_event=None, guess_artist="A", guess_album="B",
+            queue_review_on_uncertain=True, light_confirm=False,
+            manual_mbid_override=False, replace_existing_item_ids=[], forced_albumartist="")
+        with mock.patch.object(imp, "_queue_folder_for_manual_review", side_effect=_capture):
+            with self.assertRaises(RuntimeError):
+                imp._reimport_refuse_failed_import(
+                    ctx, {"ok": False, "album_ids": [5], "code": "resource_busy",
+                          "error": "busy"}, "/dl/_beets_missing_import/gone", "rel", 0)
+        code = (captured["evidence"] or {}).get("import_failure_code")
+        self.assertIn(code, prs._TERMINAL_IMPORT_FAILURE_CODES)
+        self.assertNotEqual(code, "resource_busy")
 
 
 if __name__ == "__main__":
