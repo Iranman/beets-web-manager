@@ -14,9 +14,11 @@ from unittest import mock
 import backend.acoustid_service as acoustid_service
 import backend.matching_service as matching_service
 import helpers_mb
+import backend.provider_boundary as provider_boundary
 from backend.provider_boundary import (
     ProviderError, ProviderOutcome, ProviderResult, call_with_retry, classify_exception, redact,
 )
+from tests._module_time import module_time
 
 
 class _Resp(io.BytesIO):
@@ -97,7 +99,7 @@ class AcoustIdCallerTests(unittest.TestCase):
         for p in (mock.patch.object(helpers_mb.shutil, "which", return_value=__file__),
                   mock.patch.object(helpers_mb.subprocess, "run", return_value=fp),
                   mock.patch.object(helpers_mb, "_ACOUSTID_MIN_INTERVAL_SECONDS", 0),
-                  mock.patch("backend.provider_boundary.time.sleep"),
+                  module_time(provider_boundary, sleep=mock.Mock()),
                   mock.patch.object(acoustid_service, "_ACOUSTID_FILE_CACHE_DIR", Path(self._tmp.name) / "cache"),
                   # IA-12: there is no built-in fallback key any more.
                   mock.patch.dict("os.environ", {"ACOUSTID_API_KEY": "test-app-key"})):
@@ -153,7 +155,7 @@ class MusicBrainzCallerTests(unittest.TestCase):
     def setUp(self):
         for p in (mock.patch.object(matching_service, "_mb_release_tracklist_read_disk", return_value=None),
                   mock.patch.object(matching_service, "_mb_release_tracklist_write_disk"),
-                  mock.patch("backend.provider_boundary.time.sleep")):
+                  module_time(provider_boundary, sleep=mock.Mock())):
             p.start()
             self.addCleanup(p.stop)
         matching_service._MB_RELEASE_TRACKLIST_CACHE.clear()

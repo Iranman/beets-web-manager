@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests._module_time import module_time
+
 import app as app_module  # noqa: F401  -- loads the module family in order
 import backend.composite_workflows as cw
 import backend.playlist_service as ps
@@ -226,7 +228,7 @@ class TitleSearchDeadlineTests(unittest.TestCase):
                 _plex_section_track_index=mock.Mock(side_effect=OSError("index down")),
                 _plex_is_final_library_path=mock.Mock(return_value=True),
                 _plex_find_track=find), \
-                mock.patch.object(plex_service.time, "time", side_effect=lambda: clock[0]):
+                module_time(plex_service, time=mock.Mock(side_effect=lambda: clock[0])):
             keys, details = plex_service._plex_track_keys_for_items("3", items, log=log, return_details=True)
         self.assertEqual(keys, [])
         self.assertEqual(len(searched), 3)  # 0 s, 8 s, 16 s; at 24 s the 20 s limit is spent
@@ -449,7 +451,7 @@ class AtomicJsonTests(unittest.TestCase):
             root = Path(tmp)
             with mock.patch.multiple(ps, PLAYLIST_STATE_ROOT=root), \
                     mock.patch.object(Path, "replace", side_effect=PermissionError("acl")), \
-                    mock.patch.object(ps.time, "sleep"):
+                    module_time(ps, sleep=mock.Mock()):
                 with self.assertRaises(PermissionError):
                     ps._playlist_atomic_json_replace(root / "x.json", {"a": 1}, save_key="t")
             self.assertEqual(os.listdir(root), [])
@@ -565,7 +567,7 @@ class QaAuditDefectTests(tir._RouteCase):
         self.addCleanup(library_cache.invalidate)
         with mock.patch.object(ps, "lib", lib), \
                 mock.patch.object(ps.beets_adapter, "get_stats", stats), \
-                mock.patch.object(ps.time, "time", side_effect=lambda: clock[0]), \
+                module_time(ps, time=mock.Mock(side_effect=lambda: clock[0])), \
                 mock.patch.object(ps, "_playlist_item_payload", return_value={"path": "/m/z.flac"}), \
                 mock.patch.object(ps, "_playlist_item_text_variants", return_value=[("Zeta", "Long Song 1")]):
             ps._playlist_library_index()

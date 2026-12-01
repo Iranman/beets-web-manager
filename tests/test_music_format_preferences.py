@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import backend.audio_preferences as audio_preferences
+from tests._module_time import module_time
 from backend.audio_preferences import (
     DEFAULT_MUSIC_FORMAT_PREFERENCES,
     can_remove_original_after_replacement,
@@ -282,7 +284,7 @@ class RejectedDownloadPreservedSourceTests(unittest.TestCase):
         second.write_text("second", encoding="utf-8")
         third = self._file("downloads", "_beets_missing_import", "three", "a.flac")
         third.write_text("third", encoding="utf-8")
-        with mock.patch("time.time", return_value=1_700_000_000):
+        with module_time(audio_preferences, time=mock.Mock(return_value=1_700_000_000)):
             results = [self._handle(p, "quarantine")[0] for p in (first, second, third)]
         targets = [r["quarantined_to"] for r in results]
         self.assertEqual(len(set(targets)), 3, targets)

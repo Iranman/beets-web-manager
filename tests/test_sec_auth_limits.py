@@ -11,6 +11,8 @@ import os
 import unittest
 from unittest import mock
 
+from tests._module_time import module_time
+
 import app as app_module
 from backend import auth_service
 
@@ -67,7 +69,7 @@ class LoginLimiterTests(_LimitHarness):
         for _ in range(6):
             self.login("wrong-password-xx")
         later = auth_service.time.time() + 61
-        with mock.patch.object(auth_service.time, "time", return_value=later):
+        with module_time(auth_service, time=mock.Mock(return_value=later)):
             self.assertEqual(self.login(_PW).status_code, 200)
 
     def test_account_bucket_stops_ip_rotation(self):
