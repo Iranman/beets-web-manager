@@ -43,6 +43,26 @@ def _dir_perms_enforced(locked_dir: Path) -> bool:
         return True
 
 
+def _dir_traverse_enforced(child: Path) -> bool:
+    """True iff traversing into ``child``'s parent is actually denied for this
+    process (an ``lstat`` of ``child`` raises). This MIRRORS the resolver's
+    per-component ``is_symlink`` probe, whose failing operation is an ``lstat``
+    of a CHILD of the chmod-000 ancestor -- which needs the parent's
+    SEARCH/traverse (x) bit, NOT read. A privileged container (e.g. the
+    ``security`` CI runner) can deny READ while still PERMITTING traverse on a
+    chmod-000 dir, so a read probe (``os.listdir``) would wrongly report
+    "enforced" and the test would run where the resolver genuinely does not
+    raise -> a spurious "OSError not raised" failure. Probe the SAME operation
+    the test body relies on, and skip when traverse is permitted. Returns False
+    in that privileged case (traverse allowed); True when the resolver will
+    genuinely hit EACCES."""
+    try:
+        child.is_symlink()  # lstat(child): needs the (x) bit on child.parent
+        return False
+    except OSError:
+        return True
+
+
 def _link_dir(target: Path, link: Path) -> str:
     """Symlink, else (Windows without the privilege) a junction; '' if neither."""
     try:
@@ -110,8 +130,15 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
             (album / "only.flac").write_bytes(b"x")
             os.chmod(locked, 0o000)  # untraversable ancestor -> EACCES reaching album
             try:
-                if not _dir_perms_enforced(locked):
-                    self.skipTest("environment does not enforce directory permissions (privileged container)")
+                # Gate on TRAVERSE (the op this body relies on), not READ: the
+                # resolver's failing step is an lstat of `album` (a child of
+                # `locked`), which needs locked's (x) bit. A read probe
+                # (os.listdir) would run this test on a container that denies
+                # read but permits traverse, where the resolver correctly does
+                # not raise -> spurious failure. See _dir_traverse_enforced.
+                if not _dir_traverse_enforced(album):
+                    self.skipTest("environment permits traverse on a chmod-000 ancestor "
+                                  "(privileged container); the resolver genuinely does not raise")
                 with mock.patch.object(ser, "MUSIC_ROOT", music), \
                         mock.patch.object(ser, "PLAYLIST_DOWNLOAD_ALLOWED_ROOTS", []), \
                         mock.patch.object(ser, "_DOWNLOADS_ROOTS", []), \
