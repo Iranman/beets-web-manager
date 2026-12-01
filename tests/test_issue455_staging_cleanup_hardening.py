@@ -24,6 +24,7 @@ import backend.import_reconciliation_service as irs
 import backend.import_service as imp
 import backend.library_service as ls
 import backend.pending_review_store as prs
+import backend.serializers as ser
 
 
 def _link_dir(target: Path, link: Path) -> str:
@@ -66,6 +67,45 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
                                        return_value=(source, None)):
                     with self.assertRaises(OSError):
                         irs._remaining_audio_files(str(source))
+            finally:
+                os.chmod(locked, 0o755)  # so TemporaryDirectory can clean up
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX chmod to make an ancestor untraversable")
+    def test_resolver_propagates_a_genuine_ancestor_error_rather_than_pruning(self):
+        # #455 resolver fail-closed hardening (follow-up to #851): a genuine
+        # OSError on a path COMPONENT/ANCESTOR (EACCES on an untraversable
+        # ancestor dir) was reported by _resolve_import_review_source_path as a
+        # "symlink/invalid" validation refusal -> _remaining_audio_files returned
+        # [] -> the Review row was pruned and the staged folder lost deletion
+        # protection. It must PROPAGATE so the OSError-catching callers keep the
+        # row. REAL untraversable ancestor (chmod 000), not a mock: proves the
+        # resolver's OWN per-component is_symlink walk fails closed -- a different
+        # code path from the os.walk scan the sibling test above covers.
+        geteuid = getattr(os, "geteuid", None)
+        if geteuid is not None and geteuid() == 0:
+            self.skipTest("root bypasses chmod 000 directory permissions")
+        with tempfile.TemporaryDirectory() as tmp:
+            music = Path(tmp, "music")
+            locked = music / "locked"
+            album = locked / "album"
+            album.mkdir(parents=True)
+            (album / "only.flac").write_bytes(b"x")
+            os.chmod(locked, 0o000)  # untraversable ancestor -> EACCES reaching album
+            try:
+                with mock.patch.object(ser, "MUSIC_ROOT", music), \
+                        mock.patch.object(ser, "PLAYLIST_DOWNLOAD_ALLOWED_ROOTS", []), \
+                        mock.patch.object(ser, "_DOWNLOADS_ROOTS", []), \
+                        mock.patch.object(ser, "TORRENT_SOURCE_ROOTS", []):
+                    # Control: the default (write-gate) resolver still REFUSES
+                    # cleanly, never raises -- other callers are unchanged.
+                    resolved, err = ser._resolve_import_review_source_path(
+                        str(album), allow_music=True, expected_type=None, require_exists=True)
+                    self.assertIsNone(resolved)
+                    self.assertTrue(err)
+                    # Deletion-safety path: the genuine ancestor error propagates
+                    # so the row is kept, not pruned.
+                    with self.assertRaises(OSError):
+                        irs._remaining_audio_files(str(album))
             finally:
                 os.chmod(locked, 0o755)  # so TemporaryDirectory can clean up
 

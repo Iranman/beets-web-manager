@@ -62,6 +62,12 @@ def _remaining_audio_files(folder_path: str) -> List[Path]:
         allow_music=True,
         expected_type=None,
         require_exists=True,
+        # #455 item 1 (resolver fail-closed hardening): a genuine OSError on a
+        # path COMPONENT/ANCESTOR must propagate here, not be reported as a
+        # "symlink/invalid" validation refusal that collapses to [] and prunes
+        # the row. All callers of _remaining_audio_files already `except OSError`
+        # and keep the row/folder.
+        raise_on_error=True,
     ) if _s(folder_path).strip() else (None, "source path missing")
     if error or source is None:
         return []
