@@ -148,7 +148,7 @@ export function AccountSection() {
 
       <div className="flex justify-end">
         <Button type="submit" variant="contained" size="small" disabled={!canSubmit}>
-          {busy ? 'Saving...' : 'Update credentials'}
+          {busy ? 'Saving…' : 'Update credentials'}
         </Button>
       </div>
     </form>

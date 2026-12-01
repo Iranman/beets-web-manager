@@ -113,7 +113,7 @@ export function SecuritySection() {
           onClick={() => setConfirmRegenerate(true)}
           disabled={regeneratingToken}
         >
-          {regeneratingToken ? 'Regenerating...' : 'Regenerate API token'}
+          {regeneratingToken ? 'Regenerating…' : 'Regenerate API token'}
         </Button>
       </div>
       {regenerateTokenError && <Alert severity="error" onClose={() => setRegenerateTokenError('')}>{regenerateTokenError}</Alert>}

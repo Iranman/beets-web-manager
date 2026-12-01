@@ -419,7 +419,7 @@ export default function Config() {
               </div>
             ) : (
               <p className="m-0 text-sm text-muted">
-                {loading ? 'Reading MusicBrainz coverage...' : 'MusicBrainz coverage is not available. Use Refresh to try again.'}
+                {loading ? 'Reading MusicBrainz coverage…' : 'MusicBrainz coverage is not available. Use Refresh to try again.'}
               </p>
             )}
           </SettingsSection>
@@ -473,7 +473,7 @@ export default function Config() {
                     })}
                   </ul>
                   <p className="m-0 text-xs text-zinc-300">
-                    Current order: {formatPrefs.preferred_formats.map(formatLabel).join(' -> ') || 'Select at least one format'}
+                    Current order: {formatPrefs.preferred_formats.map(formatLabel).join(' → ') || 'Select at least one format'}
                   </p>
                 </div>
 
