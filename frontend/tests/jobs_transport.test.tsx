@@ -68,8 +68,8 @@ describe('Jobs Page API Transport Error Formatting', () => {
       expect(screen.getAllByText('Could not reach Beets Web Manager.').length).toBeGreaterThan(0);
     });
 
-    // Should transition out of 'Loading job activity...'
-    expect(screen.queryByText('Loading job activity...')).toBeNull();
+    // Should transition out of 'Loading job activity…'
+    expect(screen.queryByText('Loading job activity…')).toBeNull();
   });
 
   it('renders Jobs page engine offline state when backend returns 503', async () => {
@@ -92,7 +92,7 @@ describe('Jobs Page API Transport Error Formatting', () => {
       expect(screen.getAllByText('Beets engine is unavailable.').length).toBeGreaterThan(0);
     });
 
-    expect(screen.queryByText('Loading job activity...')).toBeNull();
+    expect(screen.queryByText('Loading job activity…')).toBeNull();
   });
 
   it('formats ApiError engine_auth category correctly', () => {
