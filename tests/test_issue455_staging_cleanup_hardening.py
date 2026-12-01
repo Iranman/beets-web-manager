@@ -13,6 +13,7 @@ Items:
 4. A move-mode import whose verification fails keeps a TERMINAL Review row, so
    the row is not auto-pruned once the move has emptied the source folder.
 """
+import errno
 import json
 import os
 import tempfile
@@ -25,6 +26,21 @@ import backend.import_service as imp
 import backend.library_service as ls
 import backend.pending_review_store as prs
 import backend.serializers as ser
+
+
+def _dir_perms_enforced(locked_dir: Path) -> bool:
+    """True iff chmod 000 on ``locked_dir`` is actually enforced for this
+    process (``os.listdir`` raises). It returns False in a privileged container
+    (CAP_DAC_OVERRIDE bypasses DAC, as on the ``security`` CI job's runner),
+    where the genuine EACCES the real-fs deletion-safety tests rely on never
+    occurs -- there the test must skip, never spuriously fail. (The
+    ``geteuid()==0`` guard only covers a literal root uid; a non-root process
+    with CAP_DAC_OVERRIDE needs this behavioural probe too.)"""
+    try:
+        os.listdir(locked_dir)
+        return False
+    except OSError:
+        return True
 
 
 def _link_dir(target: Path, link: Path) -> str:
@@ -63,6 +79,8 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
             (locked / "only.flac").write_bytes(b"x")  # the ONLY audio, under the locked dir
             os.chmod(locked, 0o000)
             try:
+                if not _dir_perms_enforced(locked):
+                    self.skipTest("environment does not enforce directory permissions (privileged container)")
                 with mock.patch.object(irs, "_resolve_import_review_source_path",
                                        return_value=(source, None)):
                     with self.assertRaises(OSError):
@@ -92,6 +110,8 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
             (album / "only.flac").write_bytes(b"x")
             os.chmod(locked, 0o000)  # untraversable ancestor -> EACCES reaching album
             try:
+                if not _dir_perms_enforced(locked):
+                    self.skipTest("environment does not enforce directory permissions (privileged container)")
                 with mock.patch.object(ser, "MUSIC_ROOT", music), \
                         mock.patch.object(ser, "PLAYLIST_DOWNLOAD_ALLOWED_ROOTS", []), \
                         mock.patch.object(ser, "_DOWNLOADS_ROOTS", []), \
@@ -108,6 +128,37 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
                         irs._remaining_audio_files(str(album))
             finally:
                 os.chmod(locked, 0o755)  # so TemporaryDirectory can clean up
+
+    def test_remaining_audio_files_propagates_a_mocked_ancestor_eacces(self):
+        # Deterministic companion to the two real-fs tests above (which SKIP on
+        # Windows and on a privileged container). This proves the fail-closed
+        # PLUMBING platform-independently: a genuine OSError raised by the
+        # resolver's per-component is_symlink probe (EACCES on an ancestor) must
+        # PROPAGATE out of _remaining_audio_files -- so its OSError-catching
+        # callers keep the row -- not be swallowed into [] (prune). It is a
+        # belt-and-suspenders complement, NOT a replacement: a mock cannot catch
+        # a pathlib swallow, which is why the real-fs tests remain authoritative.
+        with tempfile.TemporaryDirectory() as tmp:
+            music = Path(tmp, "music")
+            album = music / "locked" / "album"
+            album.mkdir(parents=True)
+            (album / "only.flac").write_bytes(b"x")
+            real_is_symlink = Path.is_symlink
+
+            def fake_is_symlink(self):
+                # Match by structure, not equality, so a tmpdir symlink (e.g.
+                # macOS /var -> /private/var) in the resolved root does not miss.
+                if self.name == "locked" and self.parent.name == "music":
+                    raise OSError(errno.EACCES, "Permission denied")
+                return real_is_symlink(self)
+
+            with mock.patch.object(Path, "is_symlink", fake_is_symlink), \
+                    mock.patch.object(ser, "MUSIC_ROOT", music), \
+                    mock.patch.object(ser, "PLAYLIST_DOWNLOAD_ALLOWED_ROOTS", []), \
+                    mock.patch.object(ser, "_DOWNLOADS_ROOTS", []), \
+                    mock.patch.object(ser, "TORRENT_SOURCE_ROOTS", []):
+                with self.assertRaises(OSError):
+                    irs._remaining_audio_files(str(album))
 
     def test_reconcile_keeps_the_row_when_the_scan_errors(self):
         # A completed import job whose source scan errors must NOT prune the row
