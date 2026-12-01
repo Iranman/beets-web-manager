@@ -268,7 +268,7 @@ export default function System() {
         <div className="flex flex-wrap gap-2">
           {status && !status.setup_complete ? (
             <Button variant="contained" size="small" disabled={completing} onClick={() => void markComplete()}>
-              {completing ? 'Marking...' : 'Mark system ready'}
+              {completing ? 'Marking…' : 'Mark system ready'}
             </Button>
           ) : null}
           <Button variant="outlined" size="small" onClick={refreshSystem} disabled={loading}>
@@ -297,7 +297,7 @@ export default function System() {
             <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
               <h2 id="system-integrations" className="m-0 font-display text-lg font-semibold text-zinc-100">Integrations</h2>
               <Button variant="outlined" size="small" onClick={runIntegrationTests} disabled={testingAny}>
-                {testingAny ? 'Testing...' : 'Test connections'}
+                {testingAny ? 'Testing…' : 'Test connections'}
               </Button>
             </div>
             <ul className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
@@ -351,7 +351,7 @@ export default function System() {
                   Read-only. Plugin actions live in <Link className="text-brass-300 underline underline-offset-2" to="/config#plugins">Settings › Plugins</Link>.
                 </p>
                 <Button variant="outlined" size="small" onClick={() => void handleVerifyPlugins()} disabled={pluginsLoading}>
-                  {pluginsLoading ? 'Checking...' : 'Recheck plugins'}
+                  {pluginsLoading ? 'Checking…' : 'Recheck plugins'}
                 </Button>
               </div>
               {pluginsMsg && <Alert severity="success">{pluginsMsg}</Alert>}

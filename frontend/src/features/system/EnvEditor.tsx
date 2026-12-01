@@ -594,7 +594,7 @@ export function EnvEditor({
           {env?.env_file ?? 'No env file'} {env && !env.exists ? '(will be created)' : ''}
         </div>
         <Button variant="contained" size="small" disabled={saving || !dirty} onClick={() => void saveEnv()}>
-          {saving ? 'Saving...' : saveLabel}
+          {saving ? 'Saving…' : saveLabel}
         </Button>
       </div>
       {panelError(error, engineOffline) && <Alert severity="error">{error}</Alert>}

@@ -101,7 +101,7 @@ function PlexPlugin() {
   const { job } = useJobPoll(refreshJobId);
 
   async function checkStatus() {
-    setStatusMsg('Checking...');
+    setStatusMsg('Checking…');
     setStatusColor('');
     try {
       const s = await getPlexStatus();

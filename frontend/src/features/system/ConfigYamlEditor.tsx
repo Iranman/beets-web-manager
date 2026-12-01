@@ -56,7 +56,7 @@ function ConfigActionDialog({
               onClick={onConfirm}
               disabled={busy}
             >
-              {busy ? 'Working...' : isSave ? 'Save' : 'Revert'}
+              {busy ? 'Working…' : isSave ? 'Save' : 'Revert'}
             </Button>
           </div>
         </DialogPanel>
