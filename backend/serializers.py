@@ -145,8 +145,19 @@ def _resolve_import_review_source_path(
     allow_music: bool = True,
     expected_type: Optional[str] = None,
     require_exists: bool = True,
+    raise_on_error: bool = False,
 ) -> Tuple[Optional[Path], Optional[str]]:
-    """Resolve an Import Review source file/folder under approved roots."""
+    """Resolve an Import Review source file/folder under approved roots.
+
+    raise_on_error=True (deletion-safety callers, e.g. _remaining_audio_files):
+    a GENUINE filesystem error (EACCES/EIO/ESTALE) on a path component or
+    ancestor PROPAGATES as OSError instead of being reported as a validation
+    refusal. A refusal here collapses to "no source / no audio" upstream, which
+    prunes a Review row and unprotects the staged folder (#455/#851). Callers
+    that fail closed on OSError (keep the row/folder) pass this. A real
+    containment/symlink refusal (path outside the roots, a symlink component)
+    still returns (None, error) for every caller -- only genuine fs errors
+    change shape."""
     error = _import_review_path_text_error(raw, allow_relative=False)
     if error:
         return None, error
@@ -160,7 +171,7 @@ def _resolve_import_review_source_path(
             break
     if matched_root is None:
         return None, "Source path is outside the allowed roots."
-    if _path_has_symlink_component_under(candidate, matched_root):
+    if _path_has_symlink_component_under(candidate, matched_root, raise_on_error=raise_on_error):
         return None, "Source path cannot contain symlink components."
     if candidate.is_symlink():
         return None, "Source path cannot be a symlink."
@@ -175,6 +186,12 @@ def _resolve_import_review_source_path(
     try:
         resolved = candidate.resolve(strict=False)
         root_resolved = matched_root.resolve(strict=False)
+    except OSError:
+        # Genuine fs error while resolving a component/ancestor: fail closed for
+        # deletion-safety callers (propagate -> keep), refuse for the rest.
+        if raise_on_error:
+            raise
+        return None, "Invalid source path."
     except Exception:
         return None, "Invalid source path."
     if resolved == root_resolved:

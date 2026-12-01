@@ -879,7 +879,8 @@ def _path_lexically_under(path: Path, root: Path) -> bool:
         return False
 
 
-def _path_has_symlink_component_under(path: Path, root: Path, *, include_leaf: bool = True) -> bool:
+def _path_has_symlink_component_under(path: Path, root: Path, *, include_leaf: bool = True,
+                                      raise_on_error: bool = False) -> bool:
     try:
         relative = path.relative_to(root)
     except Exception:
@@ -891,6 +892,18 @@ def _path_has_symlink_component_under(path: Path, root: Path, *, include_leaf: b
         try:
             if current.is_symlink():
                 return True
+        except OSError:
+            # A genuine filesystem error on a path component -- EACCES/EIO/ESTALE
+            # on an unreadable or stale ancestor (is_symlink already returns False
+            # for ENOENT and friends). The default swallows it to True (refuse),
+            # which is correct for a write/mutation GATE. But a caller whose
+            # "refuse" collapses to "resolved / safe-to-delete" (the Import Review
+            # deletion-safety resolver -> _remaining_audio_files -> prune path,
+            # #455/#851) must instead fail CLOSED by keeping the row, so it opts
+            # in to have the error propagate rather than masquerade as a symlink.
+            if raise_on_error:
+                raise
+            return True
         except Exception:
             return True
     return False

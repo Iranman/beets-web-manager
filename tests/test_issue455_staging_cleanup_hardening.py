@@ -13,6 +13,7 @@ Items:
 4. A move-mode import whose verification fails keeps a TERMINAL Review row, so
    the row is not auto-pruned once the move has emptied the source folder.
 """
+import errno
 import json
 import os
 import tempfile
@@ -24,6 +25,42 @@ import backend.import_reconciliation_service as irs
 import backend.import_service as imp
 import backend.library_service as ls
 import backend.pending_review_store as prs
+import backend.serializers as ser
+
+
+def _dir_perms_enforced(locked_dir: Path) -> bool:
+    """True iff chmod 000 on ``locked_dir`` is actually enforced for this
+    process (``os.listdir`` raises). It returns False in a privileged container
+    (CAP_DAC_OVERRIDE bypasses DAC, as on the ``security`` CI job's runner),
+    where the genuine EACCES the real-fs deletion-safety tests rely on never
+    occurs -- there the test must skip, never spuriously fail. (The
+    ``geteuid()==0`` guard only covers a literal root uid; a non-root process
+    with CAP_DAC_OVERRIDE needs this behavioural probe too.)"""
+    try:
+        os.listdir(locked_dir)
+        return False
+    except OSError:
+        return True
+
+
+def _dir_traverse_enforced(child: Path) -> bool:
+    """True iff traversing into ``child``'s parent is actually denied for this
+    process (an ``lstat`` of ``child`` raises). This MIRRORS the resolver's
+    per-component ``is_symlink`` probe, whose failing operation is an ``lstat``
+    of a CHILD of the chmod-000 ancestor -- which needs the parent's
+    SEARCH/traverse (x) bit, NOT read. A privileged container (e.g. the
+    ``security`` CI runner) can deny READ while still PERMITTING traverse on a
+    chmod-000 dir, so a read probe (``os.listdir``) would wrongly report
+    "enforced" and the test would run where the resolver genuinely does not
+    raise -> a spurious "OSError not raised" failure. Probe the SAME operation
+    the test body relies on, and skip when traverse is permitted. Returns False
+    in that privileged case (traverse allowed); True when the resolver will
+    genuinely hit EACCES."""
+    try:
+        child.is_symlink()  # lstat(child): needs the (x) bit on child.parent
+        return False
+    except OSError:
+        return True
 
 
 def _link_dir(target: Path, link: Path) -> str:
@@ -62,12 +99,93 @@ class ErroredScanNeverPrunesOrDeletesTests(unittest.TestCase):
             (locked / "only.flac").write_bytes(b"x")  # the ONLY audio, under the locked dir
             os.chmod(locked, 0o000)
             try:
+                if not _dir_perms_enforced(locked):
+                    self.skipTest("environment does not enforce directory permissions (privileged container)")
                 with mock.patch.object(irs, "_resolve_import_review_source_path",
                                        return_value=(source, None)):
                     with self.assertRaises(OSError):
                         irs._remaining_audio_files(str(source))
             finally:
                 os.chmod(locked, 0o755)  # so TemporaryDirectory can clean up
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX chmod to make an ancestor untraversable")
+    def test_resolver_propagates_a_genuine_ancestor_error_rather_than_pruning(self):
+        # #455 resolver fail-closed hardening (follow-up to #851): a genuine
+        # OSError on a path COMPONENT/ANCESTOR (EACCES on an untraversable
+        # ancestor dir) was reported by _resolve_import_review_source_path as a
+        # "symlink/invalid" validation refusal -> _remaining_audio_files returned
+        # [] -> the Review row was pruned and the staged folder lost deletion
+        # protection. It must PROPAGATE so the OSError-catching callers keep the
+        # row. REAL untraversable ancestor (chmod 000), not a mock: proves the
+        # resolver's OWN per-component is_symlink walk fails closed -- a different
+        # code path from the os.walk scan the sibling test above covers.
+        geteuid = getattr(os, "geteuid", None)
+        if geteuid is not None and geteuid() == 0:
+            self.skipTest("root bypasses chmod 000 directory permissions")
+        with tempfile.TemporaryDirectory() as tmp:
+            music = Path(tmp, "music")
+            locked = music / "locked"
+            album = locked / "album"
+            album.mkdir(parents=True)
+            (album / "only.flac").write_bytes(b"x")
+            os.chmod(locked, 0o000)  # untraversable ancestor -> EACCES reaching album
+            try:
+                # Gate on TRAVERSE (the op this body relies on), not READ: the
+                # resolver's failing step is an lstat of `album` (a child of
+                # `locked`), which needs locked's (x) bit. A read probe
+                # (os.listdir) would run this test on a container that denies
+                # read but permits traverse, where the resolver correctly does
+                # not raise -> spurious failure. See _dir_traverse_enforced.
+                if not _dir_traverse_enforced(album):
+                    self.skipTest("environment permits traverse on a chmod-000 ancestor "
+                                  "(privileged container); the resolver genuinely does not raise")
+                with mock.patch.object(ser, "MUSIC_ROOT", music), \
+                        mock.patch.object(ser, "PLAYLIST_DOWNLOAD_ALLOWED_ROOTS", []), \
+                        mock.patch.object(ser, "_DOWNLOADS_ROOTS", []), \
+                        mock.patch.object(ser, "TORRENT_SOURCE_ROOTS", []):
+                    # Control: the default (write-gate) resolver still REFUSES
+                    # cleanly, never raises -- other callers are unchanged.
+                    resolved, err = ser._resolve_import_review_source_path(
+                        str(album), allow_music=True, expected_type=None, require_exists=True)
+                    self.assertIsNone(resolved)
+                    self.assertTrue(err)
+                    # Deletion-safety path: the genuine ancestor error propagates
+                    # so the row is kept, not pruned.
+                    with self.assertRaises(OSError):
+                        irs._remaining_audio_files(str(album))
+            finally:
+                os.chmod(locked, 0o755)  # so TemporaryDirectory can clean up
+
+    def test_remaining_audio_files_propagates_a_mocked_ancestor_eacces(self):
+        # Deterministic companion to the two real-fs tests above (which SKIP on
+        # Windows and on a privileged container). This proves the fail-closed
+        # PLUMBING platform-independently: a genuine OSError raised by the
+        # resolver's per-component is_symlink probe (EACCES on an ancestor) must
+        # PROPAGATE out of _remaining_audio_files -- so its OSError-catching
+        # callers keep the row -- not be swallowed into [] (prune). It is a
+        # belt-and-suspenders complement, NOT a replacement: a mock cannot catch
+        # a pathlib swallow, which is why the real-fs tests remain authoritative.
+        with tempfile.TemporaryDirectory() as tmp:
+            music = Path(tmp, "music")
+            album = music / "locked" / "album"
+            album.mkdir(parents=True)
+            (album / "only.flac").write_bytes(b"x")
+            real_is_symlink = Path.is_symlink
+
+            def fake_is_symlink(self):
+                # Match by structure, not equality, so a tmpdir symlink (e.g.
+                # macOS /var -> /private/var) in the resolved root does not miss.
+                if self.name == "locked" and self.parent.name == "music":
+                    raise OSError(errno.EACCES, "Permission denied")
+                return real_is_symlink(self)
+
+            with mock.patch.object(Path, "is_symlink", fake_is_symlink), \
+                    mock.patch.object(ser, "MUSIC_ROOT", music), \
+                    mock.patch.object(ser, "PLAYLIST_DOWNLOAD_ALLOWED_ROOTS", []), \
+                    mock.patch.object(ser, "_DOWNLOADS_ROOTS", []), \
+                    mock.patch.object(ser, "TORRENT_SOURCE_ROOTS", []):
+                with self.assertRaises(OSError):
+                    irs._remaining_audio_files(str(album))
 
     def test_reconcile_keeps_the_row_when_the_scan_errors(self):
         # A completed import job whose source scan errors must NOT prune the row
