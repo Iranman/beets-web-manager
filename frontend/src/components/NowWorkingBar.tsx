@@ -144,6 +144,7 @@ export default function NowWorkingBar() {
               type="button"
               className="nowbar-btn flex shrink-0 items-center gap-1 rounded-sm px-2 text-xs font-medium text-zinc-300 hover:bg-walnut-800 hover:text-zinc-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brass-300"
               aria-expanded={expanded}
+              aria-label={expanded ? 'Hide job log' : 'Show job details'}
               onClick={() => setExpanded((v) => !v)}
             >
               <svg aria-hidden="true" className={`size-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

@@ -80,6 +80,18 @@ describe('Now Working bar', () => {
     expect(await screen.findByText('Matched 12 / 40 tracks')).toBeTruthy();
   });
 
+  it('gives the icon-only expand/collapse toggle an accessible name in both states', async () => {
+    setJobs([mkJob({ log: ['Tagging files'] })]);
+    renderBar();
+    // Collapsed: the chevron button has no visible label on phones, so it must name itself.
+    const toggle = screen.getByRole('button', { name: 'Show job details' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    // Expanded: the accessible name tracks the new action.
+    const expanded = await screen.findByRole('button', { name: 'Hide job log' });
+    expect(expanded.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('conveys completion with text and an icon when the running job finishes', async () => {
     setJobs([mkJob({ status: 'running' })]);
     const { rerender } = renderBar();
