@@ -100,6 +100,15 @@ export default function Shell({ username, onLogout }: ShellProps) {
 
   return (
     <div className="flex min-h-screen min-w-0 flex-col bg-graphite-950 text-zinc-100">
+      {/* Bypass Blocks (WCAG 2.4.1): the first focusable element lets keyboard users jump the
+          header's nav, job badges and System menu straight to the page. Off-screen until focused,
+          then it surfaces top-left wearing the global 2px brass focus ring. */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:border focus:border-brass-400 focus:bg-graphite-900 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-brass-200"
+      >
+        Skip to content
+      </a>
       {/* Flat walnut plank: a shelf-edge border, no shadow or blur (DESIGN.md, The Flat Shelf Rule). */}
       <header className="sticky top-0 z-20 border-b border-graphite-700 bg-graphite-900">
         <div className="mx-auto flex h-[var(--bw-header-h)] max-w-full items-center gap-x-1 px-3 sm:px-4 lg:max-w-screen-2xl">
@@ -204,7 +213,11 @@ export default function Shell({ username, onLogout }: ShellProps) {
         </div>
       </header>
 
-      <main className="mx-auto w-full min-w-0 max-w-screen-2xl flex-1 px-3 py-4 sm:px-4 sm:py-6">
+      {/* tabIndex=-1 makes main the skip link's focus target without entering the tab order.
+          The global :focus-visible ring is suppressed here (needs `!` to beat the unlayered rule,
+          #607) because main is a non-interactive container — a ring around the whole page reads as
+          broken; the skip link itself already showed the brass ring. */}
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-screen-2xl flex-1 px-3 py-4 outline-none! sm:px-4 sm:py-6">
         <EngineOfflineContext.Provider value={engineOffline}>
           <EngineOfflineBanner />
           <Outlet />
