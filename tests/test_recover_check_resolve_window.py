@@ -242,5 +242,95 @@ class SetupBlockRuntimeErrorFailsClosed(unittest.TestCase):
                     os.close(fd)
 
 
+def _dirfd_branch_capable() -> bool:
+    """True iff the sinks take the dir-fd descent branch on this host
+    (``use_dirfd``: POSIX ``O_DIRECTORY`` + ``os.open`` dir_fd support)."""
+    return hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd
+
+
+class DotDotRequestPathRefused(unittest.TestCase):
+    """NB1 follow-up (fail-closed, defense-in-depth): a request path containing
+    a ".." component is refused (-> None) before the dir-fd descent in BOTH
+    sinks, because os.path.normpath would LEXICALLY collapse "a/.." and the
+    collapsed "a" would never be walked by the per-component O_NOFOLLOW descent.
+    Pure lexical guard; runs on every platform. The ".." round-trips
+    (yt/../yt) so normpath still equals resolved -- isolating the ".." check
+    from the normpath-divergence check."""
+
+    def _staged_dotdot(self, tmp: str):
+        dl = Path(tmp)
+        yt = dl / "recovered" / "yt"
+        yt.mkdir(parents=True)
+        track = yt / "track.flac"
+        track.write_bytes(_AUDIO)
+        # Round-trip ".." so the file still exists and normpath == resolved;
+        # only the literal ".." component should trigger the refusal.
+        dotdot = dl / "recovered" / "yt" / ".." / "yt" / "track.flac"
+        self.assertIn("..", Path(str(dotdot)).parts)
+        return dl, str(dotdot)
+
+    def test_read_leaf_refuses_dotdot_request_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl, dotdot = self._staged_dotdot(tmp)
+            with mock.patch.object(recover_service, "validated_downloads_root",
+                                   return_value=str(dl)), \
+                 mock.patch.object(recover_service, "MUSIC_ROOT", str(dl / "music")):
+                self.assertIsNone(recover_service._open_recovered_leaf_readonly(dotdot))
+
+    def test_inplace_write_refuses_dotdot_request_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl, dotdot = self._staged_dotdot(tmp)
+            with mock.patch.object(recover_service, "validated_downloads_root",
+                                   return_value=str(dl)), \
+                 mock.patch.object(recover_service, "MUSIC_ROOT", str(dl / "music")):
+                fd = recover_service._open_recovered_file_for_inplace_write(dotdot)
+            try:
+                self.assertIsNone(fd, "write sink must refuse a '..'-containing path")
+            finally:
+                if fd is not None:
+                    os.close(fd)
+
+
+@unittest.skipUnless(_dirfd_branch_capable(), "dir-fd descent branch not taken on this host")
+class SetupBlockRuntimeErrorInDirFdBranchFailsClosed(unittest.TestCase):
+    """NB2 follow-up (test gap): the FIRST validated_downloads_root() call
+    succeeds, the SECOND (the dir-fd setup) raises RuntimeError -- exercising
+    the dir-fd-branch ``except (OSError, RuntimeError, ...)`` clause, which the
+    existing SetupBlockRuntimeErrorFailsClosed test cannot reach (its mock
+    raises on the first call). Both sinks must fail CLOSED (-> None)."""
+
+    def _staged_file(self, tmp: str) -> Path:
+        rec = Path(tmp) / "recovered" / "yt"
+        rec.mkdir(parents=True)
+        track = rec / "track.flac"
+        track.write_bytes(_AUDIO)
+        return track
+
+    def test_read_leaf_returns_none_on_dirfd_setup_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            track = self._staged_file(tmp)
+            # 1st call (recovered_root check) succeeds; 2nd call (dl_anchor in the
+            # dir-fd branch) raises -> dir-fd-branch RuntimeError catch -> None.
+            with mock.patch.object(recover_service, "validated_downloads_root",
+                                   side_effect=[str(Path(tmp)),
+                                                RuntimeError("unsafe DOWNLOADS_ROOT")]), \
+                 mock.patch.object(recover_service, "MUSIC_ROOT", str(Path(tmp) / "music")):
+                self.assertIsNone(recover_service._open_recovered_leaf_readonly(str(track)))
+
+    def test_inplace_write_returns_none_on_dirfd_setup_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            track = self._staged_file(tmp)
+            with mock.patch.object(recover_service, "validated_downloads_root",
+                                   side_effect=[str(Path(tmp)),
+                                                RuntimeError("unsafe DOWNLOADS_ROOT")]), \
+                 mock.patch.object(recover_service, "MUSIC_ROOT", str(Path(tmp) / "music")):
+                fd = recover_service._open_recovered_file_for_inplace_write(str(track))
+            try:
+                self.assertIsNone(fd)
+            finally:
+                if fd is not None:
+                    os.close(fd)
+
+
 if __name__ == "__main__":
     unittest.main()
