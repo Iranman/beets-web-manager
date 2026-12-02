@@ -18,7 +18,7 @@ carefully before an irreversible action.
 Bug 2 -- a cold preflight scan of a large downloads folder can genuinely
 take 40-60+ seconds (confirmed live: 2217 folders / 14461 files, ~41s
 server-side), during which the UI changed nothing beyond a static
-"Previewing..." button label and an indeterminate progress bar -- easy to
+"Previewing…" button label and an indeterminate progress bar -- easy to
 mistake for a hung page. Fixed with a ticking elapsed-seconds counter and
 an explanatory message.
 """
@@ -82,7 +82,7 @@ class ScanProgressFeedbackTests(unittest.TestCase):
         self.assertIn("window.clearInterval(intervalId)", fn)
 
     def test_button_label_shows_elapsed_time_while_scanning(self):
-        self.assertIn("`Previewing... ${scanElapsedSeconds}s`", INTAKE_SOURCE)
+        self.assertIn("`Previewing… ${scanElapsedSeconds}s`", INTAKE_SOURCE)
 
     def test_explanatory_message_shown_while_scanning(self):
         self.assertIn("This is still working.", INTAKE_SOURCE)

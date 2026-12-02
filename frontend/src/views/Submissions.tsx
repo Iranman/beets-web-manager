@@ -378,7 +378,7 @@ export default function Submissions() {
 
   async function runMusicBrainzPrepare() {
     if (!target) return;
-    setMbRun({ status: 'running', message: 'Preparing MusicBrainz track-parser text...', output: '' });
+    setMbRun({ status: 'running', message: 'Preparing MusicBrainz track-parser text…', output: '' });
     try {
       const started = activeAlbumId ? await albumMbsubmit(activeAlbumId) : await itemMbsubmit(activeItemId);
       setMbRun((current) => ({ ...current, jobId: started.job_id }));
@@ -420,7 +420,7 @@ export default function Submissions() {
     const recordings = (validation?.mapping || [])
       .filter((row): row is SubmissionMusicBrainzMapping & { item_id: number; recording_mbid: string } => Boolean(row.item_id && row.recording_mbid && UUID_RE.test(row.recording_mbid)))
       .map((row) => ({ item_id: row.item_id, mb_trackid: row.recording_mbid }));
-    setApplyRun({ status: 'running', message: 'Applying MusicBrainz IDs without moving files...', output: '' });
+    setApplyRun({ status: 'running', message: 'Applying MusicBrainz IDs without moving files…', output: '' });
     try {
       const started = await attachSubmissionMbids(activeAlbumId, { mb_albumartistid: release.mb_albumartistid, mb_releasegroupid: release.mb_releasegroupid, mb_albumid: release.mb_albumid, recordings });
       setApplyRun((current) => ({ ...current, jobId: started.job_id }));
@@ -442,7 +442,7 @@ export default function Submissions() {
 
   async function runAcoustidSubmit() {
     if (!target) return;
-    setAcoustidRun({ status: 'running', message: `Submitting ${readyFingerprints} fingerprints to AcoustID...`, output: '' });
+    setAcoustidRun({ status: 'running', message: `Submitting ${readyFingerprints} fingerprints to AcoustID…`, output: '' });
     try {
       const started = activeAlbumId ? await albumAcoustidSubmit(activeAlbumId) : await itemAcoustidSubmit(activeItemId);
       setAcoustidRun((current) => ({ ...current, jobId: started.job_id }));

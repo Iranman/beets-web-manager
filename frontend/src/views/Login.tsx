@@ -136,7 +136,7 @@ export default function Login({ onSuccess }: LoginProps) {
               disabled={submitting || !username.trim() || !password}
               className="login-submit h-11 w-full rounded-md bg-brass-500 px-4 text-sm font-semibold text-graphite-950 transition-colors hover:bg-brass-400 active:bg-brass-600 disabled:cursor-not-allowed disabled:bg-graphite-900 disabled:text-graphite-400 disabled:ring-1 disabled:ring-graphite-700"
             >
-              {submitting ? 'Signing In...' : 'Sign In'}
+              {submitting ? 'Signing In…' : 'Sign In'}
             </button>
           </div>
         </form>

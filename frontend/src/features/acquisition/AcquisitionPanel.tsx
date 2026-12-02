@@ -87,7 +87,7 @@ function errorCode(err: unknown) {
 function cacheStatus(cache: AcquisitionQueueCache | undefined) {
   if (!cache) return null;
   const age = formatAge(cache.age_seconds);
-  const updating = cache.refreshing ? ' Updating in the background...' : '';
+  const updating = cache.refreshing ? ' Updating in the background…' : '';
   if (cache.state === 'building') {
     return { severity: 'info' as const, text: 'Building the Find Music list in the background. For a large library this can take a few minutes; the list appears here when it is ready.' };
   }
@@ -271,7 +271,7 @@ function AcquisitionRow({
             variant="contained"
             onClick={() => void runDownload('slskd')}
           >
-            {action === 'slskd' ? 'Starting...' : primaryActionLabel}
+            {action === 'slskd' ? 'Starting…' : primaryActionLabel}
           </Button>
           {DIRECT_DOWNLOAD_METHODS.map((source) => (
             <Button
@@ -282,12 +282,12 @@ function AcquisitionRow({
               variant="outlined"
               onClick={() => void runDownload(source.method)}
             >
-              {action === source.method ? 'Starting...' : source.shortLabel}
+              {action === source.method ? 'Starting…' : source.shortLabel}
             </Button>
           ))}
           {canSearchLidarr ? (
             <Button disabled={running || action !== null} size="small" variant="outlined" onClick={() => void runLidarrSearch()}>
-              {action === 'lidarr' ? 'Queuing...' : 'Search Lidarr'}
+              {action === 'lidarr' ? 'Queuing…' : 'Search Lidarr'}
             </Button>
           ) : null}
         </div>
@@ -509,7 +509,7 @@ export function AcquisitionPanel({
   const lidarrCount = queue?.counts?.lidarr ?? 0;
   const mergedCount = queue?.counts?.merged ?? 0;
   const ytdlpEnabled = anyDirectDownloadMethodEnabled(ytdlpStatus);
-  const ytdlpMessage = ytdlpStatus?.message || 'Checking yt-dlp status...';
+  const ytdlpMessage = ytdlpStatus?.message || 'Checking yt-dlp status…';
   const batchYtdlpFallbackActive = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
   const batchYtdlpFallbackBlocked = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpStatus && !ytdlpEnabled;
   const batchRunning = Boolean(batchJobId && (!batchJob || batchJob.status === 'running'));
@@ -741,7 +741,7 @@ export function AcquisitionPanel({
               variant="contained"
               onClick={() => void runDownloadAll(retryableFailedItems.map((item) => item.key), 'slskd')}
             >
-              {batchStarting ? 'Starting...' : primaryBatchLabel}
+              {batchStarting ? 'Starting…' : primaryBatchLabel}
             </Button>
           ) : batchItems.length ? (
             <Button
@@ -751,7 +751,7 @@ export function AcquisitionPanel({
               variant="contained"
               onClick={() => void runDownloadAll()}
             >
-              {batchStarting ? 'Starting...' : primaryBatchLabel}
+              {batchStarting ? 'Starting…' : primaryBatchLabel}
             </Button>
           ) : (
             <span className="rounded border border-graphite-700 px-3 py-1.5 text-sm font-medium text-muted">
@@ -765,7 +765,7 @@ export function AcquisitionPanel({
             variant="outlined"
             onClick={() => void refreshList()}
           >
-            {refreshStarting ? 'Starting...' : cacheRefreshing ? 'Updating...' : 'Refresh list'}
+            {refreshStarting ? 'Starting…' : cacheRefreshing ? 'Updating…' : 'Refresh list'}
           </Button>
         </div>
       </div>

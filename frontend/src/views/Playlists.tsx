@@ -1131,7 +1131,7 @@ export default function Playlists() {
       if (started.jobs_job_id || started.job_id) {
         const jobId = started.jobs_job_id || started.job_id || '';
         setPipelineJobId(jobId);
-        setPipelineJob({ ok: true, job_id: jobId, status: 'running', log: ['(starting...)'] });
+        setPipelineJob({ ok: true, job_id: jobId, status: 'running', log: ['(starting…)'] });
       }
       setNotice({ severity: 'info', message: `${action.replace(/-/g, ' ')} started for ${savedPlaylistName}.` });
     } catch (err) {
@@ -1428,7 +1428,7 @@ export default function Playlists() {
       if (started.jobs_job_id || started.job_id) {
         const jobId = started.jobs_job_id || started.job_id || '';
         setPipelineJobId(jobId);
-        setPipelineJob({ ok: true, job_id: jobId, status: 'running', log: ['(starting...)'] });
+        setPipelineJob({ ok: true, job_id: jobId, status: 'running', log: ['(starting…)'] });
       }
       setSavedRowNotice({
         severity: 'info',
@@ -1493,7 +1493,7 @@ export default function Playlists() {
       },
     ] : []),
     {
-      label: loadingPlaylistDetails === playlist.name ? 'Loading Tracks...' : 'View Tracks',
+      label: loadingPlaylistDetails === playlist.name ? 'Loading Tracks…' : 'View Tracks',
       onClick: () => {
         void handleViewPlaylist(playlist);
       },
@@ -1675,7 +1675,7 @@ export default function Playlists() {
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button variant="outlined" onClick={handleParse} disabled={parsing || !content}>
-            {parsing ? 'Previewing...' : 'Preview Matches'}
+            {parsing ? 'Previewing…' : 'Preview Matches'}
           </Button>
           {parseResult ? (
             <span className="flex flex-wrap gap-x-3 text-sm text-zinc-400">
@@ -1719,7 +1719,7 @@ export default function Playlists() {
                     }}
                     disabled={Boolean(loadingPlaylistRows)}
                   >
-                    {loadingPlaylistRows ? 'Loading Rows...' : `Load ${TRACK_GROUP_LABELS[trackGroup]} Rows`}
+                    {loadingPlaylistRows ? 'Loading Rows…' : `Load ${TRACK_GROUP_LABELS[trackGroup]} Rows`}
                   </Button>
                 ) : null}
                 {viewingSavedPlaylist && savedDetailRowsLoaded && missing.length ? (
@@ -1731,7 +1731,7 @@ export default function Playlists() {
                     }}
                     disabled={loadingSuggestions || applyingSuggestions || downloadRunning}
                   >
-                    {loadingSuggestions ? 'Reviewing...' : 'Review Fixes'}
+                    {loadingSuggestions ? 'Reviewing…' : 'Review Fixes'}
                   </Button>
                 ) : null}
                 <ActionMenu
@@ -1770,7 +1770,7 @@ export default function Playlists() {
                 }}
                 disabled={Boolean(loadingPlaylistRows)}
               >
-                {loadingPlaylistRows === trackGroup ? 'Loading Rows...' : currentGroupRows.length ? 'Load More Rows' : `Load ${TRACK_GROUP_LABELS[trackGroup]} Rows`}
+                {loadingPlaylistRows === trackGroup ? 'Loading Rows…' : currentGroupRows.length ? 'Load More Rows' : `Load ${TRACK_GROUP_LABELS[trackGroup]} Rows`}
               </Button>
             </div>
           ) : null}
@@ -1790,7 +1790,7 @@ export default function Playlists() {
                 }}
                 disabled={Boolean(loadingPlaylistRows)}
               >
-                {loadingPlaylistRows ? 'Loading Rows...' : `Load ${TRACK_GROUP_LABELS[trackGroup]} Rows`}
+                {loadingPlaylistRows ? 'Loading Rows…' : `Load ${TRACK_GROUP_LABELS[trackGroup]} Rows`}
               </Button>
             </div>
           ) : null}
@@ -1945,7 +1945,7 @@ export default function Playlists() {
                                   }}
                                   disabled={Boolean(resolvingKey)}
                                 >
-                                  {resolvingKey === rowKey ? 'Saving...' : 'Save'}
+                                  {resolvingKey === rowKey ? 'Saving…' : 'Save'}
                                 </Button>
                                 <Button
                                   variant="outlined"
@@ -2033,7 +2033,7 @@ export default function Playlists() {
           onClick={() => { void handleSyncAllPlaylists(); }}
           disabled={startingPlaylistSync || Boolean(playlistSyncJobId) || Boolean(playlistSyncStatus?.running) || engineOffline}
         >
-          {playlistSyncJobId || playlistSyncStatus?.running ? 'Syncing to Plex...' : 'Sync All to Plex'}
+          {playlistSyncJobId || playlistSyncStatus?.running ? 'Syncing to Plex…' : 'Sync All to Plex'}
         </Button>
         <div className="min-w-0 md:col-span-2">
           {playlistSyncNotice ? (
@@ -2242,7 +2242,7 @@ export default function Playlists() {
                           disabled={Boolean(loadingPlaylistDetails)}
                           onClick={() => void handleViewPlaylist(playlist)}
                         >
-                          {loadingPlaylistDetails === playlist.name ? 'Loading...' : 'View'}
+                          {loadingPlaylistDetails === playlist.name ? 'Loading…' : 'View'}
                         </Button>
                       )}
                       <ActionMenu

@@ -275,7 +275,7 @@ export function PlaylistQualityPanel({
           onChange={(event) => setSelectedName(event.target.value)}
           disabled={loadingPlaylists}
         >
-          <option value="">{loadingPlaylists ? 'Loading playlists...' : playlists.length ? 'Pick a saved playlist' : 'No saved playlists yet'}</option>
+          <option value="">{loadingPlaylists ? 'Loading playlists…' : playlists.length ? 'Pick a saved playlist' : 'No saved playlists yet'}</option>
           {playlists.map((playlist) => {
             const count = reviewRowCount(playlist);
             return (
@@ -307,7 +307,7 @@ export function PlaylistQualityPanel({
               }}
               disabled={repairingQuality || downloadRunning || qualityRepairRows.length === 0}
             >
-              {repairingQuality ? 'Queueing...' : `Repair Review Rows (${qualityRepairRows.length})`}
+              {repairingQuality ? 'Queueing…' : `Repair Review Rows (${qualityRepairRows.length})`}
             </Button>
           </div>
           {downloadRunning ? (
@@ -362,7 +362,7 @@ export function PlaylistQualityPanel({
                           }}
                           disabled={placingQuality}
                         >
-                          {placingQuality ? 'Queueing...' : 'Queue Placement'}
+                          {placingQuality ? 'Queueing…' : 'Queue Placement'}
                         </Button>
                       </div>
                     </div>
@@ -373,12 +373,12 @@ export function PlaylistQualityPanel({
           ) : null}
           {hasMore ? (
             <Button variant="outlined" size="small" disabled={loadingRows} onClick={() => void loadRows(selectedName, rows.length)}>
-              {loadingRows ? 'Loading Rows...' : 'Load More Rows'}
+              {loadingRows ? 'Loading Rows…' : 'Load More Rows'}
             </Button>
           ) : null}
         </div>
       ) : selectedName && loadingRows ? (
-        <p className="text-sm text-muted">Loading tracks...</p>
+        <p className="text-sm text-muted">Loading tracks…</p>
       ) : null}
     </div>
   );

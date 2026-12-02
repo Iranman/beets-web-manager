@@ -129,7 +129,7 @@ function ConfirmStartDialog({
               Cancel
             </Button>
             <Button disabled={busy} variant="contained" onClick={onConfirm}>
-              {busy ? 'Starting...' : 'Import eligible only'}
+              {busy ? 'Starting…' : 'Import eligible only'}
             </Button>
           </div>
         </DialogPanel>
@@ -433,7 +433,7 @@ function RetryFailuresDialog({
               Cancel
             </Button>
             <Button disabled={busy || loading || Boolean(error) || !state || count === 0} variant="contained" onClick={onConfirm}>
-              {busy ? 'Starting...' : `Retry ${count} folder${count !== 1 ? 's' : ''}`}
+              {busy ? 'Starting…' : `Retry ${count} folder${count !== 1 ? 's' : ''}`}
             </Button>
           </div>
         </DialogPanel>
@@ -722,13 +722,13 @@ function JobLog({
             {!done ? (
               <>
                 <Button disabled={pausing || paused || stale} size="small" variant="outlined" onClick={() => void pauseBatch()}>
-                  {pausing ? 'Pausing...' : 'Pause'}
+                  {pausing ? 'Pausing…' : 'Pause'}
                 </Button>
                 <Button disabled={activeFolders.length === 0} size="small" variant="outlined" onClick={() => void skipCurrent()}>
                   Skip current
                 </Button>
                 <Button color="error" disabled={stopping} size="small" variant="outlined" onClick={() => void stopJob()}>
-                  {stopping ? 'Stopping...' : 'Stop'}
+                  {stopping ? 'Stopping…' : 'Stop'}
                 </Button>
               </>
             ) : (
@@ -740,7 +740,7 @@ function JobLog({
                 ) : null}
                 {retryableCount ? (
                   <Button disabled={recovering} size="small" variant="outlined" onClick={() => setRetryDialogOpen(true)}>
-                    {recovering ? 'Retrying...' : 'Retry eligible failures'}
+                    {recovering ? 'Retrying…' : 'Retry eligible failures'}
                   </Button>
                 ) : null}
                 <Button size="small" variant="outlined" onClick={() => navigate('/jobs')}>
@@ -753,11 +753,11 @@ function JobLog({
             )}
             {(stale || paused) ? (
               <Button disabled={recovering} size="small" variant="contained" onClick={() => void recoverBatch()}>
-                {recovering ? 'Recovering...' : 'Recover batch'}
+                {recovering ? 'Recovering…' : 'Recover batch'}
               </Button>
             ) : null}
             <Button disabled={refreshing} size="small" variant="outlined" onClick={() => void loadStatus(true)}>
-              {refreshing ? 'Refreshing...' : 'Refresh status'}
+              {refreshing ? 'Refreshing…' : 'Refresh status'}
             </Button>
             {!done ? (
               <Button size="small" variant="outlined" onClick={() => navigate('/jobs')}>
@@ -987,7 +987,7 @@ function JobLog({
         ) : (
           <LogViewer
             className="max-h-[28rem]"
-            emptyText="(waiting for output...)"
+            emptyText="(waiting for output…)"
             lines={log.length ? log : batchState?.current_step ? [`[status] ${batchState.current_step}`] : []}
           />
         )}
@@ -1249,7 +1249,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
             />
             <div className="flex flex-wrap gap-2">
               <Button disabled={scanning || Boolean(jobId) || !(path.trim() || downloadsRoot)} variant="outlined" onClick={() => void scan()}>
-                {scanning ? `Previewing... ${scanElapsedSeconds}s` : 'Preview Import All'}
+                {scanning ? `Previewing… ${scanElapsedSeconds}s` : 'Preview Import All'}
               </Button>
               {!jobId ? (
                 <Button
@@ -1290,7 +1290,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                 title="Retry the failed folders from the last batch import"
                 onClick={() => void openRetryDialog()}
               >
-                {retryingFailed ? 'Retrying...' : 'Retry failed imports'}
+                {retryingFailed ? 'Retrying…' : 'Retry failed imports'}
               </Button>
             </div>
           </div>
