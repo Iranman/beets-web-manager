@@ -1477,7 +1477,9 @@ body {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
     gap: 0.375rem;
-    align-items: end;
+    /* Stretch so every divider fills the row's height: a tab whose label wraps
+       (e.g. "Playlist Downloads") no longer leaves its shorter siblings uneven. */
+    align-items: stretch;
   }
   .ops-divider {
     display: flex;

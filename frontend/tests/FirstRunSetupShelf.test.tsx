@@ -38,4 +38,29 @@ describe('first-run setup: record shelf', () => {
     expect(setup).toContain('Checking…');
     expect(setup).toContain('Testing…');
   });
+
+  // Accessibility: every form field must have an associated label (the #859 follow-up).
+  // The optional inputs (AcoustID, AI key/base-url/model, Plex url/token) previously had
+  // a bare <label> with no htmlFor, so a screen reader / browser reported "no label
+  // associated with a form field". Each <input> now carries an id matched by a <label htmlFor>.
+  it('every input carries an id with a matching htmlFor label', () => {
+    const inputIds = [...setup.matchAll(/<input\b[^>]*?\bid="([^"]+)"/g)].map((m) => m[1]);
+    // The bare password field has no id but is wrapped in a labelled control; count
+    // only the fields the setup renders as <input id=...> and assert each is labelled.
+    const inputCount = (setup.match(/<input\b/g) ?? []).length;
+    expect(inputIds.length).toBe(inputCount); // no input left without an id
+    for (const id of inputIds) {
+      expect(setup).toMatch(new RegExp(`<label\\b[^>]*?\\bhtmlFor="${id}"`));
+    }
+    for (const id of [
+      'setup-acoustid-key',
+      'setup-ai-key',
+      'setup-ai-base-url',
+      'setup-ai-model',
+      'setup-plex-url',
+      'setup-plex-token',
+    ]) {
+      expect(inputIds).toContain(id);
+    }
+  });
 });
