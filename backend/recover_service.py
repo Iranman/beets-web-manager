@@ -2439,6 +2439,16 @@ def _open_recovered_leaf_readonly(path: str) -> Optional[int]:
         # catch it so a blocked config fails CLOSED cleanly (return None)
         # instead of propagating out of the read sink.
         return None
+    # NB1 (fail-closed hardening): the dir-fd descent below walks the ORIGINAL
+    # request components, but os.path.normpath collapses ".." LEXICALLY, so a
+    # component like "a" in "recovered/a/../track" is never walked -- a
+    # parent-swap of "a" in the check->resolve() window would escape the atomic
+    # per-component O_NOFOLLOW refusal. Refuse any ".."-containing request path,
+    # or one whose lexical normpath diverges from the resolved, symlink-free form
+    # the caller passed. Real callers pass already-resolve()d, ".."-free paths
+    # (normpath == resolved), so this never changes their behavior.
+    if ".." in p.parts or os.path.normpath(str(p)) != str(resolved):
+        return None
     open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     use_dirfd = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
     try:
@@ -3077,6 +3087,16 @@ def _open_recovered_file_for_inplace_write(path: str) -> Optional[int]:
         # setup-blocked/unsafe-config state (#251 F-1, app_runtime ~365);
         # catch it so a blocked config fails CLOSED cleanly (return None)
         # instead of propagating out of the write sink.
+        return None
+    # NB1 (fail-closed hardening, parity with the read sink): the dir-fd descent
+    # below walks the ORIGINAL request components, but os.path.normpath collapses
+    # ".." LEXICALLY, so a component like "a" in "recovered/a/../track" is never
+    # walked -- a parent-swap of "a" in the check->resolve() window would escape
+    # the atomic per-component O_NOFOLLOW refusal. Refuse any ".."-containing
+    # request path, or one whose lexical normpath diverges from the resolved,
+    # symlink-free form the caller passed. Real callers pass already-resolve()d,
+    # ".."-free paths (normpath == resolved), so this never changes their behavior.
+    if ".." in p.parts or os.path.normpath(str(p)) != str(resolved):
         return None
     open_flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     use_dirfd = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
