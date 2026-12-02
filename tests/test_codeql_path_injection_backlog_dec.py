@@ -20,10 +20,27 @@ owner dismisses each alert with the justification recorded here.
         never leaves the root; ``is_symlink`` lstats a component, reads nothing.
         Relocation of already-dismissed #1158 (line 892 -> 893, #455 shift).
 
-  #1490 backend/recover_service.py:2455   ``p.resolve(strict=True)`` inside
-        ``_validate_staged_recover_file``. Symlink-chain rejected (2452) before
+  #1490 backend/recover_service.py:2551   ``p.resolve(strict=True)`` inside
+        ``_validate_staged_recover_file``. Symlink-chain rejected (2548) before
         resolve; resolved path confined out of MUSIC_ROOT and under
-        DOWNLOADS_ROOT/recovered (2461-2477) before any content access.
+        DOWNLOADS_ROOT/recovered (2559-2582) before any content access.
+        (Line-shifted from :2455 by the #860 follow-up's new
+        ``_open_recovered_leaf_readonly`` helper; barrier unchanged.)
+
+  NEW (pending alert #): backend/recover_service.py ``os.open`` inside
+        ``_open_recovered_leaf_readonly`` (the #860 follow-up read twin of the
+        in-place WRITE sink). A request-derived resolved path reaches ``os.open``
+        only AFTER the containment gate: ``_has_symlink_in_chain`` reject,
+        ``resolve(strict=True)``, confinement under ``DOWNLOADS_ROOT/recovered``
+        and out of ``MUSIC_ROOT``, and ``rel_parts[0] == "recovered"``; the leaf
+        is then opened via an ``O_DIRECTORY|O_NOFOLLOW`` dir-fd descent from the
+        trusted downloads anchor. A new py/path-injection alert on this content
+        open is the expected barrier-internal modeling FP (CodeQL does not model
+        the cross-function containment gate); the owner dismisses it with this
+        justification. The ``*_refuses_file_outside_recovered`` cases in
+        tests/test_recover_toctou_hardening.py and tests/test_recover_inode_pin_793.py
+        prove the containment barrier gates this sink. The barrier must NOT be
+        weakened to silence CodeQL.
 
   #1483 backend/library_service.py:684    ``path.resolve(strict=False)`` inside
         ``_app_managed_download_path``. A bool location probe: resolve feeds a

@@ -2388,24 +2388,86 @@ def _has_symlink_in_chain(path: Path) -> bool:
     return False
 
 
+def _open_recovered_leaf_readonly(path: str) -> Optional[int]:
+    """Open ``path`` READ-ONLY and return a pinned
+    ``O_RDONLY|O_NOFOLLOW|O_NONBLOCK`` fd, or ``None`` to fail closed.
+
+    The read twin of ``_open_recovered_file_for_inplace_write`` (#860 follow-up,
+    QA findings 1 & 2). The recover reads previously opened BY PATHNAME with leaf
+    ``O_NOFOLLOW``, which refuses only a symlinked FINAL component: a PARENT
+    directory swapped to a symlink after the symlink-chain check could still
+    redirect the read. Here, on Linux, the leaf is opened by descending from the
+    TRUSTED validated downloads-root fd one component at a time with
+    ``O_DIRECTORY|O_NOFOLLOW`` (reusing the reviewed
+    ``composite_workflows._staging_dir_fd`` walk), INCLUDING the ``recovered``
+    component itself, then opening the leaf ``dir_fd``-relative with
+    ``O_NOFOLLOW`` -- so a leaf OR a parent-component symlink swapped in after the
+    check is refused ATOMICALLY by the kernel; there is no check-then-open gap.
+
+    Confinement under ``DOWNLOADS_ROOT/recovered`` (and out of ``MUSIC_ROOT``) is
+    intrinsic, not an extra: the descent's trusted anchor IS the downloads root,
+    so a path that is not lexically under ``recovered`` has no safe anchor to
+    descend from and fails closed. The downloads root is NOT re-resolved into the
+    staged path (which would collapse a racing swap of the ``recovered``
+    component). ``O_NONBLOCK`` keeps a planted FIFO from blocking the open before
+    the caller's ``S_ISREG`` reject. The Windows/no-dir_fd dev fallback keeps the
+    resolve+confine ``os.open(str(resolved))`` path (best-effort, not the deploy
+    target).
+
+    The resolved, request-derived path reaches ``os.open`` only after the
+    ``recovered`` containment gate above, which is the py/path-injection barrier
+    (see docs/security CodeQL dispositions): a new alert on this ``os.open`` is
+    the expected barrier-internal modeling FP."""
+    raw = _s(path).strip()
+    if not raw or "\x00" in raw:
+        return None
+    p = Path(raw)
+    if _has_symlink_in_chain(p):
+        return None
+    try:
+        resolved = p.resolve(strict=True)
+        recovered_root = (Path(validated_downloads_root()) / "recovered").resolve()
+        if resolved != recovered_root and recovered_root not in resolved.parents:
+            return None
+        music_root = Path(MUSIC_ROOT).resolve()
+        if resolved == music_root or music_root in resolved.parents:
+            return None
+    except OSError:
+        return None
+    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    use_dirfd = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
+    try:
+        if use_dirfd:
+            from backend import composite_workflows
+            dl_anchor = Path(validated_downloads_root()).resolve()
+            rel_parts = resolved.relative_to(dl_anchor).parts
+            if not rel_parts or rel_parts[0] != "recovered":
+                return None
+            with composite_workflows._staging_dir_fd(dl_anchor, rel_parts[:-1]) as parent_fd:
+                return os.open(rel_parts[-1], open_flags, dir_fd=parent_fd)
+        # Windows dev fallback: resolve+confine (validated above); dir_fd /
+        # O_NOFOLLOW no-follow semantics are a no-op on this host.
+        return os.open(str(resolved), open_flags)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def _read_regular_file_nofollow(path: Path, *, max_bytes: int = 1024 * 1024) -> Optional[str]:
-    """Read a small regular file through a single ``O_NOFOLLOW`` fd and decode as
-    UTF-8, or return ``None`` to fail closed.
+    """Read a small regular file through a dir-fd-relative ``O_NOFOLLOW`` fd and
+    decode as UTF-8, or return ``None`` to fail closed.
 
     Eliminates the check-then-read gap at the provenance-sidecar read: a
     symlink-check-then-``read_text`` lets a local writer swap the path to a
-    symlink between the check and the read. ``O_NOFOLLOW`` refuses a symlinked
-    final component atomically, and the bytes returned are read from that SAME
-    open fd, so the symlink refusal and the read describe one file. ``fstat`` +
-    ``S_ISREG`` reject a FIFO/dir (``O_NONBLOCK`` keeps a planted FIFO from
-    blocking the open); ``max_bytes`` caps a hostile oversized sidecar. Mirrors
-    the leaf-``O_NOFOLLOW`` read discipline of ``_staged_identity_pin``."""
-    try:
-        fd = os.open(
-            str(path),
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
-        )
-    except OSError:
+    symlink between the check and the read. The fd is opened by
+    ``_open_recovered_leaf_readonly``, which descends from the trusted
+    downloads-root fd with ``O_DIRECTORY|O_NOFOLLOW`` per component and opens the
+    leaf ``O_NOFOLLOW``, so neither a leaf NOR a PARENT-component symlink swap can
+    redirect the read (#860 follow-up). The bytes returned are read from that
+    SAME open fd, so the symlink refusal and the read describe one file. ``fstat``
+    + ``S_ISREG`` reject a FIFO/dir (``O_NONBLOCK`` keeps a planted FIFO from
+    blocking the open); ``max_bytes`` caps a hostile oversized sidecar."""
+    fd = _open_recovered_leaf_readonly(str(path))
+    if fd is None:
         return None
     try:
         st = os.fstat(fd)
@@ -2441,19 +2503,15 @@ def _staged_identity_pin(path: str) -> Optional[Dict[str, Any]]:
     rewrites the file with the original content and forges ``st_mtime_ns`` back
     via ``os.utime`` would leave dev/ino/size/sha/mtime matching, but ctime
     (inode change time) bumps on any write and cannot be set by ``os.utime``,
-    so including it detects the forgery. fstat + read share ONE O_NOFOLLOW fd
-    so the stat and the hashed bytes describe the same open file. Returns
-    ``None`` (treated as a fail-closed mismatch by the caller) if the file
-    cannot be pinned."""
-    try:
-        # O_NONBLOCK so a FIFO swapped onto the path cannot block this open
-        # before the S_ISREG reject below (local DoS); it is a no-op on a real
-        # regular file. Mirrors the tag-write open's flags (R1).
-        fd = os.open(
-            path,
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
-        )
-    except OSError:
+    so including it detects the forgery. fstat + read share ONE fd so the stat
+    and the hashed bytes describe the same open file. The fd is opened by
+    ``_open_recovered_leaf_readonly``, which descends from the trusted
+    downloads-root fd with ``O_DIRECTORY|O_NOFOLLOW`` per component and opens the
+    leaf ``O_NOFOLLOW``, so neither a leaf NOR a PARENT-component symlink swap can
+    redirect the pinned/hashed bytes (#860 follow-up). Returns ``None`` (treated
+    as a fail-closed mismatch by the caller) if the file cannot be pinned."""
+    fd = _open_recovered_leaf_readonly(path)
+    if fd is None:
         return None
     try:
         st = os.fstat(fd)

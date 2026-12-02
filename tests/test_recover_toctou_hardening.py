@@ -120,37 +120,56 @@ class SymlinkedRecoveredRoot(unittest.TestCase):
 class SidecarNofollowRead(unittest.TestCase):
     """Window B."""
 
+    def setUp(self):
+        # The sidecar read now opens via a dir-fd descent anchored at the
+        # trusted downloads root (#860 follow-up: parent-swap-safe), so fixtures
+        # must live under <downloads>/recovered to be openable.
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.rec = Path(self._tmp.name) / "recovered"
+        self.rec.mkdir()
+        for patcher in (
+            mock.patch.object(recover_service, "validated_downloads_root",
+                              return_value=self._tmp.name),
+            mock.patch.object(recover_service, "MUSIC_ROOT",
+                              str(Path(self._tmp.name) / "music")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_reads_real_regular_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "s.json"
-            p.write_text('{"a": 1}', encoding="utf-8")
-            self.assertEqual(recover_service._read_regular_file_nofollow(p), '{"a": 1}')
+        p = self.rec / "s.json"
+        p.write_text('{"a": 1}', encoding="utf-8")
+        self.assertEqual(recover_service._read_regular_file_nofollow(p), '{"a": 1}')
 
     def test_refuses_symlinked_sidecar(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            if not _nofollow_enforced(tmp):
-                self.skipTest("platform O_NOFOLLOW does not refuse symlinks")
-            target = Path(tmp) / "real.json"
-            target.write_text('{"source_url": "https://example.test/x"}', encoding="utf-8")
-            link = Path(tmp) / "s.json"
-            os.symlink(str(target), str(link))
-            # A path swapped to a symlink (what a post-check swap produces) is
-            # refused by the O_NOFOLLOW open -- fail closed.
-            self.assertIsNone(recover_service._read_regular_file_nofollow(link))
+        if not _nofollow_enforced(self._tmp.name):
+            self.skipTest("platform O_NOFOLLOW does not refuse symlinks")
+        target = self.rec / "real.json"
+        target.write_text('{"source_url": "https://example.test/x"}', encoding="utf-8")
+        link = self.rec / "s.json"
+        os.symlink(str(target), str(link))
+        # A path swapped to a symlink (what a post-check swap produces) is
+        # refused by the O_NOFOLLOW open -- fail closed.
+        self.assertIsNone(recover_service._read_regular_file_nofollow(link))
 
     def test_refuses_non_regular_file(self):
         if not hasattr(os, "mkfifo"):
             self.skipTest("no mkfifo on this platform")
-        with tempfile.TemporaryDirectory() as tmp:
-            fifo = Path(tmp) / "s.json"
-            os.mkfifo(str(fifo))
-            self.assertIsNone(recover_service._read_regular_file_nofollow(fifo))
+        fifo = self.rec / "s.json"
+        os.mkfifo(str(fifo))
+        self.assertIsNone(recover_service._read_regular_file_nofollow(fifo))
 
     def test_caps_oversized_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "s.json"
-            p.write_bytes(b"x" * 2048)
-            self.assertIsNone(recover_service._read_regular_file_nofollow(p, max_bytes=1024))
+        p = self.rec / "s.json"
+        p.write_bytes(b"x" * 2048)
+        self.assertIsNone(recover_service._read_regular_file_nofollow(p, max_bytes=1024))
+
+    def test_refuses_file_outside_recovered(self):
+        # Confinement is intrinsic to the dir-fd descent's trusted anchor.
+        outside = Path(self._tmp.name) / "s.json"
+        outside.write_text('{"a": 1}', encoding="utf-8")
+        self.assertIsNone(recover_service._read_regular_file_nofollow(outside))
 
     def test_validation_refuses_symlinked_sidecar_end_to_end(self):
         """Through the full validator: a symlinked sidecar next to a genuine
