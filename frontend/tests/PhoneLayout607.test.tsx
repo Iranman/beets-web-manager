@@ -52,4 +52,12 @@ describe('#607 phone layout', () => {
     const root = theme.components?.MuiButton?.styleOverrides?.root as Record<string, unknown>;
     expect(root.whiteSpace).toBe('nowrap');
   });
+
+  it('Workbench divider tabs stretch so a wrapping label keeps the row even', () => {
+    // With align-items:end a two-line tab ("Playlist Downloads") left its one-line
+    // siblings uneven; stretch makes every divider fill the row height at all widths.
+    const block = src('styles.css').match(/\.ops-dividers\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(block).toMatch(/align-items:\s*stretch/);
+    expect(block).not.toMatch(/align-items:\s*end/);
+  });
 });

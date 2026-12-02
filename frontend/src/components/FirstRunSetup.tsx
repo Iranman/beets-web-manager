@@ -665,10 +665,11 @@ export default function FirstRunSetup() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300">
+                  <label htmlFor="setup-acoustid-key" className="block text-xs font-semibold text-zinc-300">
                     AcoustID application API key
                   </label>
                   <input
+                    id="setup-acoustid-key"
                     type="text"
                     value={acoustidKey}
                     onChange={(e) => setAcoustidKey(e.target.value)}
@@ -742,10 +743,11 @@ export default function FirstRunSetup() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300">
+                  <label htmlFor="setup-ai-key" className="block text-xs font-semibold text-zinc-300">
                     API key
                   </label>
                   <input
+                    id="setup-ai-key"
                     type="password"
                     value={aiApiKey}
                     onChange={(e) => setAiApiKey(e.target.value)}
@@ -756,10 +758,11 @@ export default function FirstRunSetup() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-300">
+                    <label htmlFor="setup-ai-base-url" className="block text-xs font-semibold text-zinc-300">
                       Base URL
                     </label>
                     <input
+                      id="setup-ai-base-url"
                       type="text"
                       value={aiBaseUrl}
                       onChange={(e) => setAiBaseUrl(e.target.value)}
@@ -767,10 +770,11 @@ export default function FirstRunSetup() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-300">
+                    <label htmlFor="setup-ai-model" className="block text-xs font-semibold text-zinc-300">
                       Model
                     </label>
                     <input
+                      id="setup-ai-model"
                       type="text"
                       value={aiModel}
                       onChange={(e) => setAiModel(e.target.value)}
@@ -1007,10 +1011,11 @@ export default function FirstRunSetup() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300">
+                  <label htmlFor="setup-plex-url" className="block text-xs font-semibold text-zinc-300">
                     Plex URL
                   </label>
                   <input
+                    id="setup-plex-url"
                     type="text"
                     value={plexUrl}
                     onChange={(e) => setPlexUrl(e.target.value)}
@@ -1020,10 +1025,11 @@ export default function FirstRunSetup() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300">
+                  <label htmlFor="setup-plex-token" className="block text-xs font-semibold text-zinc-300">
                     Plex token
                   </label>
                   <input
+                    id="setup-plex-token"
                     type="password"
                     value={plexToken}
                     onChange={(e) => setPlexToken(e.target.value)}
