@@ -2432,7 +2432,12 @@ def _open_recovered_leaf_readonly(path: str) -> Optional[int]:
         music_root = Path(MUSIC_ROOT).resolve()
         if resolved == music_root or music_root in resolved.parents:
             return None
-    except OSError:
+    except (OSError, RuntimeError):
+        # OSError: resolve()/stat failures (incl. an ELOOP symlink loop).
+        # RuntimeError (NB2): validated_downloads_root() raises it in a
+        # setup-blocked/unsafe-config state (#251 F-1, app_runtime ~365);
+        # catch it so a blocked config fails CLOSED cleanly (return None)
+        # instead of propagating out of the read sink.
         return None
     open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     use_dirfd = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
@@ -2440,7 +2445,21 @@ def _open_recovered_leaf_readonly(path: str) -> Optional[int]:
         if use_dirfd:
             from backend import composite_workflows
             dl_anchor = Path(validated_downloads_root()).resolve()
-            rel_parts = resolved.relative_to(dl_anchor).parts
+            # NB1: descend the ORIGINAL symlink-free components (the ones
+            # _has_symlink_in_chain validated above), NOT resolved's. A parent
+            # swapped to a symlink pointing at a decoy INSIDE recovered in the
+            # window BETWEEN that check and resolve() is collapsed by resolve(),
+            # so resolved's parts would be the decoy's REAL components and the
+            # descent would walk the decoy (confinement + the #793 inode pin
+            # still catch it, but the walk should not be redirected at all).
+            # os.path.normpath is lexical only -- no filesystem access, no
+            # symlink following -- so on the symlink-free chain it equals
+            # resolved and the benign / after-resolve-swap paths are unchanged,
+            # while a between-check-and-resolve parent swap is now refused
+            # atomically by the per-component O_NOFOLLOW descent on the original
+            # component. relative_to() raises ValueError (caught below) if the
+            # original path is not lexically under the downloads root.
+            rel_parts = Path(os.path.normpath(str(p))).relative_to(dl_anchor).parts
             if not rel_parts or rel_parts[0] != "recovered":
                 return None
             with composite_workflows._staging_dir_fd(dl_anchor, rel_parts[:-1]) as parent_fd:
@@ -2448,7 +2467,9 @@ def _open_recovered_leaf_readonly(path: str) -> Optional[int]:
         # Windows dev fallback: resolve+confine (validated above); dir_fd /
         # O_NOFOLLOW no-follow semantics are a no-op on this host.
         return os.open(str(resolved), open_flags)
-    except (OSError, ValueError, IndexError):
+    except (OSError, RuntimeError, ValueError, IndexError):
+        # RuntimeError (NB2): the second validated_downloads_root() call in the
+        # dir-fd branch can also raise it under a setup-blocked config -> None.
         return None
 
 
@@ -3050,7 +3071,12 @@ def _open_recovered_file_for_inplace_write(path: str) -> Optional[int]:
         music_root = Path(MUSIC_ROOT).resolve()
         if resolved == music_root or music_root in resolved.parents:
             return None
-    except OSError:
+    except (OSError, RuntimeError):
+        # OSError: resolve()/stat failures (incl. an ELOOP symlink loop).
+        # RuntimeError (NB2): validated_downloads_root() raises it in a
+        # setup-blocked/unsafe-config state (#251 F-1, app_runtime ~365);
+        # catch it so a blocked config fails CLOSED cleanly (return None)
+        # instead of propagating out of the write sink.
         return None
     open_flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     use_dirfd = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
@@ -3067,7 +3093,19 @@ def _open_recovered_file_for_inplace_write(path: str) -> Optional[int]:
             # component.
             from backend import composite_workflows
             dl_anchor = Path(validated_downloads_root()).resolve()
-            rel_parts = resolved.relative_to(dl_anchor).parts
+            # NB1 (parity with the read sink): descend the ORIGINAL symlink-free
+            # components (validated by _has_symlink_in_chain above), NOT
+            # resolved's. A parent swapped to a symlink pointing at a decoy
+            # INSIDE recovered in the window BETWEEN that check and resolve() is
+            # collapsed by resolve(), so resolved's parts would be the decoy's
+            # REAL components and the write descent would land on the decoy
+            # inode (confinement + nlink/regular checks still apply, but the walk
+            # should not be redirected). os.path.normpath is lexical only -- no
+            # filesystem access, no symlink following -- so on the symlink-free
+            # chain it equals resolved and the benign / after-resolve-swap paths
+            # are unchanged, while a between-check-and-resolve parent swap is
+            # refused atomically by the per-component O_NOFOLLOW descent.
+            rel_parts = Path(os.path.normpath(str(p))).relative_to(dl_anchor).parts
             if not rel_parts or rel_parts[0] != "recovered":
                 return None
             with composite_workflows._staging_dir_fd(dl_anchor, rel_parts[:-1]) as parent_fd:
@@ -3076,7 +3114,9 @@ def _open_recovered_file_for_inplace_write(path: str) -> Optional[int]:
             # Windows dev fallback: resolve+confine (already validated above);
             # dir_fd / O_NOFOLLOW no-follow semantics are a no-op on this host.
             fd = os.open(str(resolved), open_flags)
-    except (OSError, ValueError, IndexError):
+    except (OSError, RuntimeError, ValueError, IndexError):
+        # RuntimeError (NB2): the second validated_downloads_root() call in the
+        # dir-fd branch can also raise it under a setup-blocked config -> None.
         return None
 
     def _refuse(_fd: int) -> None:
