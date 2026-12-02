@@ -2388,6 +2388,44 @@ def _has_symlink_in_chain(path: Path) -> bool:
     return False
 
 
+def _read_regular_file_nofollow(path: Path, *, max_bytes: int = 1024 * 1024) -> Optional[str]:
+    """Read a small regular file through a single ``O_NOFOLLOW`` fd and decode as
+    UTF-8, or return ``None`` to fail closed.
+
+    Eliminates the check-then-read gap at the provenance-sidecar read: a
+    symlink-check-then-``read_text`` lets a local writer swap the path to a
+    symlink between the check and the read. ``O_NOFOLLOW`` refuses a symlinked
+    final component atomically, and the bytes returned are read from that SAME
+    open fd, so the symlink refusal and the read describe one file. ``fstat`` +
+    ``S_ISREG`` reject a FIFO/dir (``O_NONBLOCK`` keeps a planted FIFO from
+    blocking the open); ``max_bytes`` caps a hostile oversized sidecar. Mirrors
+    the leaf-``O_NOFOLLOW`` read discipline of ``_staged_identity_pin``."""
+    try:
+        fd = os.open(
+            str(path),
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+        )
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not _stat.S_ISREG(st.st_mode):
+            return None
+        data = b""
+        while len(data) <= max_bytes:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            data += chunk
+        if len(data) > max_bytes:
+            return None
+        return data.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    finally:
+        os.close(fd)
+
+
 def _staged_identity_pin(path: str) -> Optional[Dict[str, Any]]:
     """Capture an inode+content identity pin for an already-resolved,
     symlink-free staged file (#793 R2).
@@ -2470,7 +2508,18 @@ def _validate_staged_recover_file(staged_path: str) -> Tuple[Optional[Path], Opt
 
     try:
         dl_root = Path(validated_downloads_root()).resolve()
-        recovered_root = (dl_root / "recovered").resolve()
+        recovered_dir = dl_root / "recovered"
+        # The ``recovered`` root must itself be symlink-free and lexically under
+        # the validated DOWNLOADS_ROOT before it is used for confinement. A
+        # symlink planted AT ``recovered`` (pointing outside the downloads root)
+        # would make ``.resolve()`` below yield the symlink TARGET, so a
+        # submitted real-path file under that target passes confinement while
+        # physically living outside the validated downloads root. Fail closed.
+        if _has_symlink_in_chain(recovered_dir):
+            return None, None, "refusing symlinked recovered root"
+        recovered_root = recovered_dir.resolve()
+        if recovered_root != recovered_dir and dl_root not in recovered_root.parents:
+            return None, None, "recovered root escapes DOWNLOADS_ROOT"
         if resolved != recovered_root and recovered_root not in resolved.parents:
             return None, None, "staged path must reside under DOWNLOADS_ROOT/recovered"
     except Exception as exc:
@@ -2498,10 +2547,18 @@ def _validate_staged_recover_file(staged_path: str) -> Tuple[Optional[Path], Opt
         return None, None, "refusing staged file with multiple hard links"
 
     sidecar_path = resolved.with_suffix(resolved.suffix + ".recover.json")
-    if _has_symlink_in_chain(sidecar_path) or not sidecar_path.is_file():
+    if _has_symlink_in_chain(sidecar_path):
+        return None, None, "missing .recover.json provenance sidecar"
+    # Read the sidecar through a single O_NOFOLLOW fd (see
+    # ``_read_regular_file_nofollow``). The previous
+    # symlink-check-then-``read_text`` left a TOCTOU gap: a local writer could
+    # swap the path to a symlink between the check and the read. The S_ISREG
+    # check on the opened fd also replaces the separate ``is_file()`` stat.
+    sidecar_raw = _read_regular_file_nofollow(sidecar_path)
+    if sidecar_raw is None:
         return None, None, "missing .recover.json provenance sidecar"
     try:
-        sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        sidecar = json.loads(sidecar_raw)
     except Exception:
         return None, None, "corrupt .recover.json provenance sidecar"
     if not isinstance(sidecar, dict) or not _s(sidecar.get("source_url")).strip():
