@@ -37,66 +37,86 @@ def _ctime_discriminates(tmpdir: str) -> bool:
 
 
 class StagedIdentityPinUnitTests(unittest.TestCase):
+    def setUp(self):
+        # The pin now opens via a dir-fd descent anchored at the trusted
+        # downloads root (#860 follow-up: parent-swap-safe), so fixtures must
+        # live under <downloads>/recovered to be openable.
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.rec = Path(self._tmp.name) / "recovered"
+        self.rec.mkdir()
+        for patcher in (
+            mock.patch.object(recover_service, "validated_downloads_root",
+                              return_value=self._tmp.name),
+            mock.patch.object(recover_service, "MUSIC_ROOT",
+                              str(Path(self._tmp.name) / "music")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def _write(self, path: Path, data: bytes) -> None:
         path.write_bytes(data)
 
     def test_pin_stable_for_unchanged_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "a.flac"
-            self._write(p, b"\x01" * 4096)
-            self.assertEqual(
-                recover_service._staged_identity_pin(str(p)),
-                recover_service._staged_identity_pin(str(p)),
-            )
+        p = self.rec / "a.flac"
+        self._write(p, b"\x01" * 4096)
+        self.assertEqual(
+            recover_service._staged_identity_pin(str(p)),
+            recover_service._staged_identity_pin(str(p)),
+        )
 
     def test_pin_detects_inplace_rewrite(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "a.flac"
-            self._write(p, b"\x01" * 4096)
-            before = recover_service._staged_identity_pin(str(p))
-            self._write(p, b"\x02" * 4096)  # same size, different content
-            self.assertNotEqual(recover_service._staged_identity_pin(str(p)), before)
+        p = self.rec / "a.flac"
+        self._write(p, b"\x01" * 4096)
+        before = recover_service._staged_identity_pin(str(p))
+        self._write(p, b"\x02" * 4096)  # same size, different content
+        self.assertNotEqual(recover_service._staged_identity_pin(str(p)), before)
 
     def test_pin_detects_rename_swap(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "a.flac"
-            self._write(p, b"\x01" * 4096)
-            before = recover_service._staged_identity_pin(str(p))
-            other = Path(tmp) / "evil.flac"
-            self._write(other, b"\x09" * 2048)
-            os.replace(str(other), str(p))  # new inode under the same path
-            self.assertNotEqual(recover_service._staged_identity_pin(str(p)), before)
+        p = self.rec / "a.flac"
+        self._write(p, b"\x01" * 4096)
+        before = recover_service._staged_identity_pin(str(p))
+        other = self.rec / "evil.flac"
+        self._write(other, b"\x09" * 2048)
+        os.replace(str(other), str(p))  # new inode under the same path
+        self.assertNotEqual(recover_service._staged_identity_pin(str(p)), before)
 
     def test_pin_includes_ctime_ns(self):
         # Platform-independent guard that ctime is pinned (and thus compared,
         # since the re-check is full-dict equality): fails on a pin that omits
         # it. The behavioural forged-restore cases below are gated on ctime
         # actually discriminating, which is reliable only on the Linux runner.
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "a.flac"
-            self._write(p, b"\x01" * 4096)
-            self.assertIn("ctime_ns", recover_service._staged_identity_pin(str(p)))
+        p = self.rec / "a.flac"
+        self._write(p, b"\x01" * 4096)
+        self.assertIn("ctime_ns", recover_service._staged_identity_pin(str(p)))
 
     def test_pin_detects_forged_metadata_restore(self):
         # Swap-and-restore: same inode, identical content (same size+sha), mtime
         # forged back via os.utime. Only st_ctime_ns (which os.utime cannot set)
         # moves -- the pin must still differ.
-        with tempfile.TemporaryDirectory() as tmp:
-            if not _ctime_discriminates(tmp):
-                self.skipTest("platform st_ctime is not inode-change-time")
-            p = Path(tmp) / "a.flac"
-            self._write(p, b"\x01" * 4096)
-            before = recover_service._staged_identity_pin(str(p))
-            st = os.stat(str(p))
-            self._write(p, b"\x01" * 4096)  # identical content
-            os.utime(str(p), ns=(st.st_atime_ns, st.st_mtime_ns))  # forge mtime back
-            after = recover_service._staged_identity_pin(str(p))
-            self.assertEqual(after["sha256"], before["sha256"])
-            self.assertEqual(after["mtime_ns"], before["mtime_ns"])
-            self.assertNotEqual(after, before)  # ctime_ns discriminates
+        if not _ctime_discriminates(self._tmp.name):
+            self.skipTest("platform st_ctime is not inode-change-time")
+        p = self.rec / "a.flac"
+        self._write(p, b"\x01" * 4096)
+        before = recover_service._staged_identity_pin(str(p))
+        st = os.stat(str(p))
+        self._write(p, b"\x01" * 4096)  # identical content
+        os.utime(str(p), ns=(st.st_atime_ns, st.st_mtime_ns))  # forge mtime back
+        after = recover_service._staged_identity_pin(str(p))
+        self.assertEqual(after["sha256"], before["sha256"])
+        self.assertEqual(after["mtime_ns"], before["mtime_ns"])
+        self.assertNotEqual(after, before)  # ctime_ns discriminates
 
     def test_missing_file_pins_to_none(self):
-        self.assertIsNone(recover_service._staged_identity_pin("/no/such/file.flac"))
+        self.assertIsNone(recover_service._staged_identity_pin(str(self.rec / "nope.flac")))
+
+    def test_pin_refuses_file_outside_recovered(self):
+        # Confinement is intrinsic to the dir-fd descent's trusted anchor: a
+        # real file outside <downloads>/recovered has no safe anchor and fails
+        # closed, even though it is a perfectly readable regular file.
+        outside = Path(self._tmp.name) / "outside.flac"
+        outside.write_bytes(b"\x01" * 4096)
+        self.assertIsNone(recover_service._staged_identity_pin(str(outside)))
 
 
 class RecoverImportInodePinTests(unittest.TestCase):
