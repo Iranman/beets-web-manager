@@ -92,7 +92,7 @@ function GroupRow({
           variant="outlined"
           onClick={onMerge}
         >
-          {busy && jobStatus === 'running' ? 'Merging...' : 'Merge into selected'}
+          {busy && jobStatus === 'running' ? 'Merging…' : 'Merge into selected'}
         </Button>
         <Button
           disabled={busy || rejectBusy}
@@ -100,7 +100,7 @@ function GroupRow({
           variant="outlined"
           onClick={onReject}
         >
-          {rejectBusy ? 'Rejecting...' : 'Reject'}
+          {rejectBusy ? 'Rejecting…' : 'Reject'}
         </Button>
         {jobStatus === 'running' && <Chip color="warning" label="Running" size="small" variant="outlined" />}
         {jobStatus === 'success' && <Chip color="success" label="Done" size="small" variant="outlined" />}
@@ -357,7 +357,7 @@ export function ArtistAliasPanel({ active = true, autoLoad = true, onRefreshLibr
             variant="outlined"
             onClick={() => void handleConfirm()}
           >
-            {confirmJob?.status === 'running' ? 'Running...' : 'Confirm'}
+            {confirmJob?.status === 'running' ? 'Running…' : 'Confirm'}
           </Button>
           {confirmJob?.status === 'running' && <Chip color="warning" label="Running" size="small" variant="outlined" />}
           {confirmJob?.status === 'success' && <Chip color="success" label="Done" size="small" variant="outlined" />}

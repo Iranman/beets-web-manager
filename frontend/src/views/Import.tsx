@@ -279,7 +279,7 @@ export default function Import() {
         </div>
         <p className="ops-catalog" aria-label="Workbench status">
           <span className={summary.runningJobs ? 'text-info' : summary.partial ? 'text-warning' : undefined}>
-            {summary.loading ? 'Loading...' : nextAction}
+            {summary.loading ? 'Loading…' : nextAction}
           </span>
           {summary.reviewTotal ? <span className="text-amber-200">{compact(summary.reviewTotal)} to review</span> : null}
           {summary.missingMusic ? <span>{compact(summary.missingMusic)} missing</span> : null}
@@ -318,7 +318,7 @@ export default function Import() {
                 ))}
               </ul>
             ) : summary.loading ? (
-              <p className="flex items-center gap-2 text-sm text-zinc-300"><RecordRing spinning className="size-4" />Checking the bin...</p>
+              <p className="flex items-center gap-2 text-sm text-zinc-300"><RecordRing spinning className="size-4" />Checking the bin…</p>
             ) : (
               <p className="text-sm text-zinc-300">Nothing has arrived yet. Start from Import Source or Find Music.</p>
             )}

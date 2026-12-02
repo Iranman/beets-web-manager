@@ -143,7 +143,7 @@ function DownloadConfirmDialog({
               Cancel
             </Button>
             <Button variant="contained" color="primary" onClick={onConfirm} disabled={busy}>
-              {busy ? 'Starting...' : (needsPull || missing) ? 'Download Missing & Sync' : 'Sync'}
+              {busy ? 'Starting…' : (needsPull || missing) ? 'Download Missing & Sync' : 'Sync'}
             </Button>
           </div>
         </DialogPanel>
@@ -596,7 +596,7 @@ export function PlaylistPipelinePanel({
       } else if (started.jobs_job_id || started.job_id) {
         const jobId = started.jobs_job_id || started.job_id || '';
         setPipelineJobId(jobId);
-        setPipelineJob({ ok: true, job_id: jobId, status: 'running', log: ['(starting...)'] });
+        setPipelineJob({ ok: true, job_id: jobId, status: 'running', log: ['(starting…)'] });
       }
       if (!['pause', 'stop', 'clear'].includes(action)) {
         setNotice({ severity: 'info', message: `${action.replace(/-/g, ' ')} started for ${activeName}.` });
@@ -628,7 +628,7 @@ export function PlaylistPipelinePanel({
       status: 'running',
       phase: useParsedTracks ? (tracksToDownload.length ? 'download' : 'sync') : 'parse',
       current: useParsedTracks ? (tracksToDownload.length ? 'starting missing-track download' : 'starting playlist sync') : 'reading playlist track list',
-      log: ['(starting...)'],
+      log: ['(starting…)'],
       done: 0,
       failed: 0,
       total: useParsedTracks ? tracksToDownload.length : 0,
@@ -772,7 +772,7 @@ export function PlaylistPipelinePanel({
               }}
               disabled={loadingPlaylists}
             >
-              <option value="">{loadingPlaylists ? 'Loading playlists...' : playlists.length ? 'Pick a saved playlist' : 'No saved playlists yet'}</option>
+              <option value="">{loadingPlaylists ? 'Loading playlists…' : playlists.length ? 'Pick a saved playlist' : 'No saved playlists yet'}</option>
               {playlists.map((playlist) => (
                 <option key={playlist.name} value={playlist.name}>{playlist.name}</option>
               ))}
@@ -917,7 +917,7 @@ export function PlaylistPipelinePanel({
                 disabled={Boolean(loadingRows)}
                 onClick={() => void handleLoadRows(fetchGroup, Boolean(loadedGroupRows))}
               >
-                {loadingRows === fetchGroup ? 'Loading Rows...' : loadedGroupRows ? 'Load More Rows' : 'Load Rows'}
+                {loadingRows === fetchGroup ? 'Loading Rows…' : loadedGroupRows ? 'Load More Rows' : 'Load Rows'}
               </Button>
             ) : null}
             {loadedGroupRows ? (

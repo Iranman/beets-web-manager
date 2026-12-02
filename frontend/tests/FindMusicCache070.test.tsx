@@ -110,7 +110,7 @@ describe('Find Music cache states', () => {
     await waitFor(() => expect(status.textContent).toMatch(/Building the Find Music list/));
     expect(screen.queryByText(/need download/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Download next/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Updating...' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Updating…' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('empty: asks for a refresh, no success message', async () => {
