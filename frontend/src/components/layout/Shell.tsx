@@ -1,5 +1,5 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { getHealth, logout, restartApp } from '../../api/client';
 import { useEngineProbe, useGlobalJobs } from '../../lib/hooks';
@@ -59,6 +59,22 @@ export default function Shell({ username, onLogout }: ShellProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const onSystemPage = SYSTEM_MENU_PATHS.some((p) => pathname.startsWith(p));
+  const mainRef = useRef<HTMLElement>(null);
+  const firstRoute = useRef(true);
+
+  // SPA focus management (WCAG 2.4.3): a client-side route change swaps the page under the main
+  // landmark but leaves the browser's focus where it was — a keyboard/AT user is stranded in the
+  // old page's header. Move focus to main on each navigation so the next Tab starts in the new
+  // content; preventScroll keeps the viewport still (no scroll-jank, no fighting scroll restoration).
+  // The initial render is skipped so first load behaves normally, and the skip link (a hash target,
+  // not a pathname change) is untouched.
+  useEffect(() => {
+    if (firstRoute.current) {
+      firstRoute.current = false;
+      return;
+    }
+    mainRef.current?.focus({ preventScroll: true });
+  }, [pathname]);
 
   const handleRestart = async () => {
     if (!window.confirm('Restart the app? The UI will be unavailable for a few seconds.')) return;
@@ -217,7 +233,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
           The global :focus-visible ring is suppressed here (needs `!` to beat the unlayered rule,
           #607) because main is a non-interactive container — a ring around the whole page reads as
           broken; the skip link itself already showed the brass ring. */}
-      <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-screen-2xl flex-1 px-3 py-4 outline-none! sm:px-4 sm:py-6">
+      <main ref={mainRef} id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-screen-2xl flex-1 scroll-mt-[var(--bw-header-h)] px-3 py-4 outline-none! sm:px-4 sm:py-6">
         <EngineOfflineContext.Provider value={engineOffline}>
           <EngineOfflineBanner />
           <Outlet />

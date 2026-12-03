@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import Shell from '../src/components/layout/Shell';
@@ -39,6 +39,27 @@ describe('skip-to-content link', () => {
     expect(main?.id).toBe('main-content');
     // Focusable as an anchor target, but kept out of the tab sequence.
     expect(main?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('offsets the skip target below the sticky header so the content top is not clipped', () => {
+    const { container } = renderShell();
+    // scroll-margin-top == the sticky header height: when the browser scrolls #main-content into
+    // view on skip, its top clears the sticky header instead of hiding under it.
+    const main = container.querySelector('main');
+    expect(main?.className).toContain('scroll-mt-[var(--bw-header-h)]');
+  });
+});
+
+describe('SPA focus reset on route change (WCAG 2.4.3)', () => {
+  it('moves focus to the main landmark after a client-side navigation', async () => {
+    const { container } = renderShell();
+    const main = container.querySelector('main');
+    // Initial render must not steal focus to main (unobtrusive first load).
+    expect(document.activeElement).not.toBe(main);
+
+    // Navigate via the primary nav; the pathname change must land focus on main.
+    screen.getByRole('link', { name: /^Workbench/ }).click();
+    await waitFor(() => expect(document.activeElement).toBe(main));
   });
 
   it('is the first focusable element on the page, ahead of the nav and System menu', () => {
