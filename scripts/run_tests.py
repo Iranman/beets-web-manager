@@ -3,11 +3,13 @@
 
 Runs the same tests as ``python -m unittest discover -s tests -p "test_*.py"``:
 every ``tests/test_*.py`` module is imported as a top-level module with
-``tests/`` on ``sys.path``, as discover does. Modules are handed out
-longest-first (by ``scripts/test_durations.json``) to ``--jobs`` worker
-processes, each running them with the stock ``unittest`` runner. A module
-recorded as slower than ``--split-seconds`` is handed out one TestCase class
-at a time. The summary and exit code follow unittest's.
+``tests/`` on ``sys.path``, as discover does. Modules are ordered
+longest-first (by ``scripts/test_durations.json``) and dealt round-robin to
+``--jobs`` worker processes, each running them with the stock ``unittest``
+runner. The assignment is deterministic: a unit always runs in the same worker,
+after the same predecessors, so a run reproduces rather than varying by timing.
+A module recorded as slower than ``--split-seconds`` is handed out one TestCase
+class at a time. The summary and exit code follow unittest's.
 
     python scripts/run_tests.py                   # all modules, os.cpu_count() workers
     python scripts/run_tests.py -j 4 -v           # 4 workers, per-test output
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import contextlib
 import importlib
 import io
 import json
@@ -135,18 +138,19 @@ def _run(name: str, verbosity: int) -> dict:
     }
 
 
-def _dump_worker_stacks(pool) -> None:
+def _dump_worker_stacks(pools) -> None:
     """SIGABRT every pool worker so `python -X faulthandler` prints each one's
     thread stacks to stderr -- the evidence for why a worker is wedged."""
     import signal
     sigabrt = getattr(signal, "SIGABRT", None)
     if sigabrt is None or os.name != "posix":
         return
-    for pid in list(getattr(pool, "_processes", {}) or {}):
-        try:
-            os.kill(pid, sigabrt)
-        except OSError:
-            pass
+    for pool in pools:
+        for pid in list(getattr(pool, "_processes", {}) or {}):
+            try:
+                os.kill(pid, sigabrt)
+            except OSError:
+                pass
     time.sleep(5)  # let the faulthandler output reach stderr before we exit
 
 
@@ -182,16 +186,37 @@ def main(argv: list[str] | None = None) -> int:
     start = time.monotonic()
     # spawn: workers start from a clean interpreter on every OS (no fork-with-threads).
     ctx = multiprocessing.get_context("spawn")
-    with cf.ProcessPoolExecutor(max_workers=max(1, args.jobs), mp_context=ctx, initializer=_init_worker) as pool:
+    jobs = max(1, args.jobs)
+    # One single-worker pool per job, instead of one shared N-worker pool. A
+    # shared pool hands each queued unit to whichever worker happens to be idle,
+    # so which units precede a given unit in the same (reused) worker process
+    # varies run to run by completion timing -- and a unit that leaks process
+    # state then flakes its successor depending on that grouping (qa394 symlink
+    # edges; same commit, different result on a plain re-run). With one pool per
+    # worker, a unit's worker and in-worker predecessors are a deterministic
+    # function of the (committed) duration table, so the grouping -- and any
+    # leak it would expose -- is reproducible instead of timing-dependent.
+    with contextlib.ExitStack() as stack:
+        pools = [stack.enter_context(
+            cf.ProcessPoolExecutor(max_workers=1, mp_context=ctx, initializer=_init_worker))
+            for _ in range(jobs)]
         try:
             # Estimated seconds per unit; unknown (new) modules go early so they can't become the tail.
             units = {m: known.get(m, 60.0) for m in modules}
             big = [m for m in modules if units[m] > args.split_seconds]
-            for m, classes in zip(big, pool.map(_classes, big)):
+            class_futs = {pools[i % jobs].submit(_classes, m): m for i, m in enumerate(big)}
+            for fut, m in class_futs.items():
+                classes = fut.result()
                 if classes:
                     share = units.pop(m) / len(classes)
                     units.update({c: share for c in classes})
-            futures = {pool.submit(_run, u, verbosity): u for u in sorted(units, key=units.get, reverse=True)}
+            # Deterministic assignment: deal the duration-sorted units round-robin
+            # across the pools. Round-robin over a longest-first order keeps the
+            # load balanced (worker i gets units i, i+jobs, ...) while making the
+            # worker each unit lands in -- and the order within that worker -- the
+            # same on every run.
+            order = sorted(units, key=lambda u: (units[u], u), reverse=True)
+            futures = {pools[i % jobs].submit(_run, u, verbosity): u for i, u in enumerate(order)}
             # Watchdog: no single test unit may wedge the whole run. If no
             # unit finishes within RUN_TESTS_STALL_TIMEOUT seconds a worker is
             # hung (e.g. a deadlock), so dump every worker's thread stacks and
@@ -206,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
                     stuck = sorted(futures[f] for f in pending)
                     print(f"\nrun_tests: no test unit finished in {stall:.0f}s -- a worker is "
                           f"wedged. Still running ({len(stuck)}): {' '.join(stuck)}", file=sys.stderr)
-                    _dump_worker_stacks(pool)
+                    _dump_worker_stacks(pools)
                     sys.stdout.flush()
                     sys.stderr.flush()
                     os._exit(1)  # the worker is deadlocked; a clean shutdown would join it forever
