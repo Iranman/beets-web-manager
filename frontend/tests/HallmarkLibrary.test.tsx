@@ -150,6 +150,22 @@ describe('Hallmark Library', () => {
     expect(within(dialog).getByText('Total time 15:25')).toBeTruthy();
   });
 
+  it('exposes no banner/contentinfo landmark inside the sleeve dialog (WCAG 1.3.1)', async () => {
+    await renderLibrary();
+    fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
+    const { dialog } = await openAlbum('OK Computer');
+    // The sleeve's visual header/footer are decorative dialog chrome, not page landmarks:
+    // a stray banner/contentinfo here duplicates the Shell's and misreads the structure for AT.
+    expect(within(dialog).queryByRole('banner')).toBeNull();
+    expect(within(dialog).queryByRole('contentinfo')).toBeNull();
+    expect(dialog.querySelector('header')).toBeNull();
+    expect(dialog.querySelector('footer')).toBeNull();
+    // The title, Close control and sleeve foot still render; only the landmark roles are dropped.
+    expect(within(dialog).getByRole('heading', { name: 'OK Computer' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(within(dialog).getByText('12 tracks', { exact: true })).toBeTruthy();
+  });
+
   it('prints the back cover over the album art when there is art, and on plain paper when there is none', async () => {
     vi.mocked(apiGet).mockResolvedValue({
       ok: true,

@@ -934,7 +934,9 @@ function AlbumDetailsDialog({
                       onError={() => setBackArtFailures((n) => n + 1)}
                     />
                   ) : null}
-                  <header className="sleeve-head">
+                  {/* Decorative sleeve header, not a page landmark: a plain div so it adds no
+                      second `banner` landmark inside the modal (WCAG 1.3.1; the Shell owns banner). */}
+                  <div className="sleeve-head">
                     <div className="min-w-0">
                       <p className="sleeve-artist">{artistName}</p>
                       <DialogTitle ref={titleRef} className="sleeve-title focus:outline-none" tabIndex={-1}>
@@ -953,7 +955,7 @@ function AlbumDetailsDialog({
                       ) : null}
                       <button className="sleeve-print-button" type="button" onClick={() => requestClose()}>Close</button>
                     </div>
-                  </header>
+                  </div>
 
                   {/* The paper area scrolls inside the square when a tracklist runs long. */}
                   <div aria-label="Tracklist" className="sleeve-body" role="region" tabIndex={0}>
@@ -979,8 +981,9 @@ function AlbumDetailsDialog({
                       </ul>
                     ) : null}
 
-                    {/* The small print along the foot of the sleeve. */}
-                    <footer className="sleeve-foot">
+                    {/* Decorative sleeve foot, not a page landmark: a plain div so it adds no
+                        `contentinfo` landmark inside the modal (WCAG 1.3.1). */}
+                    <div className="sleeve-foot">
                       <p className="sleeve-small">
                         <span>{artistName}</span>
                         <span>{title}</span>
@@ -989,7 +992,7 @@ function AlbumDetailsDialog({
                         {totalSeconds ? <span className="tabular-nums">{`Total time ${formatLength(totalSeconds)}`}</span> : null}
                         {catalog ? <span className="tabular-nums">{catalog}</span> : null}
                       </p>
-                    </footer>
+                    </div>
                   </div>
                 </div>
               </div>
