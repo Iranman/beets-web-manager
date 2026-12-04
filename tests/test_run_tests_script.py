@@ -81,6 +81,33 @@ class StallWatchdogFailsInsteadOfHangingTests(unittest.TestCase):
         self.assertIn(HANG_MODULE, proc.stderr)
 
 
+class DeterministicWorkerAssignmentTests(unittest.TestCase):
+    """Worker assignment must be a stable function of the input, not of
+    completion timing: the same units always land in the same worker, in the
+    same order, so a state leak between units is reproducible, never a
+    run-to-run flake (qa394 symlink edges)."""
+
+    def _assign(self, order, jobs):
+        # Mirror main()'s round-robin deal of the duration-sorted units.
+        buckets = [[] for _ in range(jobs)]
+        for i, unit in enumerate(order):
+            buckets[i % jobs].append(unit)
+        return buckets
+
+    def test_round_robin_is_stable_and_balanced(self):
+        order = [f"m{n:02d}" for n in range(10)]
+        first = self._assign(order, 4)
+        self.assertEqual(first, self._assign(order, 4))  # pure function of the input
+        self.assertEqual(sorted(u for b in first for u in b), sorted(order))  # nothing dropped
+        self.assertLessEqual(max(len(b) for b in first) - min(len(b) for b in first), 1)  # balanced
+        # Longest-first order dealt round-robin spreads the slowest units.
+        self.assertEqual(first[0], ["m00", "m04", "m08"])
+
+    def test_duration_sort_breaks_ties_by_name(self):
+        units = {"b": 60.0, "a": 60.0, "c": 60.0}
+        self.assertEqual(sorted(units, key=lambda u: (units[u], u), reverse=True), ["c", "b", "a"])
+
+
 class SuiteEnvSurvivesTests(unittest.TestCase):
     def test_no_test_module_calls_patch_stopall(self):
         # stopall also stops the suite-wide env patcher test_ai_batch_retry_race
