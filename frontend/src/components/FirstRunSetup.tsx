@@ -389,6 +389,8 @@ export default function FirstRunSetup() {
                     <button
                       type="button"
                       aria-controls="setup-password"
+                      aria-pressed={showPassword}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute inset-y-0 right-0 flex items-center pr-3 text-xs font-medium text-zinc-400 hover:text-zinc-200"
                     >

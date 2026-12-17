@@ -113,6 +113,8 @@ export default function Login({ onSuccess }: LoginProps) {
                 <button
                   type="button"
                   aria-controls="login-password"
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute inset-y-0 right-0 flex min-w-14 items-center justify-center rounded-r-md px-3 text-sm font-medium text-zinc-300 hover:text-zinc-50"
                 >
