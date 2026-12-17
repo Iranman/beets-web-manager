@@ -4985,18 +4985,29 @@ export function ImportReviewPage({
     removeLocalItem(item);
   }, [removeLocalItem]);
 
-  const requestDeleteFolder = useCallback(async (item: ReviewItem) => {
+  const requestDeleteFolder = useCallback((item: ReviewItem) => {
     if (!item.path) {
       setAction(item.id, { status: 'error', message: 'No source folder path is available for this review item.' });
       return;
     }
-    let folderStats: FolderStatsResponse | undefined;
-    try {
-      folderStats = await getFolderStats(item.path);
-    } catch {
-      // best-effort — show dialog without stats
-    }
-    setConfirmIntent({ kind: 'delete_folder', item, folderStats });
+    // Open the confirm dialog immediately. Folder stats are best-effort extra
+    // detail (file counts) and must NOT gate the dialog: getFolderStats scans
+    // the folder on the backend, and over a slow or stalled mount that await
+    // would leave the button doing nothing at all — no dialog, no error, no
+    // spinner (#delete-folder-noop). Fetch stats in the background and fold
+    // them into the open intent when they arrive.
+    setConfirmIntent({ kind: 'delete_folder', item });
+    void getFolderStats(item.path)
+      .then((folderStats) => {
+        setConfirmIntent((current) =>
+          current && current.kind === 'delete_folder' && current.item.id === item.id
+            ? { ...current, folderStats }
+            : current,
+        );
+      })
+      .catch(() => {
+        // best-effort — the dialog is already shown without stats
+      });
   }, [setAction]);
 
   const runDismiss = useCallback(async (item: ReviewItem) => {
