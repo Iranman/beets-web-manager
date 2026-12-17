@@ -54,7 +54,7 @@ from backend.serializers import beets_engine_error_response
 from backend.security import OutboundPolicyError, resolve_public_target
 from backend.identity_contract import verify_album_identity
 
-from backend.app_runtime import DOWNLOADS_ALLOWED_ROOTS  # noqa: E402
+from backend.app_runtime import DOWNLOADS_ALLOWED_ROOTS, _redact_security_text  # noqa: E402
 
 # An unsafe DOWNLOADS_ROOT ("/" or overlapping the library) adds no root (#268 S-3).
 _SUBMISSION_ALLOWED_ROOTS = (MUSIC_ROOT, *DOWNLOADS_ALLOWED_ROOTS)
@@ -249,7 +249,8 @@ def _submission_readiness() -> Dict[str, Any]:
     try:
         plugin_status = beets_adapter.get_plugin_status()
     except Exception as exc:
-        app.logger.warning("Submission readiness status check failed: %s", type(exc).__name__)
+        app.logger.warning("Submission readiness status check failed: %s: %s",
+                            type(exc).__name__, _redact_security_text(str(exc))[:300])
         plugin_status = None
 
     if not isinstance(plugin_status, dict) or not plugin_status.get("protocol_version"):
@@ -1312,6 +1313,33 @@ def _fetch_open_graph_metadata(url: str) -> Dict[str, Any]:
     }
 
 
+# Reference-URL sources read via yt-dlp (not OpenGraph / MB / Discogs). Only
+# these raise a RuntimeError whose message is safe/useful to show the user.
+_YTDLP_SOURCES = ("youtube", "soundcloud", "bandcamp")
+
+# yt-dlp / extraction phrases that mean the host is challenging the server
+# (a bot/sign-in gate), not that the pasted URL is wrong. Matched lower-cased.
+_YTDLP_BOT_GATE_HINTS = ("sign in to confirm", "not a bot", "cookies", "--cookies-from-browser")
+
+
+def _reference_url_error_message(ex: Exception, detail: str) -> str:
+    """Actionable, user-facing line for a yt-dlp/extraction failure.
+
+    `detail` is the already-scrubbed exception message. The generic fallback
+    is kept only when there is no usable detail to show.
+    """
+    low = detail.lower()
+    if any(hint in low for hint in _YTDLP_BOT_GATE_HINTS):
+        return ("YouTube is requiring sign-in for this video, so it can't be read from the "
+                "server. Paste a MusicBrainz, Discogs, or Bandcamp link instead.")
+    if isinstance(ex, _YtdlpUnsupportedUrlError):
+        return ("This link isn't supported for automatic metadata extraction. Paste a "
+                "MusicBrainz, Discogs, or Bandcamp link instead.")
+    if detail:
+        return f"Could not extract metadata from this URL: {detail}"
+    return "Could not extract metadata from this URL."
+
+
 @app.post("/api/submissions/reference-url")
 def submission_reference_url():
     payload = request.get_json(silent=True) or {}
@@ -1377,7 +1405,21 @@ def submission_reference_url():
     except (ValueError, OutboundPolicyError) as ex:
         entry["status"] = "error"
         entry["error"] = str(ex)
-    except Exception as ex:  # noqa: BLE001 - surfaced to the caller as a plain message
+    except (_YtdlpUnsupportedUrlError, RuntimeError) as ex:
+        entry["status"] = "error"
+        # Only the yt-dlp extraction branches (youtube/soundcloud/bandcamp)
+        # raise these with a message that is safe and useful to show -- surface
+        # the real (scrubbed) reason and log it in full. For any other source a
+        # RuntimeError may carry unsafe text, so keep the fixed generic message
+        # and log only the type name (CodeQL #34).
+        if source in _YTDLP_SOURCES:
+            detail = _redact_security_text(str(ex)).strip()[:300]
+            app.logger.warning("reference-url metadata extraction failed for source=%s: %s", source, detail or type(ex).__name__)
+            entry["error"] = _reference_url_error_message(ex, detail)
+        else:
+            app.logger.warning("reference-url metadata extraction failed for source=%s: %s", source, type(ex).__name__)
+            entry["error"] = "Could not extract metadata from this URL."
+    except Exception as ex:  # noqa: BLE001 - genuinely unexpected type: keep the generic fallback
         app.logger.warning("reference-url metadata extraction failed for source=%s: %s", source, type(ex).__name__)
         entry["status"] = "error"
         entry["error"] = "Could not extract metadata from this URL."

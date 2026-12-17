@@ -338,8 +338,9 @@ def prove_row(row: Dict[str, Any]) -> Dict[str, Any]:
     try:
         return prove_album(target, row) if kind == "album" else prove_item(target, row)
     except Exception as ex:  # any evidence failure fails closed
-        _app_logger.warning("missing-mb batch: evidence for %s:%d failed: %s",
-                            "album" if kind == "album" else "item", target, type(ex).__name__)
+        _app_logger.warning("missing-mb batch: evidence for %s:%d failed: %s: %s",
+                            "album" if kind == "album" else "item", target,
+                            type(ex).__name__, _redact_security_text(str(ex))[:300])
         return _proof(_s(kind), target, _s(row.get("id")), ["evidence_unavailable"], {}, {}, {})
 
 
@@ -537,7 +538,8 @@ def run_apply(tx_id: str, *, apply_album: Callable[..., Dict[str, Any]], apply_i
             fresh = (prove_row(row) if row else
                      _proof(proof["kind"], proof["target_id"], label, ["not_in_missing_list"], {}, {}, {}))
         except Exception as ex:
-            log.append(f"{label}: evidence unavailable: {type(ex).__name__}")
+            detail = _redact_security_text(str(ex))[:300]
+            log.append(f"{label}: evidence unavailable: {type(ex).__name__}" + (f": {detail}" if detail else ""))
             fresh = _proof(proof["kind"], proof["target_id"], label, ["evidence_unavailable"], {}, {}, {})
         if not fresh["proven"]:
             status = "evidence_unavailable" if "evidence_unavailable" in fresh["reasons"] else "no_longer_proven"
