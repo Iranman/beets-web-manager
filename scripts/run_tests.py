@@ -161,6 +161,20 @@ def _modules() -> list[str]:
     )
 
 
+def _assign(units: dict[str, float], jobs: int) -> list[list[str]]:
+    """Deal the duration-sorted units round-robin across ``jobs`` single-worker
+    pools. Longest-first (ties broken by name) so the slowest units spread evenly;
+    the result is a pure function of ``units`` and ``jobs``, never of completion
+    timing, so the worker each unit lands in -- and its in-worker predecessors --
+    reproduce on every run (the #872 determinism guarantee). ``buckets[p]`` is the
+    ordered list of units pool ``p`` runs."""
+    order = sorted(units, key=lambda u: (units[u], u), reverse=True)
+    buckets: list[list[str]] = [[] for _ in range(jobs)]
+    for i, unit in enumerate(order):
+        buckets[i % jobs].append(unit)
+    return buckets
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("modules", nargs="*", help="test module names (default: all)")
@@ -211,12 +225,11 @@ def main(argv: list[str] | None = None) -> int:
                     share = units.pop(m) / len(classes)
                     units.update({c: share for c in classes})
             # Deterministic assignment: deal the duration-sorted units round-robin
-            # across the pools. Round-robin over a longest-first order keeps the
-            # load balanced (worker i gets units i, i+jobs, ...) while making the
-            # worker each unit lands in -- and the order within that worker -- the
-            # same on every run.
-            order = sorted(units, key=lambda u: (units[u], u), reverse=True)
-            futures = {pools[i % jobs].submit(_run, u, verbosity): u for i, u in enumerate(order)}
+            # across the pools (see _assign). Round-robin over a longest-first order
+            # keeps the load balanced while making the worker each unit lands in --
+            # and the order within that worker -- the same on every run.
+            futures = {pools[p].submit(_run, u, verbosity): u
+                       for p, bucket in enumerate(_assign(units, jobs)) for u in bucket}
             # Watchdog: no single test unit may wedge the whole run. If no
             # unit finishes within RUN_TESTS_STALL_TIMEOUT seconds a worker is
             # hung (e.g. a deadlock), so dump every worker's thread stacks and
@@ -246,7 +259,13 @@ def main(argv: list[str] | None = None) -> int:
             lost = sorted(set(units) - done)
             print(f"\nA worker process died (see faulthandler output above). "
                   f"Unfinished ({len(lost)}): {' '.join(lost)}", file=sys.stderr)
-            return 1
+            sys.stdout.flush()
+            sys.stderr.flush()
+            # The other single-worker pools may still be mid-test. Returning here
+            # would let the ExitStack run each pool's shutdown(wait=True), joining
+            # those live units for their full remaining duration (a hang -- forever
+            # if one is itself wedged). Hard-exit like the stall watchdog above.
+            os._exit(1)
     elapsed = time.monotonic() - start
 
     per_module: dict[str, float] = {}
