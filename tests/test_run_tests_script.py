@@ -81,31 +81,83 @@ class StallWatchdogFailsInsteadOfHangingTests(unittest.TestCase):
         self.assertIn(HANG_MODULE, proc.stderr)
 
 
+CRASH_MODULE = "_bwm_runtest_crash_probe"
+CRASH_SOURCE = '''import os, unittest
+
+class Crash(unittest.TestCase):
+    def test_crash(self):
+        os._exit(0)  # kill the worker mid-test -> BrokenProcessPool
+'''
+SLEEP_MODULE = "_bwm_runtest_sleep_probe"
+SLEEP_SECONDS = 60
+SLEEP_SOURCE = f'''import time, unittest
+
+class Sleep(unittest.TestCase):
+    def test_sleep(self):
+        time.sleep({SLEEP_SECONDS})  # a healthy pool still mid-test when another dies
+'''
+
+
+class BrokenPoolDoesNotHangOnLiveWorkersTests(unittest.TestCase):
+    """A dead worker must not make the run wait for the OTHER pools. With -j 2
+    one unit crashes its worker (BrokenProcessPool) while the other is mid-test;
+    the run must fail fast, not join the live pool's shutdown(wait=True) for the
+    whole remaining test duration. run_tests hard-exits (os._exit) on this path,
+    so this runs it in a subprocess."""
+
+    @unittest.skipUnless(sys.platform != "win32", "subprocess + os._exit with live spawn workers is POSIX/CI-validated")
+    def test_dead_worker_exits_without_waiting_for_the_live_pool(self):
+        import os
+        import subprocess
+        import time
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
+        Path(tmp, CRASH_MODULE + ".py").write_text(CRASH_SOURCE, encoding="utf-8")
+        Path(tmp, SLEEP_MODULE + ".py").write_text(SLEEP_SOURCE, encoding="utf-8")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = os.pathsep.join([tmp, str(ROOT / "scripts"), env.get("PYTHONPATH", "")])
+        started = time.monotonic()
+        proc = subprocess.run(
+            [sys.executable, "-c",
+             "import sys, run_tests; sys.exit(run_tests.main("
+             f"['-j','2','--slowest','0','{CRASH_MODULE}','{SLEEP_MODULE}']))"],
+            env=env, capture_output=True, text=True, timeout=SLEEP_SECONDS + 120,
+        )
+        elapsed = time.monotonic() - started
+        tail = (proc.stdout + proc.stderr)[-3000:]
+        self.assertEqual(proc.returncode, 1, tail)
+        self.assertIn("A worker process died", proc.stderr)
+        # The fix: exit on the dead worker instead of joining the live pool's
+        # shutdown(wait=True). Without it the run blocks ~SLEEP_SECONDS. Generous
+        # margin over worker startup (each pool imports app.py) keeps CI stable.
+        self.assertLess(elapsed, SLEEP_SECONDS - 10,
+                        f"run waited {elapsed:.1f}s for the live pool (sleeper={SLEEP_SECONDS}s)\n{tail}")
+
+
 class DeterministicWorkerAssignmentTests(unittest.TestCase):
     """Worker assignment must be a stable function of the input, not of
     completion timing: the same units always land in the same worker, in the
     same order, so a state leak between units is reproducible, never a
-    run-to-run flake (qa394 symlink edges)."""
-
-    def _assign(self, order, jobs):
-        # Mirror main()'s round-robin deal of the duration-sorted units.
-        buckets = [[] for _ in range(jobs)]
-        for i, unit in enumerate(order):
-            buckets[i % jobs].append(unit)
-        return buckets
+    run-to-run flake (qa394 symlink edges). These drive run_tests._assign --
+    the exact function main() uses to deal units to pools -- so the guarantee
+    cannot silently drift from the implementation."""
 
     def test_round_robin_is_stable_and_balanced(self):
-        order = [f"m{n:02d}" for n in range(10)]
-        first = self._assign(order, 4)
-        self.assertEqual(first, self._assign(order, 4))  # pure function of the input
-        self.assertEqual(sorted(u for b in first for u in b), sorted(order))  # nothing dropped
+        # Distinct durations so the longest-first sort is exercised, not just
+        # the round-robin deal: m09 is slowest, m00 fastest.
+        units = {f"m{n:02d}": float(n) for n in range(10)}
+        first = run_tests._assign(units, 4)
+        self.assertEqual(first, run_tests._assign(units, 4))  # pure function of the input
+        self.assertEqual(sorted(u for b in first for u in b), sorted(units))  # nothing dropped
         self.assertLessEqual(max(len(b) for b in first) - min(len(b) for b in first), 1)  # balanced
-        # Longest-first order dealt round-robin spreads the slowest units.
-        self.assertEqual(first[0], ["m00", "m04", "m08"])
+        # Longest-first order (m09, m08, ...) dealt round-robin puts the slowest
+        # units in pool 0: units at indices 0, 4, 8 of the sorted order.
+        self.assertEqual(first[0], ["m09", "m05", "m01"])
 
     def test_duration_sort_breaks_ties_by_name(self):
-        units = {"b": 60.0, "a": 60.0, "c": 60.0}
-        self.assertEqual(sorted(units, key=lambda u: (units[u], u), reverse=True), ["c", "b", "a"])
+        # Equal durations -> stable order falls back to name, reversed; one pool
+        # gets the whole sorted order.
+        self.assertEqual(run_tests._assign({"b": 60.0, "a": 60.0, "c": 60.0}, 1), [["c", "b", "a"]])
 
 
 class SuiteEnvSurvivesTests(unittest.TestCase):
