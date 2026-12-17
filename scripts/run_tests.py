@@ -259,12 +259,22 @@ def main(argv: list[str] | None = None) -> int:
             lost = sorted(set(units) - done)
             print(f"\nA worker process died (see faulthandler output above). "
                   f"Unfinished ({len(lost)}): {' '.join(lost)}", file=sys.stderr)
+            # A sibling single-worker pool may still be mid-test. Returning here
+            # would let the ExitStack run each pool's shutdown(wait=True), joining
+            # that live unit for its full remaining duration (a hang -- forever if
+            # it is itself wedged), so we hard-exit like the stall watchdog. First
+            # terminate the surviving workers: under spawn they hold inherited
+            # copies of our stdout/stderr write-ends, so leaving one alive keeps a
+            # parent-capturing reader (e.g. subprocess.run(capture_output=True))
+            # from ever seeing pipe EOF after we exit -- and orphans a live worker.
+            for pool in pools:
+                for proc in list(getattr(pool, "_processes", {}).values()):
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
             sys.stdout.flush()
             sys.stderr.flush()
-            # The other single-worker pools may still be mid-test. Returning here
-            # would let the ExitStack run each pool's shutdown(wait=True), joining
-            # those live units for their full remaining duration (a hang -- forever
-            # if one is itself wedged). Hard-exit like the stall watchdog above.
             os._exit(1)
     elapsed = time.monotonic() - start
 
