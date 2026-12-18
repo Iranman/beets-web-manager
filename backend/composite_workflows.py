@@ -1696,8 +1696,16 @@ def item_file_missing(raw: Any) -> bool:
 #: a large library turned the scan into tens of thousands of these with no
 #: ceiling, so Clean All's first scan task (library_health / missing_files)
 #: "never finished". The scan now stops once the budget is spent. Tunable via
-#: env for very large libraries or fast local disks.
-MISSING_SCAN_BUDGET_S = float(os.environ.get("WEBMANAGER_MISSING_SCAN_BUDGET_S") or "120")
+#: env for very large libraries or fast local disks. A non-numeric override
+#: falls back to the default rather than stopping the backend at import.
+def _missing_scan_budget_s() -> float:
+    try:
+        return float(os.environ.get("WEBMANAGER_MISSING_SCAN_BUDGET_S") or "120")
+    except (TypeError, ValueError):
+        return 120.0
+
+
+MISSING_SCAN_BUDGET_S = _missing_scan_budget_s()
 
 
 def _missing_on_disk(items: List[Dict[str, Any]], *,

@@ -33,6 +33,18 @@ def _item(iid, path):
             "artist": "a", "album": "al"}
 
 
+class BudgetParseTests(unittest.TestCase):
+    def test_non_numeric_override_falls_back_to_default(self):
+        """A bad WEBMANAGER_MISSING_SCAN_BUDGET_S must not crash import."""
+        with mock.patch.dict(os.environ, {"WEBMANAGER_MISSING_SCAN_BUDGET_S": "soon"}):
+            self.assertEqual(cw._missing_scan_budget_s(), 120.0)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("WEBMANAGER_MISSING_SCAN_BUDGET_S", None)
+            self.assertEqual(cw._missing_scan_budget_s(), 120.0)
+        with mock.patch.dict(os.environ, {"WEBMANAGER_MISSING_SCAN_BUDGET_S": "30"}):
+            self.assertEqual(cw._missing_scan_budget_s(), 30.0)
+
+
 class MissingOnDiskBoundedTests(unittest.TestCase):
     def test_slow_storm_is_bounded_and_nothing_wrongly_missing(self):
         """A library of slow stats must stop at the budget, not grind through
