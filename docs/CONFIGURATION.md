@@ -246,6 +246,7 @@ Most installs never need these. They are read only from the container environmen
 | `BEETS_WEB_MAX_CONTENT_LENGTH`, `BEETS_WEB_MAX_FORM_MEMORY_SIZE`, `BEETS_WEB_MAX_FORM_PARTS` | 64 MiB, 1 MiB, `100` | Request body and form limits. |
 | `BEETS_CONFIG_CONTENT_MAX_CHARS` | 1 MiB | Largest `config.yaml` text the config routes accept. |
 | `WEBCONTROL_THREADS` | `8` | Web server worker threads (1 to 64). |
+| `WEBMANAGER_MISSING_SCAN_BUDGET_S` | `120` | Wall-clock seconds for Clean All's missing-file disk scan before it stops; raise for very large libraries, lower for fast local disks. A non-numeric value falls back to the default. |
 | `BEETS_WEB_DURABLE_JOBS` | on when `WEB_MANAGER_DATA_DIR` is set | `1` or `0` forces durable job records on or off. |
 | `BEETS_ENABLE_LEGACY_LOCAL_SCAN`, `BEETS_SCAN_STATE_FILE` | `0`, | Legacy local library scan switch and its state file. |
 | `BEETS_WEB_URL` | `http://beets:8337` | See the retired settings under *Operator-only settings*. |

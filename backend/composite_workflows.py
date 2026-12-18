@@ -1691,6 +1691,68 @@ def item_file_missing(raw: Any) -> bool:
     return not os.path.lexists(norm)
 
 
+#: Wall-clock budget for the whole missing-file disk scan. ``os.path.lexists``
+#: over the music mount is a per-item syscall; on a slow or network-mounted root
+#: a large library turned the scan into tens of thousands of these with no
+#: ceiling, so Clean All's first scan task (library_health / missing_files)
+#: "never finished". The scan now stops once the budget is spent. Tunable via
+#: env for very large libraries or fast local disks. A non-numeric override
+#: falls back to the default rather than stopping the backend at import.
+def _missing_scan_budget_s() -> float:
+    try:
+        return float(os.environ.get("WEBMANAGER_MISSING_SCAN_BUDGET_S") or "120")
+    except (TypeError, ValueError):
+        return 120.0
+
+
+MISSING_SCAN_BUDGET_S = _missing_scan_budget_s()
+
+
+def _missing_on_disk(items: List[Dict[str, Any]], *,
+                     budget_s: float = MISSING_SCAN_BUDGET_S) -> List[Dict[str, Any]]:
+    """Return the items whose file is provably missing on disk, bounding the
+    whole scan to ``budget_s`` wall-clock.
+
+    FAIL-SAFE (LT): an item is "missing" only when its existence check finishes
+    and returns False. A check that raises, an item with no resolvable path, or
+    any row not yet reached when the budget runs out is treated as PRESENT
+    (never missing) -- a slow or stalled mount degrades the scan to "nothing
+    missing" (missing files are under-reported, never over-reported), so it can
+    never hang Clean All or flag a real file for removal. The caller owns the
+    music-root-usable gate; this only decides present-vs-missing for rows that
+    already carry a path.
+
+    A serial loop with a wall-clock deadline (not threads) is deliberate: the
+    failure it fixes is latency *accumulation* over a large/slow mount, and a
+    serial loop has no worker-thread dependency, no join-forever shutdown trap,
+    and reaches the rows it does reach in a deterministic order.
+    ponytail: a single permanently-wedged lexists syscall still blocks until it
+    returns; the up-front _music_root_usable() mount gate is what guards a fully
+    dead mount, and the realistic slow-mount storm is bounded here."""
+    deadline = time.monotonic() + max(0.0, budget_s)
+    missing: List[Dict[str, Any]] = []
+    total = reached = 0
+    for it in items:
+        if not it.get("path"):
+            continue
+        total += 1
+        if time.monotonic() > deadline:
+            continue  # budget spent -> remaining rows are "cannot tell" -> present
+        p = _item_abs_path(it.get("path"))
+        if not p:
+            continue  # unresolvable path -> cannot tell -> present
+        reached += 1
+        try:
+            if not os.path.lexists(p):
+                missing.append(it)
+        except OSError:
+            pass  # cannot tell -> present (never missing)
+    if reached < total:
+        log.warning("missing-file scan reached %d/%d rows within its %.0fs budget; the rest "
+                    "are treated as present (not missing)", reached, total, budget_s)
+    return missing
+
+
 def _record_row_removal(store: Optional[TransactionStore], *, summary: str, rows: List[Dict[str, Any]],
                         reason: str) -> str:
     """Audit record for a row-only removal (files untouched). The row
@@ -1771,8 +1833,7 @@ def sync_deleted_files(
     if not ok_root:
         return {**base, "ok": False, "code": "music_root_unusable", "error": root_reason,
                 "missing_count": 0, "missing_items": [], "missing_item_ids": []}
-    missing_items = [rec for rec in item_records[:limit]
-                     if rec.get("path") and not os.path.lexists(_item_abs_path(rec.get("path")))]
+    missing_items = _missing_on_disk(item_records[:limit])
     if scanned and len(missing_items) / scanned >= MISSING_ROW_RATIO_CAP:
         return {**base, "ok": False, "code": "too_many_missing",
                 "error": f"{len(missing_items)}/{scanned} rows look missing; possible mount issue. Nothing removed.",
@@ -1872,7 +1933,7 @@ def get_library_health(
             by_album.setdefault(int(it["album_id"]), []).append(it)
     orphans: List[Dict[str, Any]] = []
     if ok_root:
-        orphans = [it for it in items if it.get("path") and not os.path.lexists(_item_abs_path(it.get("path")))]
+        orphans = _missing_on_disk(items)
     album_rows = {int(a["id"]): a for a in albums if a.get("id") is not None}
     empty = [a for aid, a in album_rows.items() if not by_album.get(aid)]
 
