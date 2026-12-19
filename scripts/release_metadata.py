@@ -23,6 +23,19 @@ SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-
 RELEASE_HEADING_RE = re.compile(r"^## v(\S+) - (\d{4}-\d{2}-\d{2})\s*$")
 ANY_H2_RE = re.compile(r"^## ")
 
+# GitHub rejects a release body longer than this many characters. `notes`
+# feeds `gh release create` (in CI and the manual fallback), so it caps its
+# output here instead of letting the release job fail; the full section
+# always remains in CHANGELOG.md.
+GITHUB_RELEASE_BODY_LIMIT = 125000
+GITHUB_RELEASE_BODY_MARGIN = 1000  # headroom for counting differences (CRLF, etc.)
+_TRUNCATION_NOTICE = (
+    "\n\n---\n"
+    "_These release notes were truncated to fit GitHub's {limit}-character "
+    'release-body limit. See the "## {tag}" section of CHANGELOG.md '
+    "for the complete list._\n"
+)
+
 
 class ReleaseMetadataError(Exception):
     pass
@@ -86,14 +99,23 @@ def check(root: Path, tag: Optional[str]) -> List[str]:
     return messages
 
 
-def notes(root: Path, tag: str) -> str:
+def notes(root: Path, tag: str, max_chars: int = GITHUB_RELEASE_BODY_LIMIT) -> str:
     if not tag.startswith("v"):
         raise ReleaseMetadataError(f"tag '{tag}' must start with 'v'")
     version = tag[1:]
     body = section((root / "CHANGELOG.md").read_text(encoding="utf-8"), version)
     if not body:
         raise ReleaseMetadataError(f"CHANGELOG.md has no non-empty '## {tag} - YYYY-MM-DD' section")
-    return body + "\n"
+    body += "\n"
+    cap = max_chars - GITHUB_RELEASE_BODY_MARGIN
+    if len(body) > cap:
+        notice = _TRUNCATION_NOTICE.format(limit=max_chars, tag=tag)
+        kept = body[: max(cap - len(notice), 0)]
+        nl = kept.rfind("\n")  # don't split mid-line
+        if nl > 0:
+            kept = kept[:nl]
+        body = kept.rstrip() + notice
+    return body
 
 
 def main(argv: Optional[List[str]] = None) -> int:

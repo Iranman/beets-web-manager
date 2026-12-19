@@ -6,6 +6,10 @@ The project uses Semantic Versioning.
 
 ## Unreleased
 
+### Fixed
+
+- **`release_metadata.py notes` now caps the release body at GitHub's 125000-character limit, so the `github-release` CI job can't fail on a long CHANGELOG.** The job (and the documented manual `gh release create` fallback) piped the entire `## vX.Y.Z` CHANGELOG section into the release body with no size guard; v0.17.0's section was ~256k characters, over GitHub's 125000-character release-body limit, so the job failed (HTTP 422) and the release had to be created by hand. `notes` now truncates oversized output at a line boundary and appends a pointer to the full `## vX.Y.Z` section in CHANGELOG.md; the complete notes always remain in the repo. CI/tooling-only; no release needed.
+
 ## v0.17.0 - 2026-12-18
 
 ### Security
