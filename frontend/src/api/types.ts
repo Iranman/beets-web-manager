@@ -807,6 +807,9 @@ export interface TransactionSettingsResponse {
 export interface SetupPathCheck {
   path: string;
   exists: boolean;
+  /** Overall usability: exists AND is a dir AND readable (AND writable where required).
+   * False means the path is configured but not usable (e.g. not mounted into the container). */
+  ok?: boolean;
   readable?: boolean;
   writable?: boolean;
   error?: string;

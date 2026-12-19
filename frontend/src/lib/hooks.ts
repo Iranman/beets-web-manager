@@ -156,7 +156,7 @@ export function useDedupScan(jid: string | null): {
 // The server's configured DOWNLOADS_ROOT, as reported by GET /api/setup/status
 // (paths.downloads.path). `root` is '' while loading, on error, or when the
 // server reports no path -- callers must never substitute a hard-coded path.
-export function useDownloadsRoot(): { root: string; loading: boolean; error: string | null } {
+export function useDownloadsRoot(): { root: string; ok: boolean | undefined; loading: boolean; error: string | null } {
   const query = useQuery({
     queryKey: ['setup-status'],
     queryFn: () => getSetupStatus(),
@@ -165,6 +165,9 @@ export function useDownloadsRoot(): { root: string; loading: boolean; error: str
   const err = query.error;
   return {
     root: query.data?.paths?.downloads?.path?.trim() ?? '',
+    // Server-reported usability. `undefined` when loading or an older server
+    // omits it -- callers must warn only on an explicit `false`, never on unknown.
+    ok: query.data?.paths?.downloads?.ok,
     loading: query.isPending,
     error: err ? (errorMessage(err)) : null,
   };
@@ -185,12 +188,25 @@ export function useAiConfigured(): boolean | null {
   return typeof configured === 'boolean' ? configured : null;
 }
 
-/** User-facing problem text for a failed/empty downloads root, or '' when fine or still loading. */
-export function downloadsRootProblem({ root, loading, error }: ReturnType<typeof useDownloadsRoot>): string {
-  if (loading || root) return '';
-  return error
-    ? sentences(`Could not load the configured downloads folder (DOWNLOADS_ROOT) from setup status: ${error}`, 'Enter a path manually, or check System setup.')
-    : 'The server reported no downloads folder (DOWNLOADS_ROOT). Set it in the container environment, or enter a path manually.';
+/** User-facing problem text for a failed/empty/unusable downloads root, or '' when fine or still loading. */
+export function downloadsRootProblem({ root, ok, loading, error }: ReturnType<typeof useDownloadsRoot>): string {
+  if (loading) return '';
+  if (!root) {
+    return error
+      ? sentences(`Could not load the configured downloads folder (DOWNLOADS_ROOT) from setup status: ${error}`, 'Enter a path manually, or check System setup.')
+      : 'The server reported no downloads folder (DOWNLOADS_ROOT). Set it in the container environment, or enter a path manually.';
+  }
+  // A path is configured but the server reports it is not usable -- typically
+  // DOWNLOADS_ROOT is not mounted into the container, or is not readable/writable.
+  // Prefilling it anyway (as Intake/Dedup do) then yields a confusing empty scan,
+  // so surface the real problem. Warn only on an explicit false, never on unknown.
+  if (ok === false) {
+    return sentences(
+      `The configured downloads folder (DOWNLOADS_ROOT) "${root}" is not usable -- it may not be mounted into the container, or is not readable/writable.`,
+      'Fix the mount in the container environment, or enter a path manually, then check System setup.',
+    );
+  }
+  return '';
 }
 
 // ── useJobKill ────────────────────────────────────────────────────────────────
