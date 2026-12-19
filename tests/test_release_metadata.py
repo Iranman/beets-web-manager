@@ -90,6 +90,20 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_notes_for_unknown_tag_fail(self):
         self.assertEqual(self.run_cli(self.repo(), "notes", "--tag", "v9.9.9").returncode, 1)
 
+    def test_notes_within_limit_are_untouched(self):
+        out = rm.notes(self.repo(), "v1.2.0")
+        self.assertNotIn("truncated", out)
+        self.assertTrue(out.startswith("### Upgrade Notes"))
+
+    def test_notes_truncate_oversized_body_under_cap_with_pointer(self):
+        big = "# Changelog\n\n## v1.2.0 - 2026-10-05\n\n" + "- changelog line\n" * 4000
+        out = rm.notes(self.repo(changelog=big), "v1.2.0", max_chars=2000)
+        self.assertLessEqual(len(out), 2000)          # fits GitHub's limit
+        self.assertIn("- changelog line", out)        # kept real content
+        self.assertIn("truncated", out)               # and a pointer notice
+        self.assertIn('"## v1.2.0"', out)
+        self.assertTrue(out.rstrip().endswith("complete list._"))
+
     def test_this_repository_is_consistent(self):
         self.assertEqual(self.run_cli(ROOT, "check").returncode, 0)
 
