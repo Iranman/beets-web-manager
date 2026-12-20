@@ -216,7 +216,8 @@ class WorkflowAdoptionTests(unittest.TestCase):
     def test_each_workflow_uses_the_contract(self):
         sites = (
             ("routes_maintenance.py", "def start_maintenance_runner", "@app.get", 'workflow="maintenance-runner"'),
-            ("routes_acquisition.py", '"type": "acquisition-download-all"', "@app.get", '"acquisition-download-all", log=log'),
+            ("backend/acquisition_service.py", "def run_download_batch(", "def present_download_batch(",
+             "ACQ_BATCH_JOB_TYPE, log=log"),
             ("routes_acquisition.py", 'label="Music format replacement retry"', "return jsonify", "music-format-replace"),
             ("backend/acquisition_service.py", 'workflow = "download-import-"', "return", "job_contract.guarded(_do"),
             ("routes_import.py", "def _start_ai_batch_job", "worker_spawned = False", 'job_contract.held("ai-batch-"'),
@@ -244,12 +245,17 @@ class WorkflowAdoptionTests(unittest.TestCase):
         self.assertIn("runtime_lock.release()", body[enter:body.index("if job_log is not None")])
 
     def test_download_all_takes_the_durable_lock_after_its_in_process_lock(self):
-        body = _between("routes_acquisition.py", '"type": "acquisition-download-all"', "    job = jobs.start_python(")
-        self.assertLess(body.index("_acq_download_all_lock.acquire(blocking=False)"), body.index("job_contract.enter("))
-        self.assertIn("contract.close()", body)
+        # WB-01: the route takes the in-process lock, then runs the service
+        # body, which enters the contract (and closes it) inside that lock.
+        route = _between("routes_acquisition.py", '"type": ACQ_BATCH_JOB_TYPE', "    job = jobs.start_python(")
+        self.assertLess(route.index("_acq_download_all_lock.acquire(blocking=False)"), route.index("run_download_batch("))
+        self.assertLess(route.index("run_download_batch("), route.index("_acq_download_all_lock.release()"))
+        body = _between("backend/acquisition_service.py", "def run_download_batch(", "def present_download_batch(")
+        self.assertIn("job_contract.enter(", body)
+        self.assertIn("contract.close()", body[body.index("job_contract.enter("):])
 
     def test_nested_imports_inside_a_parent_slot_do_not_take_the_slot_again(self):
-        body = _between("backend/import_service.py", "    def _do_locked(log, cancel_event=None):\n        if skip_import_lock:",
+        body = _between("backend/import_service.py", "    def _do_locked(log, cancel_event=None, update_state=None):\n",
                         "    job = jobs.start_python(")
         skip_path = body[:body.index('log.append("[reimport] Queued')]
         self.assertNotIn("job_contract", skip_path)

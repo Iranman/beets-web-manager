@@ -120,7 +120,12 @@ def _idempotency_key_reused(exc):
 def list_jobs():
     started = time.perf_counter()
     include_result = _truthy_arg("include_result", False)
-    rows = [_present_job_row(j, include_result=include_result) for j in jobs.all()]
+    # WB-01: optional filters, e.g. ?status=failed&type=download-import,reimport-disk
+    types = {t.strip() for t in str(request.args.get("type") or "").split(",") if t.strip()}
+    statuses = {t.strip() for t in str(request.args.get("status") or "").split(",") if t.strip()}
+    rows = [_present_job_row(j, include_result=include_result) for j in jobs.all()
+            if (not types or str((j.metadata or {}).get("type") or "") in types)
+            and (not statuses or j.status in statuses)]
     duration_ms = round((time.perf_counter() - started) * 1000, 1)
     if duration_ms > 250:
         app.logger.info("/api/jobs listed %s job(s) in %.1f ms", len(rows), duration_ms)

@@ -64,10 +64,11 @@ class DownloadAllCallerTests(dl.DownloadPatchTests):
             res = self.client.post("/api/acquisition/download-all", json={"keys": [self.rows[0]["key"]]})
         self.assertEqual(res.status_code, 200, res.get_json())
         wait = mock.Mock(return_value={"aldir": "/a", "imported": True, "import_result": None})
-        with mock.patch.object(dl.base.routes, "_acq_start_download_job", return_value="child"), \
-                mock.patch.object(dl.base.routes, "_wait_for_child_job", wait), \
-                mock.patch.object(dl.base.routes, "_invalidate_lib_cache"), \
-                mock.patch.object(dl.base.routes, "_save_acq_download_all_last"), \
+        with mock.patch.object(dl.base.acq, "_acq_start_download_job", return_value="child"), \
+                mock.patch.object(dl.base.acq, "_wait_for_child_job", wait), \
+                mock.patch.object(dl.base.acq, "_invalidate_lib_cache"), \
+                mock.patch.object(dl.base.acq, "_save_acq_download_all_last"), \
+                mock.patch.object(dl.base.acq, "_acq_pending_review_for", return_value=None), \
                 mock.patch.object(dl.base.routes.job_contract, "enter"):
             started.call_args.args[0]([], threading.Event(), lambda **kw: None)
         kwargs = wait.call_args.kwargs

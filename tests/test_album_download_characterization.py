@@ -342,6 +342,8 @@ class World:
             return [self.clean(v) for v in value]
         if value is None or isinstance(value, (str, int, float, bool)):
             return value
+        if callable(value):  # a callback (progress, on_state): its name, never its address
+            return f"<callable {getattr(value, '__qualname__', type(value).__name__)}>"
         return str(value)
 
     def spy(self, name, fake=None):

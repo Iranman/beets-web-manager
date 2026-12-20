@@ -154,10 +154,12 @@ class DownloadPatchTests(_CacheCase):
             if isinstance(out, Exception):
                 raise out
             return out
-        with mock.patch.object(base.routes, "_acq_start_download_job", return_value="child"), \
-                mock.patch.object(base.routes, "_wait_for_child_job", side_effect=wait), \
-                mock.patch.object(base.routes, "_invalidate_lib_cache"), \
-                mock.patch.object(base.routes, "_save_acq_download_all_last"), \
+        with mock.patch.object(base.acq, "_acq_start_download_job", return_value="child"), \
+                mock.patch.object(base.acq, "_wait_for_child_job", side_effect=wait), \
+                mock.patch.object(base.acq, "_invalidate_lib_cache"), \
+                mock.patch.object(base.acq, "_save_acq_download_all_last"), \
+                mock.patch.object(base.acq, "_acq_verify_in_library", return_value={"check": "album_only", "error": ""}), \
+                mock.patch.object(base.acq, "_acq_pending_review_for", return_value=None), \
                 mock.patch.object(base.routes.job_contract, "enter"):
             totals = job_fn([], threading.Event(), lambda **kw: None)
         self.assertEqual((totals["success"], totals["failed"]), (2, 1))

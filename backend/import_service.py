@@ -2144,24 +2144,29 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             "undelivered_tracks": undelivered_tracks,
         }
 
-    def _do_locked(log, cancel_event=None):
+    def _do_locked(log, cancel_event=None, update_state=None):
+        # WB-01: structured stage for a parent download (no log parsing).
+        stage = update_state or (lambda *_a, **_k: None)
         if skip_import_lock:
             log.append("[reimport] Running inside parent import slot…")
             if cancel_event and cancel_event.is_set():
                 raise RuntimeError("cancelled")
+            stage(import_stage="importing")
             return _do(log, cancel_event)
         log.append("[reimport] Queued — waiting for import worker slot…")
+        stage(import_stage="awaiting_import_slot")
         with _IMPORT_JOB_LOCK:
             if cancel_event and cancel_event.is_set():
                 raise RuntimeError("cancelled")
             log.append("[reimport] Import slot acquired — starting…")
             # The slot, held durably: one import at a time across processes.
             with job_contract.held("import-slot", log=log, cancel_event=cancel_event):
+                stage(import_stage="importing")
                 return _do(log, cancel_event)
 
-    def _do_reimport_job(log, cancel_event=None):
+    def _do_reimport_job(log, cancel_event=None, update_state=None):
         try:
-            return _do_locked(log, cancel_event)
+            return _do_locked(log, cancel_event, update_state)
         except AudioInspectionIncomplete as ex:
             # A structured failure the parent's _wait_for_child_job carries
             # back (ChildJobFailed.reason_code): the files were kept, retry.

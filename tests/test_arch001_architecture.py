@@ -299,6 +299,8 @@ class ApiContractTests(unittest.TestCase):
             ("/api/plex/sync/heal", "plex_sync_heal"),
             ("/api/import/recovery/advance", "import_recovery_advance_job"),
             ("/api/import/recovery/status", "import_recovery_advance_status"),
+            ("/api/acquisition/download-all/<batch_id>/retry", "acquisition_download_all_retry"),
+            ("/api/acquisition/queue/retry-lidarr", "acquisition_queue_retry_lidarr"),
         }
         self.assertEqual(base - live, set())
         self.assertEqual({(rule, endpoint) for rule, endpoint, _m in live - base}, added_since)

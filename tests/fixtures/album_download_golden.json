@@ -403,6 +403,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -441,6 +442,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -696,6 +698,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -827,6 +830,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -1075,6 +1079,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -1316,6 +1321,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -1605,6 +1611,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -1643,6 +1650,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -2021,6 +2029,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -2059,6 +2068,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -2163,6 +2173,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -2250,6 +2261,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -2342,6 +2354,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -2380,6 +2393,7 @@
     "method": "soundcloud",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -2486,6 +2500,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -2524,6 +2539,7 @@
     "method": "spotiflac",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -2978,6 +2994,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -3016,6 +3033,7 @@
     "method": "spotiflac",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -3124,6 +3142,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -3162,6 +3181,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -3346,6 +3366,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -3407,6 +3428,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -3481,6 +3503,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -3549,6 +3572,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -3595,6 +3619,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -3675,6 +3700,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -3731,6 +3757,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -3810,6 +3837,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -3848,6 +3876,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -3927,6 +3956,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -3992,6 +4022,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4049,6 +4080,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4087,6 +4119,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -4168,6 +4201,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -4233,6 +4267,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4271,6 +4306,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -4338,6 +4374,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -4403,6 +4440,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4441,6 +4479,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -4518,6 +4557,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -4592,6 +4632,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -5039,6 +5080,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -5077,6 +5119,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -5417,6 +5460,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -5746,6 +5790,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -6159,6 +6204,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -6575,6 +6621,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -7049,6 +7096,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -7461,6 +7509,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -7922,6 +7971,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -8018,6 +8068,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ]
@@ -8048,6 +8099,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -8142,6 +8194,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ]
@@ -8172,6 +8225,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -8239,6 +8293,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -8255,6 +8310,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8311,6 +8367,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -8333,6 +8390,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8407,6 +8465,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -8445,6 +8504,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -8524,6 +8584,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -8540,6 +8601,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8596,6 +8658,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -8618,6 +8681,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8692,6 +8756,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -8730,6 +8795,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -8839,6 +8905,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -8968,6 +9035,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -9006,6 +9074,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 3,
     "try_source_fallback": true,
@@ -9110,6 +9179,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -9197,6 +9267,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -9590,6 +9661,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -9628,6 +9700,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -9973,6 +10046,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -10011,6 +10085,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -10408,6 +10483,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -10446,6 +10522,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -10837,6 +10914,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -10875,6 +10953,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -11262,6 +11341,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -11300,6 +11380,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -11758,6 +11839,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -11796,6 +11878,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -12187,6 +12270,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -12225,6 +12309,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -12619,6 +12704,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -12657,6 +12743,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -12923,6 +13010,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -12961,6 +13049,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -13211,6 +13300,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13249,6 +13339,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -13416,6 +13507,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13454,6 +13546,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -13536,6 +13629,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -13614,6 +13708,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -13681,6 +13776,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -13772,6 +13868,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13810,6 +13907,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 9,
     "try_source_fallback": false,
@@ -13917,6 +14015,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13955,6 +14054,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -14266,6 +14366,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -14304,6 +14405,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -14762,6 +14864,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -14800,6 +14903,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -15275,6 +15379,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -15313,6 +15418,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -15626,6 +15732,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -15664,6 +15771,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -16122,6 +16230,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -16160,6 +16269,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -16268,6 +16378,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -16306,6 +16417,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -16793,6 +16905,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -16831,6 +16944,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -17320,6 +17434,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -17358,6 +17473,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -17847,6 +17963,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -17885,6 +18002,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -18367,6 +18485,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -18405,6 +18524,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -18870,6 +18990,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -18908,6 +19029,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -19221,6 +19343,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -19259,6 +19382,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -19405,6 +19529,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -19504,6 +19629,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -19596,6 +19722,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -19652,6 +19779,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -19668,6 +19796,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -19724,6 +19853,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -19745,6 +19875,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -19801,6 +19932,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -19822,6 +19954,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -19878,6 +20011,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -19899,6 +20033,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -19955,6 +20090,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -19976,6 +20112,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20032,6 +20169,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20053,6 +20191,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20109,6 +20248,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20130,6 +20270,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20186,6 +20327,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20207,6 +20349,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20263,6 +20406,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20284,6 +20428,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20340,6 +20485,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20361,6 +20507,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20417,6 +20564,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20438,6 +20586,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20494,6 +20643,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20515,6 +20665,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20588,6 +20739,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -20693,6 +20845,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -20709,6 +20862,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20765,6 +20919,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20786,6 +20941,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20842,6 +20998,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20863,6 +21020,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20919,6 +21077,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20940,6 +21099,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20996,6 +21156,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21017,6 +21178,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21073,6 +21235,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21094,6 +21257,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21150,6 +21314,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21171,6 +21336,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21227,6 +21393,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21248,6 +21415,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21304,6 +21472,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21325,6 +21494,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21381,6 +21551,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21402,6 +21573,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21458,6 +21630,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21479,6 +21652,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21535,6 +21709,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21556,6 +21731,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21662,6 +21838,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -21700,6 +21877,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -21821,6 +21999,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -21838,6 +22017,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21892,6 +22072,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -21949,6 +22130,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -21966,6 +22148,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22020,6 +22203,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -22077,6 +22261,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22091,6 +22276,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22140,6 +22326,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -22196,6 +22383,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22214,6 +22402,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22290,6 +22479,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -22328,6 +22518,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -22402,6 +22593,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22419,6 +22611,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22493,6 +22686,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -22538,6 +22732,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -22608,6 +22803,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -22646,6 +22842,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -22729,6 +22926,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22746,6 +22944,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22820,6 +23019,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -22865,6 +23065,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -22887,6 +23088,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22961,6 +23163,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23006,6 +23209,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23028,6 +23232,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23102,6 +23307,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23147,6 +23353,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23169,6 +23376,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23243,6 +23451,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23288,6 +23497,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23310,6 +23520,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23384,6 +23595,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23429,6 +23641,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23451,6 +23664,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23525,6 +23739,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23570,6 +23785,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23592,6 +23808,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23666,6 +23883,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23711,6 +23929,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23733,6 +23952,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23807,6 +24027,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23852,6 +24073,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23874,6 +24096,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23948,6 +24171,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23993,6 +24217,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24015,6 +24240,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24089,6 +24315,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24134,6 +24361,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24156,6 +24384,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24230,6 +24459,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24275,6 +24505,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24297,6 +24528,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24371,6 +24603,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24433,6 +24666,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -24572,6 +24806,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -24589,6 +24824,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24663,6 +24899,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24708,6 +24945,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24730,6 +24968,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24804,6 +25043,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24849,6 +25089,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24871,6 +25112,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24945,6 +25187,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24990,6 +25233,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25012,6 +25256,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25086,6 +25331,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25131,6 +25377,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25153,6 +25400,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25227,6 +25475,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25272,6 +25521,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25294,6 +25544,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25368,6 +25619,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25413,6 +25665,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25435,6 +25688,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25509,6 +25763,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25554,6 +25809,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25576,6 +25832,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25650,6 +25907,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25695,6 +25953,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25717,6 +25976,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25791,6 +26051,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25836,6 +26097,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25858,6 +26120,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25932,6 +26195,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25977,6 +26241,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25999,6 +26264,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26073,6 +26339,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26118,6 +26385,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -26140,6 +26408,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26214,6 +26483,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26309,6 +26579,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26347,6 +26618,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -26506,6 +26778,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -26523,6 +26796,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26597,6 +26871,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26642,6 +26917,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -26664,6 +26940,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26738,6 +27015,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26776,6 +27054,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -26857,6 +27136,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -26874,6 +27154,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26948,6 +27229,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26993,6 +27275,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -27015,6 +27298,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27089,6 +27373,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ]
@@ -27119,6 +27404,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -27197,6 +27483,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -27214,6 +27501,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27288,6 +27576,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27383,6 +27672,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27421,6 +27711,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -27504,6 +27795,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -27521,6 +27813,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27595,6 +27888,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27657,6 +27951,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -27720,6 +28015,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -27737,6 +28033,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27811,6 +28108,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27873,6 +28171,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -27940,6 +28239,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -27957,6 +28257,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -28009,6 +28310,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -28067,6 +28369,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -28099,6 +28402,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -28155,6 +28459,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -28215,6 +28520,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -28482,6 +28788,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -28514,6 +28821,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -28729,6 +29037,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -28790,6 +29099,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -28807,6 +29117,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -28881,6 +29192,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -28919,6 +29231,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -28993,6 +29306,7 @@
     ],
     {
      "cancel_event": null,
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29010,6 +29324,7 @@
     ],
     {
      "cancel_event": null,
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29091,6 +29406,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -29129,6 +29445,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -29203,6 +29520,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29219,6 +29537,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29275,6 +29594,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -29297,6 +29617,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29371,6 +29692,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -29409,6 +29731,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -29487,6 +29810,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29504,6 +29828,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29541,6 +29866,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -29563,6 +29889,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29637,6 +29964,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -29675,6 +30003,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -29753,6 +30082,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29769,6 +30099,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29825,6 +30156,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -29862,6 +30194,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -29926,6 +30259,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29958,6 +30292,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -30014,6 +30349,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -30031,6 +30367,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -30085,6 +30422,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -30142,6 +30480,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -30159,6 +30498,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -30228,6 +30568,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -30498,6 +30839,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -30530,6 +30872,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -30757,6 +31100,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -30795,6 +31139,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -31083,6 +31428,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -31114,6 +31460,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -31311,6 +31658,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -31424,6 +31772,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": true,
@@ -31717,6 +32066,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -31748,6 +32098,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -31945,6 +32296,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -32150,6 +32502,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -32188,6 +32541,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": true,
@@ -32503,6 +32857,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -32534,6 +32889,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -32731,6 +33087,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -32786,6 +33143,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -33061,6 +33419,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -33092,6 +33451,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -33289,6 +33649,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -33352,6 +33713,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -33639,6 +34001,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -33671,6 +34034,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -33905,6 +34269,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -34179,6 +34544,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -34211,6 +34577,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -34431,6 +34798,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -34636,6 +35004,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -34674,6 +35043,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": true,
@@ -35178,6 +35548,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -35216,6 +35587,7 @@
     "method": "slskd",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": true,
@@ -35344,6 +35716,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -35382,6 +35755,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -35503,6 +35877,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": true,
@@ -35606,6 +35981,7 @@
     "method": "ytdlp",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -35662,6 +36038,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -35678,6 +36055,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -35753,6 +36131,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -35775,6 +36154,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -35849,6 +36229,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -35887,6 +36268,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -35967,6 +36349,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -35983,6 +36366,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36050,6 +36434,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -36072,6 +36457,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36146,6 +36532,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -36184,6 +36571,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -36263,6 +36651,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 3,
      "wanted_tracks": []
@@ -36279,6 +36668,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36335,6 +36725,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -36372,6 +36763,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -36437,6 +36829,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -36453,6 +36846,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36539,6 +36933,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -36561,6 +36956,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36635,6 +37031,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -36673,6 +37070,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -36753,6 +37151,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -36769,6 +37168,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36871,6 +37271,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -36912,6 +37313,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -36928,6 +37330,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37030,6 +37433,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -37068,6 +37472,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -37172,6 +37577,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -37188,6 +37594,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37255,6 +37662,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -37277,6 +37685,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37351,6 +37760,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -37389,6 +37799,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -37468,6 +37879,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -37484,6 +37896,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37586,6 +37999,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -37624,6 +38038,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 2,
     "try_source_fallback": false,
@@ -37699,6 +38114,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 5,
      "wanted_tracks": []
@@ -37715,6 +38131,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37771,6 +38188,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -37793,6 +38211,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37852,6 +38271,7 @@
     ],
     {
      "cancel_event": "<cancel>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -37893,6 +38313,7 @@
     "method": "slskd",
     "missing_track_count": 0,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "",
     "track_count": 0,
     "try_source_fallback": false,
@@ -38369,6 +38790,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -38407,6 +38829,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -38819,6 +39242,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -38857,6 +39281,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -39003,6 +39428,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -39258,6 +39684,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -39296,6 +39723,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
     "track_count": 0,
     "try_source_fallback": false,
@@ -39708,6 +40136,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -39746,6 +40175,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -40158,6 +40588,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -40196,6 +40627,7 @@
     "method": "ytdlp",
     "missing_track_count": 1,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -40635,6 +41067,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -41082,6 +41515,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -41544,6 +41978,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -41582,6 +42017,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -42062,6 +42498,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -42100,6 +42537,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -42560,6 +42998,7 @@
     ],
     {
      "prefix": "import",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -42598,6 +43037,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
@@ -43025,6 +43465,7 @@
     "method": "ytdlp",
     "missing_track_count": 2,
     "mutating": true,
+    "parent_job_id": "",
     "recovery_carrier_id": "ffffffffffffffffffffffffffffffff",
     "track_count": 0,
     "try_source_fallback": false,
