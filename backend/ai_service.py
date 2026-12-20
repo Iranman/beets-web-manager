@@ -3643,7 +3643,8 @@ _recent_imports_lock = threading.Lock()
 
 
 def _record_recent_import(artist: str, album: str, year: int,
-                          track_count: int, mb_albumid: str, aldir: str):
+                          track_count: int, mb_albumid: str, aldir: str,
+                          album_id: int = 0, mb_releasegroupid: str = ""):
     """Append an album-level entry to the recent imports log."""
     entry = {
         "artist": artist,
@@ -3651,6 +3652,9 @@ def _record_recent_import(artist: str, album: str, year: int,
         "year": year,
         "tracks": track_count,
         "mb_albumid": mb_albumid,
+        # WB-01: the library album and its canonical identity, for linking.
+        "album_id": int(album_id or 0),
+        "mb_releasegroupid": mb_releasegroupid,
         "aldir": aldir,
         "imported_at": int(time.time()),
     }
@@ -3668,7 +3672,7 @@ def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid
     back from Beets for artist/album/year/tracks; a failed read still records
     the folder. Never fails the import."""
     try:
-        artist, album, year, tracks = "", Path(aldir).name if aldir else "", 0, 0
+        artist, album, year, tracks, rgid = "", Path(aldir).name if aldir else "", 0, 0, ""
         if album_id:
             try:
                 row = composite_workflows.get_album(int(album_id))
@@ -3683,7 +3687,9 @@ def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid
                 album = _s(row.get("album")) or album or Path(aldir).name
                 year = int(row.get("year") or 0)
                 mb_albumid = mb_albumid or _s(row.get("mb_albumid"))
-        _record_recent_import(artist, album, year, tracks, mb_albumid, aldir)
+                rgid = _s(row.get("mb_releasegroupid")).strip().lower()
+        _record_recent_import(artist, album, year, tracks, mb_albumid, aldir,
+                              album_id=int(album_id or 0), mb_releasegroupid=rgid)
     except Exception as ex:
         log.append(f"  [recent] Warning: {ex}")
 

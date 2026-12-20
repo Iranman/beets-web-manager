@@ -9,7 +9,7 @@ from flask import jsonify, request
 import backend.job_contract as job_contract
 import backend.provider_boundary as provider_boundary
 from backend.audio_preferences import load_replacement_statuses as _load_music_format_replacement_statuses
-from backend.acquisition_service import ACQ_BATCH_JOB_TYPE, _ACQ_QUEUE_SOURCES, _DOWNLOAD_METHODS, _acq_item_mbid, _download_sources_status, _load_acq_download_all_last, acq_batch_entry, acquisition_queue_page, acquisition_queue_snapshot, present_download_batch, run_download_batch, ensure_acquisition_queue_fresh, refresh_acquisition_queue, start_acquisition_queue_build, _qbit_hardlink_missing_impl, _qbit_status_payload, start_album_download
+from backend.acquisition_service import ACQ_BATCH_JOB_TYPE, _ACQ_QUEUE_SOURCES, _DOWNLOAD_METHODS, _acq_item_mbid, _download_sources_status, _load_acq_download_all_last, acq_batch_entry, acquisition_lidarr_status, acquisition_queue_page, retry_lidarr_wanted, acquisition_queue_snapshot, present_download_batch, run_download_batch, ensure_acquisition_queue_fresh, refresh_acquisition_queue, start_acquisition_queue_build, _qbit_hardlink_missing_impl, _qbit_status_payload, start_album_download
 from backend.app_runtime import QBIT_CATEGORY, QBIT_FILTER, QBIT_URL, YTDLP_ALLOW_BROWSER_COOKIES, _app_logger, _s, _ytdlp_ready, jobs
 import backend.acquisition_batch as acquisition_batch
 from backend.recover_service import (
@@ -239,6 +239,9 @@ def acquisition_queue():
     counts = dict((snap or {}).get("counts") or {})
     for key in ("all", "beets", "lidarr", "merged", "unmonitored"):
         counts.setdefault(key, 0)
+    lidarr = acquisition_lidarr_status(snap)
+    if lidarr["state"] == "unavailable":  # unknown, not zero (WB-01 T1.2)
+        counts.update(lidarr=None, merged=None, unmonitored=None)
     return jsonify({
         "ok": True,
         "items": page,
@@ -250,6 +253,7 @@ def acquisition_queue():
         "cache": cache,
         "library_error": _s((snap or {}).get("library_error") or ""),
         "wanted_error": _s((snap or {}).get("wanted_error") or ""),
+        "lidarr": lidarr,
         "library_version": (snap or {}).get("library_version"),
         "download_sources": _download_sources_status(),
     })
@@ -270,6 +274,14 @@ def acquisition_queue_refresh():
     if reused:  # a download just patched the list; no rebuild (F2)
         return jsonify({"ok": True, "job_id": None, "already_running": False, "reused": True}), 200
     return jsonify({"ok": True, "job_id": job_id, "already_running": running, "reused": False}), 202
+
+
+@app.post("/api/acquisition/queue/retry-lidarr")
+def acquisition_queue_retry_lidarr():
+    """Fetch the Lidarr wanted list again and re-merge it with the library
+    side already read (no library walk); joins a build already running."""
+    job_id, running = retry_lidarr_wanted()
+    return jsonify({"ok": True, "job_id": job_id, "already_running": running}), 202
 
 
 _acq_download_all_lock = threading.Lock()
@@ -340,6 +352,20 @@ def acquisition_download_all():
                 row.get("sort_key") or "",
             )
         )
+
+    # One row per release group: two rows for one album would race each
+    # other's transfers and imports (WB-01 T1.2).
+    seen_groups = set()
+    unique: List[Dict[str, Any]] = []
+    for row in selected:
+        group = _s((row.get("local") or {}).get("mb_releasegroupid")
+                   or (row.get("wanted") or {}).get("mb_releasegroupid") or "").strip().lower()
+        if group and group in seen_groups:
+            skipped += 1
+            continue
+        seen_groups.add(group)
+        unique.append(row)
+    selected = unique
 
     if limit:
         selected = selected[:limit]

@@ -29,7 +29,7 @@ class YtdlpCookieMessageTests(unittest.TestCase):
         app_path = Path(__file__).resolve().parents[1] / "app.py"
         source = app_family_source()
 
-        self.assertIn("batch_source_fallback_enabled = bool(try_source_fallback)", source)
+        self.assertIn("acq_batch_entry(row, method, try_source_fallback)", source)
         self.assertIn('"try_source_fallback": try_source_fallback', source)
         self.assertIn("ytdlp_fallback_disabled", source)
         self.assertNotIn("Disabled yt-dlp fallback for the remaining", source)

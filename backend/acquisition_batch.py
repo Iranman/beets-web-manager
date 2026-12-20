@@ -110,7 +110,7 @@ def new_batch(entries: Iterable[Dict[str, Any]], *, method: str, skipped: int = 
     return batch
 
 
-def touch(batch: Dict[str, Any]) -> Dict[str, Any]:
+def bump(batch: Dict[str, Any]) -> Dict[str, Any]:
     batch["seq"] = int(batch.get("seq") or 0) + 1
     batch["updated_at"] = time.time()
     batch["summary"] = summarize(batch)
@@ -153,6 +153,13 @@ def apply_child_state(item: Dict[str, Any], child_state: Dict[str, Any]) -> bool
                 value = None
             item["transfer"][key] = value
         item["transfer"]["reliable"] = reliable
+        for key in ("provider", "provider_state", "peer"):
+            if key in transfer:
+                item["transfer"][key] = str(transfer.get(key) or "")
+        if isinstance(transfer.get("files"), list):
+            item["transfer"]["files"] = transfer["files"][:100]
+        if "files_failed" in transfer:
+            item["transfer"]["files_failed"] = _int_or_none(transfer.get("files_failed"))
         if {k: item["transfer"].get(k) for k in ("files_done", "bytes_done")} != before:
             item["last_progress_at"] = at
     return True

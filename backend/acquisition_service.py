@@ -15,10 +15,12 @@ from backend.app_runtime import _app_logger, AUDIO_EXT, LIDARR_KEY, LIDARR_URL, 
 from backend.ytdlp_service import _audio_files_in_dir, _direct_source_unavailable_reason, _download_method_label, _spotiflac_album_download, _spotiflac_missing_tracks_download, _ytdlp_album_download, _ytdlp_missing_tracks_download
 from backend.ai_service import _ai_match_evidence_packet, _qbit_rel_name_unsafe, _validate_import_source_audio
 from backend.import_service import _delete_staged_import_folder, _recovery_plex_sync_leg, _stage_selected_audio_files, _start_reimport_disk_job_internal, _wanted_tracks_not_in_album
-from backend.library_service import _album_folder_for_album_id, _build_folder_evidence, _representative_tracktotal, _resolve_album_release_for_import, get_library_payload
+from backend.library_service import _album_folder_for_album_id, _library_payload_for_response, _build_folder_evidence, _representative_tracktotal, _resolve_album_release_for_import, get_library_payload
 from backend.pending_review_store import _load_pending_reviews, _queue_folder_for_manual_review
 import backend.recovery_carrier as recovery_carrier
 import backend.acquisition_batch as acquisition_batch
+from backend.library_cache import library_cache
+from backend.lidarr_service import lidarr_wanted_status
 import backend.recovery_service as recovery_service
 from backend.playlist_service import _playlist_download_audio_allowed, _playlist_download_match, _playlist_filter_preview_downloads, _playlist_identity_log, _playlist_stamp_download_tags
 from backend.app_runtime import _path_under, _redact_security_text, validated_downloads_root
@@ -550,16 +552,45 @@ class _AlbumDownloadRun:
         except Exception:
             pass  # progress is diagnostics; it never fails the download
 
-    def report_transfer(self, snapshot: Dict[str, Any]) -> None:
-        """Seam for the slskd transfer monitor (T1.2): a provider-reported
-        ``{"stage": "queued_at_peer"|"transferring"|"stalled", "files_total",
-        "files_done", "bytes_total", "bytes_done", "speed_bps", "eta_seconds",
-        "reliable": bool, "wait_reason", "next_retry_at"}``. Bytes, speed and
-        ETA are shown only when ``reliable`` is True."""
-        snapshot = dict(snapshot or {})
-        stage = _s(snapshot.pop("stage", "") or "transferring")
-        extra = {k: snapshot.pop(k) for k in ("wait_reason", "next_retry_at") if k in snapshot}
-        self.report(stage, transfer=snapshot, **extra)
+    def report_transfer(self, summary: Dict[str, Any]) -> None:
+        """``on_state`` for slskd (T1.2): fold slskd's transfer summary
+        ``{state, peer, reason, next_retry_at, counts, files: [{file, state,
+        queue_position, bytes_transferred, size, speed_bps, eta_seconds,
+        last_progress_at, reason}]}`` into this job's ``acquisition`` report.
+        Bytes are reliable only when slskd gave every file's size; speed and
+        ETA only when slskd reported them for every transferring file."""
+        if not isinstance(summary, dict):
+            return
+        files = [f for f in summary.get("files") or [] if isinstance(f, dict)]
+        counts = summary.get("counts") if isinstance(summary.get("counts"), dict) else {}
+        state = _s(summary.get("state"))
+        stage = state if state in ("searching", "queued_at_peer", "transferring", "stalled") else "transferring"
+        sizes = [f.get("size") for f in files]
+        reliable = bool(files) and all(isinstance(v, int) and v > 0 for v in sizes)
+        live = [f for f in files if f.get("state") == "transferring"]
+        speeds = [f.get("speed_bps") for f in live]
+        etas = [f.get("eta_seconds") for f in live]
+        positions = [f.get("queue_position") for f in files if isinstance(f.get("queue_position"), int)]
+        reason = _s(summary.get("reason") or "")
+        if not reason and stage == "queued_at_peer" and positions:
+            reason = f"Queued at the peer (position {min(positions)})"
+        elif not reason and stage == "stalled":
+            reason = "No data from the peer"
+        transfer: Dict[str, Any] = {
+            "files_total": len(files) if files else None,
+            "files_done": int(counts.get("completed") or 0) if files else None,
+            "files_failed": int(counts.get("failed") or 0) if files else None,
+            "bytes_total": sum(sizes) if reliable else None,
+            "bytes_done": sum(int(f.get("bytes_transferred") or 0) for f in files) if reliable else None,
+            "speed_bps": int(sum(speeds)) if live and all(isinstance(v, (int, float)) for v in speeds) else None,
+            "eta_seconds": int(max(etas)) if live and all(isinstance(v, (int, float)) for v in etas) else None,
+            "reliable": reliable,
+            "provider": "slskd",
+            "provider_state": state,
+            "peer": _s(summary.get("peer") or ""),
+            "files": files[:100],
+        }
+        self.report(stage, transfer=transfer, wait_reason=reason, next_retry_at=summary.get("next_retry_at"))
 
     def execute(self) -> Dict[str, Any]:
         resume_result = self._recovery_resume_short_circuit()
@@ -1401,7 +1432,8 @@ class _AlbumDownloadRun:
                 username, queued, expected, remote_dir = _slskd_search_and_queue(
                     req.artist, req.album, req.year, log, track_count=self.effective_track_count,
                     wanted_tracks=selection_tracks,
-                    skip_candidates=self.slskd_skip_candidates, cancel_event=cancel_event)
+                    skip_candidates=self.slskd_skip_candidates, cancel_event=cancel_event,
+                    on_state=self.report_transfer)
                 self.report("queued_at_peer", wait_reason="Queued with a Soulseek peer",
                             transfer={"files_total": len(queued), "files_done": 0})
                 return self._slskd_collect_candidate(
@@ -1451,7 +1483,7 @@ class _AlbumDownloadRun:
             else expected_count
         )
         aldir, transfer_hints = _slskd_wait_downloads(
-            username, queued, log, timeout=600, cancel_event=cancel_event)
+            username, queued, log, timeout=600, cancel_event=cancel_event, on_state=self.report_transfer)
         if cancel_event is None:
             time.sleep(3)
         elif cancel_event.wait(3):
@@ -2480,7 +2512,8 @@ def _acq_queue_counts(items: List[Dict[str, Any]]) -> Dict[str, int]:
 
 def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored: bool = False,
                                      update_state: Optional[Callable[..., None]] = None,
-                                     cancel: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+                                     cancel: Optional[Callable[[], bool]] = None,
+                                     reuse_library: bool = False) -> Dict[str, Any]:
     """The whole Find Music list. Slow (library walk plus every Lidarr wanted
     page): only the acquisition-queue-build job calls it (F7)."""
     # Acquisition always includes disk-only folders (as GET /api/library did
@@ -2492,7 +2525,11 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
     # Acquisition needs the full disk-reconciled tree (disk-only folders
     # included) and already runs inside its own background job, so the default
     # block=True synchronous build here is off the page-load path.
-    library_payload = get_library_payload(force=force, include_disk_only=True)
+    cached_library = library_cache.snapshot()[0] if reuse_library else None
+    # A Lidarr-only retry re-merges against the library side already read,
+    # stale or not; only a cold cache walks the library (WB-01 T1.2).
+    library_payload = (_library_payload_for_response(cached_library, False, True) if cached_library is not None
+                       else get_library_payload(force=force, include_disk_only=True))
     library_error = "" if library_payload.get("ok") else _s(library_payload.get("error") or "")
     timings["library"] = round(time.monotonic() - started, 2)
     started = time.monotonic()
@@ -2501,6 +2538,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         progress=lambda done, total: phase(phase="lidarr", lidarr_rows=done, lidarr_total=total),
         cancel=cancel, include_unmonitored=include_unmonitored)
     timings["lidarr"] = round(time.monotonic() - started, 2)
+    lidarr_fetched_at = time.time()
     started = time.monotonic()
     phase(phase="merge")
     by_identity: Dict[str, Dict[str, Any]] = {}
@@ -2610,6 +2648,9 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         "counts": _acq_queue_counts(items),
         "library_error": library_error,
         "wanted_error": wanted_error,
+        # WB-01 T1.2: an exact count only for a successful fetch; None is "unknown".
+        "wanted_count": None if wanted_error else len(wanted_rows),
+        "lidarr_fetched_at": lidarr_fetched_at,
         "library_version": library_payload.get("library_version"),
         "include_unmonitored": bool(include_unmonitored),
         "timings": timings,
@@ -2739,14 +2780,16 @@ def acquisition_queue_snapshot() -> Tuple[Optional[Dict[str, Any]], Dict[str, An
     }
 
 
-def _acq_queue_build_job(force: bool, include_unmonitored: bool) -> Callable[..., Dict[str, Any]]:
+def _acq_queue_build_job(force: bool, include_unmonitored: bool,
+                         reuse_library: bool = False) -> Callable[..., Dict[str, Any]]:
     def _do(log, cancel_event, update_state):
         started = time.time()
         log.append(f"Building the Find Music list (library refresh: {'yes' if force else 'no'}, "
                    f"unmonitored: {'yes' if include_unmonitored else 'no'})")
         try:
             payload = _build_acquisition_queue_payload(force, include_unmonitored=include_unmonitored,
-                                                       update_state=update_state, cancel=cancel_event.is_set)
+                                                       update_state=update_state, cancel=cancel_event.is_set,
+                                                       reuse_library=reuse_library)
         except Exception:
             with _acq_queue_lock:
                 _acq_queue.update(last_error="The Find Music list could not be built", last_error_at=time.time())
@@ -2776,6 +2819,7 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool) -> Callable[...
             done = [d for d in _acq_queue["done"] if d[0] >= started]
             items = [row for row in payload["items"] if not any(_acq_done_matches(row, d) for d in done)]
             snapshot = {
+                **_acq_lidarr_snapshot_fields(payload, _acq_queue["snapshot"]),
                 "items": items,
                 "counts": _acq_queue_counts(items),
                 "library_error": "",
@@ -2796,17 +2840,57 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool) -> Callable[...
     return _do
 
 
-def start_acquisition_queue_build(*, force: bool = False,
-                                  include_unmonitored: bool = False) -> Tuple[str, bool]:
+def _acq_lidarr_snapshot_fields(payload: Dict[str, Any], previous: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The Lidarr fields a snapshot stores (WB-01 T1.2): this fetch's count
+    and time, and the last successful fetch, carried over a failed one."""
+    count = payload.get("wanted_count")
+    fetched_at = payload.get("lidarr_fetched_at")
+    if not payload.get("wanted_error") and isinstance(count, int):
+        last_good = {"wanted_count": count, "fetched_at": fetched_at}
+    else:
+        prev = previous or {}
+        last_good = prev.get("lidarr_last_good")
+        if not prev.get("wanted_error") and isinstance(prev.get("wanted_count"), int):
+            last_good = {"wanted_count": prev["wanted_count"], "fetched_at": prev.get("lidarr_fetched_at")}
+    return {"wanted_count": count, "lidarr_fetched_at": fetched_at, "lidarr_last_good": last_good}
+
+
+def acquisition_lidarr_status(snap: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """lidarr_wanted_status for the snapshot GET /api/acquisition/queue serves."""
+    snap = snap or {}
+    if "wanted_count" not in snap:  # no list yet, or one built before this status existed
+        return lidarr_wanted_status(error=_s(snap.get("wanted_error")) or (
+            "The Lidarr wanted list has not been fetched yet" if not snap else
+            "This list was built before Lidarr status was recorded; refresh it"),
+            wanted_count=None, fetched_at=None)
+    good = snap.get("lidarr_last_good") or {}
+    return lidarr_wanted_status(error=_s(snap.get("wanted_error")), wanted_count=snap.get("wanted_count"),
+                                fetched_at=snap.get("lidarr_fetched_at"),
+                                last_good_count=good.get("wanted_count"), last_good_at=good.get("fetched_at"))
+
+
+def retry_lidarr_wanted() -> Tuple[str, bool]:
+    """Fetch the Lidarr wanted list again and re-merge it with the library
+    side the last build read (``force=False``: the cached library payload,
+    no new library walk). Joins a build already running."""
+    with _acq_queue_lock:
+        _acq_queue_load()
+        snap = _acq_queue["snapshot"]
+    return start_acquisition_queue_build(force=False, reuse_library=True,
+                                         include_unmonitored=bool((snap or {}).get("include_unmonitored")))
+
+
+def start_acquisition_queue_build(*, force: bool = False, include_unmonitored: bool = False,
+                                  reuse_library: bool = False) -> Tuple[str, bool]:
     """Start the snapshot job; ``(job_id, already_running)``. A build already
     running is returned, never duplicated (dedupe_key)."""
     try:
         job = jobs.start_python(
-            _acq_queue_build_job(force, include_unmonitored),
-            label="Find Music: build list",
+            _acq_queue_build_job(force, include_unmonitored, reuse_library),
+            label="Find Music: retry Lidarr" if reuse_library else "Find Music: build list",
             metadata={"type": ACQ_QUEUE_JOB_TYPE, "category": "acquisition", "mutating": False,
                       "dedupe_key": ACQ_QUEUE_JOB_TYPE, "include_unmonitored": bool(include_unmonitored),
-                      "force": bool(force)},
+                      "force": bool(force), "lidarr_retry": bool(reuse_library)},
         )
         job_id, running = job.job_id, False
     except DuplicateJobError as exc:
@@ -3190,7 +3274,7 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
 
     def publish() -> None:
         with lock:
-            acquisition_batch.touch(batch)
+            acquisition_batch.bump(batch)
             snapshot = copy.deepcopy(batch)
         if update_state is not None:
             update_state(batch=snapshot)
