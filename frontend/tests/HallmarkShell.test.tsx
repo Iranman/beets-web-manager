@@ -34,6 +34,25 @@ function renderAt(path: string) {
 }
 
 describe('Hallmark app shell', () => {
+  it('on a phone the Jobs tab shows a short visible label; its accessible name stays whole (WB-01 Q1-D15)', () => {
+    jobs.running = 0;
+    jobs.failed = 0;
+    renderAt('/library');
+    const link = screen.getByRole('link', { name: /^Jobs & Cleanup$/ });
+    const short = link.querySelector('[aria-hidden="true"]');
+    expect(short?.textContent).toBe('Jobs');
+    expect(short?.className).toContain('sm:hidden');
+  });
+
+  it('on a phone the header running/failed text gives way to the nav; the Jobs badge keeps the counts (WB-01 Q1-D15)', () => {
+    jobs.running = 2;
+    jobs.failed = 67;
+    renderAt('/library');
+    expect(screen.getByText('2 running').className).toMatch(/\bhidden\b.*\bsm:inline\b/);
+    expect(screen.getByText('67 failed').className).toMatch(/\bhidden\b.*\bsm:inline\b/);
+    expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(2 running\)\s*\(67 failed\)$/ })).toBeTruthy();
+  });
+
   it('names running and failed counts on the Jobs tab and in the header status line', () => {
     jobs.running = 2;
     jobs.failed = 1;

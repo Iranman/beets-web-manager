@@ -12,7 +12,7 @@ import { ImportReviewPage } from '../features/importReview/ImportReviewPage';
 import type { QueueFilter } from '../features/importReview/ImportReviewPage';
 import { IntakePanel } from '../features/intake/IntakePanel';
 import { PlaylistPipelinePanel } from '../features/playlists/PlaylistPipelinePanel';
-import { SleeveArt } from '../components/SleeveArt';
+import { SleeveArt, albumArtSources } from '../components/SleeveArt';
 import { RecordRing } from '../components/RecordRing';
 import type { Job, JobListResponse } from '../types/api';
 import LibraryChanges from './LibraryChanges';
@@ -57,6 +57,8 @@ type SummaryState = {
   runningJobs: number;
   /** Failed/killed import-like jobs anywhere in the job history (not current work). */
   failedJobs: number;
+  /** The job types behind failedJobs, so the Jobs link filters to exactly what was counted. */
+  failedJobTypes: string[];
   latestJob: string;
   /** The newest entries of the server's recent-imports record: albums that entered the library. */
   arrivals: RecentImport[];
@@ -81,6 +83,7 @@ const EMPTY_SUMMARY: SummaryState = {
   missingMbStale: false,
   runningJobs: 0,
   failedJobs: 0,
+  failedJobTypes: [],
   latestJob: '',
   arrivals: [],
 };
@@ -108,6 +111,7 @@ function sourceFilterFromParam(value: string | null): SourceFilter {
 function isImportJob(job: Job) {
   const type = String(job.metadata?.type ?? '').toLowerCase();
   const label = String(job.label ?? '').toLowerCase();
+  if (type === 'acquisition-queue-build') return false; // builds the Find Music list; imports nothing
   return (
     type.includes('import') ||
     type.includes('acquisition') ||
@@ -120,9 +124,12 @@ function isImportJob(job: Job) {
 
 function summarizeJobs(jobs: Job[]) {
   const importJobs = jobs.filter(isImportJob);
+  const failed = importJobs.filter((job) => job.status === 'failed' || job.status === 'killed');
   return {
     runningJobs: importJobs.filter((job) => job.status === 'running').length,
-    failedJobs: importJobs.filter((job) => job.status === 'failed' || job.status === 'killed').length,
+    failedJobs: failed.length,
+    // A failed job with no type can't be filtered for, so then the link shows every failed job.
+    failedJobTypes: failed.every((job) => job.metadata?.type) ? [...new Set(failed.map((job) => String(job.metadata?.type)))].sort() : [],
     latestJob: importJobs[0]?.label || '',
   };
 }
@@ -356,7 +363,7 @@ export default function Import() {
               <Link
                 className="min-h-10 text-rose-200 underline underline-offset-4 hover:text-rose-100"
                 title="Failed import and download jobs anywhere in the job history; open Jobs to see them"
-                to="/jobs?status=failed"
+                to={`/jobs?status=failed${summary.failedJobTypes.length ? `&type=${summary.failedJobTypes.map(encodeURIComponent).join(',')}` : ''}`}
               >
                 {count(summary.failedJobs, 'failed import job')} in history
               </Link>
@@ -375,13 +382,12 @@ export default function Import() {
           <div className="ops-bin-head">
             <h2 className="ops-section-title">New arrivals</h2>
             {summary.arrivals.length ? (
-              <ul className="ops-arrivals" aria-label="Latest imports">
+              <ul className="ops-arrivals" aria-label="Latest imports" tabIndex={0}>
                 {summary.arrivals.map((entry, index) => {
                   const name = [entry.artist, entry.album].filter(Boolean).join(' – ') || entry.aldir || 'Imported album';
                   return (
-                    // ponytail: blank sleeve until recent-imports entries carry album_id / mb_releasegroupid for art.
                     <li key={`${index}-${entry.imported_at ?? ''}-${name}`} title={name}>
-                      <SleeveArt size={104} sources={[]} />
+                      <SleeveArt size={104} sources={albumArtSources({ albumId: entry.album_id, releaseGroupId: entry.mb_releasegroupid })} />
                       <span className="ops-arrival-label">{name}</span>
                     </li>
                   );

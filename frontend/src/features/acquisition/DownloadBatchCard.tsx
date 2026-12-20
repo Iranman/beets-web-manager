@@ -1,0 +1,208 @@
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import LinearProgress from '@mui/material/LinearProgress';
+import { Link } from 'react-router';
+import type { DownloadBatch, DownloadBatchItem, DownloadBatchOutcome, DownloadBatchStage } from '../../api/types';
+import { formatAge, formatShortDateTime, normaliseEpochSeconds } from '../../lib/dates';
+
+// One Download All batch, drawn only from that batch's own structured state
+// (backend/acquisition_batch.py, schema 1). Nothing here reads a log line or another batch.
+
+const STAGE_LABEL: Record<DownloadBatchStage, string> = {
+  pending: 'Waiting to start',
+  searching: 'Searching',
+  queued_at_peer: 'Queued with peer',
+  transferring: 'Downloading',
+  stalled: 'Stalled',
+  validating: 'Checking files',
+  awaiting_import_slot: 'Waiting for the import slot',
+  matching: 'Matching',
+  importing: 'Importing',
+  awaiting_review: 'Waiting for review',
+  verified_in_library: 'In the library',
+  finished: 'Finished',
+};
+
+const OUTCOME_LABEL: Record<DownloadBatchOutcome, string> = {
+  imported: 'Imported',
+  partial: 'Partly imported',
+  already_present: 'Already in the library',
+  transferred: 'Downloaded, not imported',
+  review: 'In review',
+  skipped: 'Skipped',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+  interrupted: 'Interrupted',
+};
+
+/** Outcomes the retry endpoint takes, per mode (acquisition_batch.RETRYABLE/RESUMABLE_OUTCOMES). */
+const RETRYABLE: DownloadBatchOutcome[] = ['failed', 'partial', 'cancelled', 'interrupted', 'transferred'];
+const RESUMABLE: DownloadBatchOutcome[] = ['cancelled', 'interrupted'];
+
+const OUTCOME_ORDER: DownloadBatchOutcome[] = ['imported', 'partial', 'already_present', 'review', 'transferred', 'failed', 'cancelled', 'interrupted', 'skipped'];
+
+export const jobLink = (jobId: string) => `/jobs?job=${encodeURIComponent(jobId)}`;
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function megabytes(bytes: number) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function reasonText(row: DownloadBatchItem) {
+  if (row.error) return row.error;
+  if (!row.reason_code) return '';
+  const text = row.reason_code.replace(/_/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** "8 of 16 files", plus bytes, speed and ETA only when the provider's numbers are reliable. */
+function transferText(row: DownloadBatchItem) {
+  const t = row.transfer;
+  const parts: string[] = [];
+  if (t.files_total) parts.push(`${t.files_done ?? 0} of ${t.files_total} files`);
+  if (t.reliable) {
+    if (t.bytes_total) parts.push(`${megabytes(t.bytes_done ?? 0)} of ${megabytes(t.bytes_total)}`);
+    if (t.speed_bps) parts.push(`${megabytes(t.speed_bps)}/s`);
+    if (t.eta_seconds !== null && t.eta_seconds !== undefined) {
+      parts.push(t.eta_seconds < 60 ? 'less than a minute left' : `about ${Math.round(t.eta_seconds / 60)} min left`);
+    }
+  }
+  return parts.join(', ');
+}
+
+/** "next try in 90 s", "last progress 2 min ago". */
+function timingText(row: DownloadBatchItem) {
+  const now = Date.now() / 1000;
+  const parts: string[] = [];
+  if (row.next_retry_at) {
+    const wait = Math.max(0, Math.round(row.next_retry_at - now));
+    parts.push(wait < 120 ? `next try in ${wait} s` : `next try in ${Math.round(wait / 60)} min`);
+  }
+  if (row.last_progress_at) parts.push(`last progress ${formatAge(now - row.last_progress_at)}`);
+  return parts.join(', ');
+}
+
+function albumName(row: DownloadBatchItem) {
+  return [row.artist, row.album].filter(Boolean).join(' – ') || row.key;
+}
+
+/** The album the batch is on now: the current index, else the first one still in progress. */
+function currentItem(batch: DownloadBatch) {
+  const open = batch.items.filter((row) => !row.outcome && row.stage !== 'pending');
+  return open.find((row) => row.index === batch.current_index) ?? open[0] ?? null;
+}
+
+export function retryCounts(batch: DownloadBatch) {
+  return {
+    retry: batch.items.filter((row) => row.outcome && RETRYABLE.includes(row.outcome)).length,
+    resume: batch.items.filter((row) => row.outcome && RESUMABLE.includes(row.outcome)).length,
+  };
+}
+
+export function DownloadBatchCard({
+  batch,
+  running,
+  busy,
+  error,
+  onCancel,
+  onRetry,
+}: {
+  batch: DownloadBatch;
+  running: boolean;
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onRetry: (mode: 'retry_failed' | 'resume') => void;
+}) {
+  const { albums, tracks, files } = batch.summary;
+  const finished = Math.max(0, albums.total - albums.pending - albums.running);
+  const outcomes = OUTCOME_ORDER.filter((key) => albums[key]).map((key) => `${albums[key]} ${OUTCOME_LABEL[key].toLowerCase()}`);
+  const now = running ? currentItem(batch) : null;
+  const { retry, resume } = running ? { retry: 0, resume: 0 } : retryCounts(batch);
+  const finishedAt = normaliseEpochSeconds(batch.finished_at);
+
+  return (
+    <div className={running ? 'rounded border border-sky-500/30 bg-sky-950/15 p-3' : 'rounded border border-graphite-800 bg-graphite-950/45 p-3'}>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium text-zinc-200">{running ? 'Downloading albums' : 'Last batch'}</span>
+        <Chip
+          color={running ? 'info' : albums.failed || albums.interrupted || albums.cancelled ? 'warning' : 'success'}
+          label={running ? 'Running' : batch.status === 'interrupted' ? 'Interrupted' : batch.status === 'cancelled' ? 'Cancelled' : 'Finished'}
+          size="small"
+          variant="outlined"
+        />
+        <span className="text-xs tabular-nums text-zinc-300">
+          {`${finished} of ${plural(albums.total, 'album')} finished`}{outcomes.length ? `: ${outcomes.join(', ')}` : ''}
+        </span>
+        {finishedAt && !running ? <span className="text-xs text-muted">{`Finished ${formatShortDateTime(finishedAt * 1000)}`}</span> : null}
+        <span className="ml-auto flex flex-wrap gap-2">
+          {running ? (
+            <Button color="warning" disabled={busy} size="small" variant="outlined" onClick={onCancel}>Cancel batch</Button>
+          ) : null}
+          {retry ? (
+            <Button disabled={busy} size="small" variant="contained" onClick={() => onRetry('retry_failed')}>{`Retry ${retry} failed`}</Button>
+          ) : null}
+          {resume ? (
+            <Button disabled={busy} size="small" variant="outlined" onClick={() => onRetry('resume')}>{`Resume ${resume} unfinished`}</Button>
+          ) : null}
+          <Button component={Link} size="small" to={jobLink(batch.batch_id)} variant="outlined">View in Jobs</Button>
+        </span>
+      </div>
+      {running && albums.total ? (
+        <LinearProgress
+          aria-label="Batch progress, albums finished"
+          sx={{ mt: 1.5, borderRadius: 1 }}
+          value={Math.round((finished / albums.total) * 100)}
+          variant="determinate"
+        />
+      ) : null}
+      {tracks.expected || files.total ? (
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-zinc-400">
+          {tracks.expected ? <span>{`${tracks.added} tracks added, ${tracks.missing} missing`}</span> : null}
+          {files.total ? <span>{`${files.done} of ${files.total} files transferred`}</span> : null}
+        </div>
+      ) : null}
+      {now ? (
+        <div aria-label="Album in progress" className="mt-2 space-y-0.5 text-sm" role="group">
+          <div className="text-zinc-200">
+            <span className="font-medium">{albumName(now)}</span>
+            <span className="ml-2 text-xs text-sky-200">{STAGE_LABEL[now.stage] ?? now.stage}</span>
+          </div>
+          {now.wait_reason ? <div className="text-xs text-zinc-300">{now.wait_reason}</div> : null}
+          {transferText(now) ? <div className="text-xs tabular-nums text-zinc-400">{transferText(now)}</div> : null}
+          {timingText(now) ? <div className="text-xs text-muted">{timingText(now)}</div> : null}
+        </div>
+      ) : running ? (
+        <div className="mt-2 text-xs text-zinc-400">No album has started yet. The album being worked on shows here once it starts.</div>
+      ) : null}
+      {error ? <div className="mt-2 text-xs text-red-300">{error}</div> : null}
+      {batch.items.length ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer py-1 text-xs text-muted hover:text-zinc-200">Details</summary>
+          <ul aria-label="Albums in this batch" className="mt-2 space-y-1.5 text-xs">
+            {batch.items.map((row) => {
+              const reason = reasonText(row);
+              const missing = row.tracks.missing?.length ?? 0;
+              return (
+                <li key={`${row.index}-${row.key}`} className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-zinc-200">{albumName(row)}</span>
+                  <span className={row.outcome === 'failed' ? 'text-rose-300' : 'text-zinc-300'}>
+                    {row.outcome ? OUTCOME_LABEL[row.outcome] : STAGE_LABEL[row.stage] ?? row.stage}
+                  </span>
+                  {reason ? <span className="text-muted">{reason}</span> : null}
+                  {missing ? <span className="text-muted">{`${plural(missing, 'track')} missing`}</span> : null}
+                  {row.child_job_id ? (
+                    <Link className="text-brass-300 underline underline-offset-4 hover:text-brass-200" to={jobLink(row.child_job_id)}>
+                      Download job
+                    </Link>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  );
+}

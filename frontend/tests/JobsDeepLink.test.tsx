@@ -1,18 +1,24 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Jobs from '../src/views/Jobs';
 
 const job = { job_id: 'sync-7', label: 'Playlist sync', status: 'success', created_at: 1, log: ['synced 3 playlists'] };
+// Not in the in-memory list, but GET /api/jobs/<id> still loads it from disk (WB-01).
+const archived = { job_id: 'old-9', label: 'Soulseek Import: Old Album', status: 'failed', created_at: 0, log: ['failed'], metadata: { type: 'download-import' } };
+const failedImport = { job_id: 'imp-1', label: 'Soulseek Import: A', status: 'failed', created_at: 2, log: [], metadata: { type: 'download-import' } };
+const failedSync = { job_id: 'sync-9', label: 'Playlist sync broke', status: 'failed', created_at: 3, log: [], metadata: { type: 'playlist-sync' } };
 
-function stubJobs() {
+function stubJobs(list: unknown[] = [job]) {
   vi.spyOn(global, 'fetch').mockImplementation((input: RequestInfo | URL) => {
     const url = String(input);
-    const body = url.endsWith('/api/jobs') ? { ok: true, jobs: [job] }
-      : url.includes('/api/jobs/sync-7') ? { ok: true, ...job }
-        : { ok: true };
-    return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+    if (url.endsWith('/api/jobs')) return json({ ok: true, jobs: list });
+    if (url.includes('/api/jobs/sync-7')) return json({ ok: true, ...job });
+    if (url.includes('/api/jobs/old-9')) return json({ ok: true, ...archived });
+    if (/\/api\/jobs\/[^/]+$/.test(url)) return json({ ok: false, error: 'Job not found' }, 404);
+    return json({ ok: true });
   });
 }
 
@@ -38,8 +44,24 @@ describe('Jobs deep link (#356 last_job_id)', () => {
   it('says so when the linked job is not in the list', async () => {
     stubJobs();
     renderAt('/jobs?job=gone-1');
-    expect(await screen.findByText(/Job gone-1 is not in the job list/)).toBeTruthy();
+    expect(await screen.findByText(/Job gone-1 could not be found/)).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a ?job= missing from the list is loaded with GET /api/jobs/<id> and opened (WB-01)', async () => {
+    stubJobs();
+    renderAt('/jobs?job=old-9');
+    const dialog = await screen.findByRole('dialog');
+    expect((await within(dialog).findAllByText(/Soulseek Import: Old Album/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/could not be found/)).toBeNull();
+  });
+
+  it('?status=failed&type= shows only failed jobs of those types, and says so (WB-01 header link)', async () => {
+    stubJobs([failedImport, failedSync]);
+    renderAt('/jobs?status=failed&type=download-import');
+    expect((await screen.findAllByText(/Soulseek Import: A/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Playlist sync broke/)).toBeNull();
+    expect(screen.getByText(/Showing only these job types: download-import/)).toBeTruthy();
   });
 
   it('?status=failed opens Job History filtered to failed jobs (WB-01 header link)', async () => {

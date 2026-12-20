@@ -32,6 +32,8 @@ const JOBS = {
     { job_id: 'q1', label: 'Find Music: build list', status: 'success', created_at: 5, metadata: { type: 'acquisition-queue-build' } },
     { job_id: 'q2', label: 'Find Music: build list', status: 'success', created_at: 4, metadata: { type: 'acquisition-queue-build' } },
     { job_id: 'f1', label: 'Import: Broken Folder', status: 'failed', created_at: 3, metadata: { type: 'import-folder' } },
+    // A failed list build is a Find Music list job, not a failed import.
+    { job_id: 'q3', label: 'Find Music: build list', status: 'failed', created_at: 1, metadata: { type: 'acquisition-queue-build' } },
     { job_id: 'r1', label: 'Soulseek Import: Someone – Running Album', status: 'running', created_at: 2, metadata: { type: 'download-import' } },
   ],
 };
@@ -51,7 +53,7 @@ beforeEach(() => {
   mocked.getReviewQueue.mockResolvedValue({ ok: true, items: [], total: 567, counts: {} } as never);
   mocked.getLibraryMissingMbIds.mockResolvedValue({ ok: true, items: [], total: 573, offset: 0, limit: 0, counts: { all: 573, album: 40, item: 533 } } as never);
   mocked.apiJson.mockResolvedValue(JOBS as never);
-  mocked.getRecentImports.mockResolvedValue({ imports: [{ artist: 'Real Artist', album: 'Real Album', year: 2001, mb_albumid: '', imported_at: 9 }] } as never);
+  mocked.getRecentImports.mockResolvedValue({ imports: [{ artist: 'Real Artist', album: 'Real Album', year: 2001, mb_albumid: '', imported_at: 9, album_id: 42, mb_releasegroupid: '3129a4a4-2c01-4376-ad01-8b10036a8663' }] } as never);
 });
 
 afterEach(() => {
@@ -71,7 +73,8 @@ describe('Workbench header (WB-01)', () => {
     // "merged" is not a queue: it is never labelled "queued".
     expect(text).not.toMatch(/queued/);
     // Failed jobs are history: the count links to Jobs filtered to failed jobs.
-    expect(screen.getByRole('link', { name: /failed import job/ }).getAttribute('href')).toBe('/jobs?status=failed');
+    // Failed import jobs only: list builds are not counted, and the link filters Jobs to the counted types.
+    expect(screen.getByRole('link', { name: /failed import job/ }).getAttribute('href')).toBe('/jobs?status=failed&type=import-folder');
   });
 
   it('the Import Source divider does not count Find Music jobs as its own', async () => {
@@ -88,6 +91,13 @@ describe('Workbench header (WB-01)', () => {
     expect(within(list).queryByText(/build list/)).toBeNull();
     expect(within(list).queryByText(/Broken Folder/)).toBeNull();
     expect(within(list).queryByText(/Running Album/)).toBeNull();
+  });
+
+  it('a new arrival shows its album art from the library album, then its release group', async () => {
+    const { container } = renderImport();
+    await screen.findByRole('list', { name: 'Latest imports' });
+    await waitFor(() => expect(container.querySelector('.ops-arrivals img')).toBeTruthy());
+    expect(container.querySelector('.ops-arrivals img')?.getAttribute('src')).toBe('/api/albums/42/art');
   });
 
   it('a failed silent refresh keeps the last totals and says the status is incomplete', async () => {

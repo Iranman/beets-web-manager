@@ -7,7 +7,9 @@ import type { Job } from '../types/api';
 import type { DedupScanState } from '../api/types';
 
 const JOB_POLL_MS = 3_000;
-const GLOBAL_JOBS_RUNNING_POLL_MS = 15_000;
+// While anything runs, the shared list is re-read at the single-job cadence: a short job (a
+// page load's ~15 ms disk reconciliation) must not stay "running" on screen for 15 s (WB-01 Q1-D02).
+const GLOBAL_JOBS_RUNNING_POLL_MS = JOB_POLL_MS;
 const GLOBAL_JOBS_FAILED_POLL_MS = 60_000;
 
 // ── useInterval ───────────────────────────────────────────────────────────────

@@ -1456,6 +1456,18 @@ body {
     grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
     gap: 1rem 0.75rem;
   }
+  /* A phone keeps the arrivals to one row that scrolls sideways, so the six dividers stay near the
+     top instead of below a two-column wall of sleeves (WB-01 Q1-D15). */
+  @media (max-width: 40rem) {
+    .ops-arrivals {
+      grid-auto-flow: column;
+      grid-auto-columns: 6.5rem;
+      grid-template-columns: none;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      padding-bottom: 0.25rem;
+    }
+  }
   .ops-arrivals > li {
     display: grid;
     gap: 0.375rem;

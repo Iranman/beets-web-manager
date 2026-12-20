@@ -10,6 +10,8 @@ import { RecordMark } from '../RecordMark';
 interface Tab {
   to: string;
   label: string;
+  /** Shown instead of `label` on a phone, where four tabs and the menu share 390px (WB-01 Q1-D15). */
+  short?: string;
 }
 
 interface ShellProps {
@@ -21,7 +23,7 @@ const TABS: Tab[] = [
   { to: '/library',   label: 'Library' },
   { to: '/import',    label: 'Workbench' },
   { to: '/playlists', label: 'Playlists' },
-  { to: '/jobs',      label: 'Jobs & Cleanup' },
+  { to: '/jobs',      label: 'Jobs & Cleanup', short: 'Jobs' },
 ];
 
 // Pages reached from the System menu; the menu button reads as current on them.
@@ -138,7 +140,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
 
           {/* Tabs scroll sideways on narrow screens instead of wrapping (#607). */}
           <nav aria-label="Primary" data-testid="primary-nav" className="flex h-full min-w-0 flex-1 overflow-x-auto">
-            {TABS.map(({ to, label }) => {
+            {TABS.map(({ to, label, short }) => {
               const isJobs = to === '/jobs';
               return (
                 <NavLink
@@ -153,7 +155,12 @@ export default function Shell({ username, onLogout }: ShellProps) {
                     ].join(' ')
                   }
                 >
-                  {label}
+                  {short ? (
+                    <>
+                      <span aria-hidden="true" className="sm:hidden">{short}</span>
+                      <span className="sr-only sm:not-sr-only">{label}</span>
+                    </>
+                  ) : label}
                   {isJobs && <JobsBadge running={running} failed={failed} />}
                 </NavLink>
               );
@@ -165,10 +172,10 @@ export default function Shell({ username, onLogout }: ShellProps) {
               <span role="status" className="text-xs text-success">{restartMsg}</span>
             )}
             {!restartMsg && running > 0 && (
-              <span className="whitespace-nowrap text-xs tabular-nums text-info">{running} running</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-info sm:inline">{running} running</span>
             )}
             {!restartMsg && failed > 0 && (
-              <span className="whitespace-nowrap text-xs tabular-nums text-danger-text">{failed} failed</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-danger-text sm:inline">{failed} failed</span>
             )}
             <Menu>
               <MenuButton

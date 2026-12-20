@@ -1,8 +1,10 @@
-// WB-01 T1.3: Find Music's batch card is bound to the batch it names. A previous batch's
-// result/log never labels a different running batch, a failed status poll never leaves a
-// permanent "running" state, counts carry their unit, and Jobs links select the exact job.
+// WB-01 T1.3: Find Music's batch card shows ONE batch, from that batch's own structured state
+// (GET /api/acquisition/download-all/active -> batch, schema 1). Album totals come only from
+// batch.summary.albums, albums/tracks/files keep their own units, older snapshots (lower seq)
+// are dropped, bytes/speed/ETA appear only when the transfer is reliable, and Retry failed,
+// Resume, Cancel and the Lidarr-only retry call their real endpoints.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +15,9 @@ vi.mock('../src/api/client', async (importOriginal) => {
     getAcquisitionQueue: vi.fn(),
     refreshAcquisitionQueue: vi.fn(),
     getAcquisitionDownloadAllActive: vi.fn(),
+    retryAcquisitionDownloadBatch: vi.fn(),
+    retryLidarrWanted: vi.fn(),
+    killJob: vi.fn(),
     getYtdlpStatus: vi.fn(),
     startAlbumDownload: vi.fn(),
     startAcquisitionDownloadAll: vi.fn(),
@@ -20,30 +25,15 @@ vi.mock('../src/api/client', async (importOriginal) => {
   };
 });
 
-const jobs = vi.hoisted(() => ({ byId: {} as Record<string, unknown> }));
-vi.mock('../src/lib/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/lib/api')>();
-  return {
-    ...actual,
-    apiGet: vi.fn(async (url: string) => {
-      const id = url.replace('/api/jobs/', '');
-      const value = jobs.byId[id];
-      if (value instanceof Error) throw value;
-      if (!value) return new Promise(() => undefined);
-      return value;
-    }),
-  };
-});
-
 import * as client from '../src/api/client';
-import { ApiError } from '../src/lib/api';
-import type { AcquisitionQueueResponse } from '../src/api/types';
-import { AcquisitionPanel, PAGE_SIZE } from '../src/features/acquisition/AcquisitionPanel';
+import type { AcquisitionQueueResponse, DownloadBatch, DownloadBatchItem } from '../src/api/types';
+import { AcquisitionPanel, BATCH_POLL_MS, PAGE_SIZE } from '../src/features/acquisition/AcquisitionPanel';
 
 const mocked = vi.mocked(client);
 const MBID = '11111111-2222-3333-4444-555555555555';
+const NOW = () => Date.now() / 1000;
 
-function response(): AcquisitionQueueResponse {
+function response(over: Partial<AcquisitionQueueResponse> = {}): AcquisitionQueueResponse {
   return {
     ok: true,
     items: [{
@@ -60,15 +50,52 @@ function response(): AcquisitionQueueResponse {
     },
     download_sources: { slskd_configured: true, slskd_error: '', fallback_chain: [], fallbacks: {} },
     library_error: '', wanted_error: '',
+    lidarr: { state: 'available', wanted_count: 1, error: null, age_seconds: 30, retryable: false, last_good: null },
+    ...over,
   } as unknown as AcquisitionQueueResponse;
 }
 
-// Batch A: an earlier, finished 24-album batch.
-const BATCH_A = {
-  job_id: 'batch-a', status: 'success' as const, finished_at: 1_700_000_100,
-  log: ['[24/24] Old Artist - Old Album', 'Done: 3 succeeded, 21 failed, 0 skipped.'],
-  result: { total: 24, success: 3, failed: 21, skipped: 0, failures: [] },
-};
+const albums = (over: Record<string, number> = {}) => ({
+  imported: 0, partial: 0, already_present: 0, transferred: 0, review: 0, skipped: 0, cancelled: 0,
+  failed: 0, interrupted: 0, pending: 0, running: 0, total: 0, ...over,
+});
+
+function item(over: Partial<DownloadBatchItem> = {}): DownloadBatchItem {
+  return {
+    index: 0, key: 'k', artist: 'Artist', album: 'Album', year: '', mbid: '', release_group_id: '',
+    child_job_id: '', import_job_id: '', stage: 'pending', stage_at: null, outcome: null, reason_code: '',
+    error: '', wait_reason: '', next_retry_at: null, last_progress_at: null, started_at: null, finished_at: null,
+    tracks: { expected: null, local_before: null, local_after: null, missing: [], verified: false },
+    transfer: { files_total: null, files_done: null, bytes_total: null, bytes_done: null, speed_bps: null, eta_seconds: null, reliable: false },
+    library: { album_id: 0, verified: false, check: '', error: '' },
+    review: null,
+    ...over,
+  };
+}
+
+function batch(id: string, over: Partial<DownloadBatch> = {}): DownloadBatch {
+  return {
+    schema: 1, batch_id: id, job_status: 'running', method: 'slskd', mode: '', retry_of: '', status: 'running',
+    seq: 1, started_at: 1, updated_at: 1, finished_at: null, current_index: 0, skipped_before_start: 0, items: [],
+    summary: {
+      albums: albums() as DownloadBatch['summary']['albums'],
+      tracks: { expected: 0, local_before: 0, local_after: 0, added: 0, missing: 0, albums_verified: 0 },
+      files: { total: 0, done: 0, albums_reporting: 0 },
+    },
+    ...over,
+  };
+}
+
+const job = (id: string, status: string, log: string[] = []) => ({ job_id: id, label: 'Acquire Download All', status, created_at: 1, log, state: {} });
+const active = (b: DownloadBatch | null, status = 'running', previous: DownloadBatch | null = null, log: string[] = []) => ({
+  ok: true, active: status === 'running', job: b ? job(b.batch_id, status, log) : null, batch: b, previous_batch: previous, last_job: null,
+});
+
+// The earlier 24-album batch A: 3 imported, 21 failed.
+const BATCH_A = batch('batch-a', {
+  status: 'success', job_status: 'success', finished_at: 1_700_000_100,
+  summary: { ...batch('x').summary, albums: albums({ total: 24, imported: 3, failed: 21 }) as DownloadBatch['summary']['albums'] },
+});
 
 function LocationProbe() {
   const location = useLocation();
@@ -81,89 +108,256 @@ const renderPanel = () => render(
   </QueryClientProvider>,
 );
 
-async function startBatchB() {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
-  fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
-  await waitFor(() => expect(mocked.startAcquisitionDownloadAll).toHaveBeenCalled());
-}
+const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(BATCH_POLL_MS + 100); });
 
 beforeEach(() => {
-  jobs.byId = {};
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   mocked.getAcquisitionQueue.mockResolvedValue(response());
   mocked.refreshAcquisitionQueue.mockResolvedValue({ ok: true, job_id: 'q1', already_running: false } as never);
-  mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ ok: true, active: false, job: null, last_job: BATCH_A } as never);
+  mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(BATCH_A, 'success') as never);
   mocked.getYtdlpStatus.mockResolvedValue({ ok: true, ready: true, enabled: true, cookie_file: '', cookie_candidates: [], message: '' } as never);
   mocked.startAcquisitionDownloadAll.mockResolvedValue({ ok: true, job_id: 'batch-b' } as never);
+  mocked.retryAcquisitionDownloadBatch.mockResolvedValue({ ok: true, job_id: 'batch-r', retry_of: 'batch-a', mode: 'retry_failed', count: 2, items: [] } as never);
+  mocked.killJob.mockResolvedValue({ ok: true } as never);
+  mocked.retryLidarrWanted.mockResolvedValue({ ok: true, job_id: 'lid-1', already_running: false } as never);
 });
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
 describe('Find Music batch card (WB-01)', () => {
-  it('never shows batch A result or log while a different batch B runs', async () => {
-    jobs.byId['batch-b'] = { job_id: 'batch-b', label: 'Acquire Download All: 1 item(s)', status: 'running', created_at: 2, log: [], state: {} };
+  it('album totals come only from the current batch, never from previous_batch', async () => {
+    const running = batch('batch-b', { items: [item({ stage: 'searching', artist: 'New Artist', album: 'New Album' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, running: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(running, 'running', BATCH_A) as never);
     renderPanel();
-    // Batch A's result is on screen first, as the previous batch.
-    expect(await screen.findByText(/3 of 24 albums downloaded/)).toBeTruthy();
-    await startBatchB();
-    expect(await screen.findByText('Downloading albums')).toBeTruthy();
-    // Nothing from batch A labels batch B.
-    expect(screen.queryByText(/3 of 24/)).toBeNull();
-    expect(screen.queryByText(/21 need attention/)).toBeNull();
-    expect(screen.queryByText(/Old Artist/)).toBeNull();
-    // With no progress reported yet, say so instead of a bare spinner.
-    expect(screen.getByText(/Progress not reported yet/)).toBeTruthy();
+    expect(await screen.findByText(/0 of 1 album finished/)).toBeTruthy();
+    expect(screen.queryByText(/24/)).toBeNull();
+    expect(screen.queryByText(/3 imported/)).toBeNull();
+    expect(screen.queryByText(/21 failed/)).toBeNull();
   });
 
-  it('shows the running batch own album progress with units, and the album it is on', async () => {
-    jobs.byId['batch-b'] = {
-      job_id: 'batch-b', label: 'Acquire Download All: 24 item(s)', status: 'running', created_at: 2,
-      log: ['[5/24] New Artist - New Album 2020', '  [download 5/24] 8/16 files'],
-      state: { checkpoint: { stage: 'running', progress: { total: 24, success: 3, failed: 1, skipped: 0 } } },
-    };
+  it('keeps albums, tracks and files in their own units, and never calls a result "downloaded"', async () => {
+    const done = batch('batch-c', {
+      status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ outcome: 'imported', stage: 'finished' }), item({ index: 1, key: 'k2', outcome: 'partial', stage: 'finished' })],
+      summary: {
+        albums: albums({ total: 2, imported: 1, partial: 1 }) as DownloadBatch['summary']['albums'],
+        tracks: { expected: 20, local_before: 0, local_after: 17, added: 17, missing: 3, albums_verified: 2 },
+        files: { total: 20, done: 20, albums_reporting: 2 },
+      },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
     renderPanel();
-    await startBatchB();
-    expect(await screen.findByText(/4 of 24 albums finished/)).toBeTruthy();
-    expect(screen.getByText(/3 downloaded/)).toBeTruthy();
-    expect(screen.getByText(/1 needs attention/)).toBeTruthy();
-    expect(screen.getByText(/Album 5 of 24: New Artist - New Album 2020/)).toBeTruthy();
-    // The raw log line is labelled as a log line, not as the step.
-    expect(screen.getByText(/Latest log line:/)).toBeTruthy();
-    expect(screen.queryByText(/Current step:/)).toBeNull();
-    // The bar is determinate when progress is known.
-    expect(screen.getByRole('progressbar', { name: /Batch progress/ }).getAttribute('aria-valuenow')).toBe(String(Math.round((4 / 24) * 100)));
+    expect(await screen.findByText(/2 of 2 albums finished/)).toBeTruthy();
+    expect(screen.getByText(/1 imported/)).toBeTruthy();
+    expect(screen.getByText(/1 partly imported/)).toBeTruthy();
+    expect(screen.getByText(/17 tracks added, 3 missing/)).toBeTruthy();
+    expect(screen.getByText(/20 of 20 files transferred/)).toBeTruthy();
+    expect(screen.queryByText(/downloaded/)).toBeNull();
   });
 
-  it('a failed status poll does not leave a permanent "Batch running" state', async () => {
-    jobs.byId['batch-b'] = new ApiError(404, 'Job not found');
+  it('shows the running album stage, wait reason, next retry and last progress, without bytes when unreliable', async () => {
+    const running = batch('batch-b', {
+      items: [item({
+        artist: 'New Artist', album: 'New Album', stage: 'queued_at_peer', wait_reason: 'Queued with a Soulseek peer',
+        next_retry_at: NOW() + 90, last_progress_at: NOW() - 120,
+        transfer: { files_total: 16, files_done: 8, bytes_total: 100_000_000, bytes_done: 50_000_000, speed_bps: 1_000_000, eta_seconds: 50, reliable: false },
+      })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, running: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(running, 'running', null, ['[1/1] New Artist - New Album']) as never);
     renderPanel();
-    await startBatchB();
+    const now = await screen.findByRole('group', { name: 'Album in progress' });
+    expect(within(now).getByText(/New Artist – New Album/)).toBeTruthy();
+    expect(within(now).getByText('Queued with peer')).toBeTruthy();
+    expect(within(now).getByText(/Queued with a Soulseek peer/)).toBeTruthy();
+    expect(within(now).getByText(/next try in 90 s/)).toBeTruthy();
+    expect(within(now).getByText(/last progress 2 min ago/)).toBeTruthy();
+    expect(within(now).getByText(/8 of 16 files/)).toBeTruthy();
+    expect(screen.queryByText(/MB/)).toBeNull();
+    expect(screen.queryByText(/left/)).toBeNull();
+    // The old "[i/N]" log parsing is gone: the album comes from the item.
+    expect(screen.queryByText(/Album 1 of 1/)).toBeNull();
+  });
+
+  it('shows bytes, speed and ETA when the transfer is reliable', async () => {
+    const running = batch('batch-b', {
+      items: [item({
+        stage: 'transferring',
+        transfer: { files_total: 16, files_done: 8, bytes_total: 100 * 1024 * 1024, bytes_done: 50 * 1024 * 1024, speed_bps: 1024 * 1024, eta_seconds: 300, reliable: true },
+      })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, running: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(running) as never);
+    renderPanel();
+    expect(await screen.findByText(/50\.0 MB of 100\.0 MB/)).toBeTruthy();
+    expect(screen.getByText(/1\.0 MB\/s/)).toBeTruthy();
+    expect(screen.getByText(/about 5 min left/)).toBeTruthy();
+  });
+
+  it('Details lists every album with its outcome and reason', async () => {
+    const done = batch('batch-c', {
+      status: 'success', job_status: 'success', finished_at: 2,
+      items: [
+        item({ artist: 'A1', album: 'Good', outcome: 'imported', stage: 'finished' }),
+        item({ index: 1, key: 'k2', artist: 'A2', album: 'Gone', outcome: 'failed', stage: 'finished', error: 'No Soulseek result' }),
+        item({ index: 2, key: 'k3', artist: 'A3', album: 'Unsure', outcome: 'review', stage: 'awaiting_review', reason_code: 'queued_for_review' }),
+      ],
+      summary: { ...batch('x').summary, albums: albums({ total: 3, imported: 1, failed: 1, review: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    fireEvent.click(await screen.findByText('Details'));
+    const list = screen.getByRole('list', { name: 'Albums in this batch' });
+    expect(within(list).getByText(/A2 – Gone/)).toBeTruthy();
+    expect(within(list).getByText('Failed')).toBeTruthy();
+    expect(within(list).getByText(/No Soulseek result/)).toBeTruthy();
+    expect(within(list).getByText('In review')).toBeTruthy();
+    expect(within(list).getByText(/Queued for review/)).toBeTruthy();
+  });
+
+  it('Retry failed and Resume use the batch retry endpoint after confirmation, then follow the new batch', async () => {
+    const done = batch('batch-a', {
+      status: 'interrupted', job_status: 'success', finished_at: 2,
+      items: [
+        item({ outcome: 'failed', stage: 'finished' }),
+        item({ index: 1, key: 'k2', outcome: 'interrupted', stage: 'transferring', reason_code: 'batch_stopped' }),
+      ],
+      summary: { ...batch('x').summary, albums: albums({ total: 2, failed: 1, interrupted: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 2 failed' }));
+    expect(mocked.retryAcquisitionDownloadBatch).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume 1 unfinished' }));
+    await waitFor(() => expect(mocked.retryAcquisitionDownloadBatch).toHaveBeenCalledWith('batch-a', 'resume'));
+    // Until the server shows the new batch, nothing from batch-a labels it.
+    expect(await screen.findByText(/Starting batch batch-r/)).toBeTruthy();
+    expect(screen.queryByText(/2 albums finished/)).toBeNull();
+  });
+
+  it('explains a retry the server refused', async () => {
+    const done = batch('batch-a', { status: 'success', job_status: 'success', finished_at: 2, items: [item({ outcome: 'failed', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    mocked.retryAcquisitionDownloadBatch.mockRejectedValue(Object.assign(new Error('No rows of this batch can be retried'), { body: { code: 'nothing_to_retry' } }));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed' }));
+    expect(await screen.findByText(/Nothing was retried/)).toBeTruthy();
+  });
+
+  it('Cancel asks first, then uses the job cancel route', async () => {
+    const running = batch('batch-b', { items: [item({ stage: 'searching' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, running: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(running) as never);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel batch' }));
+    expect(mocked.killJob).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel batch' }));
+    await waitFor(() => expect(mocked.killJob).toHaveBeenCalledWith('batch-b'));
+  });
+
+  it('drops an update whose seq is older than the one shown', async () => {
+    const summary = (imported: number) => ({ ...batch('x').summary, albums: albums({ total: 3, imported, running: 1, pending: 2 - imported }) as DownloadBatch['summary']['albums'] });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(batch('batch-b', { seq: 5, summary: summary(2) })) as never);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-b', { seq: 3, summary: summary(0) })) as never);
+    renderPanel();
+    expect(await screen.findByText(/2 imported/)).toBeTruthy();
+    await tick();
+    expect(mocked.getAcquisitionDownloadAllActive.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.getByText(/2 imported/)).toBeTruthy();
+  });
+
+  it('a failed status read does not leave a permanent "Batch running" state', async () => {
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(batch('batch-b', { items: [item({ stage: 'searching' })] })) as never);
+    mocked.getAcquisitionDownloadAllActive.mockRejectedValue(new Error('gateway timeout'));
+    renderPanel();
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    await tick();
     expect(await screen.findByText(/status of batch batch-b could not be read/i)).toBeTruthy();
     expect(screen.queryByText('Batch running')).toBeNull();
-    expect(screen.queryByText('Downloading albums')).toBeNull();
-    // Batch A's numbers are not reused to fill the gap.
-    expect(screen.queryByText(/3 of 24/)).toBeNull();
   });
 
-  it('View in Jobs opens the exact running batch', async () => {
-    jobs.byId['batch-b'] = { job_id: 'batch-b', label: 'Acquire Download All', status: 'running', created_at: 2, log: [], state: {} };
+  it('a newly started batch shows no numbers from the batch before it', async () => {
     renderPanel();
-    await startBatchB();
-    fireEvent.click(await screen.findByRole('button', { name: 'View in Jobs' }));
+    expect(await screen.findByText(/3 imported/)).toBeTruthy();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocked.getAcquisitionDownloadAllActive.mockReturnValue(new Promise(() => undefined) as never);
+    fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
+    expect(await screen.findByText(/Starting batch batch-b/)).toBeTruthy();
+    expect(screen.queryByText(/3 imported/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View in Jobs' }));
     expect(screen.getByTestId('location').textContent).toBe('/jobs?job=batch-b');
   });
 
-  it('the previous batch details link to that exact job', async () => {
+  it('a batch that finishes refreshes the list once with after_download', async () => {
+    const running = batch('batch-b', { items: [item({ stage: 'searching' })] });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(running) as never);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active({ ...running, status: 'success', job_status: 'success' }, 'success') as never);
     renderPanel();
-    const link = await screen.findByRole('link', { name: 'Open batch-a in Jobs' });
-    expect(link.getAttribute('href')).toBe('/jobs?job=batch-a');
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    await tick();
+    await waitFor(() => expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledWith(false, true));
+    await tick();
+    expect(mocked.refreshAcquisitionQueue.mock.calls.filter(([, after]) => after)).toHaveLength(1);
+  });
+});
+
+describe('Find Music Lidarr status (WB-01 T1.2)', () => {
+  it('shows an unavailable Lidarr count as unknown, not 0, and offers a Lidarr-only retry', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      counts: { all: 1, beets: 1, lidarr: null, merged: null, unmonitored: null },
+      lidarr: { state: 'unavailable', wanted_count: null, error: 'Connection refused', age_seconds: null, retryable: true, last_good: null },
+    }));
+    renderPanel();
+    expect(await screen.findByText('Lidarr wanted: unknown')).toBeTruthy();
+    expect(screen.queryByText(/0 wanted/)).toBeNull();
+    expect(screen.getByText(/Lidarr could not be reached: Connection refused/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Lidarr' }));
+    await waitFor(() => expect(mocked.retryLidarrWanted).toHaveBeenCalledTimes(1));
+  });
+
+  it('says how old a stale Lidarr list is', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      lidarr: { state: 'stale', wanted_count: 4, error: 'timeout', age_seconds: 7200, retryable: true, last_good: null },
+    }));
+    renderPanel();
+    expect(await screen.findByText(/Lidarr wanted list is from 2 h ago/)).toBeTruthy();
+  });
+});
+
+describe('Find Music list status (WB-01 Q1-D12)', () => {
+  it('never says "List updated" before a list was built', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      cache: { ...response().cache!, state: 'ready', built_at: null, age_seconds: null, refreshing: true } as AcquisitionQueueResponse['cache'],
+    }));
+    renderPanel();
+    expect(await screen.findByText(/Building the Find Music list/)).toBeTruthy();
+    expect(screen.queryByText(/List updated/)).toBeNull();
+  });
+
+  it('hides the SLSKD-not-configured warning when another method is chosen', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      download_sources: { slskd_configured: false, slskd_error: 'slskd is not configured (SLSKD_API_KEY)', fallback_chain: [], fallbacks: {} } as unknown as AcquisitionQueueResponse['download_sources'],
+    }));
+    renderPanel();
+    expect(await screen.findByText(/SLSKD downloads cannot start/)).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', { name: /Method/ }), { target: { value: 'ytdlp' } });
+    expect(screen.queryByText(/SLSKD downloads cannot start/)).toBeNull();
   });
 
   it('names what the refresh button is updating', async () => {
-    mocked.getAcquisitionQueue.mockResolvedValue({ ...response(), cache: { ...response().cache!, refreshing: true } } as AcquisitionQueueResponse);
+    mocked.getAcquisitionQueue.mockResolvedValue(response({ cache: { ...response().cache!, refreshing: true } as AcquisitionQueueResponse['cache'] }));
     renderPanel();
     expect(await screen.findByRole('button', { name: 'Updating list…' })).toBeTruthy();
   });
