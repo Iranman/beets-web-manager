@@ -140,7 +140,7 @@ function humanJobStatus(status?: string) {
 /** A finished batch's outcome; every count is albums (one Find Music row is one album). */
 function batchOutcomeText(success: number, failed: number, skipped: number, total: number) {
   if (!total) return '';
-  const parts = [`${success} of ${total} albums downloaded`];
+  const parts = [`${success} of ${total} ${total === 1 ? 'album' : 'albums'} downloaded`];
   if (failed) parts.push(`${failed} need attention`);
   if (skipped) parts.push(`${skipped} skipped`);
   return parts.join(', ');
@@ -864,7 +864,7 @@ export function AcquisitionPanel({
             {batchStatus ? <Chip color={jobStatusColor(batchStatus)} label={batchStatusLabel} size="small" variant="outlined" /> : <Chip color="info" label="Starting" size="small" variant="outlined" />}
             {batchProgress ? (
               <span className="text-xs tabular-nums text-zinc-300">
-                {`${batchDone} of ${batchProgress.total} albums finished: ${batchProgress.success} downloaded, ${batchProgress.failed} ${batchProgress.failed === 1 ? 'needs' : 'need'} attention`}
+                {`${batchDone} of ${batchProgress.total} ${batchProgress.total === 1 ? 'album' : 'albums'} finished: ${batchProgress.success} downloaded, ${batchProgress.failed} ${batchProgress.failed === 1 ? 'needs' : 'need'} attention`}
               </span>
             ) : null}
             {currentBatchResult?.ytdlp_fallback_disabled ? (
