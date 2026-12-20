@@ -1352,7 +1352,12 @@ def _slskd_wait_downloads(username: str, remote_files: list, log: list,
         return rejected
 
     def _late_completion() -> bool:
-        """One more read before giving up; True when nothing is pending."""
+        """One more read before giving up, after a short grace so a file
+        finishing just after the wait ran out is used, not cancelled and
+        deleted (a re-read milliseconds after the last poll would see the
+        same state). The grace honours a job cancel. True when nothing is
+        pending."""
+        _slskd_pause(max(10, min(30, stall_timeout / 6)), cancel_event)
         try:
             _poll()
         except Exception as exc:
