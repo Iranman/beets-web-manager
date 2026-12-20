@@ -130,6 +130,48 @@ class LateCompletionTests(_WaitCase):
         self.assertEqual(self.states[-1]["state"], "completed")
         self.assertTrue(any("completed after the wait ran out" in line for line in self.log), self.log)
 
+    def _timed(self, done_after):
+        """Real-time shaped: slskd's answer depends on the clock, not on
+        how many reads were made. Bytes move ~100 KB per poll (no stall)."""
+        start, big = self.clock.t, 50_000_000
+
+        def polls(n):
+            elapsed = self.clock.t - start
+            if elapsed >= done_after:
+                return _listing(_rec("Completed, Succeeded", big, size=big))
+            return _listing(_rec("InProgress", int(elapsed * 10_000), size=big, averageSpeed=10_000.0))
+        return polls
+
+    def test_completion_inside_the_grace_after_the_600s_wait_is_used(self):
+        # The wait runs out at 600 s; the file finishes at 605 s. The grace
+        # (30 s for a 600 s wait) lets the late read see it.
+        self._wait(self._timed(605), timeout=600)
+        self.assertEqual(self.states[-1]["state"], "completed")
+        self.assertTrue(any("completed after the wait ran out" in line for line in self.log), self.log)
+        self.assertLessEqual(self.clock.t - 1_000_000.0, 600 + 10 + 30)  # bounded
+
+    def test_completion_after_the_grace_is_still_a_timeout(self):
+        with self.assertRaisesRegex(RuntimeError, "Download timeout"):
+            self._wait(self._timed(700), timeout=600)
+
+    def test_cancel_during_the_grace_returns_at_once_without_another_read(self):
+        clock = self.clock
+
+        class _CancelInGrace(_Event):
+            def wait(self, seconds):
+                if seconds != 10:  # the grace wait, not a poll interval
+                    self._set = True
+                    return True    # set: returns at once, the clock does not move
+                return super().wait(seconds)
+
+        reads = []
+        polls = self._timed(10_000)
+        with self.assertRaisesRegex(RuntimeError, "^cancelled$"):
+            self._wait(lambda n: (reads.append(n), polls(n))[1], timeout=600,
+                       event=_CancelInGrace(clock))
+        self.assertEqual(len(reads), 60)  # the 60 in-wait polls; no late read
+        self.assertEqual(self.states[-1]["reason"], "cancelled")
+
     def test_still_running_after_the_late_read_is_a_timeout(self):
         with self.assertRaisesRegex(RuntimeError, "Download timeout"):
             self._wait(lambda n: _listing(_rec("InProgress", 100 * n, averageSpeed=10.0)), timeout=30)
