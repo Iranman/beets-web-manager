@@ -83,9 +83,10 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
         self.assertNotIn('getPlaylistDetails(playlist.name);', PAGE_SOURCE)
         self.assertIn("getPlaylistDetails(playlist.name, { mode: 'summary' })", PAGE_SOURCE)
         self.assertIn('JOB_POLL_MS = 3_000', HOOKS_SOURCE)
-        self.assertIn('GLOBAL_JOBS_RUNNING_POLL_MS = 15_000', HOOKS_SOURCE)
+        # WB-01 Q1-D02: while anything runs the shared list is re-read at the single-job cadence.
+        self.assertIn('GLOBAL_JOBS_RUNNING_POLL_MS = JOB_POLL_MS', HOOKS_SOURCE)
         self.assertIn('GLOBAL_JOBS_FAILED_POLL_MS = 60_000', HOOKS_SOURCE)
-        self.assertIn("refetchInterval: (q) => (q.state.data?.status === 'running' ? JOB_POLL_MS : false)", HOOKS_SOURCE)
+        self.assertIn("if (q.state.data?.status === 'running') return JOB_POLL_MS;", HOOKS_SOURCE)
         self.assertNotIn('setTimeout(resolve, 1500)', HOOKS_SOURCE)
         self.assertNotIn('running > 0 ? 5_000', HOOKS_SOURCE)
 
