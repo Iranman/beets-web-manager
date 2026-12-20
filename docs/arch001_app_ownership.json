@@ -549,7 +549,7 @@
     "_ai_batch_albums_missing_release_group",
     "_ai_batch_duplicate_verdict"
    ],
-   "caller_count": 705,
+   "caller_count": 710,
    "dependencies": []
   },
   {
@@ -999,10 +999,10 @@
    "module": "backend/app_runtime.py",
    "lines": [
     882,
-    896
+    909
    ],
-   "size": 15,
-   "body_lines": 14,
+   "size": 28,
+   "body_lines": 26,
    "route": null,
    "mutation_capable": false,
    "domain": "CORE",
@@ -1027,8 +1027,8 @@
    "name": "_normalize_name",
    "module": "backend/app_runtime.py",
    "lines": [
-    926,
-    929
+    939,
+    942
    ],
    "size": 4,
    "body_lines": 3,
@@ -1052,8 +1052,8 @@
    "name": "_path_under",
    "module": "backend/app_runtime.py",
    "lines": [
-    932,
-    942
+    945,
+    955
    ],
    "size": 11,
    "body_lines": 10,
@@ -1087,8 +1087,8 @@
    "name": "_safe_path_component",
    "module": "backend/app_runtime.py",
    "lines": [
-    945,
-    959
+    958,
+    972
    ],
    "size": 15,
    "body_lines": 14,
@@ -1113,8 +1113,8 @@
    "name": "_same_resolved_path",
    "module": "backend/app_runtime.py",
    "lines": [
-    962,
-    966
+    975,
+    979
    ],
    "size": 5,
    "body_lines": 4,
@@ -1135,8 +1135,8 @@
    "name": "_safe_beets_error_message",
    "module": "backend/app_runtime.py",
    "lines": [
-    969,
-    988
+    982,
+    1001
    ],
    "size": 20,
    "body_lines": 11,
@@ -1157,8 +1157,8 @@
    "name": "_safe_inventory_error_message",
    "module": "backend/app_runtime.py",
    "lines": [
-    991,
-    1000
+    1004,
+    1013
    ],
    "size": 10,
    "body_lines": 7,
@@ -1181,8 +1181,8 @@
    "name": "_safe_operation_status_error_message",
    "module": "backend/app_runtime.py",
    "lines": [
-    1003,
-    1012
+    1016,
+    1025
    ],
    "size": 10,
    "body_lines": 7,
@@ -1203,8 +1203,8 @@
    "name": "_safe_apply_error_message",
    "module": "backend/app_runtime.py",
    "lines": [
-    1015,
-    1025
+    1028,
+    1038
    ],
    "size": 11,
    "body_lines": 7,
@@ -1225,8 +1225,8 @@
    "name": "_norm",
    "module": "backend/app_runtime.py",
    "lines": [
-    1030,
-    1031
+    1043,
+    1044
    ],
    "size": 2,
    "body_lines": 1,
@@ -1269,8 +1269,8 @@
    "name": "_db",
    "module": "backend/app_runtime.py",
    "lines": [
-    1036,
-    1044
+    1049,
+    1057
    ],
    "size": 9,
    "body_lines": 2,
@@ -1287,8 +1287,8 @@
    "name": "_durable_jobs_dir",
    "module": "backend/app_runtime.py",
    "lines": [
-    1060,
-    1065
+    1073,
+    1078
    ],
    "size": 6,
    "body_lines": 3,
@@ -1305,8 +1305,8 @@
    "name": "register_flask_app",
    "module": "backend/app_runtime.py",
    "lines": [
-    1078,
-    1080
+    1091,
+    1093
    ],
    "size": 3,
    "body_lines": 2,
@@ -1323,8 +1323,8 @@
    "name": "registered_flask_app",
    "module": "backend/app_runtime.py",
    "lines": [
-    1083,
-    1086
+    1096,
+    1099
    ],
    "size": 4,
    "body_lines": 3,
@@ -3281,10 +3281,10 @@
    "module": "backend/serializers.py",
    "lines": [
     142,
-    188
+    205
    ],
-   "size": 47,
-   "body_lines": 39,
+   "size": 64,
+   "body_lines": 45,
    "route": null,
    "mutation_capable": false,
    "domain": "IMPORT_REVIEW",
@@ -3327,8 +3327,8 @@
    "name": "_resolve_import_scan_root",
    "module": "backend/serializers.py",
    "lines": [
-    191,
-    219
+    208,
+    236
    ],
    "size": 29,
    "body_lines": 21,
@@ -3354,8 +3354,8 @@
    "name": "_normalize_review_origin_type",
    "module": "backend/serializers.py",
    "lines": [
-    256,
-    281
+    273,
+    298
    ],
    "size": 26,
    "body_lines": 25,
@@ -3380,8 +3380,8 @@
    "name": "_path_origin_hint",
    "module": "backend/serializers.py",
    "lines": [
-    284,
-    321
+    301,
+    338
    ],
    "size": 38,
    "body_lines": 37,
@@ -3404,8 +3404,8 @@
    "name": "_review_origin_payload",
    "module": "backend/serializers.py",
    "lines": [
-    324,
-    384
+    341,
+    401
    ],
    "size": 61,
    "body_lines": 57,
@@ -3431,8 +3431,8 @@
    "name": "_client_review_suggestion",
    "module": "backend/serializers.py",
    "lines": [
-    397,
-    404
+    414,
+    421
    ],
    "size": 8,
    "body_lines": 6,
@@ -3452,8 +3452,8 @@
    "name": "_client_review_origin",
    "module": "backend/serializers.py",
    "lines": [
-    407,
-    417
+    424,
+    434
    ],
    "size": 11,
    "body_lines": 8,
@@ -3474,8 +3474,8 @@
    "name": "_compact_mb_candidate",
    "module": "backend/serializers.py",
    "lines": [
-    420,
-    451
+    437,
+    468
    ],
    "size": 32,
    "body_lines": 31,
@@ -3494,8 +3494,8 @@
    "name": "_leaked_db_paths_summary",
    "module": "backend/serializers.py",
    "lines": [
-    454,
-    472
+    471,
+    489
    ],
    "size": 19,
    "body_lines": 16,
@@ -3515,8 +3515,8 @@
    "name": "query_int_arg",
    "module": "backend/serializers.py",
    "lines": [
-    475,
-    486
+    492,
+    503
    ],
    "size": 12,
    "body_lines": 10,
@@ -3537,8 +3537,8 @@
    "name": "beets_offline_response",
    "module": "backend/serializers.py",
    "lines": [
-    489,
-    491
+    506,
+    508
    ],
    "size": 3,
    "body_lines": 1,
@@ -3564,8 +3564,8 @@
    "name": "beets_auth_failed_response",
    "module": "backend/serializers.py",
    "lines": [
-    494,
-    495
+    511,
+    512
    ],
    "size": 2,
    "body_lines": 1,
@@ -3585,8 +3585,8 @@
    "name": "beets_engine_error_response",
    "module": "backend/serializers.py",
    "lines": [
-    498,
-    504
+    515,
+    521
    ],
    "size": 7,
    "body_lines": 5,
@@ -3607,8 +3607,8 @@
    "name": "json_route_result",
    "module": "backend/serializers.py",
    "lines": [
-    507,
-    513
+    524,
+    530
    ],
    "size": 7,
    "body_lines": 2,
@@ -3643,8 +3643,8 @@
    "name": "_config_error_response",
    "module": "backend/serializers.py",
    "lines": [
-    544,
-    546
+    561,
+    563
    ],
    "size": 3,
    "body_lines": 2,
@@ -7183,14 +7183,179 @@
    "dependencies": []
   },
   {
+   "name": "_slskd_num",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    384,
+    388
+   ],
+   "size": 5,
+   "body_lines": 4,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_transfer_complete",
+    "_slskd_wait_downloads",
+    "slskd_transfer_state"
+   ],
+   "caller_count": 3,
+   "dependencies": []
+  },
+  {
+   "name": "_slskd_state_class",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    391,
+    401
+   ],
+   "size": 11,
+   "body_lines": 8,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_search_and_queue",
+    "_slskd_transfer_complete",
+    "_slskd_user_transfer_records",
+    "_slskd_wait_downloads",
+    "slskd_transfer_state"
+   ],
+   "caller_count": 5,
+   "dependencies": [
+    "_s"
+   ]
+  },
+  {
+   "name": "_slskd_transfer_complete",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    404,
+    409
+   ],
+   "size": 6,
+   "body_lines": 5,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_wait_downloads",
+    "slskd_transfer_state"
+   ],
+   "caller_count": 2,
+   "dependencies": [
+    "_slskd_num",
+    "_slskd_state_class"
+   ]
+  },
+  {
+   "name": "_slskd_user_transfer_records",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    412,
+    432
+   ],
+   "size": 21,
+   "body_lines": 17,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_search_and_queue",
+    "_slskd_wait_downloads"
+   ],
+   "caller_count": 2,
+   "dependencies": [
+    "_s",
+    "_slskd_state_class"
+   ]
+  },
+  {
+   "name": "slskd_transfer_state",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    435,
+    481
+   ],
+   "size": 47,
+   "body_lines": 38,
+   "route": null,
+   "mutation_capable": true,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_wait_downloads"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_s",
+    "_slskd_num",
+    "_slskd_state_class",
+    "_slskd_transfer_complete"
+   ]
+  },
+  {
+   "name": "_slskd_summary",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    484,
+    500
+   ],
+   "size": 17,
+   "body_lines": 15,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_search_and_queue",
+    "_slskd_wait_downloads"
+   ],
+   "caller_count": 2,
+   "dependencies": [
+    "_s"
+   ]
+  },
+  {
+   "name": "_slskd_emit",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    503,
+    510
+   ],
+   "size": 8,
+   "body_lines": 6,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_search_and_queue",
+    "_slskd_wait_downloads"
+   ],
+   "caller_count": 2,
+   "dependencies": []
+  },
+  {
    "name": "_slskd_search_and_queue",
    "module": "backend/slskd_service.py",
    "lines": [
-    367,
-    667
+    513,
+    841
    ],
-   "size": 301,
-   "body_lines": 290,
+   "size": 329,
+   "body_lines": 316,
    "route": null,
    "mutation_capable": false,
    "domain": "SLSKD",
@@ -7203,9 +7368,14 @@
    "dependencies": [
     "_normalise_wanted_tracks",
     "_redact_security_text",
+    "_s",
+    "_slskd_emit",
     "_slskd_file_wanted_match_score",
     "_slskd_pause",
     "_slskd_req",
+    "_slskd_state_class",
+    "_slskd_summary",
+    "_slskd_user_transfer_records",
     "_wanted_track_label",
     "_wanted_tracks_remaining_after_satisfied"
    ]
@@ -7214,8 +7384,8 @@
    "name": "_slskd_download_candidate_roots",
    "module": "backend/slskd_service.py",
    "lines": [
-    670,
-    674
+    844,
+    848
    ],
    "size": 5,
    "body_lines": 3,
@@ -7234,8 +7404,8 @@
    "name": "_slskd_cancel_queued_downloads",
    "module": "backend/slskd_service.py",
    "lines": [
-    677,
-    717
+    851,
+    891
    ],
    "size": 41,
    "body_lines": 38,
@@ -7257,8 +7427,8 @@
    "name": "_slskd_cleanup_failed_candidate_files",
    "module": "backend/slskd_service.py",
    "lines": [
-    720,
-    724
+    894,
+    898
    ],
    "size": 5,
    "body_lines": 3,
@@ -7277,8 +7447,8 @@
    "name": "_find_slskd_downloaded_files",
    "module": "backend/slskd_service.py",
    "lines": [
-    727,
-    1009
+    901,
+    1183
    ],
    "size": 283,
    "body_lines": 270,
@@ -7303,11 +7473,11 @@
    "name": "_slskd_wait_downloads",
    "module": "backend/slskd_service.py",
    "lines": [
-    1012,
-    1204
+    1186,
+    1443
    ],
-   "size": 193,
-   "body_lines": 190,
+   "size": 258,
+   "body_lines": 243,
    "route": null,
    "mutation_capable": true,
    "domain": "SLSKD",
@@ -7321,15 +7491,22 @@
     "_s",
     "_slskd_bounded_walk",
     "_slskd_download_candidate_roots",
-    "_slskd_req"
+    "_slskd_emit",
+    "_slskd_num",
+    "_slskd_req",
+    "_slskd_state_class",
+    "_slskd_summary",
+    "_slskd_transfer_complete",
+    "_slskd_user_transfer_records",
+    "slskd_transfer_state"
    ]
   },
   {
    "name": "_normalise_download_method",
    "module": "backend/slskd_service.py",
    "lines": [
-    1225,
-    1228
+    1464,
+    1467
    ],
    "size": 4,
    "body_lines": 3,
@@ -7371,8 +7548,8 @@
    "name": "_download_method_list",
    "module": "backend/slskd_service.py",
    "lines": [
-    1231,
-    1237
+    1470,
+    1476
    ],
    "size": 7,
    "body_lines": 6,
@@ -7396,8 +7573,8 @@
    "name": "_slskd_fallback_methods",
    "module": "backend/slskd_service.py",
    "lines": [
-    1240,
-    1252
+    1479,
+    1491
    ],
    "size": 13,
    "body_lines": 9,
@@ -7420,8 +7597,8 @@
    "name": "_strip_track_filename_id_suffix",
    "module": "backend/slskd_service.py",
    "lines": [
-    1255,
-    1260
+    1494,
+    1499
    ],
    "size": 6,
    "body_lines": 5,
@@ -20705,10 +20882,10 @@
    "module": "backend/import_reconciliation_service.py",
    "lines": [
     59,
-    97
+    103
    ],
-   "size": 39,
-   "body_lines": 38,
+   "size": 45,
+   "body_lines": 44,
    "route": null,
    "mutation_capable": false,
    "domain": "IMPORT_REVIEW",
@@ -20730,8 +20907,8 @@
    "name": "_import_review_auto_job_for_key",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    100,
-    107
+    106,
+    113
    ],
    "size": 8,
    "body_lines": 7,
@@ -20752,8 +20929,8 @@
    "name": "_review_status_key",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    110,
-    111
+    116,
+    117
    ],
    "size": 2,
    "body_lines": 1,
@@ -20780,8 +20957,8 @@
    "name": "_import_job_resolved_as_already_in_library",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    114,
-    119
+    120,
+    125
    ],
    "size": 6,
    "body_lines": 5,
@@ -20802,8 +20979,8 @@
    "name": "_set_pending_review_format_policy_rejected_item",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    122,
-    129
+    128,
+    135
    ],
    "size": 8,
    "body_lines": 7,
@@ -20824,8 +21001,8 @@
    "name": "_stale_review_item_can_resume_import",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    132,
-    161
+    138,
+    167
    ],
    "size": 30,
    "body_lines": 29,
@@ -20848,8 +21025,8 @@
    "name": "_reconcile_pending_review_enqueue_item",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    164,
-    256
+    170,
+    262
    ],
    "size": 93,
    "body_lines": 92,
@@ -20877,8 +21054,8 @@
    "name": "_review_paths_equal",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    259,
-    283
+    265,
+    289
    ],
    "size": 25,
    "body_lines": 17,
@@ -20904,8 +21081,8 @@
    "name": "_import_review_reconcile_job_lookup",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    286,
-    322
+    292,
+    328
    ],
    "size": 37,
    "body_lines": 36,
@@ -20929,8 +21106,8 @@
    "name": "_ai_batch_reconcile_state",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    328,
-    382
+    334,
+    388
    ],
    "size": 55,
    "body_lines": 54,
@@ -20959,8 +21136,8 @@
    "name": "_apply_artist_folder_reconcile_resilient",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    422,
-    566
+    428,
+    572
    ],
    "size": 145,
    "body_lines": 90,
@@ -20983,8 +21160,8 @@
    "name": "_run_artist_folder_reconcile_for_alias_merge",
    "module": "backend/import_reconciliation_service.py",
    "lines": [
-    569,
-    620
+    575,
+    626
    ],
    "size": 52,
    "body_lines": 41,
