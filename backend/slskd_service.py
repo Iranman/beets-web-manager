@@ -454,7 +454,9 @@ def slskd_transfer_state(remote: str, rec: Optional[Dict[str, Any]], *,
         state = "failed"
         # Fixed vocabulary: slskd's state flags plus its exception text,
         # which is about the peer's file ("File not shared."), never ours.
-        reason = (_s(rec.get("exception")).strip()[:200] or _s(rec.get("state")).strip()[:80] or "failed")
+        # Redacted: it is persisted into job state and shown in the UI.
+        reason = (_redact_security_text(_s(rec.get("exception")).strip())[:200]
+                  or _s(rec.get("state")).strip()[:80] or "failed")
     elif cls == "transferring" or transferred > 0:
         state = "stalled" if stalled else "transferring"
         avg = rec.get("averageSpeed")
@@ -817,9 +819,12 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
         remote_name = _slskd_file_remote_name(f, best_resp)
         held = existing.get(_s(remote_name))
         if held is not None and _slskd_state_class(held.get("state")) != "failed":
-            # queued_at stays "now": cleanup proof then never deletes a file
-            # written before this job, so a reused completed file survives.
-            queued.append(_SlskdQueuedRemote(remote_name, _slskd_file_size(f), queued_at))
+            # Not ours: another job or the user queued it. No queue time means
+            # cleanup can never prove the file ours, and ``reused`` keeps the
+            # failed-candidate cancel off the other owner's transfer.
+            held_remote = _SlskdQueuedRemote(remote_name, _slskd_file_size(f), 0.0)
+            held_remote.reused = True
+            queued.append(held_remote)
             reused += 1
             continue
         try:
@@ -878,6 +883,8 @@ def _slskd_cancel_queued_downloads(username: str, remote_files: list, log: list)
     cancelled = 0
     failed = 0
     for remote in remote_files:
+        if getattr(remote, "reused", False):
+            continue  # followed, not queued by this candidate: never cancel it
         # slskd no longer holding it means nothing to cancel.
         for transfer_id in ids.get(_s(remote), []):
             try:
@@ -1295,7 +1302,7 @@ def _slskd_wait_downloads(username: str, remote_files: list, log: list,
             info["progressed"] = False
             if rec is None:
                 continue
-            exception = _s(rec.get("exception", "")).strip()
+            exception = _redact_security_text(_s(rec.get("exception", "")).strip())[:200]
             if (_slskd_state_class(rec.get("state")) == "failed"
                     or "file not shared" in exception.lower()):
                 rejected[fname] = exception or _s(rec.get("stateDescription") or rec.get("state")) or "Rejected"

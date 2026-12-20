@@ -629,7 +629,7 @@
       "purpose": "Start a new Download All batch for selected rows of an earlier batch (WB-01: retry_failed | resume). The batch id is looked up only through JobStore.get (anchored job-id allowlist before any path is built); rows already in the library or already downloading are never restarted.",
       "required_role_or_privilege": "owner/admin shared application secret",
       "handles_secrets": false,
-      "accesses_files": false,
+      "accesses_files": true,
       "creates_background_job": true,
       "invokes_external_services_or_subprocesses": true,
       "destructive_or_high_impact": false,
