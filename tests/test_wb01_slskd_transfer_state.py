@@ -205,6 +205,12 @@ class TransferStateUnitTests(unittest.TestCase):
         no_speed = slskd.slskd_transfer_state(REMOTE, dict(rec, averageSpeed=0), progressed=True)
         self.assertIsNone(no_speed["eta_seconds"])
 
+    def test_a_failed_reason_is_redacted_before_it_reaches_job_state(self):
+        rec = _rec("Completed, Errored", exception="fetch http://u:hunter2@h/x?api_key=hunter2 failed")
+        reason = slskd.slskd_transfer_state(REMOTE, rec)["reason"]
+        self.assertNotIn("hunter2", reason)
+        self.assertIn("failed", reason)
+
     def test_shape(self):
         state = slskd.slskd_transfer_state(REMOTE, None)
         self.assertEqual(set(state), {"file", "state", "queue_position", "bytes_transferred", "size",
@@ -264,6 +270,44 @@ class SearchAndQueueTests(unittest.TestCase):
         self.held = [_rec("Completed, Errored", name="Music\\Artist - Album\\01 - Song 1.flac")]
         self._run()
         self.assertEqual(len(self.posts), 2)
+
+    def test_a_failed_candidate_never_cancels_or_deletes_a_transfer_it_only_followed(self):
+        """#889 F1: a file another job (or the user) already queued is followed,
+        not owned. When this candidate fails, its cancel must leave that
+        transfer alone and its cleanup must never prove that file ours."""
+        theirs, mine = ("Music\\Artist - Album\\01 - Song 1.flac",
+                        "Music\\Artist - Album\\02 - Song 2.flac")
+        self.held = [_rec("Completed, Succeeded", name=theirs, transferred=SIZE, id="t-theirs")]
+        username, queued, _expected, _dir = self._run()
+        self.assertEqual(self.posts, [mine])
+
+        deletes = []
+
+        def listing(method, path, body=None):
+            if method == "DELETE":
+                deletes.append(path)
+                return {}
+            return _listing(_rec("Completed, Succeeded", name=theirs, transferred=SIZE, id="t-theirs"),
+                            _rec("InProgress", name=mine, id="t-mine"))
+
+        with mock.patch.object(slskd, "_slskd_req", side_effect=listing):
+            slskd._slskd_cancel_queued_downloads(username, queued, [])
+        self.assertEqual(deletes, ["transfers/downloads/peer/t-mine?remove=true"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            album = root / "Artist - Album"
+            album.mkdir()
+            their_file = album / "01 - Song 1.flac"
+            their_file.write_bytes(b"x" * SIZE)  # the other owner's finished file, written just now
+            with mock.patch.object(slskd, "DOWNLOADS_ROOT", root), \
+                    mock.patch.object(rt, "DOWNLOADS_ALLOWED_ROOTS", (root,)):
+                slskd._slskd_cleanup_failed_candidate_files(username, queued, [])
+            self.assertTrue(their_file.exists())
+        followed = next(q for q in queued if q == theirs)
+        self.assertTrue(followed.reused)
+        self.assertEqual(followed.queued_at, 0.0)  # no queue time: never proof of ownership
+        self.assertGreater(next(q for q in queued if q == mine).queued_at, 0)
 
     def test_rate_limited_search_start_is_retried_with_a_next_retry_time(self):
         """The real request path: slskd's 429 body is never echoed, so the

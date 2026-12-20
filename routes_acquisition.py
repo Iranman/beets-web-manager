@@ -446,7 +446,7 @@ def acquisition_download_all_active():
     if previous is None and last_job and (latest is None or last_id != latest.job_id):
         previous = present_download_batch(_RecordJob(last_job))
     if not latest:
-        return jsonify({"ok": True, "active": False, "job": None, "batch": None, "previous_batch": None,
+        return jsonify({"ok": True, "active": False, "job": None, "batch": None, "previous_batch": previous,
                         "last_job": last_job})
     return jsonify({
         "ok": True,

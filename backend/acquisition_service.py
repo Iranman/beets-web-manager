@@ -3318,7 +3318,7 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                 log.append(f"  {item['outcome'].upper()}: {item['artist']} - {item['album']}")
             except Exception as exc:
                 totals["failed"] += 1
-                err = _s(exc)
+                err = _redact_security_text(_s(exc))[:500]  # persisted and shown in the UI
                 totals["failures"].append({"key": item["key"], "artist": item["artist"],
                                            "album": item["album"], "error": err})
                 cancelled = cancel_event is not None and cancel_event.is_set()
@@ -3363,7 +3363,7 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
             batch["status"] = "failed"
             batch["finished_at"] = time.time()
             publish()
-            persist("failed", error=_s(exc))
+            persist("failed", error=_redact_security_text(_s(exc))[:500])
         raise
     finally:
         contract.close()

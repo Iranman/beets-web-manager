@@ -386,6 +386,9 @@ class QueuedRemote(str):
 
     size: int = 0
     queued_at: float = 0.0
+    # A transfer slskd already held (another job's or the user's) that this
+    # job only follows: never cancelled or cleaned up as this job's own.
+    reused: bool = False
 
     def __new__(cls, name, size=0, queued_at=0.0):
         obj = super().__new__(cls, _s(name))
@@ -461,7 +464,8 @@ def _unlink_proven_under(root: Path, path: Path, remote) -> bool:
         st = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
         size = getattr(remote, "size", 0)
         queued_at = getattr(remote, "queued_at", 0.0)
-        if not stat.S_ISREG(st.st_mode) or size <= 0 or st.st_size != size or st.st_mtime < queued_at:
+        if (not stat.S_ISREG(st.st_mode) or size <= 0 or queued_at <= 0
+                or st.st_size != size or st.st_mtime < queued_at):
             return False
         os.unlink(parts[-1], dir_fd=fd)
         return True

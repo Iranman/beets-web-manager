@@ -354,6 +354,15 @@ class CurrentBatchIsNeverLabelledByHistoryTests(_CacheCase):
         body = self.client.get("/api/acquisition/download-all/active").get_json()
         self.assertEqual((body["active"], body["batch"], body["previous_batch"]), (False, None, None))
 
+    def test_after_a_restart_the_persisted_batch_is_the_previous_batch(self):
+        """No batch job in memory (a restart): the persisted record is still
+        returned as ``previous_batch``, never as the current ``batch``."""
+        self._previous_batch_record()
+        body = self.client.get("/api/acquisition/download-all/active").get_json()
+        self.assertEqual((body["active"], body["job"], body["batch"]), (False, None, None))
+        self.assertEqual(body["previous_batch"]["batch_id"], "a" * 32)
+        self.assertEqual(body["previous_batch"]["summary"]["albums"]["total"], 24)
+
     def test_a_stale_last_record_never_labels_a_different_latest_batch(self):
         self._previous_batch_record()
         # The latest batch died before it persisted its record (no structured state either).

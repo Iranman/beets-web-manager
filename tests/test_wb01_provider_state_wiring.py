@@ -141,6 +141,27 @@ class LidarrStatusTests(_CacheCase):
         self.assertEqual(len(self.fetch_calls), 2)
 
 
+class AiBatchStatusEmptyTests(_CacheCase):
+    """Q1-D13: no batch asked for and none ever ran is an empty state, not a
+    404 (it logged a console error on every Workbench load)."""
+
+    def _get(self, query=""):
+        import routes_import
+        with mock.patch.object(routes_import, "_ai_batch_latest_state", return_value=None), \
+                mock.patch.object(routes_import, "_ai_batch_find_state", return_value=None):
+            return self.client.get("/api/ai-batch-import/status" + query)
+
+    def test_no_id_and_no_batch_is_200_with_a_null_state(self):
+        res = self._get()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json(), {"ok": True, "state": None})
+
+    def test_an_explicit_unknown_id_is_still_404_not_found(self):
+        res = self._get("?batch_job_id=" + "e" * 32)
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(res.get_json()["reason"], "not_found")
+
+
 class DownloadAllDedupeTests(_CacheCase):
     def test_one_row_per_release_group(self):
         # Two rows for one release group (two local editions) in the list.
