@@ -45,6 +45,8 @@ export interface JobFeedSummary {
   status: JobFeedStatus;
   statusLabel: string;
   currentPhase: JobFeedPhase;
+  /** False when `currentPhase` is only the 'Preparing' default: nothing the job reported names a step. */
+  phaseReported: boolean;
   progressText: string;
   resultTitle: string;
   resultBullets: string[];
@@ -264,6 +266,7 @@ function buildFeedSummary(job: Job, rawLines: string[], groups: JobFeedGroup[]):
     status,
     statusLabel: formatJobStatus(job.status, attention),
     currentPhase,
+    phaseReported: job.status !== 'running' || groups.some((group) => group.phase !== 'Finished'),
     progressText,
     resultTitle,
     resultBullets,

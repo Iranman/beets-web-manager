@@ -42,6 +42,14 @@ describe('Jobs deep link (#356 last_job_id)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('?status=failed opens Job History filtered to failed jobs (WB-01 header link)', async () => {
+    stubJobs();
+    renderAt('/jobs?status=failed');
+    const failed = await screen.findByRole('button', { name: 'Failed', pressed: true });
+    expect(failed).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All', pressed: false })).toBeTruthy();
+  });
+
   it('?tab=playlist-repair opens Playlist Review Rows on the linked playlist', async () => {
     stubJobs();
     renderAt('/jobs?tab=playlist-repair&playlist=Late%20Night%20Drive');

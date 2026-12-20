@@ -2,17 +2,17 @@ import { useInterval } from '../lib/hooks';
 import { errorMessage } from '../lib/errors';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/react';
 import LinearProgress from '@mui/material/LinearProgress';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router';
-import { apiJson, getAcquisitionQueue, getLibraryMissingMbIds, getReviewQueue } from '../api/client';
-import type { AcquisitionQueueCache } from '../api/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router';
+import { apiJson, getAcquisitionQueue, getLibraryMissingMbIds, getRecentImports, getReviewQueue } from '../api/client';
+import type { AcquisitionQueueCache, RecentImport } from '../api/types';
 import { AcquisitionPanel, type SourceFilter } from '../features/acquisition/AcquisitionPanel';
 import { HistoryPanel } from '../features/history/HistoryPanel';
 import { ImportReviewPage } from '../features/importReview/ImportReviewPage';
 import type { QueueFilter } from '../features/importReview/ImportReviewPage';
 import { IntakePanel } from '../features/intake/IntakePanel';
 import { PlaylistPipelinePanel } from '../features/playlists/PlaylistPipelinePanel';
-import { SleeveArt, albumArtSources } from '../components/SleeveArt';
+import { SleeveArt } from '../components/SleeveArt';
 import { RecordRing } from '../components/RecordRing';
 import type { Job, JobListResponse } from '../types/api';
 import LibraryChanges from './LibraryChanges';
@@ -48,12 +48,18 @@ type SummaryState = {
   reviewTotal: number;
   pendingAi: number;
   skipped: number;
+  /** Missing IDs: albums plus singleton tracks, re-counted on its own slower cadence. */
   missingMb: number;
+  missingMbAlbums: number;
+  missingMbTracks: number;
+  /** The last Missing IDs count failed: the figures above are the last known ones. */
+  missingMbStale: boolean;
   runningJobs: number;
+  /** Failed/killed import-like jobs anywhere in the job history (not current work). */
   failedJobs: number;
   latestJob: string;
-  /** The newest import jobs, for the sleeves in the arrivals bin (from the same /api/jobs read). */
-  arrivals: Job[];
+  /** The newest entries of the server's recent-imports record: albums that entered the library. */
+  arrivals: RecentImport[];
 };
 
 const EMPTY_SUMMARY: SummaryState = {
@@ -70,6 +76,9 @@ const EMPTY_SUMMARY: SummaryState = {
   pendingAi: 0,
   skipped: 0,
   missingMb: 0,
+  missingMbAlbums: 0,
+  missingMbTracks: 0,
+  missingMbStale: false,
   runningJobs: 0,
   failedJobs: 0,
   latestJob: '',
@@ -79,6 +88,14 @@ const EMPTY_SUMMARY: SummaryState = {
 function compact(value: number) {
   return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 }
+
+/** "1 album", "3 albums": every header count names its unit. */
+function count(value: number, unit: string, plural = `${unit}s`) {
+  return `${compact(value)} ${value === 1 ? unit : plural}`;
+}
+
+/** How often the Missing IDs total is re-counted; it reads the whole Beets library. */
+export const MISSING_IDS_REFRESH_MS = 5 * 60_000;
 
 function reviewFilterFromParam(value: string): QueueFilter {
   return REVIEW_FILTERS.includes(value as QueueFilter) ? (value as QueueFilter) : 'all';
@@ -107,21 +124,11 @@ function summarizeJobs(jobs: Job[]) {
     runningJobs: importJobs.filter((job) => job.status === 'running').length,
     failedJobs: importJobs.filter((job) => job.status === 'failed' || job.status === 'killed').length,
     latestJob: importJobs[0]?.label || '',
-    arrivals: importJobs.slice(0, 6),
   };
-}
-
-/** The album a finished or running import job names, for its sleeve. */
-function arrivalArt(job: Job) {
-  const meta = (job.metadata ?? {}) as Record<string, unknown>;
-  const id = meta.existing_album_id ?? meta.album_id;
-  const rgid = typeof meta.mb_releasegroupid === 'string' ? meta.mb_releasegroupid : null;
-  return albumArtSources({ albumId: typeof id === 'number' || typeof id === 'string' ? id : null, releaseGroupId: rgid });
 }
 
 function tabBadge(tabId: string, summary: SummaryState) {
   if (summary.loading) return '';
-  if (tabId === 'intake') return summary.runningJobs ? compact(summary.runningJobs) : '';
   if (tabId === 'acquire') return summary.acquireTotal ? compact(summary.acquireTotal) : '';
   if (tabId === 'review') return summary.reviewTotal ? compact(summary.reviewTotal) : '';
   if (tabId === 'missing-ids') return summary.missingMb ? compact(summary.missingMb) : '';
@@ -131,6 +138,16 @@ function tabBadge(tabId: string, summary: SummaryState) {
 /** The summary's next-action label. "Ready" only when every count was read
  * and the Find Music list is built: an empty or building list is not "nothing
  * missing" (QA #390 F3). */
+/** "40 albums, 533 singleton tracks need IDs", with "(last known)" when the last count failed. */
+function missingIdsLabel(summary: SummaryState) {
+  const parts = [
+    summary.missingMbAlbums ? count(summary.missingMbAlbums, 'album') : '',
+    summary.missingMbTracks ? count(summary.missingMbTracks, 'singleton track') : '',
+  ].filter(Boolean);
+  const what = parts.length ? parts.join(', ') : `${compact(summary.missingMb)} items`;
+  return `${what} need IDs${summary.missingMbStale ? ' (last known)' : ''}`;
+}
+
 export function importNextAction(summary: SummaryState): string {
   if (summary.runningJobs) return 'Jobs running';
   if (summary.reviewTotal) return 'Review tags';
@@ -154,6 +171,9 @@ export default function Import() {
   const defaultIndex = Math.max(0, TAB_NAMES.indexOf(requestedTab));
   const [selectedIndex, setSelectedIndex] = useState(defaultIndex);
   const [summary, setSummary] = useState<SummaryState>(EMPTY_SUMMARY);
+  // Each load is numbered; a response older than the newest one in flight is dropped.
+  const summarySeq = useRef(0);
+  const missingSeq = useRef(0);
   const movedMissingIdsLink = searchParams.get('filter') === 'library_no_mb';
 
   useEffect(() => {
@@ -161,59 +181,91 @@ export default function Import() {
   }, [defaultIndex]);
 
   const loadSummary = useCallback(async (silent = false) => {
+    const seq = ++summarySeq.current;
     if (!silent) {
       setSummary((current) => ({ ...current, loading: true, error: '' }));
     }
-    // The missing-IDs count reads the whole Beets library, so the silent
-    // 45-second refresh keeps the last value instead of asking again.
-    const [acquireResult, reviewResult, jobsResult, missingResult] = await Promise.allSettled([
+    const [acquireResult, reviewResult, jobsResult, recentResult] = await Promise.allSettled([
       getAcquisitionQueue({ limit: 0 }),
       getReviewQueue({ limit: 0 }),
       apiJson<JobListResponse>('/api/jobs'),
-      silent ? Promise.resolve(null) : getLibraryMissingMbIds({ limit: 0 }),
+      getRecentImports(),
     ]);
+    if (seq !== summarySeq.current) return;
 
     const acquire = acquireResult.status === 'fulfilled' ? acquireResult.value : null;
     const review = reviewResult.status === 'fulfilled' ? reviewResult.value : null;
-    const missing = missingResult.status === 'fulfilled' ? missingResult.value : null;
-    const jobs = jobsResult.status === 'fulfilled' ? jobsResult.value.jobs ?? [] : [];
-    const jobSummary = summarizeJobs(jobs);
-    const results = [acquireResult, reviewResult, jobsResult, missingResult];
-    const failures = results
+    const jobs = jobsResult.status === 'fulfilled' ? jobsResult.value?.jobs ?? null : null;
+    const recent = recentResult.status === 'fulfilled' ? recentResult.value?.imports ?? null : null;
+    const failures = [acquireResult, reviewResult, jobsResult, recentResult]
       .filter((result) => result.status === 'rejected')
-      .map((result) => (result as PromiseRejectedResult).reason)
-      .map((reason) => errorMessage(reason))
+      .map((result) => errorMessage((result as PromiseRejectedResult).reason))
       .filter(Boolean);
 
+    // A source that failed keeps its last known figures (flagged by `partial`),
+    // never a silent 0 that reads as "nothing to do".
     setSummary((current) => ({
+      ...current,
       loading: false,
-      error: failures.length ? `Some import counts could not be loaded: ${failures[0]}` : '',
+      error: failures.length ? `Some import counts could not be loaded: ${failures[0]}. The figures shown for them are the last known ones; they refresh on their own.` : '',
       partial: failures.length > 0,
-      acquireTotal: acquire?.total ?? 0,
-      missingMusic: acquire?.counts?.beets ?? 0,
-      lidarrWanted: acquire?.counts?.lidarr ?? 0,
-      merged: acquire?.counts?.merged ?? 0,
-      acquireCache: acquire?.cache?.state ?? null,
-      acquireCacheBuilt: Boolean(acquire?.cache?.built_at),
-      reviewTotal: review?.total ?? 0,
-      pendingAi: review?.counts?.pending_ai ?? 0,
-      skipped: review?.counts?.skipped ?? 0,
-      missingMb: missing ? missing.total ?? 0 : silent ? current.missingMb : 0,
-      ...jobSummary,
+      ...(acquire ? {
+        acquireTotal: acquire.total ?? 0,
+        missingMusic: acquire.counts?.beets ?? 0,
+        lidarrWanted: acquire.counts?.lidarr ?? 0,
+        merged: acquire.counts?.merged ?? 0,
+        acquireCache: acquire.cache?.state ?? null,
+        acquireCacheBuilt: Boolean(acquire.cache?.built_at),
+      } : {}),
+      ...(review ? {
+        reviewTotal: review.total ?? 0,
+        pendingAi: review.counts?.pending_ai ?? 0,
+        skipped: review.counts?.skipped ?? 0,
+      } : {}),
+      ...(jobs ? summarizeJobs(jobs) : {}),
+      ...(recent ? { arrivals: recent.slice(0, 6) } : {}),
     }));
+  }, []);
+
+  // The Missing IDs total reads the whole Beets library, so it is counted on its own
+  // slower cadence instead of blocking the 45-second summary, and is never kept silently.
+  const loadMissingIds = useCallback(async () => {
+    const seq = ++missingSeq.current;
+    try {
+      const missing = await getLibraryMissingMbIds({ limit: 0 });
+      if (seq !== missingSeq.current) return;
+      const total = missing.total ?? 0;
+      setSummary((current) => ({
+        ...current,
+        missingMb: total,
+        missingMbAlbums: missing.counts?.album ?? 0,
+        missingMbTracks: missing.counts?.item ?? 0,
+        missingMbStale: false,
+      }));
+    } catch {
+      if (seq !== missingSeq.current) return;
+      setSummary((current) => ({ ...current, missingMbStale: true }));
+    }
   }, []);
 
   useEffect(() => {
     void loadSummary();
-  }, [loadSummary]);
+    void loadMissingIds();
+  }, [loadMissingIds, loadSummary]);
 
   useInterval(() => {
     if (!document.hidden) void loadSummary(true);
   }, 45000);
 
+  useInterval(() => {
+    if (!document.hidden) void loadMissingIds();
+  }, MISSING_IDS_REFRESH_MS);
+
   const nextAction = useMemo(() => importNextAction(summary), [summary]);
 
   function handleTabChange(index: number) {
+    // Leaving Missing IDs: fixes made there change its total, so count again now.
+    if (TABS[selectedIndex]?.id === 'missing-ids' && TABS[index]?.id !== 'missing-ids') void loadMissingIds();
     setSelectedIndex(index);
     const nextTab = TABS[index]?.id || 'intake';
     navigateTo(nextTab);
@@ -281,22 +333,36 @@ export default function Import() {
           <span className={summary.runningJobs ? 'text-info' : summary.partial ? 'text-warning' : undefined}>
             {summary.loading ? 'Loading…' : nextAction}
           </span>
-          {summary.reviewTotal ? <span className="text-amber-200">{compact(summary.reviewTotal)} to review</span> : null}
-          {summary.missingMusic ? <span>{compact(summary.missingMusic)} missing</span> : null}
+          {summary.reviewTotal ? (
+            <span className="text-amber-200" title="Import decisions waiting in the Review Queue">{count(summary.reviewTotal, 'import')} to review</span>
+          ) : null}
+          {summary.missingMusic ? (
+            <span title="Library albums with tracks still to find, from the Find Music list">{count(summary.missingMusic, 'album')} to find</span>
+          ) : null}
           {summary.missingMb ? (
             <span>
               <button
                 type="button"
                 className="min-h-10 text-rose-200 underline underline-offset-4 hover:text-rose-100"
-                title="Library albums and tracks missing MusicBrainz IDs"
+                title="Library albums and singleton tracks missing MusicBrainz IDs"
                 onClick={() => navigateTo('missing-ids')}
               >
-                {compact(summary.missingMb)} need IDs
+                {missingIdsLabel(summary)}
               </button>
             </span>
           ) : null}
-          {summary.failedJobs ? <span className="text-rose-200">{compact(summary.failedJobs)} failed</span> : null}
-          {summary.merged ? <span>{compact(summary.merged)} queued</span> : null}
+          {summary.failedJobs ? (
+            <span>
+              <Link
+                className="min-h-10 text-rose-200 underline underline-offset-4 hover:text-rose-100"
+                title="Failed import and download jobs anywhere in the job history; open Jobs to see them"
+                to="/jobs?status=failed"
+              >
+                {count(summary.failedJobs, 'failed import job')} in history
+              </Link>
+            </span>
+          ) : null}
+          {summary.partial && !summary.loading ? <span className="text-warning">some counts are last known</span> : null}
         </p>
       </header>
 
@@ -310,12 +376,16 @@ export default function Import() {
             <h2 className="ops-section-title">New arrivals</h2>
             {summary.arrivals.length ? (
               <ul className="ops-arrivals" aria-label="Latest imports">
-                {summary.arrivals.map((job, index) => (
-                  <li key={`${index}-${job.job_id}`} title={job.label}>
-                    <SleeveArt size={104} sources={arrivalArt(job)} />
-                    <span className="ops-arrival-label">{(job.label ?? '').replace(/^Import:\s*/i, '')}</span>
-                  </li>
-                ))}
+                {summary.arrivals.map((entry, index) => {
+                  const name = [entry.artist, entry.album].filter(Boolean).join(' – ') || entry.aldir || 'Imported album';
+                  return (
+                    // ponytail: blank sleeve until recent-imports entries carry album_id / mb_releasegroupid for art.
+                    <li key={`${index}-${entry.imported_at ?? ''}-${name}`} title={name}>
+                      <SleeveArt size={104} sources={[]} />
+                      <span className="ops-arrival-label">{name}</span>
+                    </li>
+                  );
+                })}
               </ul>
             ) : summary.loading ? (
               <p className="flex items-center gap-2 text-sm text-zinc-300"><RecordRing spinning className="size-4" />Checking the bin…</p>

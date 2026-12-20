@@ -28,9 +28,13 @@ function jobPercent(job: Job): number | null {
 }
 
 interface Finished {
+  jobId: string;
   title: string;
   ok: boolean;
 }
+
+/** The Jobs page with this exact job selected. */
+const jobLink = (jobId: string) => `/jobs?job=${encodeURIComponent(jobId)}`;
 
 /** A brass ring that has "closed" to a check (done) or an alert (finished with errors). Decorative;
  *  the state word beside it carries the meaning. */
@@ -51,9 +55,12 @@ function OutcomeMark({ ok }: { ok: boolean }) {
 }
 
 export default function NowWorkingBar() {
-  const { jobs } = useGlobalJobs();
+  const { jobs, error: listError } = useGlobalJobs();
   const list = jobs ?? [];
-  const running = list.find((j) => j.status === 'running') ?? null;
+  const runningJobs = list.filter((j) => j.status === 'running');
+  const running = runningJobs[0] ?? null;
+  // A failed refresh leaves the last known list: its "running" job may have finished since.
+  const stale = Boolean(listError);
 
   const [expanded, setExpanded] = useState(false);
   const [done, setDone] = useState<Finished | null>(null);
@@ -67,7 +74,7 @@ export default function NowWorkingBar() {
     if (!cur && prevRunningId.current) {
       const finished = list.find((j) => j.job_id === prevRunningId.current);
       if (finished && finished.status !== 'running' && finished.status !== 'missing') {
-        setDone({ title: friendlyJobTitle(finished), ok: finished.status === 'success' });
+        setDone({ jobId: finished.job_id, title: friendlyJobTitle(finished), ok: finished.status === 'success' });
       }
     }
     if (cur) {
@@ -94,11 +101,13 @@ export default function NowWorkingBar() {
   }, [running]);
 
   if (running && model) {
-    const pct = jobPercent(running);
+    const pct = stale ? null : jobPercent(running);
     const art = jobArt(running);
     const { title } = model.summary;
-    const step = model.summary.currentPhase;
-    const detail = model.summary.progressText;
+    // No guessed step: the feed's 'Preparing' default is not something the job said.
+    const step = stale ? 'Status unknown' : model.summary.phaseReported ? model.summary.currentPhase : 'Progress not reported yet';
+    const detail = stale ? 'Job status could not be refreshed. This is the last known state; open Jobs to check it.' : model.summary.progressText;
+    const others = runningJobs.length - 1;
     return (
       <>
         {/* Spacer so the fixed bar never hides the end of the page's content. */}
@@ -116,17 +125,19 @@ export default function NowWorkingBar() {
                 ) : (
                   <p className="m-0 text-xs text-muted">
                     No live log lines yet.{' '}
-                    <NavLink to="/jobs" className="text-brass-300 underline hover:text-brass-200">Open Jobs &amp; Cleanup</NavLink> for full detail.
+                    <NavLink to={jobLink(running.job_id)} className="text-brass-300 underline hover:text-brass-200">Open Jobs &amp; Cleanup</NavLink> for full detail.
                   </p>
                 )}
               </div>
             </div>
           )}
-          <div className="nowbar-progress" data-indeterminate={pct === null ? 'true' : 'false'}>
-            <div className="nowbar-progress-fill" style={pct !== null ? { width: `${pct}%` } : undefined} />
-          </div>
+          {stale ? null : (
+            <div className="nowbar-progress" data-indeterminate={pct === null ? 'true' : 'false'}>
+              <div className="nowbar-progress-fill" style={pct !== null ? { width: `${pct}%` } : undefined} />
+            </div>
+          )}
           <div className="mx-auto flex h-14 max-w-screen-2xl items-center gap-2 px-3 sm:gap-3 sm:px-4" aria-label="Now working">
-            <RecordRing className="size-6 shrink-0" spinning />
+            <RecordRing className="size-6 shrink-0" spinning={!stale} />
             <span className="hidden shrink-0 sm:inline-flex">
               {art.length > 0 ? <SleeveArt size={36} sources={art} /> : <RecordRing className="size-9" />}
             </span>
@@ -135,6 +146,7 @@ export default function NowWorkingBar() {
               <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
                 <span className="liner-label shrink-0">{step}</span>
                 {detail ? <span className="truncate tabular-nums">{detail}</span> : null}
+                {others > 0 ? <span className="shrink-0">+{others} more running</span> : null}
               </div>
             </div>
             {pct !== null && (
@@ -153,14 +165,15 @@ export default function NowWorkingBar() {
               <span className="hidden sm:inline">{expanded ? 'Hide log' : 'Details'}</span>
             </button>
             <NavLink
-              to="/jobs"
+              to={jobLink(running.job_id)}
+              aria-label={`Open ${title} in Jobs`}
               className="nowbar-btn flex shrink-0 items-center rounded-sm px-2 text-xs font-medium text-brass-300 hover:bg-walnut-800 hover:text-brass-200 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brass-300"
             >
               Jobs
             </NavLink>
           </div>
           <span className="sr-only" aria-live="off">
-            Working: {title}. {step}. {detail}{pct !== null ? ` ${Math.round(pct)}%` : ''}
+            {stale ? 'Last known' : 'Working'}: {title}. {step}. {detail}{pct !== null ? ` ${Math.round(pct)}%` : ''}{others > 0 ? ` ${others} more running.` : ''}
           </span>
         </div>
       </>
@@ -181,7 +194,7 @@ export default function NowWorkingBar() {
               <span className="ml-2 text-zinc-200">{done.title}</span>
             </div>
             <NavLink
-              to="/jobs"
+              to={jobLink(done.jobId)}
               className="nowbar-btn flex shrink-0 items-center rounded-sm px-2 text-xs font-medium text-brass-300 hover:bg-walnut-800 hover:text-brass-200 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brass-300"
             >
               View in Jobs

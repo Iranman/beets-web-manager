@@ -7,7 +7,7 @@ import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import {
   getAcquisitionDownloadAllActive,
   getAcquisitionQueue,
@@ -37,6 +37,7 @@ import {
   downloadMethodLabel,
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
+import type { Job } from '../../types/api';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
 type QueueAction = DownloadMethod | 'lidarr';
@@ -136,13 +137,39 @@ function humanJobStatus(status?: string) {
   return status || 'Working';
 }
 
+/** A finished batch's outcome; every count is albums (one Find Music row is one album). */
 function batchOutcomeText(success: number, failed: number, skipped: number, total: number) {
   if (!total) return '';
-  const parts = [`${success}/${total} downloaded`];
+  const parts = [`${success} of ${total} albums downloaded`];
   if (failed) parts.push(`${failed} need attention`);
   if (skipped) parts.push(`${skipped} skipped`);
   return parts.join(', ');
 }
+
+type BatchProgress = { total: number; success: number; failed: number };
+
+/** A running batch's own counts, from the job contract's progress checkpoint
+ * (`state.checkpoint.progress`); null until the job has reported one. */
+function runningBatchProgress(job: Job | null): BatchProgress | null {
+  const checkpoint = (job?.state as { checkpoint?: { progress?: Record<string, unknown> } } | undefined)?.checkpoint;
+  const raw = checkpoint?.progress;
+  const total = Number(raw?.total);
+  if (!raw || !Number.isFinite(total) || total <= 0) return null;
+  return { total, success: Math.max(0, Number(raw.success) || 0), failed: Math.max(0, Number(raw.failed) || 0) };
+}
+
+/** The album a running batch is on, from its own "[i/N] Artist - Album" log line.
+ * ponytail: log parsing until the job reports its current item (T1.1 per-item stage). */
+function runningBatchAlbum(log?: string[]) {
+  for (const line of [...(log ?? [])].reverse()) {
+    const match = /^\[(\d+)\/(\d+)\]\s+(.+)$/.exec(line.trim());
+    if (match) return `Album ${match[1]} of ${match[2]}: ${match[3]}`;
+  }
+  return '';
+}
+
+/** The Jobs page with this exact job selected. */
+const jobLink = (jobId: string) => `/jobs?job=${encodeURIComponent(jobId)}`;
 
 function slskdActionLabel(ytdlpEnabled: boolean) {
   return ytdlpEnabled ? 'SLSKD + sources' : 'SLSKD';
@@ -168,7 +195,8 @@ function AcquisitionRow({
   const successHandledRef = useRef(false);
   const { job, error: jobError } = useJobPoll(jobId);
 
-  const running = Boolean(jobId && (!job || job.status === 'running'));
+  // Not yet read counts as starting; a failed read is unknown, never "running" forever.
+  const running = Boolean(jobId && (job ? job.status === 'running' : !jobError));
   const latest = lastLogLine(job?.log);
   const local = item.local;
   const wanted = item.wanted;
@@ -512,7 +540,9 @@ export function AcquisitionPanel({
   const ytdlpMessage = ytdlpStatus?.message || 'Checking yt-dlp status…';
   const batchYtdlpFallbackActive = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
   const batchYtdlpFallbackBlocked = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpStatus && !ytdlpEnabled;
-  const batchRunning = Boolean(batchJobId && (!batchJob || batchJob.status === 'running'));
+  // Not yet read counts as starting; a failed read is unknown, never "running" forever.
+  const batchRunning = Boolean(batchJobId && (batchJob ? batchJob.status === 'running' : !batchJobError));
+  const batchStatusUnknown = Boolean(batchJobId && batchJobError && !batchRunning && (!batchJob || batchJob.status === 'running'));
   const processableItems = useMemo(
     () => visibleItems.filter((item) => Boolean(item.mbid && item.actions?.can_download)),
     [visibleItems],
@@ -534,12 +564,21 @@ export function AcquisitionPanel({
       !batchHasDownloads
     )
   );
-  const currentBatchResult = (batchJob?.result as AcquisitionDownloadAllResult | undefined) ?? lastBatch?.result;
+  // Everything shown describes ONE batch: the one this panel follows (batchJobId), or, when it
+  // follows none, the server's last batch. Never the last batch's numbers under a different job.
+  const shownBatch = batchJobId
+    ? { result: batchJob?.result as AcquisitionDownloadAllResult | undefined, log: batchJob?.log, status: batchJob?.status, finishedAt: batchJob?.finished_at }
+    : { result: lastBatch?.result, log: lastBatch?.log, status: lastBatch?.status, finishedAt: lastBatch?.finished_at ?? lastBatch?.created_at };
+  const currentBatchResult = shownBatch.result;
   const currentFailures = currentBatchResult?.failures ?? [];
-  const batchLatest = lastLogLine(batchJob?.log) || lastLogLine(lastBatch?.log);
-  const batchStatus = batchJob?.status || lastBatch?.status;
-  const batchTime = formatBatchTimestamp(lastBatch?.finished_at ?? lastBatch?.created_at);
+  const batchLog = shownBatch.log ?? [];
+  const batchLatest = lastLogLine(batchLog);
+  const batchStatus = shownBatch.status;
+  const batchTime = formatBatchTimestamp(shownBatch.finishedAt);
   const batchId = batchJobId || lastBatch?.job_id || '';
+  const batchProgress = batchRunning ? runningBatchProgress(batchJob) : null;
+  const batchDone = batchProgress ? batchProgress.success + batchProgress.failed : 0;
+  const batchAlbum = batchRunning ? runningBatchAlbum(batchLog) : '';
   const batchFailureCount = Math.max(0, Number(currentBatchResult?.failed ?? currentFailures.length ?? 0));
   const batchSuccessCount = Math.max(0, Number(currentBatchResult?.success ?? 0));
   const batchSkippedCount = Math.max(0, Number(currentBatchResult?.skipped ?? 0));
@@ -549,7 +588,9 @@ export function AcquisitionPanel({
   const batchNeedsAttention = batchFailureCount > 0 || batchStatus === 'failed' || batchStatus === 'killed' || Boolean(batchError || batchJobError);
   const batchTitle = batchRunning
     ? 'Downloading albums'
-    : batchNeedsAttention
+    : batchStatusUnknown
+      ? 'Batch status unknown'
+      : batchNeedsAttention
       ? 'Previous batch needs attention'
       : 'Previous batch completed';
   // Failed rows across every page of the current filter, not just this page.
@@ -612,6 +653,8 @@ export function AcquisitionPanel({
     setLastBatch({
       job_id: batchJob.job_id || batchJobId || undefined,
       status: batchJob.status,
+      created_at: batchJob.created_at,
+      finished_at: batchJob.finished_at,
       log: batchJob.log,
       result: batchJob.result as AcquisitionDownloadAllResult | undefined,
     });
@@ -680,9 +723,9 @@ export function AcquisitionPanel({
           <h2 className="text-base font-medium text-zinc-200">Music downloads</h2>
           {hasList ? (
             <div className="mt-1 flex flex-wrap gap-2">
-              <Chip label={`${beetsCount} missing music`} size="small" variant="outlined" />
-              <Chip label={`${lidarrCount} wanted music`} size="small" variant="outlined" />
-              {mergedCount ? <Chip color="info" label={`${mergedCount} merged`} size="small" variant="outlined" /> : null}
+              <Chip label={`${beetsCount} ${beetsCount === 1 ? 'album' : 'albums'} to find`} size="small" variant="outlined" />
+              <Chip label={`${lidarrCount} wanted ${lidarrCount === 1 ? 'album' : 'albums'} (Lidarr)`} size="small" variant="outlined" />
+              {mergedCount ? <Chip color="info" label={`${mergedCount} in both lists`} size="small" variant="outlined" /> : null}
             </div>
           ) : null}
         </div>
@@ -733,6 +776,10 @@ export function AcquisitionPanel({
             <span className="rounded border border-sky-700/70 px-3 py-1.5 text-sm font-medium text-sky-200">
               Batch running
             </span>
+          ) : batchStatusUnknown ? (
+            <span className="rounded border border-amber-700/70 px-3 py-1.5 text-sm font-medium text-amber-200">
+              Batch status unknown
+            </span>
           ) : retryableFailedItems.length ? (
             <Button
               disabled={loading || !canRetryFailedItems}
@@ -765,7 +812,7 @@ export function AcquisitionPanel({
             variant="outlined"
             onClick={() => void refreshList()}
           >
-            {refreshStarting ? 'Starting…' : cacheRefreshing ? 'Updating…' : 'Refresh list'}
+            {refreshStarting ? 'Starting…' : cacheRefreshing ? 'Updating list…' : 'Refresh list'}
           </Button>
         </div>
       </div>
@@ -800,22 +847,47 @@ export function AcquisitionPanel({
             : `Lidarr wanted list could not be loaded: ${wantedError}`}
         </Alert>
       ) : null}
-      {batchRunning && (batchJobId || batchError || batchJobError) ? (
+      {batchStatusUnknown ? (
+        <Alert
+          severity="warning"
+          action={<Button color="inherit" size="small" onClick={() => navigate(jobLink(batchId))}>View in Jobs</Button>}
+        >
+          {sentences(
+            `The status of batch ${batchId} could not be read: ${batchJobError}`,
+            'It may still be running on the server, so nothing here is shown as running or finished. This page keeps checking; open the job in Jobs to see its log.',
+          )}
+        </Alert>
+      ) : batchRunning && batchJobId ? (
         <div className="rounded border border-sky-500/30 bg-sky-950/15 p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="inline-block size-2 motion-safe:animate-pulse rounded-full bg-sky-400" />
             <span className="font-medium text-zinc-200">{batchTitle}</span>
-            {batchStatus ? <Chip color={jobStatusColor(batchStatus)} label={batchStatusLabel} size="small" variant="outlined" /> : null}
-            {batchOutcome ? <span className="text-xs text-zinc-400">{batchOutcome}</span> : null}
+            {batchStatus ? <Chip color={jobStatusColor(batchStatus)} label={batchStatusLabel} size="small" variant="outlined" /> : <Chip color="info" label="Starting" size="small" variant="outlined" />}
+            {batchProgress ? (
+              <span className="text-xs tabular-nums text-zinc-300">
+                {`${batchDone} of ${batchProgress.total} albums finished: ${batchProgress.success} downloaded, ${batchProgress.failed} ${batchProgress.failed === 1 ? 'needs' : 'need'} attention`}
+              </span>
+            ) : null}
             {currentBatchResult?.ytdlp_fallback_disabled ? (
               <Chip color="warning" label="Fallback disabled" size="small" variant="outlined" />
             ) : null}
-            {batchId ? <Button size="small" variant="outlined" onClick={() => navigate('/jobs')}>View in Jobs</Button> : null}
+            <Button size="small" variant="outlined" onClick={() => navigate(jobLink(batchJobId))}>View in Jobs</Button>
           </div>
-          <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} />
+          {batchProgress ? (
+            <LinearProgress
+              aria-label="Batch progress, albums finished"
+              sx={{ mt: 1.5, borderRadius: 1 }}
+              value={Math.round((batchDone / batchProgress.total) * 100)}
+              variant="determinate"
+            />
+          ) : (
+            <LinearProgress aria-label="Batch progress not reported" sx={{ mt: 1.5, borderRadius: 1 }} />
+          )}
+          {batchAlbum ? <div className="mt-2 text-sm text-zinc-200">{batchAlbum}</div> : null}
+          {!batchProgress ? (
+            <div className="mt-2 text-xs text-zinc-400">Progress not reported yet. The album counts appear here once the batch reports them.</div>
+          ) : null}
           {batchError ? <div className="mt-2 text-xs text-red-300">{batchError}</div> : null}
-          {batchJobError ? <div className="mt-2 text-xs text-red-300">{batchJobError}</div> : null}
-          {batchLatest ? <div className="mt-2 text-xs text-zinc-400">Current step: {batchLatest}</div> : null}
+          {batchLatest ? <div className="mt-2 truncate text-xs text-muted" title={batchLatest}>Latest log line: {batchLatest}</div> : null}
         </div>
       ) : lastBatch || batchJobError ? (
         <details className="rounded border border-graphite-800 bg-graphite-950/45">
@@ -841,7 +913,12 @@ export function AcquisitionPanel({
           </summary>
           <div className="border-t border-graphite-800 px-3 py-2">
             {batchLatest ? <div className="mb-2 text-xs text-zinc-400">Last update: {batchLatest}</div> : null}
-            {batchId ? <div className="mb-2 text-xs text-muted">Job ID: <span className="font-mono">{batchId}</span></div> : null}
+            {batchId ? (
+              <div className="mb-2 text-xs text-muted">
+                Job ID: <span className="font-mono">{batchId}</span>{' '}
+                <Link aria-label={`Open ${batchId} in Jobs`} className="text-brass-300 underline underline-offset-4 hover:text-brass-200" to={jobLink(batchId)}>Open in Jobs</Link>
+              </div>
+            ) : null}
             {batchJobError ? <div className="text-xs text-red-300">{batchJobError}</div> : null}
             {currentFailures.length ? (
               <div className="space-y-1 text-xs text-zinc-400">
@@ -854,15 +931,15 @@ export function AcquisitionPanel({
                 ))}
               </div>
             ) : null}
-            {(lastBatch?.log ?? []).length ? (
+            {batchLog.length ? (
               <div className="mt-2 space-y-1 text-xs text-muted">
                 <div className="font-semibold text-muted">Log excerpt</div>
-                {(lastBatch?.log ?? []).filter(Boolean).slice(-6).map((line, index) => (
+                {batchLog.filter(Boolean).slice(-6).map((line, index) => (
                   <div key={`${index}-${line}`} className="truncate" title={line}>{line}</div>
                 ))}
               </div>
             ) : null}
-            {!currentFailures.length && !(lastBatch?.log ?? []).length && !batchJobError ? (
+            {!currentFailures.length && !batchLog.length && !batchJobError ? (
               <div className="text-xs text-muted">No detailed batch output recorded.</div>
             ) : null}
           </div>

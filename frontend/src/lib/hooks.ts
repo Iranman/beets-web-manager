@@ -43,7 +43,13 @@ export function useJobPoll(jobId: string | null, enabled = true): {
     },
     staleTime: 1_000,
     gcTime: 5 * 60_000,
-    refetchInterval: (q) => (q.state.data?.status === 'running' ? JOB_POLL_MS : false),
+    // Keep asking while the job runs, and after a failed read (other than 404, the job is gone):
+    // a status we could not read is unknown, never "still running" frozen on screen.
+    refetchInterval: (q) => {
+      if (q.state.data?.status === 'running') return JOB_POLL_MS;
+      const err = q.state.error;
+      return err && !(err instanceof ApiError && err.httpStatus === 404) ? JOB_POLL_MS : false;
+    },
   });
 
   return {
@@ -59,6 +65,8 @@ export function useGlobalJobs(): {
   running: number;
   failed: number;
   jobs: Job[];
+  /** The last job-list read failed: `jobs` is the last known list, not the current one. */
+  error: boolean;
   refresh: () => void;
 } {
   const queryClient = useQueryClient();
@@ -96,7 +104,7 @@ export function useGlobalJobs(): {
     return () => window.removeEventListener('beets:jobs-changed', handleJobsChanged);
   }, [refresh]);
 
-  return { running, failed, jobs, refresh };
+  return { running, failed, jobs, error: query.isError, refresh };
 }
 
 // ── useEngineProbe ────────────────────────────────────────────────────────────

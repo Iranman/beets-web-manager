@@ -1714,12 +1714,15 @@ function JobHistorySection({
   jobs,
   selectedJobId,
   onSelectJob,
+  initialStatus = 'all',
 }: {
   jobs: Job[];
   selectedJobId: string | null;
   onSelectJob: (job: Job, options?: JobOpenOptions) => void;
+  /** From a /jobs?status=<s> link: start filtered, over the whole history (not the recent 12). */
+  initialStatus?: StatusFilter;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initialStatus !== 'all');
   const historyJobs = useMemo(() => jobs.filter((job) => job.status !== 'running'), [jobs]);
   const visibleJobs = expanded ? historyJobs : historyJobs.slice(0, 12);
   const runningCount = jobs.length - historyJobs.length;
@@ -1741,7 +1744,7 @@ function JobHistorySection({
         ) : null}
       </div>
       <div className={cx(expanded ? 'max-h-[36rem]' : 'max-h-[26rem]', 'flex min-w-0 flex-col overflow-hidden')}>
-        <ConsoleHistory jobs={visibleJobs} selectedJobId={selectedJobId} onSelectJob={onSelectJob} />
+        <ConsoleHistory initialStatus={initialStatus} jobs={visibleJobs} selectedJobId={selectedJobId} onSelectJob={onSelectJob} />
       </div>
     </section>
   );
@@ -2385,13 +2388,15 @@ function ConsoleHistory({
   jobs,
   selectedJobId,
   onSelectJob,
+  initialStatus = 'all',
 }: {
   jobs: Job[];
   selectedJobId: string | null;
   onSelectJob: (job: Job, options?: JobOpenOptions) => void;
+  initialStatus?: StatusFilter;
 }) {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const [status, setStatus] = useState<StatusFilter>(initialStatus);
 
   const filtered = useMemo(
     () => jobs.filter((j) => jobMatches(j, status, query)),
@@ -2940,6 +2945,7 @@ export default function Jobs() {
 
         {listFailed && !jobs.length ? null : (
           <JobHistorySection
+            initialStatus={HISTORY_STATUS_OPTIONS.some((option) => option.value === searchParams.get('status')) ? (searchParams.get('status') as StatusFilter) : 'all'}
             jobs={jobs}
             selectedJobId={selectedJobId}
             onSelectJob={(job, options) => void handleSelectJob(job, options)}
