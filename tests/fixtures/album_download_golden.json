@@ -403,7 +403,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0300>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -1611,7 +1611,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33A00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -2029,7 +2029,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0250>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -2354,7 +2354,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32560>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -2500,7 +2500,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32350>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -2994,7 +2994,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33060>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -3142,7 +3142,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32770>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -3428,7 +3428,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0EA8F0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -3572,7 +3572,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087860>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -3757,7 +3757,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0E9CC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -3837,7 +3837,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA039640>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -3956,7 +3956,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0872B0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -4022,7 +4022,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0BEDA0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4080,7 +4080,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0BEC40>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4201,7 +4201,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA1517E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -4267,7 +4267,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA019170>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4374,7 +4374,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA150120>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -4440,7 +4440,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA01A350>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -4557,7 +4557,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0E9CC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -5080,7 +5080,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33A00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -8068,7 +8068,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E335E0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ]
@@ -8194,7 +8194,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E333D0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ]
@@ -8293,7 +8293,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085980>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -8310,7 +8310,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085980>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8367,7 +8367,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085980>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -8390,7 +8390,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085980>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8465,7 +8465,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0443B0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -8584,7 +8584,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -8601,7 +8601,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8658,7 +8658,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -8681,7 +8681,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -8756,7 +8756,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E312D0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -9035,7 +9035,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32090>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -9661,7 +9661,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF05C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -10046,7 +10046,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF09E0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -10483,7 +10483,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33110>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -10914,7 +10914,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33A00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -11341,7 +11341,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E30930>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -11839,7 +11839,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33CC0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -12270,7 +12270,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33060>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -12704,7 +12704,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33ED0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13010,7 +13010,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0E00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13300,7 +13300,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0300>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13507,7 +13507,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0B40>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -13868,7 +13868,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32F00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -14015,7 +14015,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32B90>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -14366,7 +14366,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EEC3B0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -14864,7 +14864,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0880>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -15379,7 +15379,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF05C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -15732,7 +15732,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E30880>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -16230,7 +16230,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33A00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -16378,7 +16378,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E331C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -16905,7 +16905,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9ED00F0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -17434,7 +17434,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33740>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -17963,7 +17963,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33C10>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -18485,7 +18485,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33530>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -18990,7 +18990,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E31D20>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -19343,7 +19343,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32C40>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -19779,7 +19779,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -19796,7 +19796,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -19853,7 +19853,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -19875,7 +19875,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -19932,7 +19932,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -19954,7 +19954,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20011,7 +20011,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20033,7 +20033,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20090,7 +20090,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20112,7 +20112,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20169,7 +20169,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20191,7 +20191,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20248,7 +20248,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20270,7 +20270,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20327,7 +20327,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20349,7 +20349,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20406,7 +20406,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20428,7 +20428,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20485,7 +20485,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20507,7 +20507,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20564,7 +20564,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20586,7 +20586,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20643,7 +20643,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20665,7 +20665,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8AE0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20845,7 +20845,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -20862,7 +20862,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20919,7 +20919,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -20941,7 +20941,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -20998,7 +20998,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21020,7 +21020,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21077,7 +21077,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21099,7 +21099,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21156,7 +21156,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21178,7 +21178,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21235,7 +21235,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21257,7 +21257,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21314,7 +21314,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21336,7 +21336,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21393,7 +21393,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21415,7 +21415,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21472,7 +21472,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21494,7 +21494,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21551,7 +21551,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21573,7 +21573,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21630,7 +21630,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21652,7 +21652,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21709,7 +21709,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -21731,7 +21731,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -21838,7 +21838,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E13CC0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -21999,7 +21999,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFB930>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22017,7 +22017,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFB930>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22130,7 +22130,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22148,7 +22148,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22261,7 +22261,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFB930>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22276,7 +22276,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFB930>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22383,7 +22383,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22402,7 +22402,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22479,7 +22479,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0796F0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -22593,7 +22593,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22611,7 +22611,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -22686,7 +22686,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA07A350>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -22732,7 +22732,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -22803,7 +22803,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA079E80>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -22926,7 +22926,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -22944,7 +22944,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23019,7 +23019,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA039850>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23065,7 +23065,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23088,7 +23088,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23163,7 +23163,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA079B10>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23209,7 +23209,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23232,7 +23232,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23307,7 +23307,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA079C70>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23353,7 +23353,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23376,7 +23376,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23451,7 +23451,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA079DD0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23497,7 +23497,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23520,7 +23520,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23595,7 +23595,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA079F30>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23641,7 +23641,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23664,7 +23664,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23739,7 +23739,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA07A090>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23785,7 +23785,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23808,7 +23808,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -23883,7 +23883,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA07A1F0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -23929,7 +23929,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -23952,7 +23952,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24027,7 +24027,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA07A350>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24073,7 +24073,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24096,7 +24096,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24171,7 +24171,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA07A4B0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24217,7 +24217,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24240,7 +24240,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24315,7 +24315,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0794E0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24361,7 +24361,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24384,7 +24384,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24459,7 +24459,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0780F0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24505,7 +24505,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24528,7 +24528,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0864E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24603,7 +24603,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA07A610>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24806,7 +24806,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -24824,7 +24824,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -24899,7 +24899,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E13480>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -24945,7 +24945,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -24968,7 +24968,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25043,7 +25043,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E30250>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25089,7 +25089,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25112,7 +25112,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25187,7 +25187,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E310C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25233,7 +25233,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25256,7 +25256,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25331,7 +25331,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33480>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25377,7 +25377,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25400,7 +25400,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25475,7 +25475,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33950>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25521,7 +25521,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25544,7 +25544,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25619,7 +25619,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E31900>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25665,7 +25665,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25688,7 +25688,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25763,7 +25763,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E31010>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25809,7 +25809,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25832,7 +25832,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -25907,7 +25907,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E30670>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -25953,7 +25953,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -25976,7 +25976,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26051,7 +26051,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E301A0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26097,7 +26097,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -26120,7 +26120,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26195,7 +26195,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E31E80>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26241,7 +26241,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -26264,7 +26264,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26339,7 +26339,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0445C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26385,7 +26385,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -26408,7 +26408,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086410>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26483,7 +26483,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA044720>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26579,7 +26579,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA044A90>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26778,7 +26778,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0861A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -26796,7 +26796,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0861A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -26871,7 +26871,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA069FE0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -26917,7 +26917,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0861A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -26940,7 +26940,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0861A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27015,7 +27015,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA06AF00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27136,7 +27136,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085160>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -27154,7 +27154,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085160>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27229,7 +27229,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E30CA0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27275,7 +27275,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085160>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -27298,7 +27298,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA085160>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27373,7 +27373,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E30E00>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ]
@@ -27483,7 +27483,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087110>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -27501,7 +27501,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087110>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27576,7 +27576,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33480>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27672,7 +27672,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E31850>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -27795,7 +27795,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -27813,7 +27813,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -27888,7 +27888,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA01ACF0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -28015,7 +28015,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0872B0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -28033,7 +28033,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0872B0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -28108,7 +28108,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0BCA90>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -28239,7 +28239,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -28257,7 +28257,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -28369,7 +28369,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -28459,7 +28459,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -28788,7 +28788,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8D50>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -28821,7 +28821,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF8D50>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29099,7 +29099,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9EF7520>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29117,7 +29117,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9EF7520>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29192,7 +29192,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF1430>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -29306,7 +29306,7 @@
     ],
     {
      "cancel_event": null,
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9EF7520>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29324,7 +29324,7 @@
     ],
     {
      "cancel_event": null,
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9EF7520>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29406,7 +29406,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0720>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -29520,7 +29520,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF9300>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29537,7 +29537,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF9300>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29594,7 +29594,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF9300>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -29617,7 +29617,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF9300>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29692,7 +29692,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA038720>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -29810,7 +29810,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -29828,7 +29828,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29866,7 +29866,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -29889,7 +29889,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -29964,7 +29964,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF3270>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -30082,7 +30082,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF93D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -30099,7 +30099,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF93D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -30156,7 +30156,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF93D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "bad",
@@ -30259,7 +30259,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FF9160>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -30349,7 +30349,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA0D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -30367,7 +30367,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA0D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -30480,7 +30480,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086B60>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -30498,7 +30498,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086B60>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -30839,7 +30839,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086EA0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -30872,7 +30872,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA086EA0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -31100,7 +31100,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA044B40>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -31428,7 +31428,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087AD0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -31460,7 +31460,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087AD0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -31658,7 +31658,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA03A8D0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -32066,7 +32066,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087860>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -32098,7 +32098,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087860>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -32296,7 +32296,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0396F0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -32502,7 +32502,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA039850>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -32857,7 +32857,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0868F0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -32889,7 +32889,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0868F0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -33087,7 +33087,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA038EB0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -33419,7 +33419,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087860>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -33451,7 +33451,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA087860>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -33649,7 +33649,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA03A4B0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -34001,7 +34001,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0E9CC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -34034,7 +34034,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0E9CC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -34544,7 +34544,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0EB1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": [
@@ -34577,7 +34577,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0EB1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -34798,7 +34798,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E33480>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -35004,7 +35004,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E32CF0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -35548,7 +35548,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF1D20>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -35716,7 +35716,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF3320>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -36038,7 +36038,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA084FC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -36055,7 +36055,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA084FC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36131,7 +36131,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA084FC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -36154,7 +36154,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA084FC0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36229,7 +36229,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0390C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -36349,7 +36349,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0847A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -36366,7 +36366,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0847A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36434,7 +36434,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0847A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -36457,7 +36457,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2CA0847A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36532,7 +36532,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E13690>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -36651,7 +36651,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 3,
      "wanted_tracks": []
@@ -36668,7 +36668,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36725,7 +36725,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9F9F1E0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -36829,7 +36829,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA0D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -36846,7 +36846,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA0D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -36933,7 +36933,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA0D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -36956,7 +36956,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA0D0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37031,7 +37031,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA0190C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -37151,7 +37151,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -37168,7 +37168,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37271,7 +37271,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA06A560>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -37313,7 +37313,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -37330,7 +37330,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37433,7 +37433,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA06A6C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -37577,7 +37577,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -37594,7 +37594,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37662,7 +37662,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -37685,7 +37685,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C6A21230>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37760,7 +37760,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9E31170>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -37879,7 +37879,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFB930>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 2,
      "wanted_tracks": []
@@ -37896,7 +37896,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFB930>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -37999,7 +37999,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2CA06AC40>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -38114,7 +38114,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [],
      "track_count": 5,
      "wanted_tracks": []
@@ -38131,7 +38131,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -38188,7 +38188,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "short",
@@ -38211,7 +38211,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "timeout": 600
     }
    ],
@@ -38271,7 +38271,7 @@
     ],
     {
      "cancel_event": "<cancel>",
-     "on_state": "<bound method _AlbumDownloadRun.report_transfer of <backend.acquisition_service._AlbumDownloadRun object at 0x000001B2C9FFA1A0>>",
+     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
      "skip_candidates": [
       [
        "peer",
@@ -38790,7 +38790,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0720>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -39242,7 +39242,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF0BF0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -39684,7 +39684,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF09E0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -40136,7 +40136,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF1010>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -40588,7 +40588,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF1220>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -41978,7 +41978,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF2CF0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -42498,7 +42498,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF26C0>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
@@ -42998,7 +42998,7 @@
     ],
     {
      "prefix": "import",
-     "progress": "<function _AlbumDownloadRun._run_import_job.<locals>._import_progress at 0x000001B2C9EF2980>",
+     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
      "timeout": 1200
     }
    ],
