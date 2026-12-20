@@ -141,6 +141,29 @@ describe('Find Music batch card (WB-01)', () => {
     expect(screen.queryByText(/21 failed/)).toBeNull();
   });
 
+  it('after a restart (no batch job), shows previous_batch with per-album detail and lets it be retried', async () => {
+    const record = batch('batch-a', {
+      status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ artist: 'A2', album: 'Gone', outcome: 'failed', stage: 'finished', error: 'No Soulseek result' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ ok: true, active: false, job: null, batch: null, previous_batch: record, last_job: { job_id: 'batch-a', status: 'success' } } as never);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    expect(await screen.findByText(/1 of 1 album finished: 1 failed/)).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Albums in this batch' })).getByText(/No Soulseek result/)).toBeTruthy();
+    expect(screen.queryByText(/no per-album record/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry 1 failed' }));
+    await waitFor(() => expect(mocked.retryAcquisitionDownloadBatch).toHaveBeenCalledWith('batch-a', 'retry_failed'));
+  });
+
+  it('previous_batch never stands in while a batch job exists', async () => {
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ ok: true, active: true, job: job('batch-b', 'running'), batch: null, previous_batch: BATCH_A, last_job: null } as never);
+    renderPanel();
+    expect(await screen.findByText(/no per-album record/)).toBeTruthy();
+    expect(screen.queryByText(/3 imported/)).toBeNull();
+  });
+
   it('keeps albums, tracks and files in their own units, and never calls a result "downloaded"', async () => {
     const done = batch('batch-c', {
       status: 'success', job_status: 'success', finished_at: 2,

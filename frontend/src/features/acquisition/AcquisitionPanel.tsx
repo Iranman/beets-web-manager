@@ -559,7 +559,9 @@ export function AcquisitionPanel({
   const batchYtdlpFallbackActive = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
   const batchYtdlpFallbackBlocked = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpStatus && !ytdlpEnabled;
   const shownJob = batchView?.job ?? null;
-  const shownBatch = batchView?.batch ?? null;
+  // With no batch job at all (e.g. after a restart) the last batch arrives as previous_batch;
+  // while any batch job exists, only that job's own state is shown.
+  const shownBatch = batchView?.batch ?? (batchView && !batchView.job ? batchView.previous_batch ?? null : null);
   // Started here but not yet reported by the server: shown as starting, with no numbers.
   const following = Boolean(followJobId && shownJob?.job_id !== followJobId);
   // A failed read is unknown, never "running" forever.

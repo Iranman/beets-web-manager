@@ -1512,7 +1512,8 @@ export interface AiBatchState {
 }
 
 export interface AiBatchStatusResponse extends ApiOkResponse {
-  state: AiBatchState;
+  /** null when no id was given and no batch exists (200 since WB-01). */
+  state: AiBatchState | null;
 }
 
 export type { JobStatus };
