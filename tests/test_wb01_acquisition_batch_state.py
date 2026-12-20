@@ -1,0 +1,433 @@
+"""WB-01 T1.1: one authoritative, structured state per Find Music batch.
+
+Regression for the Workbench symptom where "Batch running", a previous
+batch's "3/24 downloaded, 21 need attention", an unrelated import's step
+counter and a list refresh were all shown as if they described one job.
+Library, Lidarr, MusicBrainz and slskd are faked; nothing touches Beets.
+"""
+import json
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import tests.test_acquisition_queue_cache as base
+from tests.test_acquisition_queue_cache import _CacheCase, _wanted
+
+batch_model = None
+
+
+def setUpModule():
+    global batch_model
+    base.setUpModule()
+    import backend.acquisition_batch as batch_model
+
+
+def _acq():
+    return base.acq
+
+
+def _routes():
+    return base.routes
+
+
+# ── fixtures: two albums by 112, each with the tracklist of its selected edition ──
+
+def _tracklist(titles):
+    return [{"disc": 1, "track": n, "title": t, "mb_trackid": f"rec-{n:02d}"} for n, t in enumerate(titles, 1)]
+
+
+FOREVER = _tracklist(["Intro", "Forever", "Dance With Me", "Hot & Wet", "Peaches & Cream",
+                      "Missing You", "Only You", "Love Me", "It's Over Now"])  # 9 tracks
+PART_III = _tracklist([f"Part III Track {n}" for n in range(1, 25)])  # 24 tracks
+
+
+def _completeness(tracklist, have):
+    """What _album_mb_completeness reports when ``have`` tracks are in the library."""
+    missing = [t for t in tracklist if t["track"] not in have]
+    return {"ok": True, "expected_count": len(tracklist), "in_library": len(tracklist) - len(missing),
+            "missing_count": len(missing), "missing": missing}
+
+
+def _entry(key, album, local_tracks, expected, album_id=0):
+    return {"key": key, "artist": "112", "album": album, "year": "1998", "mbid": f"mbid-{key}",
+            "local_track_count": local_tracks, "expected_track_count": expected,
+            "payload": {"artist": "112", "album": album, "mb_albumid": f"mbid-{key}",
+                        "existing_album_id": album_id, "method": "slskd", "auto_import": True}}
+
+
+def _patch_job_stores(case, store):
+    """Every module that holds the job store reference sees the test store."""
+    import backend.job_service as job_service
+    import routes_jobs
+    for target in (_routes(), _acq(), job_service, routes_jobs):
+        patcher = mock.patch.object(target, "jobs", store)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+
+
+class ModelTests(unittest.TestCase):
+    def test_outcomes_always_reconcile_with_the_total(self):
+        batch = batch_model.new_batch([_entry(str(i), "A", 0, 10) for i in range(5)], method="slskd")
+        items = batch["items"]
+        batch_model.finish(items[0], "imported")
+        batch_model.finish(items[1], "failed")
+        batch_model.set_stage(items[2], "transferring")
+        albums = batch_model.summarize(batch)["albums"]
+        self.assertEqual((albums["imported"], albums["failed"], albums["running"], albums["pending"],
+                          albums["total"]), (1, 1, 1, 2, 5))
+        self.assertTrue(batch_model.reconciles(batch))
+
+    def test_out_of_order_child_updates_are_ignored(self):
+        item = batch_model.new_item(1, _entry("k", "A", 0, 16))
+        newer = {"acquisition": {"stage": "transferring", "seq": 3, "at": 100.0,
+                                 "transfer": {"files_total": 16, "files_done": 8}}}
+        older = {"acquisition": {"stage": "queued_at_peer", "seq": 2, "at": 90.0,
+                                 "transfer": {"files_total": 16, "files_done": 0}}}
+        self.assertTrue(batch_model.apply_child_state(item, newer))
+        self.assertFalse(batch_model.apply_child_state(item, older))
+        self.assertEqual((item["stage"], item["transfer"]["files_done"]), ("transferring", 8))
+        # Nothing moves a finished row back.
+        batch_model.finish(item, "imported", stage="verified_in_library")
+        self.assertFalse(batch_model.apply_child_state(item, {"acquisition": {"stage": "searching", "seq": 9}}))
+        self.assertEqual(item["stage"], "verified_in_library")
+
+    def test_bytes_speed_and_eta_only_when_the_provider_vouches_for_them(self):
+        item = batch_model.new_item(1, _entry("k", "A", 0, 16))
+        batch_model.apply_child_state(item, {"acquisition": {"stage": "transferring", "seq": 1, "transfer": {
+            "files_total": 16, "files_done": 8, "bytes_done": 10, "speed_bps": 5, "eta_seconds": 3}}})
+        self.assertEqual((item["transfer"]["bytes_done"], item["transfer"]["speed_bps"],
+                          item["transfer"]["eta_seconds"], item["transfer"]["reliable"]), (None, None, None, False))
+        batch_model.apply_child_state(item, {"acquisition": {"stage": "transferring", "seq": 2, "transfer": {
+            "files_total": 16, "files_done": 9, "bytes_done": 10, "speed_bps": 5, "eta_seconds": 3,
+            "reliable": True}}})
+        self.assertEqual((item["transfer"]["bytes_done"], item["transfer"]["eta_seconds"]), (10, 3))
+
+    def test_empty_or_missing_child_state_changes_nothing(self):
+        item = batch_model.new_item(1, _entry("k", "A", 0, 16))
+        for state in (None, {}, {"acquisition": None}, {"acquisition": "x"}, {"scanned_count": 8}):
+            self.assertFalse(batch_model.apply_child_state(item, state), state)
+        self.assertEqual(item["stage"], "pending")
+
+    def test_a_stopped_job_never_shows_rows_as_running(self):
+        batch = batch_model.new_batch([_entry("a", "A", 0, 9), _entry("b", "B", 0, 9)], method="slskd")
+        batch_model.set_stage(batch["items"][0], "transferring")
+        view = batch_model.present(batch, job_id="j1", job_status="recovery_required")
+        self.assertEqual(view["status"], "interrupted")
+        self.assertEqual([i["outcome"] for i in view["items"]], ["interrupted", "interrupted"])
+        self.assertEqual(view["summary"]["albums"]["interrupted"], 2)
+        self.assertNotIn("payload", view["items"][0])
+
+
+class _RunnerCase(_CacheCase):
+    def _run(self, entries, waits, completeness=None, cancel=None):
+        """Run the batch body with child jobs faked: ``waits`` yields each
+        child's result (or exception); ``completeness`` maps album_id to the
+        library read-back."""
+        states = []
+        waits = iter(waits)
+        children = iter(f"{n:032x}" for n in range(1, 100))
+
+        def wait(child_id, log, cancel_event, prefix="", progress=None, **kw):
+            out = next(waits)
+            if isinstance(out, Exception):
+                raise out
+            return out
+
+        def complete(album_id, mbid="", log=None):
+            value = (completeness or {})[album_id]
+            if isinstance(value, Exception):
+                raise value
+            return value
+        with mock.patch.object(_acq(), "_acq_start_download_job", side_effect=lambda payload: next(children)), \
+                mock.patch.object(_acq(), "_wait_for_child_job", side_effect=wait), \
+                mock.patch.object(_acq(), "_album_mb_completeness", side_effect=complete), \
+                mock.patch.object(_acq().composite_workflows, "get_album", return_value=None), \
+                mock.patch.object(_acq(), "_acq_pending_review_for", return_value=None), \
+                mock.patch.object(_acq(), "_invalidate_lib_cache"), \
+                mock.patch.object(_acq(), "_save_acq_download_all_last"), \
+                mock.patch.object(_acq().job_contract, "enter"):
+            try:
+                result = _acq().run_download_batch(
+                    entries, method="slskd", skipped=0, label="t", job_metadata={}, job_ref={"job_id": "b" * 32},
+                    log=[], cancel_event=cancel or threading.Event(), update_state=lambda **kw: states.append(kw))
+            except RuntimeError as exc:
+                result = exc
+        return result, states
+
+
+class ImportedMeansVerifiedTests(_RunnerCase):
+    def test_112_forever_and_part_iii_are_counted_by_what_the_library_holds(self):
+        # Forever: 7/9 local, the import adds the last two -> imported.
+        # Part III: 2/24 local, the import adds 8 -> partial, 14 still missing.
+        entries = [_entry("forever", "Forever", 7, 9, album_id=11), _entry("part3", "Part III", 2, 24, album_id=12)]
+        ok = lambda aid: {"imported": True, "import_result": {"album_ids": [aid], "mb_albumid": ""}}
+        result, _ = self._run(entries, [ok(11), ok(12)], completeness={
+            11: _completeness(FOREVER, set(range(1, 10))),
+            12: _completeness(PART_III, set(range(1, 11)))})
+        batch = result["batch"]
+        forever, part3 = batch["items"]
+        self.assertEqual((forever["outcome"], forever["stage"]), ("imported", "verified_in_library"))
+        self.assertEqual((forever["tracks"]["local_before"], forever["tracks"]["local_after"],
+                          forever["tracks"]["missing"]), (7, 9, []))
+        self.assertEqual(part3["outcome"], "partial")
+        self.assertEqual((part3["tracks"]["expected"], part3["tracks"]["local_after"]), (24, 10))
+        # Missing tracks are named from the selected edition's tracklist, never guessed.
+        self.assertEqual([t["title"] for t in part3["tracks"]["missing"]],
+                         [t["title"] for t in PART_III[10:]])
+        tracks = batch["summary"]["tracks"]
+        self.assertEqual((tracks["expected"], tracks["local_before"], tracks["local_after"], tracks["added"],
+                          tracks["missing"]), (33, 9, 19, 10, 14))
+        self.assertTrue(batch_model.reconciles(batch))
+
+    def test_a_successful_child_job_is_not_an_import(self):
+        entries = [_entry(k, k, 0, 9) for k in ("staged", "complete", "repair", "gone", "nolib")]
+        results = [
+            {"imported": False, "staged_for_slot_gate": True},          # files staged, not imported
+            {"imported": True, "already_complete": True},               # nothing was missing
+            {"imported": True, "import_result": None},                  # no album named
+            {"imported": True, "import_result": {"album_ids": [5]}},    # album not in the library
+            {"imported": True, "import_result": {"album_ids": [6]}},    # library unreadable
+        ]
+        result, _ = self._run(entries, results, completeness={5: RuntimeError("Album 5 not found"),
+                                                               6: RuntimeError("MusicBrainz down")})
+        outcomes = [i["outcome"] for i in result["batch"]["items"]]
+        self.assertEqual(outcomes, ["transferred", "already_present", "failed", "failed", "failed"])
+        self.assertEqual(result["batch"]["summary"]["albums"]["imported"], 0)
+        # The legacy counter still counts child jobs, and says nothing about imports.
+        self.assertEqual(result["success"], 5)
+
+    def test_review_is_read_from_the_review_queue(self):
+        entries = [_entry("r", "R", 0, 9)]
+        with mock.patch.object(_acq(), "_acq_pending_review_for", return_value={"id": "rv1"}):
+            states = []
+            with mock.patch.object(_acq(), "_acq_start_download_job", return_value="c" * 32), \
+                    mock.patch.object(_acq(), "_wait_for_child_job", side_effect=RuntimeError("import refused")), \
+                    mock.patch.object(_acq(), "_invalidate_lib_cache"), \
+                    mock.patch.object(_acq(), "_save_acq_download_all_last"), \
+                    mock.patch.object(_acq().job_contract, "enter"):
+                result = _acq().run_download_batch(entries, method="slskd", skipped=0, label="t", job_metadata={},
+                                                   job_ref={}, log=[], update_state=lambda **kw: states.append(kw))
+        item = result["batch"]["items"][0]
+        self.assertEqual((item["outcome"], item["stage"], item["review"]["id"]), ("review", "awaiting_review", "rv1"))
+
+    def test_vanished_child_is_failed_with_unknown_outcome(self):
+        exc = _acq().ChildJobFailed("child job not found", _acq().CHILD_OUTCOME_UNKNOWN)
+        result, _ = self._run([_entry("v", "V", 0, 9)], [exc])
+        item = result["batch"]["items"][0]
+        self.assertEqual((item["outcome"], item["reason_code"]), ("failed", "child_outcome_unknown"))
+
+    def test_review_lookup_matches_this_album_only(self):
+        item = batch_model.new_item(1, _entry("r", "Room 112", 0, 14, album_id=40))
+        rows = [
+            "garbage", {"suggestion": "x"}, {"added_at": "bad", "suggestion": {"rejected_mb_albumid": "mbid-r"}},
+            {"id": "old", "added_at": 10, "suggestion": {"rejected_mb_albumid": "mbid-r"}},  # before the row
+            {"id": "other", "added_at": 200, "suggestion": {"rejected_mb_albumid": "mbid-x",
+                                                            "existing_album_ids": ["7", None]}},
+            {"id": "mine", "added_at": 200, "suggestion": {"recovery_existing_album_id": "40"}},
+        ]
+        with mock.patch.object(_acq(), "_load_pending_reviews", return_value=rows):
+            self.assertEqual(_acq()._acq_pending_review_for(item, 100)["id"], "mine")
+        with mock.patch.object(_acq(), "_load_pending_reviews", side_effect=RuntimeError("queue unreadable")):
+            self.assertIsNone(_acq()._acq_pending_review_for(item, 100))
+
+    def test_cancel_reports_the_effect_on_every_row(self):
+        cancel = threading.Event()
+        entries = [_entry(k, k, 0, 9) for k in ("a", "b", "c")]
+
+        def first_then_cancel():
+            yield {"imported": True, "already_complete": True}
+            cancel.set()
+            yield _acq().ChildJobFailed("cancelled", "")
+        result, states = self._run(entries, first_then_cancel(), cancel=cancel)
+        self.assertIsInstance(result, RuntimeError)
+        final = states[-1]["batch"]
+        self.assertEqual(final["status"], "cancelled")
+        self.assertEqual([(i["outcome"], i["reason_code"], i["library_effect"]) for i in final["items"]],
+                         [("already_present", "already_complete", ""),
+                          ("cancelled", "cancelled", "unknown"),  # its child job is gone: unknown
+                          ("cancelled", "batch_cancelled_before_start", "none")])
+        self.assertTrue(batch_model.reconciles(final))
+
+    def test_every_published_state_reconciles_and_seq_increases(self):
+        entries = [_entry("forever", "Forever", 7, 9, album_id=11)]
+        result, states = self._run(entries, [{"imported": True, "import_result": {"album_ids": [11]}}],
+                                   completeness={11: _completeness(FOREVER, set(range(1, 10)))})
+        seqs = [s["batch"]["seq"] for s in states]
+        self.assertEqual(seqs, sorted(set(seqs)))
+        self.assertTrue(all(batch_model.reconciles(s["batch"]) for s in states))
+
+
+class CurrentBatchIsNeverLabelledByHistoryTests(_CacheCase):
+    """Reference scenario: a finished 3/24 batch, then a different one-album
+    batch at 8/16 files, while Lidarr is down (the list refresh fails) and an
+    unrelated import job is running with its own 1/1 counter."""
+
+    def setUp(self):
+        super().setUp()
+        self.wanted = [_wanted(i) for i in range(1, 4)]
+        self._build()
+        self.rows = _acq().acquisition_queue_snapshot()[0]["items"]
+        _patch_job_stores(self, self.store)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.last_file = Path(tmp.name) / "acquisition_download_all_last.json"
+        patcher = mock.patch.object(_acq(), "_ACQ_DOWNLOAD_ALL_LAST_FILE", self.last_file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _previous_batch_record(self):
+        old = batch_model.new_batch([_entry(f"old{i}", f"Old {i}", 0, 10) for i in range(24)], method="slskd")
+        for i, item in enumerate(old["items"]):
+            batch_model.finish(item, "imported" if i < 3 else "failed")
+        old["status"] = "success"
+        record = {"job_id": "a" * 32, "label": "Acquire Download All: 24 item(s)", "status": "success",
+                  "result": {"total": 24, "success": 3, "failed": 21, "skipped": 0, "batch": old}}
+        self.last_file.write_text(json.dumps(record), encoding="utf-8")
+
+    def test_running_batch_is_reported_from_its_own_job_only(self):
+        self._previous_batch_record()
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        # Another import job runs at the same time, with its own step counter.
+        other = self.store.start_python(lambda log, c, u: (u(total_count=1, scanned_count=1), release.wait(20)),
+                                        label="Tag+Import disk: something else",
+                                        metadata={"type": "reimport-disk"})
+
+        def child(log, cancel, update_state):
+            update_state(acquisition={"stage": "transferring", "seq": 1, "at": time.time(),
+                                      "transfer": {"files_total": 16, "files_done": 8}})
+            release.wait(20)
+            return {"imported": False, "staged_for_slot_gate": True}
+
+        def start_child(payload):
+            self.child_payload = payload
+            return self.store.start_python(child, label="Soulseek Import: 112 – Part III",
+                                           metadata={"type": "download-import", "mb_albumid": payload["mb_albumid"]}
+                                           ).job_id
+        with mock.patch.object(_acq(), "_acq_start_download_job", side_effect=start_child), \
+                mock.patch.object(_acq(), "_invalidate_lib_cache"), \
+                mock.patch.object(_acq().job_contract, "enter"):
+            res = self.client.post("/api/acquisition/download-all", json={"keys": [self.rows[0]["key"]]})
+            self.assertEqual(res.status_code, 200, res.get_json())
+            batch_id = res.get_json()["job_id"]
+            # Lidarr goes down: a list refresh runs and degrades, beside the batch.
+            self.wanted_error = "Lidarr did not respond in time (wanted list)"
+            self._build(force=True)
+            body = None
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                body = self.client.get("/api/acquisition/download-all/active").get_json()
+                item = ((body.get("batch") or {}).get("items") or [{}])[0]
+                if item.get("transfer", {}).get("files_done") == 8:
+                    break
+                time.sleep(0.2)
+            self.assertTrue(body["active"])
+            batch = body["batch"]
+            self.assertEqual((batch["batch_id"], body["job"]["job_id"]), (batch_id, batch_id))
+            self.assertEqual(batch["summary"]["albums"]["total"], 1)
+            self.assertEqual(batch["summary"]["albums"]["running"], 1)
+            item = batch["items"][0]
+            self.assertNotEqual(item["child_job_id"], other.job_id)
+            self.assertEqual((item["stage"], item["transfer"]["files_total"], item["transfer"]["files_done"]),
+                             ("transferring", 16, 8))
+            self.assertEqual(self.child_payload["parent_job_id"], batch_id)
+            # History is separate and named; it never fills the current batch.
+            self.assertIsNone(body["last_job"])
+            self.assertEqual(body["previous_batch"]["batch_id"], "a" * 32)
+            self.assertEqual(body["previous_batch"]["summary"]["albums"]["total"], 24)
+            self.assertNotIn(24, (batch["summary"]["albums"]["total"],))
+            # The child resolves by id (Jobs ?job= deep link) and names its parent.
+            child = self.client.get(f"/api/jobs/{item['child_job_id']}").get_json()
+            self.assertEqual(child["metadata"]["type"], "download-import")
+            release.set()
+            self.store.get(batch_id)._thread.join(15)
+        done = self.client.get("/api/acquisition/download-all/active").get_json()
+        self.assertFalse(done["active"])
+        self.assertEqual(done["batch"]["items"][0]["outcome"], "transferred")
+        self.assertEqual(done["last_job"]["job_id"], batch_id)  # the same batch, now persisted
+
+    def test_no_batch_at_all(self):
+        body = self.client.get("/api/acquisition/download-all/active").get_json()
+        self.assertEqual((body["active"], body["batch"], body["previous_batch"]), (False, None, None))
+
+    def test_a_stale_last_record_never_labels_a_different_latest_batch(self):
+        self._previous_batch_record()
+        # The latest batch died before it persisted its record (no structured state either).
+        self.store.start_python(lambda log: None, label="Acquire Download All: 1 item(s)",
+                                metadata={"type": "acquisition-download-all"})._thread.join(5)
+        body = self.client.get("/api/acquisition/download-all/active").get_json()
+        self.assertIsNone(body["batch"])
+        self.assertIsNone(body["last_job"])
+        self.assertEqual(body["previous_batch"]["batch_id"], "a" * 32)
+
+
+class InterruptedBatchAndRetryTests(_CacheCase):
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        batch = batch_model.new_batch([_entry("done", "Forever", 7, 9, album_id=11),
+                                       _entry("mid", "Part III", 2, 24, album_id=12),
+                                       _entry("todo", "Room 112", 0, 14),
+                                       _entry("busy", "Hot & Wet", 0, 4)], method="slskd")
+        batch_model.finish(batch["items"][0], "imported", stage="verified_in_library")
+        batch["items"][0]["library"]["album_id"] = 11
+        batch_model.set_stage(batch["items"][1], "transferring")
+        self.batch_id = "d" * 32
+        record = {"version": 1, "job_id": self.batch_id, "label": "Acquire Download All: 4 item(s)",
+                  "status": "running", "created_at": time.time(), "started_at": time.time(),
+                  "metadata": {"type": "acquisition-download-all"}, "state": {"batch": batch}, "log_tail": []}
+        (self.dir / f"{self.batch_id}.json").write_text(json.dumps(record), encoding="utf-8")
+        self.store = base.job_engine.JobStore(self.dir)  # the restart
+        self.addCleanup(self.store.close)
+        _patch_job_stores(self, self.store)
+
+    def test_interrupted_batch_is_reported_and_resumed_without_duplicates(self):
+        body = self.client.get("/api/acquisition/download-all/active").get_json()
+        self.assertFalse(body["active"])
+        self.assertEqual(body["batch"]["status"], "interrupted")
+        self.assertEqual([i["outcome"] for i in body["batch"]["items"]],
+                         ["imported", "interrupted", "interrupted", "interrupted"])
+        # "busy" is being downloaded by another job right now.
+        release = threading.Event()
+        self.addCleanup(release.set)
+        busy = self.store.start_python(lambda log, c: release.wait(20), label="busy",
+                                       metadata={"type": "download-import", "mb_albumid": "mbid-busy"})
+        run = mock.Mock(return_value={})
+        with mock.patch.object(_routes(), "run_download_batch", run):
+            res = self.client.post(f"/api/acquisition/download-all/{self.batch_id}/retry", json={"mode": "resume"})
+            body = res.get_json()
+            self.assertEqual(res.status_code, 200, body)
+            self.store.get(body["job_id"])._thread.join(10)
+        actions = {i["key"]: (i["action"], i.get("reason", "")) for i in body["items"]}
+        self.assertEqual(actions["done"][0], "skipped")
+        self.assertEqual(actions["mid"][0], "queued")
+        self.assertEqual(actions["todo"][0], "queued")
+        self.assertEqual(actions["busy"], ("skipped", "already_downloading"))
+        self.assertEqual(body["retry_of"], self.batch_id)
+        entries = run.call_args.args[0]
+        self.assertEqual([e["key"] for e in entries], ["mid", "todo"])
+        self.assertEqual(entries[0]["payload"]["existing_album_id"], 12)
+        self.assertEqual(run.call_args.kwargs["retry_of"], self.batch_id)
+        release.set()
+        busy._thread.join(5)
+
+    def test_retry_refusals(self):
+        self.assertEqual(self.client.post(f"/api/acquisition/download-all/{'e' * 32}/retry",
+                                          json={}).status_code, 404)
+        self.assertEqual(self.client.post(f"/api/acquisition/download-all/{self.batch_id}/retry",
+                                          json={"mode": "bogus"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/acquisition/download-all/not.a.job/retry",
+                                          json={}).status_code, 404)
+        res = self.client.post(f"/api/acquisition/download-all/{self.batch_id}/retry",
+                               json={"mode": "retry_failed", "keys": ["done"]})
+        self.assertEqual((res.status_code, res.get_json()["code"]), (400, "nothing_to_retry"))
+
+
+if __name__ == "__main__":
+    unittest.main()

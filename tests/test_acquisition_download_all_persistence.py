@@ -15,8 +15,8 @@ class AcquisitionDownloadAllPersistenceTests(unittest.TestCase):
         self.assertIn("def _save_acq_download_all_last", source)
         self.assertIn("def _load_acq_download_all_last", source)
         self.assertIn("last_job", source)
-        self.assertIn("_persist(\"success\", totals, log)", source)
-        self.assertIn("_persist(\"failed\", totals, log", source)
+        self.assertIn("persist(batch[\"status\"])", source)
+        self.assertIn("persist(\"failed\", error=", source)
 
 
 if __name__ == "__main__":
