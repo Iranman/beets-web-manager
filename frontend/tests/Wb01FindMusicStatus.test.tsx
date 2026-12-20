@@ -311,6 +311,18 @@ describe('Find Music batch card (WB-01)', () => {
     expect(screen.queryByText('Batch running')).toBeNull();
   });
 
+  it('a failed FIRST status read is unknown, blocks a new start, and keeps checking until it reads a running batch', async () => {
+    mocked.getAcquisitionDownloadAllActive.mockRejectedValueOnce(new Error('gateway timeout'));
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-b', { items: [item({ stage: 'searching' })] })) as never);
+    renderPanel();
+    expect(await screen.findByText(/Download All status could not be read: gateway timeout/)).toBeTruthy();
+    expect(screen.getByText('Batch status unknown')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Download next/ })).toBeNull();
+    await tick();
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
   it('a newly started batch shows no numbers from the batch before it', async () => {
     renderPanel();
     expect(await screen.findByText(/3 imported/)).toBeTruthy();

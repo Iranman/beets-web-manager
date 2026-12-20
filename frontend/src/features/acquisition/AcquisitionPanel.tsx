@@ -566,7 +566,8 @@ export function AcquisitionPanel({
   const following = Boolean(followJobId && shownJob?.job_id !== followJobId);
   // A failed read is unknown, never "running" forever.
   const batchRunning = !batchReadError && (following || shownJob?.status === 'running');
-  const batchStatusUnknown = Boolean(batchReadError && (following || shownJob?.status === 'running'));
+  // Unknown also when no read has ever succeeded: a batch may be running that this page cannot see.
+  const batchStatusUnknown = Boolean(batchReadError && (!batchView || following || shownJob?.status === 'running'));
   const unknownBatchId = (following ? followJobId : shownJob?.job_id) || '';
   const processableItems = useMemo(
     () => visibleItems.filter((item) => Boolean(item.mbid && item.actions?.can_download)),
@@ -583,6 +584,7 @@ export function AcquisitionPanel({
     batchItems.length &&
     !batchStarting &&
     !batchRunning &&
+    !batchStatusUnknown &&
     (
       batchMethod === 'slskd' ||
       directDownloadMethodEnabled(batchMethod, ytdlpStatus) ||
@@ -850,10 +852,12 @@ export function AcquisitionPanel({
       {batchStatusUnknown ? (
         <Alert
           severity="warning"
-          action={<Button color="inherit" size="small" onClick={() => navigate(jobLink(unknownBatchId))}>View in Jobs</Button>}
+          action={<Button color="inherit" size="small" onClick={() => navigate(unknownBatchId ? jobLink(unknownBatchId) : '/jobs')}>View in Jobs</Button>}
         >
           {sentences(
-            `The status of batch ${unknownBatchId} could not be read: ${batchReadError}`,
+            unknownBatchId
+              ? `The status of batch ${unknownBatchId} could not be read: ${batchReadError}`
+              : `The Download All status could not be read: ${batchReadError}`,
             'It may still be running on the server, so nothing here is shown as running or finished. This page keeps checking; open the job in Jobs to see its log.',
           )}
         </Alert>
