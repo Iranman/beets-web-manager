@@ -48,13 +48,13 @@ only performs the change inside Beets.
 import hashlib
 import json
 import os
-import shutil
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from flask import g, jsonify, request
 
 from . import operations as ops
+from . import pinned_fs
 from .engine_common import (
     MANIFEST_NAME,
     _album_snapshot,
@@ -110,6 +110,16 @@ def _sha256_file(path: str) -> str:
     return digest.hexdigest()
 
 
+def _under(path: str, folder: str) -> bool:
+    """Lexical containment: ``path`` names an entry below ``folder`` without
+    ``..`` (the pinned move then refuses any link on the way)."""
+    try:
+        pinned_fs.split_under(folder, path)
+        return True
+    except OSError:
+        return False
+
+
 def _contained(path: str, folder: str) -> bool:
     """Whether ``path`` really is inside ``folder`` (resolved, not lexical).
 
@@ -123,33 +133,35 @@ def _contained(path: str, folder: str) -> bool:
         return False
 
 
-def _move_no_clobber(src: str, dst: str) -> None:
-    """Move ``src`` to ``dst`` without ever replacing an existing file.
+def _pin_roots() -> List[str]:
+    """The roots a pinned move may happen below: the engine quarantine and
+    every allowed root."""
+    return [_quarantine_root(), *ops.get_allowed_roots()]
 
-    The destination is reserved with ``O_CREAT|O_EXCL``, so a file that
-    appears between the preflight and the move makes the move fail instead of
-    being overwritten. Bytes are copied (quarantine and library may be on
-    different filesystems), verified against the source, and only then is the
-    source removed."""
-    parent = os.path.dirname(dst)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-    try:
-        with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
-            shutil.copyfileobj(inp, out)
-            out.flush()
-            os.fsync(out.fileno())
-        shutil.copystat(src, dst)
-        if _sha256_file(src) != _sha256_file(dst):
-            raise OSError(f"copy of {src} did not verify")
-        os.remove(src)
-    except Exception:
-        try:
-            os.remove(dst)
-        except OSError:
-            pass
-        raise
+
+def _plain_file(path: str) -> bool:
+    """A regular file reached below its root through plain directories
+    only, no link anywhere below the root (#893 review F4)."""
+    root = pinned_fs.root_for(path, _pin_roots())
+    return bool(root) and pinned_fs.is_plain_file(root, path)
+
+
+def _plain_parents(path: str) -> bool:
+    """Every existing directory on ``path``'s way below its root is plain,
+    and ``path`` itself is not a link."""
+    root = pinned_fs.root_for(path, _pin_roots())
+    return bool(root) and pinned_fs.parents_are_plain(root, path)
+
+
+def _move_no_clobber(src: str, dst: str) -> None:
+    """Move ``src`` to ``dst`` without ever replacing an existing file and
+    without following a link below the configured roots (#893 review F4,
+    SEC-008): see ``pinned_fs.move_no_clobber``. The destination is reserved
+    with ``O_CREAT|O_EXCL``, bytes are copied (quarantine and library may be
+    on different filesystems), verified against the source, and only then is
+    the source removed."""
+    s_root, d_root = pinned_fs.roots_pair(src, dst, _pin_roots())
+    pinned_fs.move_no_clobber(s_root, src, d_root, dst)
 
 
 def _prune_stops(lib) -> set:
@@ -203,7 +215,7 @@ def _art_to_quarantine(lib, album, item_paths) -> str:
     cover is -- compared by file identity, so an alias path counts (F3)."""
     art_path = _fspath(album.artpath)
     if not art_path or os.path.islink(art_path) or not os.path.isfile(art_path) \
-            or not _inside_allowed(art_path) or art_path in item_paths:
+            or not _inside_allowed(art_path) or art_path in item_paths or not _plain_file(art_path):
         return ""
     for other in lib.albums():
         other_path = _fspath(other.artpath)
@@ -222,8 +234,8 @@ def _row_matches(row, snapshot: Dict[str, Any]) -> bool:
     for key, want in (snapshot or {}).items():
         if key == "id":
             continue
-        if key == "path":
-            if _fspath(row.get("path")) != _fspath(want):
+        if key in ("path", "artpath"):  # bytes in the row, text in the record
+            if _fspath(row.get(key)) != _fspath(want):
                 return False
         elif row.get(key) != want:
             return False
@@ -522,6 +534,8 @@ def run_import_rollback():
                 return fail(f"item {item_id}: file missing", "ITEM_PATH_INVALID")
             if not _inside_allowed(path):
                 return fail(f"item {item_id}: file outside allowed roots", "ITEM_PATH_INVALID")
+            if not _plain_file(path):
+                return fail(f"item {item_id}: file is reached through a link", "ITEM_PATH_INVALID")
         plan.append({"item": item, "path": path, "snapshot": _snapshot(item)})
 
     if dry_run:
@@ -607,7 +621,7 @@ def run_import_rollback():
                     return fail(f"item {record['item_id']} moved while the rollback was preparing",
                                 "ITEM_PATH_CHANGED", 409)
                 if move_files:
-                    if not os.path.isfile(live_path):
+                    if not os.path.isfile(live_path) or not _plain_file(live_path):
                         return fail(f"item {record['item_id']}: file disappeared", "ITEM_PATH_INVALID")
                     if _sha256_file(live_path) != record["sha256"]:
                         return fail(f"item {record['item_id']}: file changed while the rollback was preparing",
@@ -723,15 +737,23 @@ def run_import_rollback_undo():
     folder = _manifest_dir(data.get("quarantine_id"))
     if folder is None:
         return _error("quarantine_id is not a valid engine quarantine id", "INVALID_QUARANTINE_ID")
+    # The record's folder as the rollback named it (the configured quarantine
+    # root, unresolved): the pinned moves walk below that root.
+    lex_folder = os.path.join(_quarantine_root(), data["quarantine_id"])
 
     # Precheck before reading the manifest: a retry of a completed undo must
     # replay the original success, not IMPORT_ALREADY_UNDONE (H5).
-    op_id, _fingerprint, early = ops._idempotency_precheck("import_rollback_undo", data)
+    op_id, _fingerprint, early, token = ops._idempotency_precheck("import_rollback_undo", data, with_token=True)
     if early is not None:
         return early
 
-    def fail(message: str, code: str, status: int = 400):
-        ops.update_operation(op_id, "failed", error=message, error_code=code)
+    def fail(message: str, code: str, status: int = 400, mutated: bool = False):
+        # As for the rollback (B1): a refusal before the first change forgets
+        # the key; only a failure after a change is kept and replayed.
+        if mutated:
+            ops.update_operation(op_id, "failed", error=message, error_code=code)
+        else:
+            ops.forget_operation(op_id, token)
         return _error(message, code, status)
 
     try:
@@ -742,20 +764,33 @@ def run_import_rollback_undo():
     if not isinstance(manifest, dict) or manifest.get("kind") != IMPORT_ROLLBACK_KIND:
         return fail("that record is not an import rollback", "WRONG_RECORD_KIND")
     status = manifest.get("status")
-    if status in ("compensated", "incomplete"):
-        return fail("That import rollback failed and was not completed; inspect the library "
-                    "before undoing it.", "IMPORT_ROLLBACK_INCOMPLETE", 409)
-    if status not in ("applied", "applying"):
+    # The outcome is kept with the engine's record, so a replayed key returns
+    # it after a restart and after the registry forgot it (#893 review F3).
+    if request.headers.get("Idempotency-Key") and manifest.get("undo_key") == op_id:
+        if status == "undone" and isinstance(manifest.get("undo_result"), dict):
+            ops.update_operation(op_id, "succeeded", result=manifest["undo_result"])
+            return jsonify({"operation_id": op_id, "status": "succeeded", "result": manifest["undo_result"]}), 200
+        if status == "undo_incomplete":
+            error = str(manifest.get("undo_error") or "Undo failed part-way.")
+            ops.update_operation(op_id, "failed", error=error, error_code="UNDO_INCOMPLETE")
+            return jsonify({"operation_id": op_id, "status": "failed", "error": error,
+                            "error_code": "UNDO_INCOMPLETE"}), 500
+    if status == "compensated":
+        return fail("That import rollback failed and put everything back; there is nothing to undo.",
+                    "IMPORT_ROLLBACK_INCOMPLETE", 409)
+    if status not in ("applied", "applying", "incomplete", "undo_incomplete"):
         return fail("that import was already undone", "IMPORT_ALREADY_UNDONE", 409)
     # ``applying`` is a rollback interrupted after its durable manifest but
-    # before its final status write. Every row/file below is preflighted
-    # before mutation, so undo can resume from whatever partial state it
-    # recorded (H2). ``compensated``/``incomplete`` are still refused: those
-    # records say the engine could not prove the partial state.
+    # before its final status write, ``incomplete`` one whose compensation
+    # did not finish, ``undo_incomplete`` an undo that failed part-way. Every
+    # row/file below is preflighted against the disk and the library before
+    # any change, so undo resumes from whatever partial state is there (H2,
+    # #893 review F1).
     records = manifest.get("items") or []
     album_id = manifest.get("album_id")
     if not isinstance(album_id, int):
         return fail("the engine import record is malformed", "IMPORT_RECORD_INVALID")
+    changed = False
     try:
         with ops.mutation_lock:
             album_snapshot = manifest.get("album_snapshot") or {}
@@ -776,7 +811,10 @@ def run_import_rollback_undo():
                 qpath = _fspath(record.get("quarantine_path"))
                 if not original or not _inside_allowed(original):
                     return fail("recorded path is invalid", "RECORD_PATH_INVALID")
-                if qpath and not _contained(qpath, folder):
+                if qpath and not (_contained(qpath, folder) and _under(qpath, lex_folder)
+                                  and _plain_parents(qpath)):
+                    return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+                if not _plain_parents(original):
                     return fail("recorded path is invalid", "RECORD_PATH_INVALID")
                 want_sha = str(record.get("sha256") or "")
                 snapshot = record.get("snapshot") or {}
@@ -841,7 +879,9 @@ def run_import_rollback_undo():
             a_orig = _fspath((art or {}).get("original_path"))
             a_q = _fspath((art or {}).get("quarantine_path"))
             if art is not None and (not a_orig or not _inside_allowed(a_orig)
-                                    or not a_q or not _contained(a_q, folder)):
+                                    or not a_q or not _contained(a_q, folder) or not _under(a_q, lex_folder)
+                                    or not _plain_parents(a_q)
+                                    or not _plain_parents(a_orig)):
                 return fail("recorded path is invalid", "RECORD_PATH_INVALID")
             # A crash between the cover's move and the manifest write that
             # records it leaves file_moved false with the file already in
@@ -869,6 +909,7 @@ def run_import_rollback_undo():
                     return fail("quarantined album art is missing; nothing was restored",
                                 "QUARANTINE_FILE_MISSING", 409)
 
+            changed = True  # the first change follows (review F1)
             if album is None:
                 album = _restore_album_row(lib, album_id, album_snapshot)
             if art_move:
@@ -891,14 +932,27 @@ def run_import_rollback_undo():
                     item = _readd(lib, step["snapshot"], original, album_id=album.id)
                 restored.append({"old_item_id": record.get("item_id"), "new_item_id": item.id,
                                  "path": original, "album_id": item.album_id})
-            manifest["status"] = "undone"
+            result = {"success": True, "restored": restored, "album_id": album.id}
+            manifest.update(status="undone", undo_key=op_id, undo_result=result)
+            manifest.pop("undo_error", None)
             _write_manifest(folder, manifest)
-        result = {"success": True, "restored": restored, "album_id": album.id}
         ops.update_operation(op_id, "succeeded", result=result)
         return jsonify({"operation_id": op_id, **result})
     except Exception:
-        ops.log.exception("import rollback undo failed")
-        return fail("Undo failed", "ROLLBACK_FAILED", 500)
+        if not changed:
+            ops.log.exception("import rollback undo failed before it changed anything")
+            return fail("The undo could not start; nothing was changed.", "UNDO_NOT_STARTED", 409)
+        ops.log.exception("import rollback undo failed part-way")
+        # Review F1: the record says so, and the next undo resumes from what
+        # is on disk and in the library (every step is preflighted again).
+        message = ("Undo failed part-way. Run the undo again to finish it from the engine record "
+                   f"{data.get('quarantine_id')}.")
+        try:
+            manifest.update(status="undo_incomplete", undo_key=op_id, undo_error=message)
+            _write_manifest(folder, manifest)
+        except Exception:
+            ops.log.exception("could not record the failed undo")
+        return fail(message, "UNDO_INCOMPLETE", 500, mutated=True)
 
 
 @ops.webmanager_bp.route("/item-path/restore", methods=["POST"])

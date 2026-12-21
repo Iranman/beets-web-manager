@@ -16,7 +16,9 @@ from flask import Flask
 import backend.composite_workflows as cw
 import beetsplug.webmanager.operations as ops
 import beetsplug.webmanager.restore_ops as restore_ops
-from tests.test_arch004_023_real_restore import RealRestoreBase, _image, _sha
+import beetsplug.webmanager.pinned_fs as pinned_fs
+from beets.library import Item
+from tests.test_arch004_023_real_restore import RealRestoreBase, _image, _sha, _wav
 from tests.test_wb01_import_transaction_audit import REL, _RealErrorsBridge
 
 
@@ -230,6 +232,178 @@ class PreviewMatchesApplyTests(_RollbackBase):
         self.lib._connection().commit()
         tid = self._tx(album.id, ids)
         self.assertEqual(self._both(tid), ("ITEM_NOT_IN_ALBUM", "ITEM_NOT_IN_ALBUM"))
+
+
+def _can_link() -> bool:
+    if not pinned_fs.supported():
+        return False
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            os.symlink(d, os.path.join(d, "l"))
+            return True
+        except (OSError, NotImplementedError):
+            return False
+
+
+@unittest.skipUnless(_can_link(), "needs dir_fd and symlinks (Linux, the supported platform)")
+class PinnedMoveTests(_RollbackBase):
+    """Review F4: rollback and undo never follow a link below the roots,
+    whether it was there before or appears while they run."""
+
+    def _rollback(self, album, key=None):
+        return self._post("/webmanager/import/rollback", self._payload(album), key=key)
+
+    def test_a_track_reached_through_a_linked_folder_is_refused(self):
+        os.makedirs(os.path.join(self.music, "Real"))
+        os.symlink(os.path.join(self.music, "Real"), os.path.join(self.music, "Link"))
+        album, paths = self._add_wav_album(count=1, folder="Link/Album")
+        dry = self._post("/webmanager/import/rollback", {**self._payload(album), "dry_run": True})
+        res = self._rollback(album)
+        for answer in (dry, res):
+            self.assertEqual((answer.status_code, answer.get_json()["error_code"]), (400, "ITEM_PATH_INVALID"))
+        self.assertTrue(os.path.isfile(paths[0]))
+        self.assertIsNotNone(self.lib.get_album(album.id))
+
+    def test_a_folder_swapped_for_a_link_during_the_rollback_is_not_followed(self):
+        album, paths = self._add_wav_album(count=1, folder="Swap/Album")
+        decoy = os.path.join(self.music, "Decoy", "Album", os.path.basename(paths[0]))
+        os.makedirs(os.path.dirname(decoy))
+        Path(decoy).write_bytes(b"the operator's other file")
+        real_write, swapped = restore_ops._write_manifest, []
+
+        def write_then_swap(folder, manifest):
+            real_write(folder, manifest)
+            if not swapped:
+                swapped.append(True)
+                os.rename(os.path.join(self.music, "Swap"), os.path.join(self.music, "Swap.real"))
+                os.symlink(os.path.join(self.music, "Decoy"), os.path.join(self.music, "Swap"))
+
+        with mock.patch.object(restore_ops, "_write_manifest", side_effect=write_then_swap):
+            res = self._rollback(album)
+        self.assertEqual((res.status_code, res.get_json()["error_code"]), (409, "ROLLBACK_COMPENSATED"), res.get_json())
+        self.assertEqual(Path(decoy).read_bytes(), b"the operator's other file")
+        self.assertTrue(os.path.isfile(os.path.join(self.music, "Swap.real", "Album", os.path.basename(paths[0]))))
+
+    def test_undo_refuses_a_quarantine_entry_that_is_a_link(self):
+        album, paths = self._add_wav_album(count=2, folder="QLink/Album")
+        body = self._rollback(album).get_json()
+        first, second = (r["quarantine_path"] for r in body["removed"])
+        os.remove(first)
+        os.symlink(second, first)  # points inside the quarantine
+        undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual((undo.status_code, undo.get_json()["error_code"]), (400, "RECORD_PATH_INVALID"))
+        self.assertFalse(any(os.path.exists(p) for p in paths))
+
+    def test_undo_does_not_write_through_a_folder_swapped_for_a_link(self):
+        album, paths, _art = self._album_with_art(folder="USwap/Album", count=1)
+        body = self._rollback(album).get_json()
+        outside = os.path.join(self.music, "Outside")
+        os.makedirs(outside)
+        real_restore = restore_ops._restore_album_row
+
+        def restore_then_swap(*args, **kwargs):
+            row = real_restore(*args, **kwargs)
+            os.makedirs(os.path.join(self.music, "USwap"), exist_ok=True)
+            os.symlink(outside, os.path.join(self.music, "USwap", "Album"))
+            return row
+
+        with mock.patch.object(restore_ops, "_restore_album_row", side_effect=restore_then_swap):
+            undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual((undo.status_code, undo.get_json()["error_code"]), (500, "UNDO_INCOMPLETE"))
+        self.assertEqual(os.listdir(outside), [])
+        os.remove(os.path.join(self.music, "USwap", "Album"))
+        again = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual(again.status_code, 200, again.get_json())
+        self.assertTrue(os.path.isfile(paths[0]))
+
+
+@unittest.skipUnless(pinned_fs.supported(), "needs dir_fd (Linux, the supported platform)")
+class UndoResumesTests(_RollbackBase):
+    """Review F1: an undo that fails after any restored file or row leaves a
+    record that says so, replays that failure for its key, and the next undo
+    finishes the job."""
+
+    def _check(self, where, n):
+        album, paths, art = self._album_with_art(folder=f"U{where}{n}/Album", count=2)
+        shas = {p: _sha(p) for p in paths + [art]}
+        ids = sorted(i.id for i in album.items())
+        body = self._post("/webmanager/import/rollback", self._payload(album)).get_json()
+        target = "_move_no_clobber" if where == "file" else "_readd"
+        real, calls = getattr(restore_ops, target), []
+
+        def fail_after(*args, **kwargs):
+            out = real(*args, **kwargs)
+            calls.append(1)
+            if len(calls) == n:
+                raise OSError(f"simulated failure after {where} {n}")
+            return out
+
+        key = f"undo_{where}_{n}"
+        with mock.patch.object(restore_ops, target, side_effect=fail_after):
+            undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]}, key=key)
+        self.assertEqual((undo.status_code, undo.get_json()["error_code"]), (500, "UNDO_INCOMPLETE"))
+        manifest = self._read_manifest(body["quarantine_id"])
+        self.assertEqual(manifest["status"], "undo_incomplete")
+        replay = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]}, key=key)
+        self.assertEqual((replay.status_code, replay.get_json()["error_code"]), (500, "UNDO_INCOMPLETE"))
+        resumed = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual(resumed.status_code, 200, resumed.get_json())
+        live = self.lib.get_album(album.id)
+        self.assertIsNotNone(live)
+        self.assertEqual(len(list(live.items())), len(ids))
+        for path, sha in shas.items():
+            self.assertEqual(_sha(path), sha)
+
+    def test_a_failure_after_each_restored_file(self):
+        for n in (1, 2, 3):  # the cover, then each track
+            with self.subTest(n=n):
+                self._check("file", n)
+
+    def test_a_failure_after_each_restored_row(self):
+        for n in (1, 2):
+            with self.subTest(n=n):
+                self._check("row", n)
+
+    def test_an_undo_outcome_replays_after_restart(self):
+        album, paths, _art = self._album_with_art(folder="URe/Album", count=1)
+        body = self._post("/webmanager/import/rollback", self._payload(album)).get_json()
+        first = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]}, key="u1")
+        self.assertEqual(first.status_code, 200, first.get_json())
+        ops._operations.clear()
+        if ops._durable_file and os.path.exists(ops._durable_file):
+            os.remove(ops._durable_file)
+        ops._durable_file = None
+        again = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]}, key="u1")
+        self.assertEqual(again.status_code, 200, again.get_json())
+        self.assertEqual(again.get_json()["result"]["album_id"], first.get_json()["album_id"])
+
+    def test_multi_disc_round_trip_with_a_cover(self):
+        folder = os.path.join(self.music, "Multi", "Album")
+        paths = [os.path.join(folder, "Disc 1", "01 A.wav"), os.path.join(folder, "Disc 2", "01 B.wav")]
+        items = []
+        for n, path in enumerate(paths, 1):
+            _wav(path, f"T{n}", artist="Artist", albumartist="Artist", album="Album", track=1)
+            item = Item.from_path(path)
+            item.update({"title": f"T{n}", "albumartist": "Artist", "album": "Album", "disc": n, "track": 1})
+            items.append(item)
+        album = self.lib.add_album(items)
+        art = os.path.join(folder, "cover.jpg")
+        Path(art).write_bytes(_image())
+        album.artpath = art
+        album.store()
+        self.lib._connection().commit()
+        shas = {p: _sha(p) for p in paths + [art]}
+        body = self._post("/webmanager/import/rollback", self._payload(album)).get_json()
+        self.assertFalse(os.path.exists(folder))
+        self.assertIn(folder, body["pruned_dirs"])
+        undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual(undo.status_code, 200, undo.get_json())
+        for path, sha in shas.items():
+            self.assertEqual(_sha(path), sha)
+        live = self.lib.get_album(album.id)
+        self.assertEqual(sorted(int(i.disc) for i in live.items()), [1, 2])
+        self.assertEqual(os.path.normpath(os.fsdecode(live.artpath)), os.path.normpath(art))
 
 
 if __name__ == "__main__":

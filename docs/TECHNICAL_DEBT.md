@@ -355,7 +355,8 @@ Each entry: affected area, evidence, current risk, desired state, safe migration
 - Risk: each operation validates a path (inside an allowed root, not a symlink, byte hash) and then opens, moves or removes it by name. `ops.mutation_lock` serialises Web Manager's own mutations, but it is in-process only: another process with write access to the library or downloads folder could swap a path component for a symlink between the check and the use.
 - Mitigations today: destinations are reserved with `O_CREAT|O_EXCL`, copies are verified by SHA-256 before the source is removed, quarantine paths are re-checked by resolved containment, `os.rmdir` only removes empty directories, and the roots are operator-controlled.
 - Fix: operate relative to pinned directory descriptors (`dir_fd` with `O_NOFOLLOW` on every component, `os.rename`/`os.unlink`/`os.rmdir` with `dir_fd`) so a swapped component fails instead of being followed.
-- Priority: P3. Status: Open.
+- Progress (#893 review F4): the import rollback and its undo now move files with `beetsplug/webmanager/pinned_fs.py`: every directory below the configured root (an allowed root, the quarantine root) is opened `O_DIRECTORY|O_NOFOLLOW` relative to its parent, the source `O_NOFOLLOW`, the target `O_CREAT|O_EXCL|O_NOFOLLOW`, and the source is unlinked with `dir_fd` only while it is still the file that was copied. A path reached through a link is refused before any change, and a component swapped for a link during the operation makes the step fail (the rollback compensates; the undo records `undo_incomplete` and resumes). Platforms without `dir_fd` refuse these moves. Still path-based: `_prune_empty_dirs` (`os.rmdir`, which removes only empty directories) and the other `*_ops.py` rollbacks.
+- Priority: P3. Status: Narrowed.
 
 ## SEC-006 Review Queue Writes After A Failed Load (0.7.1 security review)
 
