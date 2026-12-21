@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import LibraryChanges from '../src/views/LibraryChanges';
 import {
-  cancelTransaction, getTransaction, getTransactionSettings, getTransactions, rollbackTransaction, saveTransactionSettings,
+  cancelTransaction, getTransaction, getTransactionRollbackPreview, getTransactionSettings, getTransactions, rollbackTransaction, saveTransactionSettings,
 } from '../src/api/client';
 import type { TransactionDetail } from '../src/api/types';
 
@@ -12,12 +12,23 @@ vi.mock('../src/api/client', async (importActual) => ({
   applyTransaction: vi.fn(),
   cancelTransaction: vi.fn(),
   getTransaction: vi.fn(),
+  getTransactionRollbackPreview: vi.fn(),
   getTransactionSettings: vi.fn(() => new Promise(() => {})),
   getTransactions: vi.fn(),
   rollbackTransaction: vi.fn(),
   saveTransactionSettings: vi.fn(),
   transactionExportUrl: vi.fn(() => '#'),
 }));
+
+// Rollback asks through the preview dialog (Q1b-D11): open it, wait for the
+// server's verdict, then confirm.
+const allowedPreview = { ok: true, transaction_id: 'tx-1', rollback: { available: true, allowed: true }, preview: null };
+async function confirmRollback(trigger: HTMLElement) {
+  fireEvent.click(trigger);
+  const confirm = await screen.findByRole('button', { name: 'Confirm rollback' }) as HTMLButtonElement;
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  fireEvent.click(confirm);
+}
 
 const tx = (status: string, extra: Partial<TransactionDetail> = {}): TransactionDetail => ({
   id: 'tx-1', created_at: 0, updated_at: 0, operation_type: 'Album Move', status, dry_run: false,
@@ -38,22 +49,22 @@ describe('Library Changes 0.4 transaction contract (#348)', () => {
   afterEach(() => { vi.restoreAllMocks(); cleanup(); });
 
   it('offers Retry Rollback for Partially Rolled Back and explains a partial result', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(getTransactionRollbackPreview).mockResolvedValue(allowedPreview as never);
     serve(tx('Partially Rolled Back'));
     vi.mocked(rollbackTransaction).mockRejectedValue(
       apiError('Only 1 of 2 quarantined files were restored.', 400, { ok: false, code: 'partial', status: 'Partially Rolled Back' }));
     render(<LibraryChanges />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry Rollback' }));
+    await confirmRollback(await screen.findByRole('button', { name: 'Retry Rollback' }));
     expect(await screen.findByText(/finished only part-way/)).toBeTruthy();
     expect(screen.queryByText(/Do not roll back again/)).toBeNull();
   });
 
   it('shows restored and adopted counts after a rollback', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(getTransactionRollbackPreview).mockResolvedValue(allowedPreview as never);
     serve(tx('Completed'));
     vi.mocked(rollbackTransaction).mockResolvedValue({ ok: true, restored: 3, adopted: 1 } as never);
     render(<LibraryChanges />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Rollback' }));
+    await confirmRollback(await screen.findByRole('button', { name: 'Rollback' }));
     expect(await screen.findByText(/3 items restored \(1 were already back/)).toBeTruthy();
   });
 

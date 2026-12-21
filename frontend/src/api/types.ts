@@ -786,6 +786,41 @@ export interface TransactionDetailResponse {
   status?: string;
   /** Cancel of a running library sync: engine_cancelling (202). */
   code?: string;
+  /** Confirmed-import rollback (Q1b-D12): where the files went and which
+   * now-empty folders were removed. */
+  quarantine_dir?: string;
+  pruned_dirs?: string[];
+  /** Whether the source folder went back to the Review queue. The backend is
+   * adding it; absent means not reported. */
+  returned_to_review?: boolean;
+}
+
+/** GET /api/transactions/<id>/rollback-preview (Q1b-D11). `preview` is null
+ * for families without a preview executor (only confirmed imports have one). */
+export interface TransactionRollbackPreview {
+  ok: boolean;
+  error?: string;
+  supported?: boolean;
+  album_id?: number;
+  album_present?: boolean;
+  album?: { albumartist?: string; album?: string };
+  items?: number;
+  /** False: the album changed since the import, so the rollback will refuse. */
+  membership_matches?: boolean;
+  move_files?: boolean;
+  files?: string[];
+  art?: string;
+  quarantine_root?: string;
+  folders_removed_if_empty?: string[];
+  /** In-place import: the tags written into the files stay after rollback. */
+  tags_remain?: boolean;
+}
+
+export interface TransactionRollbackPreviewResponse {
+  ok: boolean;
+  transaction_id: string;
+  rollback: TransactionRollback;
+  preview: TransactionRollbackPreview | null;
 }
 
 export interface TransactionSettings {
