@@ -92,7 +92,7 @@ elif scenario == "symlink_temp":
     out["config_written"] = os.path.isfile(target)
 
 elif scenario in ("starter_self_test", "no_metadata_source", "mb_disabled_plugins", "mb_enabled_no",
-                  "disabled_plugins_invalid"):
+                  "disabled_plugins_invalid", "disabled_plugins_invalid_mb_enabled"):
     # WB-01 Q1b-D01: drive the REAL engine self-test against the written
     # starter config (or a hand-made one without musicbrainz) and report
     # which Beets metadata sources actually loaded.
@@ -101,6 +101,8 @@ elif scenario in ("starter_self_test", "no_metadata_source", "mb_disabled_plugin
         "mb_disabled_plugins": "plugins: [musicbrainz, web]\ndisabled_plugins: [musicbrainz]\n",
         "mb_enabled_no": "plugins: [web]\nmusicbrainz:\n  enabled: no\n",
         "disabled_plugins_invalid": "plugins: [musicbrainz, fetchart]\ndisabled_plugins: true\n",
+        "disabled_plugins_invalid_mb_enabled": ("plugins: [fetchart]\ndisabled_plugins: true\n"
+                                                "musicbrainz:\n  enabled: yes\n"),
     }
     if scenario in hand_made:
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -275,6 +277,17 @@ class StarterConfigTests(unittest.TestCase):
         self.assertIn("disabled_plugins", bad[0]["message"])
         self.assertNotIn("fetchart", res["loaded_plugins"])
         self.assertIn("Make `disabled_plugins:` a list", res["source_checks"][0]["message"])
+
+    def test_invalid_disabled_plugins_loads_only_the_required_plugins(self):
+        # #892 QA R6: Beets force-enables musicbrainz for the deprecated
+        # `musicbrainz.enabled: yes`; with an invalid disabled_plugins the
+        # engine still loads only the required plugins, as the message says.
+        res = _run("disabled_plugins_invalid_mb_enabled", self.beetsdir, self.music)
+        self.assertTrue(res["engine_ok"], res)
+        self.assertEqual(sorted(res["loaded_plugins"]), ["web", "webmanager"], res)
+        self.assertEqual(res["metadata_sources"], [], res)
+        self.assertIn("only Web Manager's required plugins were loaded",
+                      [c for c in res["config_checks"] if not c["ok"]][0]["message"])
 
 
 class WriteNewFileTests(unittest.TestCase):

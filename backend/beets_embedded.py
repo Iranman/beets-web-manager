@@ -320,7 +320,9 @@ class EmbeddedBeets:
                 disabled_raw = []
             disabled_invalid = disabled_raw is not None and not isinstance(disabled_raw, (str, list))
             if disabled_invalid:
-                disabled = list(configured)
+                # + musicbrainz: Beets force-enables it for the deprecated
+                # `musicbrainz.enabled: yes` (#892 QA R6).
+                disabled = list(configured) + ["musicbrainz"]
             else:
                 disabled = (disabled_raw.split() if isinstance(disabled_raw, str)
                             else [str(p) for p in disabled_raw or []])
