@@ -4,6 +4,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import { Link } from 'react-router';
 import type { DownloadBatch, DownloadBatchItem, DownloadBatchOutcome, DownloadBatchStage } from '../../api/types';
 import { formatAge, formatShortDateTime, normaliseEpochSeconds } from '../../lib/dates';
+import { isPlainReason } from '../../lib/jobFeed';
 
 // One Download All batch, drawn only from that batch's own structured state
 // (backend/acquisition_batch.py, schema 1). Nothing here reads a log line or another batch.
@@ -93,6 +94,7 @@ const REASON: Record<string, string> = {
   tracks_missing: 'imported, but some tracks are still missing',
   no_tracks_added: 'the download finished, but no new tracks were added to the library',
   queued_for_review: 'its match needs a decision in the Review Queue',
+  identity_conflict: 'the downloaded files did not match the release safely, so they were not imported; check it in the Review Queue',
   cancelled: 'the download was cancelled',
   batch_cancelled_before_start: 'the batch was cancelled before this album started',
   batch_stopped: 'the batch stopped before this album finished',
@@ -105,6 +107,9 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 export function reasonSentence(code?: string) {
   return capitalise((code && REASON[code]) || GENERIC_FAILURE);
 }
+
+/** Free text shown as is only when it is plain (isPlainReason); otherwise the fallback sentence. */
+const plainOr = (text: string, fallback: string) => (!text ? '' : isPlainReason(text) ? text : fallback);
 
 function reasonText(row: DownloadBatchItem) {
   if (row.reason_code) return reasonSentence(row.reason_code);
@@ -176,6 +181,8 @@ export function DownloadBatchCard({
   const now = running ? currentItem(batch) : null;
   const { retry, resume } = running ? { retry: 0, resume: 0 } : retryCounts(batch);
   const finishedAt = normaliseEpochSeconds(batch.finished_at);
+  const shownError = plainOr(error, 'The batch action failed. Open the batch in Jobs for the technical details.');
+  const waitText = plainOr(now?.wait_reason ?? '', 'Waiting; open its download job for details');
 
   return (
     <div className={running ? 'rounded border border-sky-500/30 bg-sky-950/15 p-3' : 'rounded border border-graphite-800 bg-graphite-950/45 p-3'}>
@@ -224,14 +231,14 @@ export function DownloadBatchCard({
             <span className="font-medium">{albumName(now)}</span>
             <span className="ml-2 text-xs text-sky-200">{STAGE_LABEL[now.stage] ?? now.stage}</span>
           </div>
-          {now.wait_reason ? <div className="text-xs text-zinc-300">{now.wait_reason}</div> : null}
+          {waitText ? <div className="text-xs text-zinc-300">{waitText}</div> : null}
           {transferText(now) ? <div className="text-xs tabular-nums text-zinc-400">{transferText(now)}</div> : null}
           {timingText(now) ? <div className="text-xs text-muted">{timingText(now)}</div> : null}
         </div>
       ) : running ? (
         <div className="mt-2 text-xs text-zinc-400">No album has started yet. The album being worked on shows here once it starts.</div>
       ) : null}
-      {error ? <div className="mt-2 text-xs text-red-300">{error}</div> : null}
+      {shownError ? <div className="mt-2 text-xs text-red-300">{shownError}</div> : null}
       {batch.items.length ? (
         <details className="mt-2">
           <summary className="cursor-pointer py-1 text-xs text-muted hover:text-zinc-200">Details</summary>

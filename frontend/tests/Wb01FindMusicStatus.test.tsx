@@ -28,6 +28,7 @@ vi.mock('../src/api/client', async (importOriginal) => {
 import * as client from '../src/api/client';
 import type { AcquisitionQueueResponse, DownloadBatch, DownloadBatchItem } from '../src/api/types';
 import { AcquisitionPanel, BATCH_IDLE_POLL_MS, BATCH_POLL_MS, PAGE_SIZE } from '../src/features/acquisition/AcquisitionPanel';
+import { DownloadBatchCard } from '../src/features/acquisition/DownloadBatchCard';
 
 const mocked = vi.mocked(client);
 const MBID = '11111111-2222-3333-4444-555555555555';
@@ -243,6 +244,33 @@ describe('Find Music batch card (WB-01)', () => {
     expect(within(list).getByText('In review')).toBeTruthy();
     expect(within(list).getByText(/its match needs a decision in the Review Queue/i)).toBeTruthy();
   });
+  it('the album in progress and the batch error show plain text only; technical text becomes a generic sentence', () => {
+    const running = batch('batch-w', { items: [item({ key: 'k1', artist: 'A', album: 'Now', stage: 'searching',
+      wait_reason: "slskd: [Errno 111] Connection refused at /api/v0/searches" })] });
+    render(<MemoryRouter><DownloadBatchCard batch={running} busy={false} error={"Cancel failed: KeyError: 'batch_id'"} running onCancel={() => {}} onRetry={() => {}} /></MemoryRouter>);
+    const now = screen.getByRole('group', { name: 'Album in progress' });
+    expect(now.textContent).not.toMatch(/Errno|\/api\//);
+    expect(now.textContent).toMatch(/Waiting; open its download job for details/);
+    expect(screen.queryByText(/KeyError/)).toBeNull();
+    expect(screen.getByText('The batch action failed. Open the batch in Jobs for the technical details.')).toBeTruthy();
+    cleanup();
+    const plain = batch('batch-p', { items: [item({ key: 'k1', stage: 'searching', wait_reason: 'Searching Soulseek (attempt 2/3)' })] });
+    render(<MemoryRouter><DownloadBatchCard batch={plain} busy={false} error="Nothing was cancelled: the batch already finished." running onCancel={() => {}} onRetry={() => {}} /></MemoryRouter>);
+    expect(screen.getByText('Searching Soulseek (attempt 2/3)')).toBeTruthy();
+    expect(screen.getByText('Nothing was cancelled: the batch already finished.')).toBeTruthy();
+  });
+
+  it('identity_conflict has a plain sentence', async () => {
+    const done = batch('batch-i', { status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ key: 'k1', artist: 'A', album: 'Conflict', outcome: 'failed', stage: 'finished', reason_code: 'identity_conflict' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    fireEvent.click(await screen.findByText('Details'));
+    expect(within(screen.getByRole('list', { name: 'Albums in this batch' })).getByText(/A – Conflict/).closest('li')?.textContent)
+      .toMatch(/did not match the release safely/);
+  });
+
   it('batch rows show plain sentences for reason codes, never raw errors or code jargon (QA F1)', async () => {
     const done = batch('batch-q', {
       status: 'success', job_status: 'success', finished_at: 2,
