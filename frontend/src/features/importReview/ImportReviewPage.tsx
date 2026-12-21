@@ -178,7 +178,7 @@ function isMissingBgJob(job?: BgJob): boolean {
 
 const filters: Array<{ id: QueueFilter; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'pending_ai', label: 'Needs AI' },
+  { id: 'pending_ai', label: 'Needs match' },
   { id: 'ready', label: 'Ready to Import' },
   { id: 'blocked', label: 'Blocked' },
   { id: 'audio_mismatch', label: 'Audio Mismatch' },
@@ -199,7 +199,7 @@ const originFilters: Array<{ id: SourceFilter; label: string }> = [
 ];
 
 const typeLabels: Record<ReviewBucket, string> = {
-  pending_ai: 'Pending AI',
+  pending_ai: 'Needs match',
   skipped: 'Skipped',
   library_no_mb: 'Needs MB ID',
 };
@@ -904,6 +904,16 @@ function notCheckedReason(response: { musicbrainz_unavailable?: boolean; acousti
   const acoustid = acoustidNotCheckedText(response.acoustid_status);
   if (acoustid) parts.push(acoustid);
   return parts.join(' ');
+}
+
+function notCheckedMessage(notChecked: string): string {
+  return `Not checked: ${notChecked} This is not a "no match"; run Find Match again once the service is back.`;
+}
+
+/** A backend reason that carries raw job-log lines ("WARN: ...") is not shown:
+ * the plain-language outcome comes from the structured fields instead. */
+function plainReason(reason?: string | null): string {
+  return reason && !/\bWARN:/.test(reason) ? reason : '';
 }
 
 type RecordingCandidateMetric = {
@@ -2575,11 +2585,14 @@ export function CandidateCarousel({
 
 function AiSuggestionPanel({
   response,
+  hideReason,
   folder,
   onUseCandidate,
   onSelectMatch,
 }: {
   response?: AiSuggestResponse;
+  /** The Find Match outcome is already shown in the action message. */
+  hideReason?: boolean;
   folder?: string;
   onUseCandidate: (mbid: string) => void;
   onSelectMatch?: (match: SelectedMatch) => void;
@@ -2601,7 +2614,9 @@ function AiSuggestionPanel({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className={`text-xs font-semibold ${confidenceClass(suggestion.confidence)}`}>
-              {hasSuggestedRelease ? `AI ${suggestion.confidence || 'unknown'}` : 'No MB candidate'}
+              {hasSuggestedRelease
+                ? `${(suggestion.ai_available ?? response.ai_available) === false ? 'Match' : 'AI'} ${suggestion.confidence || 'unknown'}`
+                : 'No MB candidate'}
             </span>
             {hasRgid && suggestion.mb_valid
               ? <Chip size="small" color="success" label="Valid Release Group ID" />
@@ -2622,7 +2637,7 @@ function AiSuggestionPanel({
               {`Tracklist check: ${suggestion.preflight.matches ?? 0} of ${suggestion.preflight.expected ?? 0} tracks matched — import blocked.`}
             </p>
           ) : null}
-          {suggestion.reason ? <p className="mt-1 text-sm text-graphite-200">{suggestion.reason}</p> : null}
+          {!hideReason && plainReason(suggestion.reason) ? <p className="mt-1 text-sm text-graphite-200">{suggestion.reason}</p> : null}
           <EvidenceSummary evidence={evidence} />
         </div>
       ) : null}
@@ -2778,6 +2793,7 @@ export function ReviewCard({
   onDeleteFolder,
   onCleanupFiles,
   importJobActive,
+  suggesting,
 }: {
   item: ReviewItem;
   mbid: string;
@@ -2800,6 +2816,8 @@ export function ReviewCard({
   onDeleteFolder: () => void;
   onCleanupFiles: () => void;
   importJobActive?: boolean;
+  /** A Find Match request for this item is in flight. */
+  suggesting?: boolean;
 }) {
   const selectedConfidence = selectedMatch ? selectedMatch.confidence_level : null;
   const selectedConfidenceScore = selectedMatch?.confidence_score ?? null;
@@ -3291,13 +3309,18 @@ export function ReviewCard({
             {!isRecordingReview ? (
               <AiSuggestionPanel
                 response={suggestion}
+                hideReason={Boolean(actionState?.message)}
                 folder={item.path}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
               />
             ) : null}
             <TargetPathPreviewPanel state={targetPreviewState} />
-            <MusicBrainzUnavailableNotice show={suggestion?.musicbrainz_unavailable} acoustidStatus={suggestion?.acoustid_status} />
+            {/* The Find Match outcome below already reports a provider outage
+                with its next step; don't repeat it in a second notice. */}
+            {actionState?.message ? null : (
+              <MusicBrainzUnavailableNotice show={suggestion?.musicbrainz_unavailable} acoustidStatus={suggestion?.acoustid_status} />
+            )}
 
             {actionState?.message ? (
               <Alert severity={actionTone(actionState)} sx={{ mt: 2 }}>
@@ -3453,8 +3476,8 @@ export function ReviewCard({
                RecoveryReviewCard (NEXT section), so the footer here shows only
                the secondary "Find Match" — never a competing primary Import. */}
             <div className={recoveryIdentity || manualConfirmEligible ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-2'}>
-              <Button size="small" variant="outlined" onClick={onSuggest} disabled={busy}>
-                Find Match
+              <Button size="small" variant="outlined" onClick={onSuggest} disabled={busy || suggesting}>
+                {suggesting ? 'Finding match…' : 'Find Match'}
               </Button>
               {/* #813: when the match is human-confirmable, the enabled
                  "Confirm match & import" control in the panel above is the
@@ -3871,11 +3894,15 @@ export function ImportReviewPage({
   const targetPreviewKeysRef = useRef<Record<string, string>>({});
   const queueSnapshotRef = useRef('');
   const reviewItemStateKeysRef = useRef<Record<string, string>>({});
-  const autoSuggestInFlightRef = useRef('');
-  const autoSuggestTriedRef = useRef('');
-  const [autoSuggestSettled, setAutoSuggestSettled] = useState(0);
+  // Items with a Find Match request in flight. Only that item's Find Match
+  // button waits; every other control stays usable.
+  const [suggesting, setSuggesting] = useState<Record<string, boolean>>({});
+  const suggestingRef = useRef<Set<string>>(new Set());
   const [confirmIntent, setConfirmIntent] = useState<ConfirmIntent | null>(null);
   const [loading, setLoading] = useState(true);
+  // False until the first list response arrives: before that every count is
+  // unknown, and showing 0 would be a false "empty" (WB-01 PD-07).
+  const [countsLoaded, setCountsLoaded] = useState(false);
   const [error, setError] = useState('');
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [cleanupMsg, setCleanupMsg] = useState('');
@@ -4066,6 +4093,7 @@ export function ImportReviewPage({
       setCounts(response.counts);
       setOriginCounts(response.originCounts);
       if (response.kindCounts) setKindCounts(response.kindCounts);
+      setCountsLoaded(true);
       queueSnapshotRef.current = reviewQueueSnapshot(nextItems, response.counts);
       setQueueUpdatesAvailable(false);
       setMbids((current) => {
@@ -4337,30 +4365,8 @@ export function ImportReviewPage({
       });
   }, [activeItem, selectedMatches]);
 
-  // Auto-start Find Match only while the Review tab is active and the item needs identification.
-  // One runs at a time: each holds a server worker for seconds (fingerprints, rate-limited
-  // MusicBrainz, AI), so stepping through items must not start one per item. When it settles,
-  // the item now under the cursor gets its turn. Each item is tried once per visit, so a
-  // refusal or failure is never retried in a loop.
-  useEffect(() => { autoSuggestTriedRef.current = ''; }, [activeItem?.id]);
-  useEffect(() => {
-    if (!active) return;
-    if (!activeItem) return;
-    const item = activeItem;
-    if (item.type !== 'pending_ai' && itemMatchBucket(item) !== 'no_candidate') return;
-    if (suggestions[item.id]) return;
-    if (mbids[item.id]) return;
-    if (actions[item.id]?.status === 'running') return;
-    if (submittedItemIdsRef.current.has(item.id)) return;
-    if (autoSuggestTriedRef.current === item.id || autoSuggestInFlightRef.current) return;
-    autoSuggestTriedRef.current = item.id;
-    autoSuggestInFlightRef.current = item.id;
-    void handleSuggest(item).finally(() => {
-      autoSuggestInFlightRef.current = '';
-      setAutoSuggestSettled((count) => count + 1);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, activeItem?.id, autoSuggestSettled]);
+  // Find Match is never started by viewing an item (WB-01 PD-01): each run
+  // costs MusicBrainz/AcoustID/AI provider calls, so it runs only on a click.
 
   const handleCleanupStale = useCallback(async () => {
     setCleanupBusy(true);
@@ -4627,8 +4633,7 @@ export function ImportReviewPage({
     void loadQueue(true);
   }, [loadQueue, pollJobBackground]);
 
-  const handleSuggest = useCallback(async (item: ReviewItem) => {
-    setAction(item.id, { status: 'running', message: 'Finding match...' });
+  const runSuggest = useCallback(async (item: ReviewItem) => {
     if (item.type === 'library_no_mb' && item.target_kind === 'item' && item.item_id) {
       // Singleton items are identified by recording, not release -- a
       // separate response shape (suggestions.mb_trackid, not
@@ -4645,19 +4650,20 @@ export function ImportReviewPage({
           setMbids((current) => ({ ...current, [item.id]: mbTrackId }));
         }
         const aiAvailable = s?.ai_available ?? response.ai_available;
-        const aiReason = s?.ai_unavailable_reason || response.ai_unavailable_reason || 'AI ranking is not configured.';
         const notChecked = notCheckedReason(response);
         // Truthful status: a 200 with no recording candidate is NOT a success.
         setAction(item.id, {
           status: notChecked ? 'warning' : !mbTrackId ? 'warning' : aiAvailable === false ? 'warning' : 'success',
-          message: s?.reason || backendCandidate?.reason || (mbTrackId
-            ? aiAvailable === false
-              ? `Recording evidence ready. ${aiReason}`
-              : 'Recording match evidence ready. Review the backend recording evidence before attaching.'
-            : notChecked
-              ? `Not checked: ${notChecked} This is not a "no match"; run Find Match again once the service is back.`
-              : aiAvailable === false
-                ? `No confident recording match found. ${aiReason}`
+          // As for albums, the AI provider reason is shown once, in the AI
+          // availability row, so this message only says AI was not used.
+          message: notChecked
+            ? notCheckedMessage(notChecked)
+            : aiAvailable === false
+              ? mbTrackId
+                ? 'Recording evidence ready; AI ranking was not used (see AI availability). Review the recording evidence before attaching.'
+                : 'No confident recording match found; AI ranking was not used (see AI availability).'
+              : plainReason(s?.reason) || plainReason(backendCandidate?.reason) || (mbTrackId
+                ? 'Recording match evidence ready. Review the backend recording evidence before attaching.'
                 : 'No confident recording match found.'),
         });
       } catch (err) {
@@ -4690,7 +4696,6 @@ export function ImportReviewPage({
         setTargetPreviews((current) => { const next = { ...current }; delete next[item.id]; return next; });
       }
       const aiAvailable = suggestion?.ai_available ?? response.ai_available;
-      const aiReason = suggestion?.ai_unavailable_reason || response.ai_unavailable_reason || 'AI ranking is not configured.';
       const notChecked = notCheckedReason(response);
       // Truthful status: a 200 with no selected match / no valid MB id is NOT a
       // success (it is "no candidate" / "manual review required"), so it must
@@ -4699,14 +4704,16 @@ export function ImportReviewPage({
         || Boolean(suggestion?.mb_valid && suggestion.mb_albumid);
       setAction(item.id, {
         status: notChecked ? 'warning' : !matched ? 'warning' : aiAvailable === false ? 'warning' : 'success',
-        message: suggestion?.reason || (backendSelectedMatch
-          ? aiAvailable === false
-            ? `Matched using MusicBrainz and AcoustID. ${aiReason}`
-            : 'Match ready. Verify the release-group ID before applying.'
-          : notChecked
-            ? `Not checked: ${notChecked} This is not a "no match"; run Find Match again once the service is back.`
-            : aiAvailable === false
-              ? `No verified MusicBrainz match was selected. ${aiReason}`
+        // The provider reason is shown once, in the AI availability row of the
+        // matching-safety panel, so this message only says AI was not used.
+        message: notChecked
+          ? notCheckedMessage(notChecked)
+          : aiAvailable === false
+            ? matched
+              ? 'Matched using MusicBrainz and AcoustID only; AI ranking was not used (see AI availability). Verify the release-group ID before applying.'
+              : 'No verified MusicBrainz match was selected; AI ranking was not used (see AI availability). Enter a MusicBrainz ID or try Find Match later.'
+            : plainReason(suggestion?.reason) || (backendSelectedMatch
+              ? 'Match ready. Verify the release-group ID before applying.'
               : 'Find Match completed. Verify the release-group ID before applying.'),
       });
     } catch (err) {
@@ -4715,6 +4722,19 @@ export function ImportReviewPage({
       setAction(item.id, { status: warning ? 'warning' : 'error', message: warning || message });
     }
   }, [setAction]);
+
+  const handleSuggest = useCallback(async (item: ReviewItem) => {
+    if (suggestingRef.current.has(item.id)) return;
+    suggestingRef.current.add(item.id);
+    setSuggesting((current) => ({ ...current, [item.id]: true }));
+    setAction(item.id, { status: 'idle', message: '' });
+    try {
+      await runSuggest(item);
+    } finally {
+      suggestingRef.current.delete(item.id);
+      setSuggesting((current) => { const next = { ...current }; delete next[item.id]; return next; });
+    }
+  }, [runSuggest, setAction]);
 
   const startApply = useCallback((item: ReviewItem) => {
     if (isQualityUpgrade(item.evidence)) { setAction(item.id, { status: 'error', message: QUALITY_UPGRADE_IMPORT_REASON }); return; }
@@ -5346,9 +5366,12 @@ export function ImportReviewPage({
       {/* Counts + action bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-          <span className="text-graphite-200">{total} total</span>
+          {!countsLoaded ? (
+            <span role="status" className="text-graphite-200">{loading ? 'Loading counts…' : 'Counts unavailable'}</span>
+          ) : null}
+          {countsLoaded ? <span className="text-graphite-200">{total} total</span> : null}
           {activeJobHiddenCount ? <span className="text-graphite-200">{activeJobHiddenCount} active job hidden</span> : null}
-          {missingIdsMode ? (
+          {!countsLoaded ? null : missingIdsMode ? (
             <>
               <span className="text-graphite-200">{kindCounts.album} album{kindCounts.album === 1 ? '' : 's'} without a Release or Release Group ID</span>
               <span className="text-graphite-200">{kindCounts.item} track{kindCounts.item === 1 ? '' : 's'} without a Recording ID</span>
@@ -5357,7 +5380,7 @@ export function ImportReviewPage({
             <>
               {(
                 [
-                  { id: 'pending_ai', label: 'pending AI' },
+                  { id: 'pending_ai', label: 'need a match' },
                   { id: 'skipped', label: 'skipped' },
                 ] as Array<{ id: ReviewItemType; label: string }>
               ).map(({ id, label }) => (
@@ -5450,7 +5473,7 @@ export function ImportReviewPage({
                   aria-pressed={kind === entry.id}
                   onClick={() => setKind(entry.id)}
                 >
-                  {entry.label} ({kindCounts[entry.id]})
+                  {entry.label}{countsLoaded ? ` (${kindCounts[entry.id]})` : ''}
                 </Button>
               ))}
             </div>
@@ -5470,7 +5493,7 @@ export function ImportReviewPage({
                   aria-pressed={active}
                   onClick={() => selectFilter(entry.id)}
                 >
-                  {entry.label} ({count})
+                  {entry.label}{countsLoaded ? ` (${count})` : ''}
                 </Button>
               );
             })}
@@ -5495,7 +5518,7 @@ export function ImportReviewPage({
                   aria-pressed={active}
                   onClick={() => selectSourceFilter(entry.id)}
                 >
-                  {entry.label} ({count})
+                  {entry.label}{countsLoaded ? ` (${count})` : ''}
                 </Button>
               );
             })}
@@ -5663,6 +5686,7 @@ export function ImportReviewPage({
               onDismiss={() => requestDismiss(activeItem)}
               onDeleteFolder={() => void requestDeleteFolder(activeItem)}
               onCleanupFiles={() => requestCleanupFiles(activeItem)}
+              suggesting={Boolean(suggesting[activeItem.id])}
               importJobActive={
                 backgroundJobs[activeItem.id]?.status === 'running' ||
                 backgroundJobs[activeItem.id]?.status === 'still_running'

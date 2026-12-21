@@ -4,7 +4,7 @@
 // covers the non-recovery renderers migrated off bare <a> tags, plus the
 // handleSuggest success-truth fix (a reachable "no match" is a warning, not a
 // green success).
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReviewItem } from '../src/api/types';
@@ -321,7 +321,7 @@ describe('reviewItemStateKey includes the live recovery stage (so the queue poll
 
 describe('handleSuggest success-truth (reachable "no match" is a warning, not success)', () => {
   it('renders a neutral warning — never a green success — when Find Match returns no selected match / no valid MBID', async () => {
-    // A pending item auto-runs Find Match on render.
+    // Find Match runs only when the user clicks it (WB-01 PD-01).
     queueWith({
       id: 'pending:/downloads/Artist/No Match Album',
       type: 'pending_ai',
@@ -332,6 +332,7 @@ describe('handleSuggest success-truth (reachable "no match" is a warning, not su
     // Reachable 200 with no match: no selected_match, mb_valid false, no mb_albumid.
     mocked.suggestFolder.mockResolvedValue({ ok: true, suggestion: { mb_valid: false } } as never);
     renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Find Match' }));
 
     const alert = await waitFor(() => {
       const el = screen.getByText(/Find Match completed\. Verify the release-group ID before applying\./i)
