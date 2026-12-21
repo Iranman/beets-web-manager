@@ -2546,6 +2546,11 @@ export interface SpotiflacStatus {
 export interface LidarrCommandResponse extends ApiOkResponse {
   command_id?: number;
   status?: string;
+  /** Album ids sent to Lidarr, and those not sent with a plain reason (#889 round 11). */
+  searched?: number[];
+  skipped?: Array<{ album_id: number; reason_code: string; reason: string }>;
+  reason_code?: string;
+  reason?: string;
 }
 
 export interface DownloadAlbumPayload {

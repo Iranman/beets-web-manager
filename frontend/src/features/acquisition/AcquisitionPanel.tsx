@@ -30,6 +30,7 @@ import type {
   DownloadMethod,
   DownloadAlbumPayload,
   JobResponse,
+  LidarrCommandResponse,
   YtdlpStatusResponse,
 } from '../../api/types';
 import {
@@ -189,17 +190,25 @@ function LegacyBatchNote({ jobId, status, finishedAt }: { jobId: string; status?
   );
 }
 
-/** Why a single download failed, in plain words: its error_code, else a plain error_summary or ERROR line,
- * else a generic sentence. Technical text (paths, lock names, exceptions) stays in the job's log. */
+/** Why a single download failed, in plain words: the backend's error_summary, else its error_code's
+ * sentence, else a plain ERROR line, else the generic sentence. Technical text stays in the job's log. */
 function rowFailureText(job: Pick<JobResponse, 'state'>, latest: string) {
   const state = job.state ?? {};
-  const code = typeof state.error_code === 'string' ? state.error_code : '';
-  if (code) return `${reasonSentence(code)}.`;
   const summary = typeof state.error_summary === 'string' ? state.error_summary.trim() : '';
   if (summary && isPlainReason(summary)) return summary;
+  const code = typeof state.error_code === 'string' ? state.error_code : '';
+  if (code) return reasonSentence(code);
   const own = /^ERROR:\s*/.test(latest) ? latest.replace(/^ERROR:\s*/, '').trim() : '';
   if (own && isPlainReason(own)) return own;
-  return 'The download did not finish. Open the job for the technical details.';
+  return reasonSentence();
+}
+
+/** A Search Lidarr answer in plain words (#889 round 11): albums searched, and why any were not. */
+export function lidarrSearchText(result: LidarrCommandResponse) {
+  const searched = result.searched?.length ?? (result.command_id ? 1 : 0);
+  const reasons = [...new Set((result.skipped ?? []).map((skip) => skip.reason).filter(Boolean))];
+  if (!searched) return `Lidarr was not asked to search. ${reasons.join(' ') || 'No album was sent to Lidarr.'}`;
+  return [result.command_id ? `Lidarr search queued: command ${result.command_id}.` : 'Lidarr search queued.', ...reasons].join(' ');
 }
 
 function slskdActionLabel(ytdlpEnabled: boolean) {
@@ -296,10 +305,11 @@ function AcquisitionRow({
     setError('');
     setNotice('');
     try {
-      const result = await runLidarrAlbumSearch(wanted.lidarr_id);
-      setNotice(result.command_id ? `Lidarr search queued: command ${result.command_id}` : 'Lidarr search queued.');
+      setNotice(lidarrSearchText(await runLidarrAlbumSearch(wanted.lidarr_id)));
     } catch (err) {
-      setError(errorMessage(err));
+      // A 409 carries the plain reason nothing was sent (reason / error); anything else is a request failure.
+      const reason = (err as { body?: { reason?: string } } | null)?.body?.reason;
+      setError(reason ? `Lidarr was not asked to search. ${reason}` : errorMessage(err));
     } finally {
       setAction(null);
     }
