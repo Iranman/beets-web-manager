@@ -146,6 +146,15 @@ describe('interrupted jobs and Review Queue pointer', () => {
   });
 });
 
+describe('a failed job shows its own ERROR line as the reason (#889 fail-closed downloads)', () => {
+  it('uses the last ERROR: line even when its text has no "error"/"failed" word', () => {
+    const msg = 'Album 12 is no longer in the library; nothing was downloaded.';
+    const job: Job = { job_id: 'j', label: 'Download', status: 'failed', created_at: 1,
+      log: ['[import] Missing-track mode: 2 track(s) will be downloaded', 'Search failed for one source, trying next', `ERROR: ${msg}`] };
+    expect(buildJobFeed(job).summary.friendlyReason).toBe(msg);
+  });
+});
+
 describe('not checked is never no match (#252 NF-4)', () => {
   it('maps AcoustID failures to not-checked notices', () => {
     expect(acoustidNotCheckedText('not_configured')).toMatch(/ACOUSTID_API_KEY/);

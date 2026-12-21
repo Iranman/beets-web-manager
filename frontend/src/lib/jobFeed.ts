@@ -596,7 +596,10 @@ function resultBulletsForJob(job: Job, rawLines: string[]) {
 function friendlyFailureReason(job: Job, rawLines: string[]) {
   const stateError = textValue(job.state?.error_summary) || textValue(job.state?.error);
   if (stateError) return sentence(friendlyMessage(stateError, job));
-  const errorLine = [...rawLines].reverse()
+  const reversed = [...rawLines].reverse();
+  // job_engine logs the job's own failure as "ERROR: <message>"; that is the reason, whatever its wording.
+  const ownError = reversed.find((line) => /^ERROR:\s*\S/.test(line));
+  const errorLine = ownError ? cleanJobLogLine(ownError) : reversed
     .map(cleanJobLogLine)
     .find((line) => /error|failed|exception|not found|no such file/i.test(line));
   if (!errorLine) return job.status === 'failed' ? 'The backend reported a failure. Open raw log for the technical details.' : '';
