@@ -235,7 +235,7 @@ class FrontendOwnershipTests(unittest.TestCase):
             self.assertNotIn(forbidden, MIRROR)
 
     def test_the_apply_path_asks_the_backend_and_fails_closed(self):
-        start = PAGE.index("const runApply = useCallback(async (item: ReviewItem, mbid: string) => {")
+        start = PAGE.index("const runApply = useCallback(async (item: ReviewItem, snapshot: ApplySnapshot) => {")
         body = PAGE[start:PAGE.index("const representativeId", start)]
         self.assertIn("await decideImportReviewRemote([{", body)
         self.assertIn("if (!verdict || !verdict.can_apply) {", body)
