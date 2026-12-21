@@ -1017,15 +1017,20 @@ def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:
     res = composite_workflows.rollback_import_folder(transaction_id)
     recent = res.pop("recent_import", None) if isinstance(res, dict) else None
     if not res.get("ok"):
+        res["returned_to_review"] = False  # the frontend contract (#895): always present
         return res
     if not isinstance(recent, dict):
-        res["review_requeue"] = _review_requeue_result("not_requeued", "already_rolled_back", "")
-        return res
-    try:
-        _forget_recent_import(recent.get("mb_albumid") or "", recent.get("aldir") or "")
-    except Exception as ex:  # history only: never fails the rollback
-        _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
-    res["review_requeue"] = _requeue_rolled_back_import(transaction_id, meta)
+        requeue = _review_requeue_result("not_requeued", "already_rolled_back", "")
+    else:
+        try:
+            _forget_recent_import(recent.get("mb_albumid") or "", recent.get("aldir") or "")
+        except Exception as ex:  # history only: never fails the rollback
+            _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
+        requeue = _requeue_rolled_back_import(transaction_id, meta)
+    res["review_requeue"] = requeue
+    # The frontend contract (#895): a boolean, plus the additive reason code.
+    res["returned_to_review"] = requeue["status"] == "requeued"
+    res["review_return_reason"] = requeue["reason"]
     return res
 
 

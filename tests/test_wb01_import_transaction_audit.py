@@ -462,7 +462,11 @@ class ReviewRequeueTests(unittest.TestCase):
             "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "source_folder": str(self.source), **meta})
         result = dict(self.RAN) if ran else {"ok": True, "status": "Rolled Back"}
         with mock.patch.object(cw, "rollback_import_folder", return_value=result):
-            return self.rm._rollback_import_and_history(tx["id"])["review_requeue"], tx["id"]
+            res = self.rm._rollback_import_and_history(tx["id"])
+        # The frontend contract (#895): returned_to_review mirrors the requeue outcome.
+        self.assertIs(res["returned_to_review"], res["review_requeue"]["status"] == "requeued")
+        self.assertEqual(res["review_return_reason"], res["review_requeue"]["reason"])
+        return res["review_requeue"], tx["id"]
 
     def _rows(self):
         return json.loads(self.queue.read_text()) if self.queue.exists() else []
@@ -478,6 +482,13 @@ class ReviewRequeueTests(unittest.TestCase):
         self.assertEqual(self._rollback(ran=False)[0]["reason"], "already_rolled_back")
         self.assertEqual(self._rollback()[0]["reason"], "already_in_review")
         self.assertEqual(len(self._rows()), 1)
+
+    def test_failed_rollback_reports_not_returned(self):
+        with mock.patch.object(cw, "rollback_import_folder",
+                               return_value={"ok": False, "code": "rollback_unverified"}):
+            res = self.rm._rollback_import_and_history("txn_1_abcdefabcdef")
+        self.assertIs(res["returned_to_review"], False)
+        self.assertEqual(self._rows(), [])
 
     def test_existing_review_row_is_left_alone(self):
         self.queue.write_text(json.dumps([{"path": str(self.source), "folder_name": self.source.name,
@@ -530,6 +541,18 @@ class RollbackPreviewRouteTests(_RouteEnvBase):
         self.assertEqual(json.dumps({k: v for k, v in stored.items() if k != "updated_at"}, sort_keys=True),
                          json.dumps({k: v for k, v in json.loads(before).items() if k != "updated_at"},
                                     sort_keys=True))
+
+    def test_rollback_post_response_carries_returned_to_review(self):
+        tx = self.store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "source_folder": "/nowhere/A", "use_move": True,
+            "engine_result": {"album_id": 9, "item_ids": [31], "move_files": True}})
+        ran = {"ok": True, "status": "Rolled Back", "operation_id": tx["id"]}
+        with mock.patch.object(cw, "rollback_import_folder", return_value=ran):
+            resp = self.client.post(f"/api/transactions/{tx['id']}/rollback")
+        body = resp.get_json()
+        self.assertEqual(resp.status_code, 200, body)
+        self.assertIs(body["returned_to_review"], False)
+        self.assertEqual(body["review_return_reason"], "already_rolled_back")
 
     def test_other_families_get_the_verdict_and_no_preview(self):
         tx = self.store.create(operation_type="Import", status="Completed")
