@@ -264,6 +264,22 @@ class EmbeddedBeets:
             dbpath = os.fsdecode(config["library"].as_filename())
             directory = os.fsdecode(config["directory"].as_filename())
             configured = list(config["plugins"].as_str_seq())
+            # #892 review 2: an unreadable `disabled_plugins` (e.g. `true`) used to
+            # raise below, outside this guard, and fail the whole engine. Read it
+            # here; when it is not a list or string, keep the library open and
+            # load only the required plugins (fail closed: never guess which of
+            # the listed plugins the user meant to switch off).
+            import confuse
+            try:  # older configs have no `disabled_plugins` default at all
+                disabled_raw = config["disabled_plugins"].get()
+            except confuse.NotFoundError:
+                disabled_raw = []
+            disabled_invalid = disabled_raw is not None and not isinstance(disabled_raw, (str, list))
+            if disabled_invalid:
+                disabled = list(configured)
+            else:
+                disabled = (disabled_raw.split() if isinstance(disabled_raw, str)
+                            else [str(p) for p in disabled_raw or []])
         except Exception as ex:  # confuse.ConfigError and YAML errors
             # The raw exception text can carry config-file contents/paths; keep
             # it server-side and return only the bounded type name (SEC-007).
@@ -273,7 +289,11 @@ class EmbeddedBeets:
                    f"{type(ex).__name__}. Fix the file and restart Web Manager (see the log for detail).")
             self.status = _summary(checks, beets_version=version)
             raise EmbeddedBeetsUnavailable(self.status)
-        _check(checks, "config_invalid", True, "")
+        _check(checks, "config_invalid", not disabled_invalid,
+               f"`disabled_plugins:` in Beets config {config_path} is not a list of plugin names, so "
+               "only Web Manager's required plugins were loaded. Make it a list (`disabled_plugins: []` "
+               "for none) in Settings › config.yaml or on the server, then restart Web Manager.",
+               severity="warning" if disabled_invalid else "error")
         _check(checks, "config_missing", os.path.isfile(config_path),
                f"No Beets config at {config_path}; Beets defaults are in use, with the library "
                "at musiclibrary.blb beside it and MUSIC_ROOT as the music folder. If you have a "
@@ -282,8 +302,6 @@ class EmbeddedBeets:
         # In-memory overlays only; the user's config.yaml is never rewritten.
         # web and webmanager are required, so `disabled_plugins` cannot remove them.
         config["plugins"].set(configured + [p for p in _REQUIRED_PLUGINS if p not in configured])
-        # Older configs have no `disabled_plugins` default at all.
-        disabled = config["disabled_plugins"].as_str_seq() if config["disabled_plugins"].exists() else []
         config["disabled_plugins"].set([p for p in disabled if p not in _REQUIRED_PLUGINS])
         config["web"]["include_paths"].set(True)
 
@@ -321,7 +339,8 @@ class EmbeddedBeets:
                 mb_enabled = config["musicbrainz"].flatten().get("enabled")
             except Exception:
                 mb_enabled = None
-            mb_fix = musicbrainz_fix("musicbrainz" in configured, disabled, mb_enabled)
+            mb_fix = musicbrainz_fix("musicbrainz" in configured, disabled_raw if disabled_invalid else disabled,
+                                     mb_enabled)
         _check(checks, "musicbrainz_not_loaded", "musicbrainz" in loaded,
                "The musicbrainz plugin is not loaded, so Beets has no metadata source and "
                "imports cannot find matches. " + mb_fix, severity="warning")

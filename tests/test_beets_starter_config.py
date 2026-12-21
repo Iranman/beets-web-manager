@@ -75,7 +75,8 @@ elif scenario == "symlink_temp":
         out["victim_content"] = f.read()
     out["config_written"] = os.path.isfile(target)
 
-elif scenario in ("starter_self_test", "no_metadata_source", "mb_disabled_plugins", "mb_enabled_no"):
+elif scenario in ("starter_self_test", "no_metadata_source", "mb_disabled_plugins", "mb_enabled_no",
+                  "disabled_plugins_invalid"):
     # WB-01 Q1b-D01: drive the REAL engine self-test against the written
     # starter config (or a hand-made one without musicbrainz) and report
     # which Beets metadata sources actually loaded.
@@ -83,6 +84,7 @@ elif scenario in ("starter_self_test", "no_metadata_source", "mb_disabled_plugin
         "no_metadata_source": "plugins:\n  - web\n  - webmanager\n  - fetchart\n",
         "mb_disabled_plugins": "plugins: [musicbrainz, web]\ndisabled_plugins: [musicbrainz]\n",
         "mb_enabled_no": "plugins: [web]\nmusicbrainz:\n  enabled: no\n",
+        "disabled_plugins_invalid": "plugins: [musicbrainz, fetchart]\ndisabled_plugins: true\n",
     }
     if scenario in hand_made:
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -101,6 +103,13 @@ elif scenario in ("starter_self_test", "no_metadata_source", "mb_disabled_plugin
     out["loaded_plugins"] = st.get("loaded_plugins")
     out["source_checks"] = [c for c in st.get("checks", []) if c["code"] == "musicbrainz_not_loaded"]
     out["public_codes"] = beets_embedded.public_status()["codes"]
+    out["config_checks"] = [c for c in st.get("checks", []) if c["code"] == "config_invalid"]
+    out["engine_ok"] = st.get("ok")
+    try:
+        lib = beets_embedded.engine().lib
+        out["library_items"] = len(list(lib.items()))
+    except Exception as exc:
+        out["library_error"] = type(exc).__name__
 
 else:  # "fresh"
     out["result"] = beets_embedded.write_starter_config_if_missing()
@@ -225,6 +234,23 @@ class StarterConfigTests(unittest.TestCase):
         check = res["source_checks"][0]
         self.assertFalse(check["ok"])
         self.assertIn("musicbrainz.enabled: no", check["message"])
+
+
+    def test_invalid_disabled_plugins_keeps_the_engine_up(self):
+        # #892 review 2: `disabled_plugins: true` raised inside start() and
+        # gave engine_start_failed (/health/ready 503). The library must open;
+        # health says config_invalid; no listed plugin is loaded on a guess.
+        res = _run("disabled_plugins_invalid", self.beetsdir, self.music)
+        self.assertNotIn("engine_start_failed", res["public_codes"])
+        self.assertTrue(res["engine_ok"], res)
+        self.assertEqual(res.get("library_items"), 0, res)
+        self.assertIn("config_invalid", res["public_codes"])
+        bad = [c for c in res["config_checks"] if not c["ok"]]
+        self.assertEqual(len(bad), 1, res["config_checks"])
+        self.assertEqual(bad[0]["severity"], "warning")
+        self.assertIn("disabled_plugins", bad[0]["message"])
+        self.assertNotIn("fetchart", res["loaded_plugins"])
+        self.assertIn("Make `disabled_plugins:` a list", res["source_checks"][0]["message"])
 
 
 if __name__ == "__main__":
