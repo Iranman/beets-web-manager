@@ -456,6 +456,24 @@
   },
   {
    "method": "GET",
+   "endpoint": "api_transaction_rollback_preview",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Read-only preview of what rolling back one transaction would do (rows removed, files and album art quarantined, quarantine folder, folders pruned if empty) plus the server's rollback eligibility verdict. Changes nothing.",
+   "required_role_or_privilege": "owner/admin",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": false,
+   "invokes_external_services_or_subprocesses": false,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": false,
+   "rate_limit_implemented": true,
+   "existing_security_tests": [
+    "tests/test_wb01_import_transaction_audit.py::RollbackPreviewRouteTests",
+    "tests/test_sec002_nonapp_backend.py::TransactionStoreIdContainmentTests"
+   ]
+  },
+  {
+   "method": "GET",
    "endpoint": "api_transaction_export",
    "security_classification": "ADMIN_ONLY",
    "purpose": "Export one transaction/audit record as JSON, Markdown, or CSV.",

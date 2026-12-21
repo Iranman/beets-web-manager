@@ -43192,6 +43192,72 @@
    "dependencies": [
     "_plugin_status_payload"
    ]
+  },
+  {
+   "name": "_forget_recent_import",
+   "module": "backend/ai_service.py",
+   "lines": [
+    3666,
+    3682
+   ],
+   "size": 17,
+   "body_lines": 14,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "IMPORT",
+   "desired_owner": "backend/import_service.py",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "_rollback_import_and_history"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "index"
+   ]
+  },
+  {
+   "name": "api_transaction_rollback_preview",
+   "module": "routes_maintenance.py",
+   "lines": [
+    888,
+    905
+   ],
+   "size": 18,
+   "body_lines": 14,
+   "route": {
+    "method": "GET",
+    "path": "/api/transactions/<transaction_id>/rollback-preview"
+   },
+   "mutation_capable": false,
+   "domain": "TRANSACTIONS",
+   "desired_owner": "backend/transaction_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [],
+   "caller_count": 0,
+   "dependencies": [
+    "_rollback_fields"
+   ]
+  },
+  {
+   "name": "_rollback_import_and_history",
+   "module": "routes_maintenance.py",
+   "lines": [
+    1004,
+    1015
+   ],
+   "size": 12,
+   "body_lines": 8,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "IMPORT",
+   "desired_owner": "backend/import_service.py",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [],
+   "caller_count": 0,
+   "dependencies": [
+    "_forget_recent_import",
+    "recent"
+   ]
   }
  ],
  "overrides": {
