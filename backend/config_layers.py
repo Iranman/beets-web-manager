@@ -626,14 +626,17 @@ _MIN_MASKED_SECRET_LEN = 4
 
 
 def _url_secrets(value: str) -> List[str]:
-    """Password from URL userinfo and values of secret-named query parameters."""
+    """URL userinfo (whole, and its password) and values of secret-named query parameters."""
     found: List[str] = []
     if "://" not in value:
         return found
     for start, end in url_userinfo_spans(value):
-        # Not urlsplit's password: it stops at a raw "/" (#239 F-3). A
-        # user-only "https://name@host" stays visible here (often a plain
-        # user name; masking it would make the editor refuse the line).
+        # The whole userinfo is secret, a user-only "https://TOKEN@host"
+        # included (often an access token). Not urlsplit's password: it
+        # stops at a raw "/" (#239 F-3). The password alone too, in case it
+        # is repeated elsewhere. Trade-off: the editor refuses to save the
+        # masked line until the real value is typed back.
+        found.append(value[start:end])
         _user, sep, password = value[start:end].partition(":")
         if sep and password:
             found.append(password)
@@ -648,12 +651,15 @@ def _url_secrets(value: str) -> List[str]:
 
 
 def _walk_config(node, under_secret: bool, out_secret: set, out_all: Optional[list], seen: set) -> None:
-    # Containers are visited once by id(): YAML aliases share objects, so a
-    # "billion laughs" document is walked in linear time.
+    # Containers are visited at most twice, once per under_secret value: YAML
+    # aliases share objects, so a "billion laughs" document is still walked
+    # in linear time, and a container anchored under a non-secret key but
+    # aliased under a secret one is still collected as secret.
     if isinstance(node, (dict, list)):
-        if id(node) in seen:
+        key = (id(node), under_secret)
+        if key in seen:
             return
-        seen.add(id(node))
+        seen.add(key)
         items = node.items() if isinstance(node, dict) else ((None, v) for v in node)
         for k, v in items:
             if k is not None and out_all is not None and isinstance(k, str):

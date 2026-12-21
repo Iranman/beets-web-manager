@@ -6,6 +6,10 @@ The project uses Semantic Versioning.
 
 ## Unreleased
 
+### Security
+
+- **The Settings config.yaml viewer no longer shows two kinds of secret it used to miss.** (1) A list or mapping anchored under a non-secret key and aliased under a secret one (`data: &v [s3cret]` then `password: *v`) was walked only once, as non-secret, because the YAML walk de-duplicated containers by identity alone; it now de-duplicates by (container, under-secret), so each container is walked at most twice and billion-laughs input stays linear (time-bounded regression test). (2) A user-only URL userinfo (`https://TOKEN@host`) was never masked; the whole userinfo span is now treated as secret, with or without a password. Trade-off: as with URL passwords already, the editor refuses to save a masked userinfo line until the real value is typed back. The setup preview diff masker (`backend/beets_plugins.py`) is unchanged here and still leaves user-only userinfo visible; it is a separate follow-up. Tests: `tests/test_config_secret_alias_userinfo.py`.
+
 ### Fixed
 
 - **Intake and Dedup now warn when the configured downloads folder isn't usable, instead of silently prefilling it and returning an empty scan (#293 F1).** `useDownloadsRoot` ignored the server-reported `paths.downloads.ok` flag from setup status, so on a setup where `DOWNLOADS_ROOT` is configured but not mounted into the container (`ok:false`), the Intake and Dedup panels prefilled the path with no warning and preview then returned 0 folders — a confusing dead end for a new user. `useDownloadsRoot` now surfaces `ok`, and `downloadsRootProblem` warns (in the existing warning Alert both panels already render) when a path is configured but the server reports it unusable, telling the user to fix the mount or enter a path manually. Warns only on an explicit `ok:false`, never on unknown. Frontend-only. (The unsafe-root case — F2, `DOWNLOADS_ROOT` set to `/` or overlapping `MUSIC_ROOT` — needs a separate backend signal and is left as a follow-up on #293.)
