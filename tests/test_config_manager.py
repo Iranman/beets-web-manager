@@ -232,6 +232,47 @@ class TestEmbeddedCodeExecutionEditGuard(unittest.TestCase):
         self.assertNotIn("pluginpath", doc)
         self.assertIn("fetchart", doc["plugins"])
 
+    def _route_save(self, stored, new):
+        import json
+        import app as app_module
+        self.path.write_text(stored, encoding="utf-8")
+        body = {"content": new, "expected_revision": compute_revision(stored)}
+        with mock.patch("backend.config_manager.get_config_path", return_value=self.path), \
+             app_module.app.test_request_context("/api/config", method="POST", data=json.dumps(body),
+                                                 content_type="application/json"):
+            result = app_module.save_config()
+        resp, status = result if isinstance(result, tuple) else (result, result.status_code)
+        return resp, status
+
+    def test_route_disabled_plugins_edits_that_load_only_safe_plugins(self):
+        # #892 review: the advice for `disabled_plugins` / `config_invalid`
+        # must be something Settings › config.yaml can actually save.
+        cases = (
+            ("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\n",
+             "plugins: [musicbrainz]\ndisabled_plugins: []\n", 200),
+            ("plugins: [musicbrainz]\ndisabled_plugins: true\n",
+             "plugins: [musicbrainz]\ndisabled_plugins: []\n", 200),
+            ("plugins: [musicbrainz, fetchart]\n",
+             "plugins: [musicbrainz, fetchart]\ndisabled_plugins: [fetchart]\n", 200),  # disable more
+            ("plugins: [hook]\ndisabled_plugins: [hook]\n", "plugins: [hook]\ndisabled_plugins: []\n", 403),
+            ("plugins: [convert, musicbrainz]\ndisabled_plugins: true\n",
+             "plugins: [convert, musicbrainz]\ndisabled_plugins: []\n", 403),
+            ("plugins: [musicbrainz]\ndisabled_plugins: []\n",
+             "plugins: [musicbrainz]\ndisabled_plugins: true\n", 403),  # never write an invalid value
+        )
+        for stored, new, status in cases:
+            with self.subTest(stored=stored, new=new):
+                resp, got = self._route_save(stored, new)
+                self.assertEqual(got, status, resp.get_json())
+                self.assertEqual(self.path.read_text(encoding="utf-8"), new if status == 200 else stored)
+                if status == 403:
+                    self.assertEqual(resp.get_json()["code"], "CONFIG_CODE_EXECUTION_EDIT_REFUSED")
+
+    def test_route_musicbrainz_enabled_no_can_be_removed(self):
+        stored = "plugins: [web]\nmusicbrainz:\n  enabled: no\n"
+        resp, status = self._route_save(stored, "plugins: [web, musicbrainz]\n")
+        self.assertEqual(status, 200, resp.get_json())
+
     def test_route_returns_403_with_reason(self):
         import json
         import app as app_module

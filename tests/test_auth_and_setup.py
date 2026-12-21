@@ -165,6 +165,14 @@ class AuthAndSetupTests(unittest.TestCase):
         self.assertIn("Settings › config.yaml", message)
         self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", message)
 
+    def test_setup_warning_for_listed_not_loaded_is_restart_only(self):
+        # #892 review: a restart is the fix; no config.yaml edit is implied.
+        report = self._report("musicbrainz", cause="listed_not_loaded")
+        report["plugins"][2]["note"] = "It is listed in `plugins:`: restart Web Manager to apply it."
+        message = self._complete_with_plugin_report(report).get_json()["warnings"][0]["message"]
+        self.assertNotIn("Settings › config.yaml", message)
+        self.assertIn("restart Web Manager", message)
+
     def test_setup_still_blocks_on_other_required_plugins(self):
         resp = self._complete_with_plugin_report(self._report("webmanager", "musicbrainz"))
         self.assertEqual(resp.status_code, 400)

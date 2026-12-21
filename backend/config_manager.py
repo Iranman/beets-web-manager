@@ -221,6 +221,30 @@ def _changed_paths(old: Any, new: Any, path: tuple = (), _seen: Optional[set] = 
     return out
 
 
+def _effective_plugins(doc: Dict[str, Any]) -> Optional[set]:
+    """Plugins Beets would load from ``doc``: `plugins:` (Beets' default list,
+    `musicbrainz`, when the key is absent) minus `disabled_plugins:`. None
+    when `disabled_plugins` is neither a list nor a string (Beets cannot read
+    it, so nothing is known to load)."""
+    listed = _plugin_names(doc.get("plugins")) if "plugins" in doc else {"musicbrainz"}
+    disabled = doc.get("disabled_plugins")
+    if disabled is not None and not isinstance(disabled, (str, list)):
+        return None
+    return listed - _plugin_names(disabled)
+
+
+def _disabled_plugins_refusals(old: Dict[str, Any], new: Dict[str, Any]) -> list:
+    """#892: a `disabled_plugins` edit may disable more plugins, and may
+    un-disable plugins (or replace an invalid value with a list) only when
+    every plugin it makes load is in EMBEDDED_SAFE_PLUGINS. The new value
+    must itself be a list or a string."""
+    after = _effective_plugins(new)
+    if after is None:
+        return ["disabled_plugins (must be a list of plugin names)"]
+    before = _effective_plugins(old) or set()  # invalid before: nothing loaded
+    return sorted(f"the {p} plugin" for p in (after - before) - EMBEDDED_SAFE_PLUGINS)
+
+
 def _edit_allowed(path: tuple) -> bool:
     if not path or not isinstance(path[0], str) or path[0] not in EMBEDDED_EDITABLE_KEYS:
         return False
@@ -260,7 +284,11 @@ def refuse_code_execution_edits(old_text: str, new_text: str) -> None:
         # rather than risk an unverified (possibly code-executing) edit.
         raise ConfigCodeExecutionEditRefused(
             ["a config.yaml too aliased or deeply nested to verify"]) from None
+    if any(path[:1] == ("disabled_plugins",) for path in changed):
+        refused += _disabled_plugins_refusals(old, new)
     for path in changed:
+        if path[:1] == ("disabled_plugins",):
+            continue
         if path == ("plugins",):
             added = _plugin_names(new.get("plugins")) - _plugin_names(old.get("plugins"))
             refused += sorted(f"the {p} plugin" for p in added - EMBEDDED_SAFE_PLUGINS)

@@ -2688,7 +2688,10 @@ def _musicbrainz_setup_warning(cause: Any, note: Any) -> str:
         return head + ("Go to System and use Enable MusicBrainz (or add `musicbrainz` to `plugins:` in "
                        "Settings › config.yaml), then restart Web Manager (Restart app in the top-right "
                        "menu, or restart the container).")
-    return head + "In Settings › config.yaml: " + (str(note or "").strip() or _MUSICBRAINZ_NOT_LOADED + ".")
+    note = str(note or "").strip() or _MUSICBRAINZ_NOT_LOADED + "."
+    if cause == "listed_not_loaded":
+        return head + note  # a restart is the fix, not a config.yaml edit
+    return head + "In Settings › config.yaml: " + note
 
 
 def _musicbrainz_integration_status(diagnostics: Dict[str, Any]) -> Dict[str, Any]:
