@@ -111,6 +111,7 @@ class DownloadJobMixedBatch(_Patched):
 
             with mock.patch.object(acq, "validated_downloads_root", return_value=root), \
                     mock.patch.object(acq, "jobs") as jobs, \
+                    mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]), \
                     mock.patch.object(acq, "_resolve_album_release_for_import", return_value=REL), \
                     mock.patch.object(acq, "_fetch_mb_release_tracklist",  # the group verifies (#889 round 8)
                                       return_value={"ok": False, "release_group": "17a64abf-6d31-473f-a740-38ffa548f225"}), \

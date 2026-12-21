@@ -74,6 +74,7 @@ class EvidenceThroughAcquisitionPaths(unittest.TestCase):
             mock.patch.object(rt, "TORRENT_SOURCE_ROOTS", ()),
             mock.patch.object(slskd, "DOWNLOADS_ROOT", dl),
             mock.patch.object(acq, "jobs"),
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),  # the run's library re-check: album not there yet (#889 review round 8)
             mock.patch.object(acq, "_slskd_search_and_queue", side_effect=search),
             mock.patch.object(slskd, "_slskd_req", side_effect=slskd_req),
             module_time(slskd, sleep=mock.Mock()),

@@ -114,6 +114,7 @@ class SlskdLoopKeepsTheCandidate(unittest.TestCase):
             _slskd_cleanup_failed_candidate_files=mock.Mock(),
         )
         with mock.patch.multiple(acq, **m), module_time(acq, sleep=mock.Mock()), _HANG, \
+                mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]), \
                 mock.patch.object(ai, "_music_format_preferences", return_value=DEFAULT_MUSIC_FORMAT_PREFERENCES), \
                 mock.patch.object(ai, "_handle_rejected_audio_download") as handle:
             body, _ = acq.start_album_download({"artist": "A", "album": "B", "method": "slskd",

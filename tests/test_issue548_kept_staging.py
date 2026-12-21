@@ -146,7 +146,8 @@ class KeptFolderSurvivesSweep(_Env):
             _start_reimport_disk_job_internal=mock.Mock(return_value="child-1"),
             _wait_for_child_job=mock.Mock(side_effect=err),
         )
-        with mock.patch.multiple(acq, **m), module_time(acq, sleep=mock.Mock()):
+        with mock.patch.multiple(acq, **m), module_time(acq, sleep=mock.Mock()), \
+                mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]):  # the run's library re-check: album not there yet (#889 review round 8)
             body, _ = acq.start_album_download({"artist": "A", "album": "B", "method": "slskd",
                                                 "auto_import": True, "try_source_fallback": False})
             self.assertTrue(body["ok"], body)

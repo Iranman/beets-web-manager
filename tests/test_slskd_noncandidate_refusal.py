@@ -52,7 +52,8 @@ class NonCandidateRefusalStopsPeerLoop(unittest.TestCase):
             patches.pop(name)
         m = patches
         with mock.patch.multiple(acq, **patches), \
-                module_time(acq, sleep=mock.Mock()):
+                mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]), \
+                module_time(acq, sleep=mock.Mock()):  # the run's library re-check: album not there yet (#889 review round 8)
             body, _ = acq.start_album_download({
                 "artist": "A", "album": "B", "method": "slskd",
                 "auto_import": True, "try_source_fallback": True,

@@ -69,6 +69,7 @@ class _AcqHarness(unittest.TestCase):
         patches = [
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acq, "jobs"),
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),  # the run's library re-check: album not there yet (#889 review round 8)
             mock.patch.object(acq, "validated_downloads_root", return_value=downloads),
             mock.patch.object(acq, "slskd_configured", return_value=False),
             mock.patch.object(acq, "_resolve_album_release_for_import", return_value=RELEASE),
