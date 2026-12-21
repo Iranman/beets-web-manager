@@ -8,6 +8,12 @@ const BUTTON =
 const PRIMARY =
   'rounded-md bg-brass-500 px-3 py-1.5 text-xs font-semibold text-graphite-950 transition-colors hover:bg-brass-400 disabled:opacity-50';
 const PLUGINS = ['musicbrainz'];
+const STALE = 'config.yaml changed since the preview; review again.';
+
+function isStalePreview(err: unknown): boolean {
+  return (err as { httpStatus?: number } | null)?.httpStatus === 409
+    && (err as { body?: { code?: string } }).body?.code === 'config_revision_conflict';
+}
 
 /** Adds `musicbrainz` to config.yaml's `plugins:` through the backend's preview/apply edit (#892 N4).
  * Offered only when the backend says the cause is `not_listed`; the result stays visible after the
@@ -49,7 +55,15 @@ export function EnableMusicBrainz({ cause, onApplied }: { cause?: MusicbrainzCau
 
   const loadPreview = () => run(async () => setPreview(await previewRecommendedPlugins(PLUGINS)));
   const apply = () => run(async () => {
-    const res = await applyRecommendedPlugins(PLUGINS);
+    if (!preview) return;
+    let res: RecommendedPluginsApplyResponse;
+    try {
+      res = await applyRecommendedPlugins(PLUGINS, preview.revision);
+    } catch (err) {
+      // The file changed after the preview: drop the stale plan so the user reviews the new one.
+      if (isStalePreview(err)) setPreview(null);
+      throw isStalePreview(err) ? new Error(STALE) : err;
+    }
     if (!res.ok) throw new Error('config.yaml was not changed.');
     setPreview(null);
     setResult(res);
@@ -71,7 +85,7 @@ export function EnableMusicBrainz({ cause, onApplied }: { cause?: MusicbrainzCau
             <p>config.yaml already lists musicbrainz; there is nothing to add.</p>
           )}
           <details className="mt-1">
-            <summary className="cursor-pointer text-zinc-400">Show the change (plugin names masked)</summary>
+            <summary className="cursor-pointer text-zinc-400">Show the change (secret values masked)</summary>
             <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-zinc-400">{preview.diff}</pre>
           </details>
           <div className="mt-2 flex gap-2">

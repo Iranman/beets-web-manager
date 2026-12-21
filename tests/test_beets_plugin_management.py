@@ -220,7 +220,7 @@ class BeetsPluginVerificationTests(unittest.TestCase):
 
     def test_musicbrainz_note_names_the_fix_for_each_cause(self):
         # QA N2: each reason musicbrainz is off gets its own instruction.
-        self.assertIn("Add `musicbrainz` to `plugins:` in config.yaml (System → config editor)",
+        self.assertIn("Add `musicbrainz` to `plugins:` in config.yaml (Settings › config.yaml)",
                       self._mb_note("plugins: [web]\n"))
         self.assertIn("Remove `musicbrainz` from `disabled_plugins:`",
                       self._mb_note("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\n"))
@@ -250,6 +250,28 @@ class BeetsPluginVerificationTests(unittest.TestCase):
             self.assertIn("cause", plugins["musicbrainz"], text)
             self.assertEqual(plugins["musicbrainz"]["cause"], cause, text)
             self.assertIsNone(plugins["fetchart"]["cause"])
+
+    def test_musicbrainz_note_lists_every_step_when_causes_combine(self):
+        # QA N6: one note naming every change, not only the first cause.
+        note = self._mb_note("plugins: [web]\ndisabled_plugins: [musicbrainz]\n")
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", note)
+        self.assertIn("add `musicbrainz` to `plugins:`", note)
+        note = self._mb_note("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\nmusicbrainz:\n  enabled: no\n")
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", note)
+        self.assertIn("remove the deprecated `musicbrainz.enabled: no`", note)
+        self.assertNotIn("add `musicbrainz` to `plugins:`", note)
+        self.assertIn("Settings › config.yaml", note)
+
+    def test_invalid_disabled_plugins_does_not_crash_and_has_a_cause(self):
+        # QA N10: `disabled_plugins: true` raised TypeError and broke /api/plugins/status.
+        path = self.config_dir / "config.yaml"
+        for bad in ("true", "5", "{a: 1}"):
+            path.write_text(f"plugins: [musicbrainz]\ndisabled_plugins: {bad}\n", encoding="utf-8")
+            report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins={"web", "webmanager"})
+            mb = {p["name"]: p for p in report["plugins"]}["musicbrainz"]
+            self.assertEqual(mb["cause"], "config_invalid", bad)
+            self.assertIn("`disabled_plugins:`", mb["note"])
+            self.assertIn("not a list", mb["note"])
 
     def test_config_with_musicbrainz_is_healthy(self):
         path = self._write_config(["musicbrainz", "web", "webmanager"])

@@ -120,6 +120,45 @@ class AuthAndSetupTests(unittest.TestCase):
         subsequent_first_run = self.client.post("/api/setup/first-run", json={"username": "hacker", "password": "hacker password passphrase"}, headers=headers)
         self.assertEqual(subsequent_first_run.status_code, 409)
 
+    def _complete_with_plugin_report(self, report):
+        """POST /api/setup/complete with the real plugin gate (TESTING off)."""
+        headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
+        self.client.post("/api/setup/first-run", json={"username": "admin", "password": "correct horse battery staple"},
+                         headers=headers)
+        app_module.app.config["TESTING"] = False
+        self.addCleanup(app_module.app.config.__setitem__, "TESTING", True)
+        with mock.patch.object(routes_setup, "_beets_plugin_diagnostics", return_value={"remote_reachable": True}), \
+             mock.patch.object(routes_setup, "_checked_beets_config_path", return_value=(Path("/config/config.yaml"), "")), \
+             mock.patch("backend.beets_plugins.verify_all_plugins", return_value=report):
+            return self.client.post("/api/setup/complete", headers=headers)
+
+    @staticmethod
+    def _report(*unhealthy):
+        note = "Not loaded, so Beets has no metadata source and imports cannot find matches. Add it."
+        plugins = [{"name": n, "category": "REQUIRED", "healthy": n not in unhealthy,
+                    "note": note if n == "musicbrainz" else "broken", "cause": "not_listed" if n == "musicbrainz" else None}
+                   for n in ("web", "webmanager", "musicbrainz")]
+        return {"all_required_healthy": not unhealthy, "plugins": plugins}
+
+    def test_setup_completes_with_a_warning_when_only_musicbrainz_is_missing(self):
+        # QA N5: the in-app fix exists only after setup, so a missing
+        # musicbrainz must not dead-end the wizard; it completes and warns.
+        resp = self._complete_with_plugin_report(self._report("musicbrainz"))
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        body = resp.get_json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(self.setup_complete_file.exists())
+        warning = [w for w in body["warnings"] if w["id"] == "musicbrainz_not_loaded"]
+        self.assertEqual(len(warning), 1, body)
+        self.assertIn("won't find candidates", warning[0]["message"])
+        self.assertIn("Enable MusicBrainz", warning[0]["message"])
+
+    def test_setup_still_blocks_on_other_required_plugins(self):
+        resp = self._complete_with_plugin_report(self._report("webmanager", "musicbrainz"))
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()["unhealthy_plugins"], ["webmanager"])
+        self.assertFalse(self.setup_complete_file.exists())
+
     def test_login_logout_session_flow(self):
         """User can log in via POST /api/login, receive a session cookie, and log out via POST /api/logout."""
         headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}

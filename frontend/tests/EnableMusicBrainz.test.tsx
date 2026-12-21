@@ -17,7 +17,7 @@ const RESTART = 'restart Web Manager to apply it (Restart app in the top-right m
 
 beforeEach(() => {
   mocked.previewRecommendedPlugins.mockResolvedValue({
-    recommended: ['musicbrainz'], configured: [], missing: ['musicbrainz'], would_change: true, diff: '+  - ********\n',
+    recommended: ['musicbrainz'], configured: [], missing: ['musicbrainz'], would_change: true, diff: '+  - ********\n', revision: 'rev-1',
   });
   mocked.applyRecommendedPlugins.mockResolvedValue({
     ok: true, changed: true, added: ['musicbrainz'], backup: '/config/config.yaml.20261221-001500.bak', restart_required: true, message: RESTART,
@@ -40,7 +40,7 @@ describe('Enable MusicBrainz', () => {
     expect(mocked.applyRecommendedPlugins).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply change' }));
-    expect(mocked.applyRecommendedPlugins).toHaveBeenCalledWith(['musicbrainz']);
+    expect(mocked.applyRecommendedPlugins).toHaveBeenCalledWith(['musicbrainz'], 'rev-1');
     expect(await screen.findByText(/\/config\/config\.yaml\.20261221-001500\.bak/)).toBeTruthy();
     expect(screen.getByText(RESTART)).toBeTruthy();
     expect(onApplied).toHaveBeenCalled();
@@ -82,6 +82,27 @@ describe('Enable MusicBrainz', () => {
     expect(await screen.findByText(/CSRF check failed/)).toBeTruthy();
     expect(screen.queryByText(/Backup/)).toBeNull();
     expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it('a config.yaml changed since the preview asks for a fresh review (409)', async () => {
+    mocked.applyRecommendedPlugins.mockRejectedValue(Object.assign(new Error('stale'), {
+      httpStatus: 409, body: { ok: false, error: 'stale', code: 'config_revision_conflict' },
+    }));
+    const onApplied = vi.fn();
+    render(<EnableMusicBrainz cause="not_listed" onApplied={onApplied} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enable MusicBrainz' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply change' }));
+    expect(await screen.findByText(/config\.yaml changed since the preview; review again/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Apply change' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enable MusicBrainz' })).toBeTruthy();
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it('says secret values, not plugin names, are masked in the diff', async () => {
+    render(<EnableMusicBrainz cause="not_listed" onApplied={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enable MusicBrainz' }));
+    expect(await screen.findByText(/secret values masked/)).toBeTruthy();
+    expect(screen.queryByText(/plugin names masked/)).toBeNull();
   });
 
   it.each(['disabled_plugins', 'enabled_false', 'listed_not_loaded', null] as const)('offers no button for cause %s', (cause) => {

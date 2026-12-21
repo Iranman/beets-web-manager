@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MusicBrainzSummaryRow, RequiredPluginCard } from '../src/components/FirstRunSetup';
+import { MusicBrainzSummaryRow, RequiredPluginCard, SetupCompleteNotice } from '../src/components/FirstRunSetup';
 import type { PluginHealthStatus } from '../src/api/types';
 
 // #892 QA N3: since musicbrainz is a required plugin the user's config.yaml must list,
@@ -12,7 +12,7 @@ import type { PluginHealthStatus } from '../src/api/types';
 afterEach(cleanup);
 
 const NOTE = 'Not loaded, so Beets has no metadata source and imports cannot find matches. '
-  + 'Remove `musicbrainz` from `disabled_plugins:` in config.yaml (System → config editor), then restart Web Manager.';
+  + 'Remove `musicbrainz` from `disabled_plugins:` in config.yaml (Settings › config.yaml), then restart Web Manager.';
 
 function plugin(overrides: Partial<PluginHealthStatus>): PluginHealthStatus {
   return {
@@ -29,24 +29,45 @@ describe('required plugin card', () => {
     expect(screen.getByText(/Action required/)).toBeTruthy();
   });
 
-  it('offers Enable MusicBrainz only for the not_listed cause', () => {
-    render(<RequiredPluginCard plugin={plugin({ cause: 'not_listed' })} />);
-    expect(screen.getByRole('button', { name: 'Enable MusicBrainz' })).toBeTruthy();
-    cleanup();
-    render(<RequiredPluginCard plugin={plugin({ cause: 'disabled_plugins' })} />);
-    expect(screen.queryByRole('button', { name: 'Enable MusicBrainz' })).toBeNull();
-    expect(screen.getByText(NOTE)).toBeTruthy();
-  });
+  // QA B1: the wizard runs before the admin account exists, so the config-writing
+  // endpoints would 401; the card offers no button and says what to do instead.
+  it.each(['not_listed', 'disabled_plugins', 'enabled_false', 'config_invalid', undefined] as const)(
+    'offers no config-writing button before sign-in (cause %s)', (cause) => {
+      render(<RequiredPluginCard plugin={plugin({ cause })} />);
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(screen.getByText(/Finish setup, then use System → Enable MusicBrainz/)).toBeTruthy();
+      expect(screen.getByText(NOTE)).toBeTruthy();
+    });
 
   it('adds a restart hint when musicbrainz is listed but not loaded', () => {
     render(<RequiredPluginCard plugin={plugin({ cause: 'listed_not_loaded' })} />);
     expect(screen.getByText(/Restart needed/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Enable MusicBrainz' })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('does not repeat the note for a healthy plugin', () => {
     render(<RequiredPluginCard plugin={plugin({ healthy: true, loaded: true, enabled: true, note: 'Ready' })} />);
     expect(screen.queryByText('Ready', { selector: 'p' })).toBeNull();
+  });
+});
+
+// QA N5: setup completes without musicbrainz; the backend's warning must be seen,
+// not flashed before the redirect.
+describe('setup complete notice', () => {
+  const warning = { id: 'musicbrainz_not_loaded', severity: 'warning',
+    message: "Setup is complete, but MusicBrainz isn't loaded: matching and import won't find candidates until it is fixed." };
+
+  it('shows the warning and waits for the user instead of redirecting', () => {
+    render(<SetupCompleteNotice warnings={[warning]} />);
+    expect(screen.getByRole('alert').textContent).toContain(warning.message);
+    expect(screen.getByRole('link', { name: /Continue/ })).toBeTruthy();
+    expect(screen.queryByText(/Redirecting/)).toBeNull();
+  });
+
+  it('redirects as before when there is no warning', () => {
+    render(<SetupCompleteNotice warnings={[]} />);
+    expect(screen.getByText(/Redirecting/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

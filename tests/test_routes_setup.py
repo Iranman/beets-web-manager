@@ -438,12 +438,15 @@ class RoutesSetupRemoteBeetsDiagnosticsTests(unittest.TestCase):
         status = self._plugin_status(loaded_plugins=[p for p in base["loaded_plugins"] if p != "musicbrainz"])
         for cause in ("not_listed", "disabled_plugins", "enabled_false", "listed_not_loaded"):
             report = self._plugins_report(all_required_healthy=False, enabled_names=["fetchart"])
+            note = f"Not loaded ({cause}). Fix it in Settings › config.yaml."
             report["plugins"].append({"name": "musicbrainz", "enabled": False, "loaded": False,
-                                      "healthy": False, "cause": cause})
+                                      "healthy": False, "cause": cause, "note": note})
             report["categories"]["required"] = [{"name": "musicbrainz", "healthy": False}]
             self.module._invalidate_setup_status_cache()  # status is cached for 10 s
             body = self._status_response(status, plugins_report=report)[0].get_json()
             self.assertEqual(body["integrations"]["musicbrainz"]["cause"], cause)
+            # QA: the integration note is the cause-specific plugin note.
+            self.assertIn(note, body["integrations"]["musicbrainz"]["note"])
         self.module._invalidate_setup_status_cache()
         body = self._status_response()[0].get_json()
         self.assertEqual(body["integrations"]["musicbrainz"]["state"], "connected")

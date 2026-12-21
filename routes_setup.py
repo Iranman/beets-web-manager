@@ -2426,8 +2426,9 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
             p["name"] for p in plugins_report.get("plugins", []) if p.get("enabled")
         })
         plugin_failures = plugins_report.get("summary", {}).get("errors", [])
-        musicbrainz_cause = next((p.get("cause") for p in plugins_report.get("plugins", [])
-                                  if p.get("name") == "musicbrainz"), None)
+        mb_entry = next((p for p in plugins_report.get("plugins", []) if p.get("name") == "musicbrainz"), {})
+        musicbrainz_cause = mb_entry.get("cause")
+        musicbrainz_note = "" if mb_entry.get("healthy") else str(mb_entry.get("note") or "")
         # A missing musicbrainz is its own, plainer problem (setup status
         # blocking reason + MusicBrainz integration state), not a loader failure.
         unhealthy_required = {
@@ -2442,6 +2443,7 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         plugin_failures = []
         plugin_loader_ok = True
         musicbrainz_cause = None
+        musicbrainz_note = ""
 
     loader_error = ""
     if not plugin_loader_ok and plugin_failures:
@@ -2492,6 +2494,7 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         "configured_plugins": configured_plugins,
         "loaded_plugins": loaded_plugins,
         "musicbrainz_cause": musicbrainz_cause,
+        "musicbrainz_note": musicbrainz_note,
         "installed_plugins": {},
         "pluginpath": ["/config/beetsplug"],
         "plugin_failures": [_redact_diagnostic_text(str(line)) for line in (plugin_failures or [])][:12],
@@ -2668,9 +2671,17 @@ def _integration_status(
 
 _MUSICBRAINZ_NOT_LOADED = (
     "The musicbrainz plugin is not loaded, so imports cannot find matches. Make sure `musicbrainz` "
-    "is in `plugins:` and not in `disabled_plugins:` in config.yaml (System → config editor; the "
-    "musicbrainz plugin note says which), then restart Web Manager (Restart app in the top-right "
-    "menu, or restart the container)"
+    "is in `plugins:` and not in `disabled_plugins:` in config.yaml (Settings › config.yaml, or "
+    "System → Enable MusicBrainz; the musicbrainz plugin note says which), then restart Web Manager "
+    "(Restart app in the top-right menu, or restart the container)"
+)
+
+
+# Returned by POST /api/setup/complete when setup completes without musicbrainz (QA N5).
+_MUSICBRAINZ_SETUP_WARNING = (
+    "Setup is complete, but MusicBrainz isn't loaded: matching and import won't find candidates "
+    "until it is fixed. Go to System and use Enable MusicBrainz (or edit Settings › config.yaml), "
+    "then restart Web Manager (Restart app in the top-right menu, or restart the container)."
 )
 
 
@@ -2691,10 +2702,11 @@ def _musicbrainz_integration_status(diagnostics: Dict[str, Any]) -> Dict[str, An
     if not diagnostics.get("plugin_loader_ok"):
         return _loader_failed_status(diagnostics, required=True)
     if "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
-        # The plugin report's machine-readable cause (beets_plugins.musicbrainz_cause).
+        # The plugin report's machine-readable cause (beets_plugins.musicbrainz_cause)
+        # and its cause-specific note; the generic text only when there is none.
         return {**_integration_status(
             configured=False, required=True, state="installed_but_disabled",
-            note=_MUSICBRAINZ_NOT_LOADED,
+            note=diagnostics.get("musicbrainz_note") or _MUSICBRAINZ_NOT_LOADED,
         ), "cause": diagnostics.get("musicbrainz_cause")}
     return {**_integration_status(
         configured=True, required=True, state="connected",
@@ -4455,7 +4467,11 @@ def setup_mark_complete():
                 "error": "Cannot complete setup: Beets engine control agent is unreachable. Check Docker service and configuration."
             }), 400
 
-        # Enforce that required Beets plugins are healthy before completing setup
+        # Required Beets plugins must be healthy before completing setup, except
+        # musicbrainz: its in-app fix (System -> Enable MusicBrainz) exists only
+        # once setup is done, so blocking on it dead-ended the wizard (QA N5).
+        # Setup completes with a warning; health keeps `musicbrainz_not_loaded`.
+        completion_warnings: List[Dict[str, str]] = []
         if not is_test_env:
             try:
                 from backend.beets_plugins import verify_all_plugins
@@ -4467,10 +4483,16 @@ def setup_mark_complete():
                         p["name"] for p in plugins_check.get("plugins", [])
                         if p.get("category") == "REQUIRED" and not p.get("healthy")
                     ]
+                    if "musicbrainz" in unhealthy:
+                        unhealthy.remove("musicbrainz")
+                        completion_warnings.append({
+                            "id": "musicbrainz_not_loaded", "severity": "warning",
+                            "message": _MUSICBRAINZ_SETUP_WARNING,
+                        })
                     if unhealthy:
                         return jsonify({
                             "ok": False,
-                            "error": f"Cannot complete setup: required Beets plugins are not yet healthy ({', '.join(unhealthy)}). Fix them as the plugin notes say (for musicbrainz: add it to `plugins:` in config.yaml), then restart Web Manager.",
+                            "error": f"Cannot complete setup: required Beets plugins are not yet healthy ({', '.join(unhealthy)}). Fix them as the plugin notes say, then restart Web Manager.",
                             "unhealthy_plugins": unhealthy,
                         }), 400
             except Exception as exc:
@@ -4499,7 +4521,7 @@ def setup_mark_complete():
                 raise
 
         _invalidate_setup_status_cache()
-        return jsonify({"ok": True, "message": "Setup completed successfully."})
+        return jsonify({"ok": True, "message": "Setup completed successfully.", "warnings": completion_warnings})
 
 
 @app.get("/health/live")
@@ -4618,6 +4640,7 @@ def plugins_verify():
 # reads config.yaml only at startup.
 
 
+_BEETS_CONFIG_PREVIEW_STALE = "config.yaml changed since the preview; review the change again before applying it."
 _BEETS_CONFIG_EDIT_REFUSED = (
     "config.yaml cannot be edited safely (missing, unreadable, or an unsupported "
     "layout such as an inline `web:` mapping); edit it manually. Details are in the server log."
@@ -4632,8 +4655,8 @@ _BEETS_CONFIG_EMBEDDED_REFUSED = (
 
 def _beets_config_edit_error(exc: Exception, operation: str):
     from backend.beets_plugins import BeetsConfigEditError
-    from backend.config_manager import (CONFIG_PATH_ERROR_MESSAGE, ConfigCodeExecutionEditRefused, ConfigError,
-                                        ConfigPathError)
+    from backend.config_manager import (CONFIG_PATH_ERROR_MESSAGE, ConfigCodeExecutionEditRefused, ConfigConflictError,
+                                        ConfigError, ConfigPathError)
     if isinstance(exc, ConfigCodeExecutionEditRefused):
         # Embedded engine: the planned edit is outside the browser allowlist
         # (403). Fixed text, as below; the refused keys are in the server log.
@@ -4642,6 +4665,9 @@ def _beets_config_edit_error(exc: Exception, operation: str):
     if isinstance(exc, ConfigPathError):
         # Path-policy refusal (BEETS_CONFIG outside BEETSDIR); fixed text.
         return jsonify({"ok": False, "error": CONFIG_PATH_ERROR_MESSAGE}), exc.status_code
+    if isinstance(exc, ConfigConflictError):
+        # QA N7: config.yaml changed after the preview; nothing was written.
+        return jsonify({"ok": False, "error": _BEETS_CONFIG_PREVIEW_STALE, "code": "config_revision_conflict"}), 409
     if isinstance(exc, ConfigError):
         return jsonify({"ok": False, "error": "Beets config update failed."}), exc.status_code
     if isinstance(exc, ValueError):
@@ -4680,8 +4706,10 @@ def setup_plugins_recommended_preview():
 def setup_plugins_recommended_apply():
     """Explicit opt-in: add the selected recommended plugins to config.yaml.
 
-    Body: {"plugins": ["fetchart", ...]} -- every name must come from the
-    recommended list returned by the preview route.
+    Body: {"plugins": ["fetchart", ...], "revision": "<preview revision>"} --
+    every name must come from the recommended list returned by the preview
+    route, and ``revision`` is the preview's: a file changed since is a 409
+    and nothing is written (QA N7), as for the config editor.
     """
     csrf_failure = _setup_csrf_failure()
     if csrf_failure is not None:
@@ -4690,11 +4718,15 @@ def setup_plugins_recommended_apply():
     plugins = body.get("plugins") if isinstance(body, dict) else None
     if not isinstance(plugins, list) or not all(isinstance(p, str) for p in plugins):
         return jsonify({"ok": False, "error": "Body must be {\"plugins\": [names]}."}), 400
+    revision = body.get("revision")
     try:
         from backend.beets_plugins import apply_recommended_plugins
         from backend.config_manager import get_config_path
         beets_config_path = get_config_path()
-        result = apply_recommended_plugins(beets_config_path, plugins)
+        if not isinstance(revision, str) or not revision:
+            return jsonify({"ok": False, "error": "revision from the preview is required",
+                            "code": "config_missing_revision"}), 428
+        result = apply_recommended_plugins(beets_config_path, plugins, expected_revision=revision)
     except Exception as exc:
         return _beets_config_edit_error(exc, "setup_plugins_recommended_apply")
     _invalidate_setup_status_cache()

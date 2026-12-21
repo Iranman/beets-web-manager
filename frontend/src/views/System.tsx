@@ -213,9 +213,10 @@ export default function System() {
     setError('');
     setMessage('');
     try {
-      await completeSetup();
+      const res = await completeSetup();
       setStatus((current) => current ? { ...current, setup_complete: true } : current);
-      setMessage('System readiness marked complete.');
+      // QA N5: setup completes without musicbrainz but says so.
+      setMessage(['System readiness marked complete.', ...(res.warnings ?? []).map((w) => w.message)].join(' '));
     } catch (err) {
       setError(errorMessage(err));
     } finally {

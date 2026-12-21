@@ -1,7 +1,6 @@
 import { errorMessage } from '../lib/errors';
 import { DEFAULT_AI_BASE_URL, aiSetupEnv, effectiveAiBaseUrl } from '../lib/aiSetup';
 import { useEffect, useState } from 'react';
-import { EnableMusicBrainz } from './EnableMusicBrainz';
 import { RecordMark } from './RecordMark';
 import { WarningIcon } from './WarningIcon';
 import {
@@ -17,7 +16,7 @@ import {
   testSetupPlex,
   verifyPlugins,
 } from '../api/client';
-import type { BeetsPluginsReport, PluginHealthStatus, SetupStatusResponse } from '../api/types';
+import type { BeetsPluginsReport, PluginHealthStatus, SetupCompleteWarning, SetupStatusResponse } from '../api/types';
 
 // Shared Record-shelf controls. One brass primary per decision (the polished-sheen contained button,
 // mirroring theme.ts's MuiButton-contained); secondary and test buttons are the shelf secondary
@@ -33,8 +32,10 @@ const INPUT_FIELD =
 const INFO_PANEL = 'rounded-lg border border-graphite-700 bg-graphite-950';
 
 /** One required-plugin card. An unhealthy plugin shows the backend's note, which names the
- * cause and the fix (for musicbrainz: not listed, disabled_plugins, `enabled: no`, or a restart). */
-export function RequiredPluginCard({ plugin, onApplied = () => {} }: { plugin: PluginHealthStatus; onApplied?: () => void }) {
+ * cause and the fix (for musicbrainz: not listed, disabled_plugins, `enabled: no`, or a restart).
+ * No config-writing control here: the wizard runs before the admin account exists, so those
+ * endpoints would refuse it (QA B1); Enable MusicBrainz lives on System, after sign-in. */
+export function RequiredPluginCard({ plugin }: { plugin: PluginHealthStatus }) {
   return (
     <div className={`${INFO_PANEL} p-2.5 text-xs`}>
       <div className="flex items-center justify-between">
@@ -54,7 +55,37 @@ export function RequiredPluginCard({ plugin, onApplied = () => {} }: { plugin: P
       {plugin.cause === 'listed_not_loaded' && (
         <p className="mt-1 text-zinc-300">Restart needed: Beets loads plugins only when Web Manager starts.</p>
       )}
-      {plugin.name === 'musicbrainz' && <EnableMusicBrainz cause={plugin.cause} onApplied={onApplied} />}
+      {plugin.name === 'musicbrainz' && !plugin.healthy && plugin.cause !== 'listed_not_loaded' && (
+        <p className="mt-1 text-zinc-300">
+          You can finish setup without it. Finish setup, then use System → Enable MusicBrainz (or Settings ›
+          config.yaml); or edit config.yaml on the server now and restart Web Manager.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** After Finish: a warning (e.g. MusicBrainz not loaded) stays until the user moves on; with none,
+ * the wizard redirects as before (QA N5). */
+export function SetupCompleteNotice({ warnings }: { warnings: SetupCompleteWarning[] }) {
+  return (
+    <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/40 p-6 text-center">
+      <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+        <svg aria-hidden="true" className="size-6" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+        </svg>
+      </div>
+      <h3 className="mt-3 font-display text-lg font-semibold text-emerald-200">Setup Complete!</h3>
+      {warnings.length > 0 ? (
+        <>
+          <div role="alert" className="mt-3 space-y-1 rounded-md border border-amber-500/40 bg-amber-950/40 p-3 text-left text-sm text-amber-200">
+            {warnings.map((w) => <p key={w.id}>{w.message}</p>)}
+          </div>
+          <a href="/" className="mt-3 inline-block text-sm font-semibold text-brass-300 underline">Continue to the library</a>
+        </>
+      ) : (
+        <p className="mt-1 text-sm text-emerald-400/90">Redirecting to library dashboard…</p>
+      )}
     </div>
   );
 }
@@ -122,6 +153,7 @@ export default function FirstRunSetup() {
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
   const [finishSuccess, setFinishSuccess] = useState(false);
+  const [finishWarnings, setFinishWarnings] = useState<SetupCompleteWarning[]>([]);
 
   useEffect(() => {
     getSetupStatus().then((status) => {
@@ -238,12 +270,6 @@ export default function FirstRunSetup() {
     }
   }, [currentStep, pluginsReport]);
 
-  // After a config.yaml plugin edit: reload the plugin report and setup status (MusicBrainz state).
-  const refreshPluginState = () => {
-    getPluginsStatus().then(setPluginsReport).catch(() => {});
-    getSetupStatus().then(setSetupStatus).catch(() => {});
-  };
-
   const handleVerifyPlugins = async () => {
     setPluginsLoading(true);
     setPluginsActionMessage(null);
@@ -292,10 +318,14 @@ export default function FirstRunSetup() {
         throw new Error('Failed to mark setup complete.');
       }
 
+      const warnings = completeRes.warnings ?? [];
+      setFinishWarnings(warnings);
       setFinishSuccess(true);
-      setTimeout(() => {
-        window.location.href = '/';
-      }, 1500);
+      if (warnings.length === 0) {
+        setTimeout(() => {
+          window.location.href = '/';
+        }, 1500);
+      }
     } catch (err: unknown) {
       const msg = errorMessage(err, 'An error occurred while finishing setup.');
       setFinishError(msg);
@@ -961,7 +991,7 @@ export default function FirstRunSetup() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(pluginsReport?.categories?.required || []).map((plugin) => (
-                    <RequiredPluginCard key={plugin.name} plugin={plugin} onApplied={refreshPluginState} />
+                    <RequiredPluginCard key={plugin.name} plugin={plugin} />
                   ))}
                 </div>
               </div>
@@ -1149,17 +1179,7 @@ export default function FirstRunSetup() {
               )}
 
               {finishSuccess ? (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/40 p-6 text-center">
-                  <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
-                    <svg aria-hidden="true" className="size-6" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                    </svg>
-                  </div>
-                  <h3 className="mt-3 font-display text-lg font-semibold text-emerald-200">Setup Complete!</h3>
-                  <p className="mt-1 text-sm text-emerald-400/90">
-                    Redirecting to library dashboard…
-                  </p>
-                </div>
+                <SetupCompleteNotice warnings={finishWarnings} />
               ) : (
                 <>
                   <div className={`${INFO_PANEL} p-4 divide-y divide-graphite-700 text-xs`}>

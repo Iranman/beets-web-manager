@@ -108,6 +108,7 @@ import type {
   BeetsPluginsReport,
   RecommendedPluginsApplyResponse,
   RecommendedPluginsPreview,
+  SetupCompleteResponse,
   AuthMeResponse,
   LoginRequest,
   LoginResponse,
@@ -459,8 +460,8 @@ export function saveSetupEnv(payload: SetupEnvSavePayload): Promise<SetupEnvResp
   return apiJson<SetupEnvResponse>('/api/setup/env', jsonRequest('POST', payload));
 }
 
-export function completeSetup(): Promise<ApiOkResponse> {
-  return apiJson<ApiOkResponse>('/api/setup/complete', jsonRequest('POST'));
+export function completeSetup(): Promise<SetupCompleteResponse> {
+  return apiJson<SetupCompleteResponse>('/api/setup/complete', jsonRequest('POST'));
 }
 
 export function getPluginsStatus(): Promise<BeetsPluginsReport> {
@@ -474,8 +475,8 @@ export function previewRecommendedPlugins(plugins: string[]): Promise<Recommende
 }
 
 /** Adds the plugins to config.yaml (the backend takes a backup first); Beets loads them after a restart. */
-export function applyRecommendedPlugins(plugins: string[]): Promise<RecommendedPluginsApplyResponse> {
-  return apiJson<RecommendedPluginsApplyResponse>('/api/setup/plugins/recommended/apply', jsonRequest('POST', { plugins }));
+export function applyRecommendedPlugins(plugins: string[], revision: string): Promise<RecommendedPluginsApplyResponse> {
+  return apiJson<RecommendedPluginsApplyResponse>('/api/setup/plugins/recommended/apply', jsonRequest('POST', { plugins, revision }));
 }
 
 export function verifyPlugins(): Promise<BeetsPluginsReport> {

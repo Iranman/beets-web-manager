@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime
 import difflib
+import hmac
 import importlib.util
 import json
 import logging
@@ -38,7 +39,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
-from backend.config_manager import EMBEDDED_SAFE_PLUGINS
+from backend.config_manager import EMBEDDED_SAFE_PLUGINS, ConfigConflictError, compute_revision
 from backend.config_layers import SECRET_CONFIG_KEYS, is_secret_config_key, mask_config_secret_values, url_userinfo_spans
 
 log = logging.getLogger("beets.plugins.manifest")
@@ -364,31 +365,57 @@ IN_MEMORY_PLUGIN_NAMES = ("web", "webmanager")
 RESTART_TO_APPLY = ("restart Web Manager to apply it (Restart app in the top-right menu, "
                     "or restart the container)")
 
+# Apply refused because config.yaml changed after the preview (QA N7).
+_PREVIEW_STALE = "config.yaml changed since the preview; review the change again before applying it."
 
-def musicbrainz_cause(listed: bool, disabled: Iterable[str], enabled_flag: Any) -> str:
+
+def _disabled_names(disabled: Any) -> Optional[List[str]]:
+    """`disabled_plugins` as names; None when it is not a list or a string
+    (e.g. `disabled_plugins: true`), which Beets cannot use either (QA N10)."""
+    if disabled is None:
+        return []
+    if isinstance(disabled, str):
+        return disabled.split()
+    if isinstance(disabled, (list, tuple, set, frozenset)):
+        return [str(p) for p in disabled if isinstance(p, str)]
+    return None
+
+
+def musicbrainz_cause(listed: bool, disabled: Any, enabled_flag: Any) -> str:
     """Why Beets did not load musicbrainz, machine-readable for the UI:
-    "disabled_plugins", "enabled_false", "listed_not_loaded" or "not_listed".
+    "config_invalid", "disabled_plugins", "enabled_false", "listed_not_loaded"
+    or "not_listed" (the first that applies; musicbrainz_fix lists every step).
     ``listed``: in the effective `plugins:` list (Beets' default list counts);
+    ``disabled``: the raw `disabled_plugins` value;
     ``enabled_flag``: the deprecated `musicbrainz.enabled` value, if set."""
-    if "musicbrainz" in set(disabled or ()):
+    names = _disabled_names(disabled)
+    if names is None:
+        return "config_invalid"
+    if "musicbrainz" in names:
         return "disabled_plugins"
     if enabled_flag is False:
         return "enabled_false"
     return "listed_not_loaded" if listed else "not_listed"
 
 
-def musicbrainz_fix(listed: bool, disabled: Iterable[str], enabled_flag: Any) -> str:
-    """What to change when Beets did not load musicbrainz, by cause (QA N2)."""
-    cause = musicbrainz_cause(listed, disabled, enabled_flag)
-    if cause == "disabled_plugins":
-        return (f"Remove `musicbrainz` from `disabled_plugins:` in config.yaml (System → config "
-                f"editor), then {RESTART_TO_APPLY}.")
-    if cause == "enabled_false":
-        return ("Remove the deprecated `musicbrainz.enabled: no` from config.yaml (System → config "
-                f"editor){'' if listed else ' and add `musicbrainz` to `plugins:`'}, then {RESTART_TO_APPLY}.")
-    if cause == "listed_not_loaded":
+def musicbrainz_fix(listed: bool, disabled: Any, enabled_flag: Any) -> str:
+    """What to change when Beets did not load musicbrainz: one note naming
+    every step that applies, not only the first cause (QA N2, N6)."""
+    names = _disabled_names(disabled)
+    steps = []
+    if names is None:
+        steps.append("make `disabled_plugins:` a list of plugin names (it is not a list, so "
+                     "Beets cannot read it; use `disabled_plugins: []` for none)")
+    elif "musicbrainz" in names:
+        steps.append("remove `musicbrainz` from `disabled_plugins:`")
+    if enabled_flag is False:
+        steps.append("remove the deprecated `musicbrainz.enabled: no`")
+    if not listed:
+        steps.append("add `musicbrainz` to `plugins:`")
+    if not steps:
         return f"It is listed in `plugins:`: {RESTART_TO_APPLY}. If it still does not load, see the log."
-    return f"Add `musicbrainz` to `plugins:` in config.yaml (System → config editor), then {RESTART_TO_APPLY}."
+    todo = steps[0] if len(steps) == 1 else ", ".join(steps[:-1]) + " and " + steps[-1]
+    return f"{todo[0].upper()}{todo[1:]} in config.yaml (Settings › config.yaml), then {RESTART_TO_APPLY}."
 
 # Feature plugins Web Manager recommends but never adds to an existing
 # config.yaml on its own (BI-5). Fresh installs still get them from
@@ -1052,21 +1079,31 @@ def preview_recommended_plugins(config_path: Path | str, plugins: Optional[Itera
         "missing": missing if selection is None else added,
         "would_change": new_text != text,
         "diff": _preview_diff(text, new_text),
+        # Apply takes this back and refuses a file changed since (QA N7).
+        "revision": compute_revision(text),
     }
 
 
-def apply_recommended_plugins(config_path: Path | str, plugins: Iterable[str]) -> Dict[str, Any]:
+def apply_recommended_plugins(config_path: Path | str, plugins: Iterable[str],
+                              expected_revision: Optional[str] = None) -> Dict[str, Any]:
     """Explicit opt-in: add the selected RECOMMENDED plugins to config.yaml.
 
     Only names from RECOMMENDED_CONFIG_PLUGINS are accepted (ValueError
     otherwise). Existing plugin settings blocks are never rewritten. Takes a
     timestamped backup (a failed backup aborts the write) and writes
     atomically. Beets must be restarted to load newly enabled plugins.
+
+    ``expected_revision`` is the preview's ``revision``: when given and the
+    file changed since, ConfigConflictError (409) and nothing is written, so
+    apply never writes a plan the user did not see (QA N7). The route
+    requires it; direct callers may omit it.
     """
     ordered = _selected_plugins(plugins)
 
     path = Path(config_path)
     text, original = _read_config_text(path)
+    if expected_revision is not None and not hmac.compare_digest(str(expected_revision), compute_revision(text)):
+        raise ConfigConflictError(_PREVIEW_STALE)
     new_text, added, changed = _plan_config_yaml_plugins(
         text, ordered, parse_configured_pluginpath(text)
     )
@@ -1312,10 +1349,9 @@ def verify_all_plugins(
         doc = {}
     doc = doc if isinstance(doc, dict) else {}
     mb_section = doc.get("musicbrainz") if isinstance(doc.get("musicbrainz"), dict) else {}
-    disabled_raw = doc.get("disabled_plugins") or []
     mb_inputs = (
         "musicbrainz" in configured or "plugins" not in doc,
-        disabled_raw.split() if isinstance(disabled_raw, str) else [str(p) for p in disabled_raw if isinstance(p, str)],
+        doc.get("disabled_plugins"),  # raw: a non-list is the "config_invalid" cause (QA N10)
         mb_section.get("enabled"),
     )
     mb_fix = musicbrainz_fix(*mb_inputs)

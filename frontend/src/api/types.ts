@@ -622,6 +622,19 @@ export interface ApiOkResponse {
   error?: string | null;
 }
 
+/** A non-blocking problem setup completed with (e.g. `musicbrainz_not_loaded`). */
+export interface SetupCompleteWarning {
+  id: string;
+  severity: string;
+  message: string;
+}
+
+/** POST /api/setup/complete. */
+export interface SetupCompleteResponse extends ApiOkResponse {
+  message?: string;
+  warnings?: SetupCompleteWarning[];
+}
+
 /** Missing-track recovery sweep counts (#762). Canonical names are duplicated
  * with the raw advancer names (examined=scanned, recovered=handed_off,
  * still_unresolved=kept_review); bind either. All optional: the status is `{}`
@@ -999,7 +1012,7 @@ export interface PluginHealthStatus {
 }
 
 /** Why Beets did not load musicbrainz (backend/beets_plugins.py musicbrainz_cause). */
-export type MusicbrainzCause = 'not_listed' | 'disabled_plugins' | 'enabled_false' | 'listed_not_loaded';
+export type MusicbrainzCause = 'not_listed' | 'disabled_plugins' | 'enabled_false' | 'listed_not_loaded' | 'config_invalid';
 
 /** GET /api/setup/plugins/recommended[?plugins=a,b]: with `plugins`, missing/would_change/diff
  * describe exactly what the apply for that list writes; an unknown name is a 400. */
@@ -1009,6 +1022,8 @@ export interface RecommendedPluginsPreview {
   missing: string[];
   would_change: boolean;
   diff: string;
+  /** Send back to apply: config.yaml changed since this preview is a 409 (config_revision_conflict). */
+  revision: string;
 }
 
 /** POST /api/setup/plugins/recommended/apply {plugins: [...]}. */

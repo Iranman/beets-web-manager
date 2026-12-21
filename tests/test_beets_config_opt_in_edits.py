@@ -372,6 +372,22 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
             self.assertTrue(result["message"])
             self.assertIn("Restart app", result["message"])
 
+    def test_preview_revision_guards_apply(self):
+        # QA N7: preview returns the file's revision; apply with a stale one
+        # is a conflict and writes nothing.
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        from backend.config_manager import ConfigConflictError, compute_revision
+        path = self._make_config()
+        preview = preview_recommended_plugins(path, ["fetchart"])
+        self.assertEqual(preview["revision"], compute_revision(_BASE_CONFIG))
+        path.write_text(_BASE_CONFIG + "# edited elsewhere\n", encoding="utf-8")
+        with self.assertRaises(ConfigConflictError):
+            apply_recommended_plugins(path, ["fetchart"], expected_revision=preview["revision"])
+        self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG + "# edited elsewhere\n")
+        self.assertEqual(self._backups(), [])
+        fresh = preview_recommended_plugins(path, ["fetchart"])["revision"]
+        self.assertTrue(apply_recommended_plugins(path, ["fetchart"], expected_revision=fresh)["changed"])
+
     def test_filtered_preview_rejects_bad_selection(self):
         from backend.beets_plugins import preview_recommended_plugins
         path = self._make_config()
@@ -518,7 +534,7 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         outside_before = self.outside.read_text(encoding="utf-8")
         responses = (
             self.client.get("/api/setup/plugins/recommended"),
-            self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]}),
+            self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": "r"}),
             # #222 QA F2: status/verify use the same check as provisioning.
             self.client.get("/api/plugins/status"),
             self.client.post("/api/plugins/verify"),
@@ -563,7 +579,7 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         targets = (
             ("preview_recommended_plugins", lambda: self.client.get("/api/setup/plugins/recommended")),
             ("apply_recommended_plugins",
-             lambda: self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})),
+             lambda: self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": "r"})),
         )
         for name, call in targets:
             with self.subTest(route=name), mock.patch(f"backend.beets_plugins.{name}", side_effect=leak):
@@ -582,7 +598,7 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG)
 
     def test_apply_route_success(self):
-        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": self._rev()})
         self.assertEqual(response.status_code, 200)
         body = response.get_json()
         self.assertEqual(body["added"], ["fetchart"])
@@ -596,7 +612,9 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         self.assertEqual(preview.status_code, 200)
         self.assertEqual(preview.get_json()["missing"], ["musicbrainz"])
         self.assertTrue(preview.get_json()["would_change"])
-        applied = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["musicbrainz"]})
+        revision = preview.get_json()["revision"]
+        applied = self.client.post("/api/setup/plugins/recommended/apply",
+                                   json={"plugins": ["musicbrainz"], "revision": revision})
         body = applied.get_json()
         self.assertEqual(body["added"], ["musicbrainz"])
         self.assertTrue(body["restart_required"])
@@ -605,8 +623,27 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
             r = self.client.get(f"/api/setup/plugins/recommended?plugins={bad}")
             self.assertEqual(r.status_code, 400, bad)
 
+    def _rev(self):
+        from backend.config_manager import compute_revision
+        return compute_revision(self.config_path.read_text(encoding="utf-8"))
+
+    def test_apply_route_requires_the_preview_revision(self):
+        # QA N7: apply must not re-plan against a file that changed since the preview.
+        r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+        self.assertEqual(r.status_code, 428)
+        self.assertEqual(r.get_json()["code"], "config_missing_revision")
+        stale = self._rev()
+        self.config_path.write_text(_BASE_CONFIG + "# edited elsewhere\n", encoding="utf-8")
+        r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": stale})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.get_json()["code"], "config_revision_conflict")
+        self.assertIn("changed since the preview", r.get_json()["error"])
+        self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG + "# edited elsewhere\n")
+        self.assertEqual(self._backups(), [])
+
     def test_apply_route_bad_requests_are_400_and_write_nothing(self):
-        for payload in ({"plugins": ["notaplugin"]}, {"plugins": []}, {"plugins": "fetchart"}, {"x": 1}, [1]):
+        for payload in ({"plugins": ["notaplugin"], "revision": "r"}, {"plugins": [], "revision": "r"},
+                        {"plugins": "fetchart"}, {"x": 1}, [1]):
             response = self.client.post("/api/setup/plugins/recommended/apply", json=payload)
             self.assertEqual(response.status_code, 400, payload)
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG)
@@ -614,14 +651,14 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
 
     def test_apply_route_missing_config_is_409(self):
         self.config_path.unlink()
-        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": "r"})
         self.assertEqual(response.status_code, 409)
         self.assertFalse(self.config_path.exists())
 
     def test_csrf_failure_blocks_the_write(self):
         forbidden = self.flask_app.response_class('{"ok": false}', status=403, mimetype="application/json")
         with mock.patch.object(self.module, "_setup_csrf_failure", return_value=forbidden):
-            r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+            r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": self._rev()})
         self.assertEqual(r.status_code, 403)
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG)
         self.assertEqual(self._backups(), [])
