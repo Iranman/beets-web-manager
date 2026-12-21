@@ -31245,10 +31245,10 @@
    "module": "backend/acquisition_service.py",
    "lines": [
     3208,
-    3251
+    3256
    ],
-   "size": 44,
-   "body_lines": 31,
+   "size": 49,
+   "body_lines": 36,
    "route": null,
    "mutation_capable": false,
    "domain": "ACQUISITION",
@@ -31269,8 +31269,8 @@
    "name": "_acq_finish_pre_start_skip",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3260,
-    3275
+    3266,
+    3281
    ],
    "size": 16,
    "body_lines": 12,
@@ -31292,8 +31292,8 @@
    "name": "_acq_recheck_retry_row",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3278,
-    3300
+    3284,
+    3306
    ],
    "size": 23,
    "body_lines": 18,
@@ -31315,8 +31315,8 @@
    "name": "_acq_pending_review_for",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3303,
-    3329
+    3309,
+    3335
    ],
    "size": 27,
    "body_lines": 25,
@@ -31338,8 +31338,8 @@
    "name": "_acq_classify_result",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3332,
-    3380
+    3338,
+    3386
    ],
    "size": 49,
    "body_lines": 47,
@@ -31361,8 +31361,8 @@
    "name": "run_download_batch",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3383,
-    3513
+    3389,
+    3519
    ],
    "size": 131,
    "body_lines": 124,
@@ -31398,8 +31398,8 @@
    "name": "present_download_batch",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3516,
-    3525
+    3522,
+    3531
    ],
    "size": 10,
    "body_lines": 8,
@@ -31419,8 +31419,8 @@
    "name": "_qbit_status_payload",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3528,
-    3542
+    3534,
+    3548
    ],
    "size": 15,
    "body_lines": 14,
@@ -31440,8 +31440,8 @@
    "name": "_qbit_login_cookie",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3545,
-    3577
+    3551,
+    3583
    ],
    "size": 33,
    "body_lines": 32,
@@ -31461,8 +31461,8 @@
    "name": "_qbit_request_json",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3580,
-    3588
+    3586,
+    3594
    ],
    "size": 9,
    "body_lines": 7,
@@ -31482,8 +31482,8 @@
    "name": "_qbit_post",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3591,
-    3598
+    3597,
+    3604
    ],
    "size": 8,
    "body_lines": 7,
@@ -31502,8 +31502,8 @@
    "name": "_qbit_path_alias_pairs",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3601,
-    3611
+    3607,
+    3617
    ],
    "size": 11,
    "body_lines": 10,
@@ -31522,8 +31522,8 @@
    "name": "_qbit_map_path",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3614,
-    3630
+    3620,
+    3636
    ],
    "size": 17,
    "body_lines": 8,
@@ -31545,8 +31545,8 @@
    "name": "_qbit_allowed_repair_path",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3633,
-    3640
+    3639,
+    3646
    ],
    "size": 8,
    "body_lines": 7,
@@ -31567,8 +31567,8 @@
    "name": "_qbit_candidate_target_paths",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3643,
-    3675
+    3649,
+    3681
    ],
    "size": 33,
    "body_lines": 31,
@@ -31591,8 +31591,8 @@
    "name": "qbit_import_filter",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3683,
-    3687
+    3689,
+    3693
    ],
    "size": 5,
    "body_lines": 1,
@@ -31611,8 +31611,8 @@
    "name": "qbit_import_inventory",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3690,
-    3730
+    3696,
+    3736
    ],
    "size": 41,
    "body_lines": 29,
@@ -31636,8 +31636,8 @@
    "name": "_library_file_candidates_for_qbit",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3733,
-    3779
+    3739,
+    3785
    ],
    "size": 47,
    "body_lines": 46,
@@ -31659,8 +31659,8 @@
    "name": "_qbit_scene_text",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3788,
-    3792
+    3794,
+    3798
    ],
    "size": 5,
    "body_lines": 4,
@@ -31682,8 +31682,8 @@
    "name": "_qbit_torrent_scene_artist_slug",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3795,
-    3797
+    3801,
+    3803
    ],
    "size": 3,
    "body_lines": 2,
@@ -31704,8 +31704,8 @@
    "name": "_qbit_torrent_album_guess",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3800,
-    3810
+    3806,
+    3816
    ],
    "size": 11,
    "body_lines": 10,
@@ -31727,8 +31727,8 @@
    "name": "_qbit_track_guess_from_scene_file",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3813,
-    3835
+    3819,
+    3841
    ],
    "size": 23,
    "body_lines": 22,
@@ -31751,8 +31751,8 @@
    "name": "_library_file_candidates_for_qbit_metadata",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3838,
-    3927
+    3844,
+    3933
    ],
    "size": 90,
    "body_lines": 87,
@@ -31779,8 +31779,8 @@
    "name": "_qbit_hardlink_public_error",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3945,
-    3959
+    3951,
+    3965
    ],
    "size": 15,
    "body_lines": 6,
@@ -31799,8 +31799,8 @@
    "name": "_qbit_hardlink_missing_impl",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3962,
-    4198
+    3968,
+    4204
    ],
    "size": 237,
    "body_lines": 231,

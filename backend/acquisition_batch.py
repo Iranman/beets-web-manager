@@ -40,7 +40,7 @@ RETRYABLE_OUTCOMES = ("failed", "partial", "cancelled", "interrupted", "transfer
 RESUMABLE_OUTCOMES = ("cancelled", "interrupted")
 # Pre-start skips whose cause passes (#889 review): retry_failed may try them
 # again; its fresh library check runs first. Every other skip is final.
-TRANSIENT_SKIP_REASONS = ("already_downloading", "library_unavailable")
+TRANSIENT_SKIP_REASONS = ("already_downloading", "library_unavailable", "tracks_unreadable")
 
 
 def retry_eligible(outcome: Any, reason_code: Any, mode: str) -> bool:
