@@ -306,6 +306,23 @@ class ListIndexFreshnessTests(unittest.TestCase):
                 (Path(self.store.root) / ".list-index.v1").write_text(text, encoding="utf-8")
                 self._assert_self_heals(a)
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFOs are POSIX-only")
+    def test_n2_a_fifo_at_the_index_name_does_not_block(self):
+        path = Path(self.store.root) / ".list-index.v1"
+        os.mkfifo(path)
+        result = {}
+        reader = threading.Thread(target=lambda: result.update(v=te._load_list_index(path)), daemon=True)
+        reader.start()
+        reader.join(5)
+        if reader.is_alive():  # free the blocked open() so the thread ends, then fail
+            try:
+                os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+            except OSError:
+                pass
+            reader.join(5)
+            self.fail("opening a FIFO at the index name blocked")
+        self.assertEqual(result["v"], {})
+
     def test_f4_symlinked_index_is_ignored(self):
         a, text = self._poison(lambda name, sig, tid: {name: {
             "sig": sig, "id": tid, "created_at": 1.0, "status": "Bogus",

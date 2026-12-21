@@ -417,7 +417,10 @@ def _load_list_index(path: Path) -> Dict[str, Any]:
     a regular file only, size-capped. Entries are checked one by one when
     used (_valid_index_entry)."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        # O_NONBLOCK (N2): a FIFO planted at the name must not block the open
+        # under _INDEX_GUARD; the S_ISREG check below then rejects it.
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_BINARY", 0))
         with os.fdopen(fd, "rb") as fh:
             info = os.fstat(fh.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size > _INDEX_MAX_BYTES:
