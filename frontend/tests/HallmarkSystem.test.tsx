@@ -103,6 +103,16 @@ describe('System diagnostics page', () => {
     expect(within(paths).getByText('/music')).toBeTruthy();
   });
 
+  it('shows the backend note for an unhealthy required plugin (#892 N4: the cause, without a button)', async () => {
+    const note = 'Not loaded, so Beets has no metadata source and imports cannot find matches. Remove `musicbrainz` from `disabled_plugins:` in config.yaml (System → config editor), then restart Web Manager.';
+    const mb = { name: 'musicbrainz', display_name: 'MusicBrainz Autotagger (Core)', category: 'REQUIRED', plugin_type: 'builtin', description: 'Core MusicBrainz album matching.', installed: true, enabled: false, loaded: false, healthy: false, note };
+    mocked.getSetupStatus.mockResolvedValue(status({
+      plugins: { ok: false, all_required_healthy: false, required_count: 1, required_healthy_count: 0, categories: { required: [mb], optional: [], integration: [] } } as never,
+    }));
+    renderSystem();
+    expect(await screen.findByText(note)).toBeTruthy();
+  });
+
   it('counts the backend blocking reasons and lists them word for word', async () => {
     mocked.getSetupStatus.mockResolvedValue(status({ status: 'warning', blocking_reasons: ['Cannot write to config directory /config'] }));
     renderSystem();

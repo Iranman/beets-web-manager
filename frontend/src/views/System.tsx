@@ -379,7 +379,8 @@ export default function System() {
                     <ul className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
                       {pluginsReport.categories.required.map((plugin) => (
                         <Row key={plugin.name} name={plugin.display_name || plugin.name} tone={plugin.healthy ? 'ok' : 'warn'} state={plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Issue</>}>
-                          {plugin.description}
+                          {/* An unhealthy plugin's note names the cause and the fix (#892). */}
+                          {!plugin.healthy && plugin.note ? plugin.note : plugin.description}
                         </Row>
                       ))}
                     </ul>
