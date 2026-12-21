@@ -39,6 +39,7 @@ import {
   downloadMethodLabel,
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
+import { formatJobStatus, interruptedJobText } from '../../lib/jobFeed';
 import { DownloadBatchCard, RESUMABLE, RETRYABLE, RetrySkips, jobLink, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
@@ -202,8 +203,21 @@ function AcquisitionRow({
   const successHandledRef = useRef(false);
   const { job, error: jobError } = useJobPoll(jobId);
 
-  // Not yet read counts as starting; a failed read is unknown, never "running" forever.
-  const running = Boolean(jobId && (job ? job.status === 'running' : !jobError));
+  // Only a successful read saying "running" is running. A failed read (first or later, 404
+  // included) is unknown and frees the row; before the first read the row is starting.
+  const running = Boolean(jobId && !jobError && job?.status === 'running');
+  const starting = Boolean(jobId && !job && !jobError);
+  const busy = running || starting;
+  const jobLabel = jobError
+    ? 'Job status unknown'
+    : !job
+      ? 'Starting job'
+      : job.status === 'success'
+        ? 'Job complete'
+        : `Job ${formatJobStatus(job.status).toLowerCase()}`;
+  const jobChipColor = job?.status === 'success' ? 'success'
+    : job?.status === 'running' ? 'info'
+      : job?.status === 'cancelled' || job?.status === 'killed' ? 'warning' : 'error';
   const latest = lastLogLine(job?.log);
   const local = item.local;
   const wanted = item.wanted;
@@ -300,7 +314,7 @@ function AcquisitionRow({
 
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button
-            disabled={running || action !== null || !canDownload}
+            disabled={busy || action !== null || !canDownload}
             size="small"
             title={!mbid ? 'No MusicBrainz release ID is linked for this row' : undefined}
             variant="contained"
@@ -311,7 +325,7 @@ function AcquisitionRow({
           {DIRECT_DOWNLOAD_METHODS.map((source) => (
             <Button
               key={source.method}
-              disabled={running || action !== null || !canDownload || !directDownloadMethodEnabled(source.method, ytdlpStatus)}
+              disabled={busy || action !== null || !canDownload || !directDownloadMethodEnabled(source.method, ytdlpStatus)}
               size="small"
               title={directDownloadMethodTitle(source.method, ytdlpStatus, ytdlpMessage)}
               variant="outlined"
@@ -321,7 +335,7 @@ function AcquisitionRow({
             </Button>
           ))}
           {canSearchLidarr ? (
-            <Button disabled={running || action !== null} size="small" variant="outlined" onClick={() => void runLidarrSearch()}>
+            <Button disabled={busy || action !== null} size="small" variant="outlined" onClick={() => void runLidarrSearch()}>
               {action === 'lidarr' ? 'Queuing…' : 'Search Lidarr'}
             </Button>
           ) : null}
@@ -335,16 +349,10 @@ function AcquisitionRow({
         <div className="mt-3 rounded border border-graphite-800 bg-graphite-950/70 p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {running ? <span className="inline-block size-2 motion-safe:animate-pulse rounded-full bg-sky-400" /> : null}
-            <span className="font-medium text-zinc-200">
-              {job?.status === 'success'
-                ? 'Job complete'
-                : job?.status === 'failed' || job?.status === 'killed'
-                  ? 'Job failed'
-                  : 'Job running'}
-            </span>
-            {job?.status ? (
+            <span className="font-medium text-zinc-200">{jobLabel}</span>
+            {job?.status && !jobError ? (
               <Chip
-                color={job.status === 'success' ? 'success' : job.status === 'failed' || job.status === 'killed' ? 'error' : 'info'}
+                color={jobChipColor}
                 label={job.status}
                 size="small"
                 variant="outlined"
@@ -353,7 +361,8 @@ function AcquisitionRow({
             {jobId ? <span className="font-mono text-xs text-muted">{jobId}</span> : null}
           </div>
           {running ? <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} /> : null}
-          {jobError ? <div className="mt-2 text-xs text-red-300">{jobError}</div> : null}
+          {jobError ? <div className="mt-2 text-xs text-red-300">{sentences(`The job status could not be read: ${jobError}`, 'The download may still be running; check it in Jobs before starting it again.')}</div> : null}
+          {job && !jobError && interruptedJobText(job) ? <div className="mt-2 text-xs text-amber-200">{interruptedJobText(job)}</div> : null}
           {latest ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
         </div>
       ) : null}
@@ -607,13 +616,11 @@ export function AcquisitionPanel({
   // Following only bridges the gap until the server shows the batch. Once it has (as the job,
   // the batch or the last batch), the server's answer alone decides, so a batch that later
   // leaves /active (restart, cleared jobs) or is replaced never leaves the page stuck.
-  // The retry notice belongs to the request that started it, so it goes too.
   useEffect(() => {
     if (!followJobId || !batchView) return;
     const seen = [batchView.job?.job_id, batchView.batch?.batch_id, batchView.previous_batch?.batch_id, batchView.last_job?.job_id];
     if (!seen.includes(followJobId)) return;
     setFollowJobId(null);
-    setRetrySkips([]);
   }, [batchView, followJobId]);
 
   // A batch seen running that then succeeds refreshes the list once (after_download).
@@ -856,7 +863,7 @@ export function AcquisitionPanel({
       {error ? <Alert severity="error">{error}</Alert> : null}
       {refreshError ? <Alert severity="error" onClose={() => setRefreshError('')}>{refreshError}</Alert> : null}
       {batchError && !batchRunning ? <Alert severity="error" onClose={() => setBatchError('')}>{batchError}</Alert> : null}
-      <RetrySkips skips={retrySkips} />
+      <RetrySkips skips={retrySkips} onDismiss={() => setRetrySkips([])} />
       {sources && !sources.slskd_configured && batchMethod === 'slskd' ? (
         <Alert severity="warning">
           SLSKD downloads cannot start: {sources.slskd_error || 'slskd is not configured'}. Set it in the container environment and recreate the container, or use a direct source button on a row.

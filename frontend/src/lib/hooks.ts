@@ -47,10 +47,11 @@ export function useJobPoll(jobId: string | null, enabled = true): {
     gcTime: 5 * 60_000,
     // Keep asking while the job runs, and after a failed read (other than 404, the job is gone):
     // a status we could not read is unknown, never "still running" frozen on screen.
+    // A 404 stops polling even when the last good read said "running".
     refetchInterval: (q) => {
-      if (q.state.data?.status === 'running') return JOB_POLL_MS;
       const err = q.state.error;
-      return err && !(err instanceof ApiError && err.httpStatus === 404) ? JOB_POLL_MS : false;
+      if (err) return err instanceof ApiError && err.httpStatus === 404 ? false : JOB_POLL_MS;
+      return q.state.data?.status === 'running' ? JOB_POLL_MS : false;
     },
   });
 

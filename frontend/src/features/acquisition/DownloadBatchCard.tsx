@@ -224,11 +224,14 @@ export function skipReasonText(reason?: string) {
 export type RetrySkip = { key: string; name: string; reason?: string };
 
 /** The albums a retry or resume left out, one line each with its reason. */
-export function RetrySkips({ skips }: { skips: RetrySkip[] }) {
+export function RetrySkips({ skips, onDismiss }: { skips: RetrySkip[]; onDismiss: () => void }) {
   if (!skips.length) return null;
   return (
     <div className="rounded border border-amber-700/50 bg-amber-950/20 p-3 text-sm text-zinc-200">
-      <p>{`${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} not retried:`}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p>{`${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} not retried:`}</p>
+        <Button size="small" variant="text" onClick={onDismiss}>Dismiss</Button>
+      </div>
       <ul aria-label="Albums not retried" className="mt-1 space-y-1 text-xs">
         {skips.map((skip) => (
           <li key={skip.key}>

@@ -86,7 +86,8 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
         # WB-01 Q1-D02: while anything runs the shared list is re-read at the single-job cadence.
         self.assertIn('GLOBAL_JOBS_RUNNING_POLL_MS = JOB_POLL_MS', HOOKS_SOURCE)
         self.assertIn('GLOBAL_JOBS_FAILED_POLL_MS = 60_000', HOOKS_SOURCE)
-        self.assertIn("if (q.state.data?.status === 'running') return JOB_POLL_MS;", HOOKS_SOURCE)
+        # A running job is re-read at JOB_POLL_MS; a 404 stops polling (WB-01 review round 3).
+        self.assertIn("return q.state.data?.status === 'running' ? JOB_POLL_MS : false;", HOOKS_SOURCE)
         self.assertNotIn('setTimeout(resolve, 1500)', HOOKS_SOURCE)
         self.assertNotIn('running > 0 ? 5_000', HOOKS_SOURCE)
 

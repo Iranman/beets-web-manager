@@ -73,6 +73,17 @@ describe('Jobs deep link (#356 last_job_id)', () => {
     expect((await screen.findAllByText(/Soulseek Import: Fine/)).length).toBeGreaterThan(0);
   });
 
+  it('a type-only link: Failed, then "Show all jobs", ends on All with every status (WB-01 review round 3)', async () => {
+    const okImport = { job_id: 'imp-2', label: 'Soulseek Import: Fine', status: 'success', created_at: 4, log: [], metadata: { type: 'download-import' } };
+    stubJobs([failedImport, failedSync, okImport]);
+    renderAt('/jobs?type=download-import');
+    fireEvent.click(await screen.findByRole('button', { name: 'Failed', pressed: false }));
+    expect(await screen.findByRole('button', { name: 'Failed', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Show all jobs' }));
+    expect(await screen.findByRole('button', { name: 'All', pressed: true })).toBeTruthy();
+    expect((await screen.findAllByText(/Soulseek Import: Fine/)).length).toBeGreaterThan(0);
+  });
+
   it('?status=failed opens Job History filtered to failed jobs (WB-01 header link)', async () => {
     stubJobs();
     renderAt('/jobs?status=failed');

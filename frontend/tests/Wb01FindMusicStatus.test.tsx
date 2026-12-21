@@ -377,7 +377,7 @@ describe('Find Music batch card (WB-01)', () => {
     expect((start as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('after Retry failed on a mixed batch, lists only genuine skips in plain words, then clears once the new batch shows', async () => {
+  it('after Retry failed on a mixed batch, lists only genuine skips in plain words, and keeps them until dismissed even once the new batch shows', async () => {
     const mixed = batch('batch-a', {
       status: 'success', job_status: 'success', finished_at: 2,
       items: [
@@ -399,16 +399,22 @@ describe('Find Music batch card (WB-01)', () => {
     ] } as never);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 2 failed' }));
+    const retryButton = await screen.findByRole('button', { name: 'Retry 2 failed' });
+    // The read right after the retry already reports the new batch (Gemini's case).
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-r', { items: [item({ stage: 'searching' })] })) as never);
+    fireEvent.click(retryButton);
     expect(await screen.findByText(/1 album was not retried/)).toBeTruthy();
     const notice = screen.getByRole('list', { name: 'Albums not retried' });
     expect(within(notice).getAllByRole('listitem')).toHaveLength(1);
     expect(within(notice).getByText(/A – Present/).closest('li')?.textContent).toMatch(/already in the library with every track/);
     expect(screen.queryByText(/outcome/)).toBeNull();
-    // The server reports the new batch: the old retry notice no longer sits above it.
-    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-r', { items: [item({ stage: 'searching' })] })) as never);
-    await tick();
+    // The new batch is followed and shown, but the notice stays until it is dismissed.
     expect(await screen.findByText('Batch running')).toBeTruthy();
+    expect(screen.queryByText(/Starting batch/)).toBeNull();
+    expect(screen.getByText(/1 album was not retried/)).toBeTruthy();
+    await tick();
+    expect(screen.getByText(/1 album was not retried/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/was not retried/)).toBeNull();
   });
 
@@ -454,6 +460,56 @@ describe('Find Music batch card (WB-01)', () => {
     await waitFor(() => expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledWith(false, true));
     await tick();
     expect(mocked.refreshAcquisitionQueue.mock.calls.filter(([, after]) => after)).toHaveLength(1);
+  });
+});
+
+describe('Find Music single-row job status (WB-01 review round 3)', () => {
+  const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+  const rowJob = (status: string) => ({ ok: true, job_id: 'row-1', label: 'Download', status, created_at: 1, log: [] });
+
+  async function startRow(reads: Array<() => Promise<Response>>) {
+    mocked.startAlbumDownload.mockResolvedValue({ ok: true, job_id: 'row-1' } as never);
+    let call = 0;
+    vi.spyOn(global, 'fetch').mockImplementation((input: RequestInfo | URL) => {
+      if (String(input).includes('/api/jobs/row-1')) return reads[Math.min(call++, reads.length - 1)]();
+      return json({ ok: true });
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'SLSKD + sources' }));
+    await waitFor(() => expect(mocked.startAlbumDownload).toHaveBeenCalled());
+  }
+  const slskd = () => screen.getByRole('button', { name: 'SLSKD + sources' }) as HTMLButtonElement;
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('a failed first job read is "Job status unknown", not running, and the row can act again', async () => {
+    await startRow([() => json({ ok: false, error: 'gateway timeout' }, 502)]);
+    await advance(10_000);
+    expect(await screen.findByText('Job status unknown')).toBeTruthy();
+    expect(screen.queryByText('Job running')).toBeNull();
+    expect(slskd().disabled).toBe(false);
+  });
+
+  it('a job that read "running" and then 404s is unknown, and does not lock the row', async () => {
+    await startRow([() => json(rowJob('running')), () => json({ ok: false, error: 'Job not found' }, 404)]);
+    expect(await screen.findByText('Job running')).toBeTruthy();
+    expect(slskd().disabled).toBe(true);
+    await advance(4_000);
+    expect(await screen.findByText('Job status unknown')).toBeTruthy();
+    expect(screen.queryByText('Job running')).toBeNull();
+    expect(slskd().disabled).toBe(false);
+  });
+
+  it('cancelled and recovery_required jobs get their own labels, never "Job running"', async () => {
+    await startRow([() => json(rowJob('cancelled'))]);
+    expect(await screen.findByText('Job cancelled')).toBeTruthy();
+    expect(screen.queryByText('Job running')).toBeNull();
+    expect(slskd().disabled).toBe(false);
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json(rowJob('recovery_required'))]);
+    expect(await screen.findByText('Job recovery required')).toBeTruthy();
+    expect(screen.queryByText('Job running')).toBeNull();
   });
 });
 
