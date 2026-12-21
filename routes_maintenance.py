@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
-import functools, os, time, uuid
+import functools, math, os, time, uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from flask import Response, jsonify, request
 from backend.beets_adapter import BeetsError, BeetsUnavailableError
 import backend.composite_workflows as composite_workflows
@@ -18,7 +18,7 @@ from backend.app_runtime import MAINTENANCE_RUNNER_LAST_FILE, MUSIC_ROOT, _app_l
 from backend.dedup_service import _maintenance_full_duplicate_scan
 import backend.job_contract as job_contract
 from backend.transaction_engine import RECOVER_IMPORT_FAMILY, validated_settings
-from backend.ai_service import _forget_recent_import
+from backend.ai_service import _forget_recent_import_target, _recent_import_target
 from backend.app_runtime import DOWNLOADS_ALLOWED_ROOTS, _path_is_under
 from backend.pending_review_store import _add_to_pending, _load_pending_reviews
 from backend.job_service import _running_job_of_type, _wait_for_child_job
@@ -1009,62 +1009,119 @@ def _item_file_replacement_response(fn, transaction_id, *, rollback_family=None)
 _FOLLOWUP_LEASE_SECONDS = 120.0
 
 
+def _claimed_at(value: Any) -> float:
+    """A follow-up claim's time; anything unreadable counts as long expired
+    (security I1)."""
+    try:
+        when = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return when if math.isfinite(when) else 0.0
+
+
+def _followup_step(transaction_id: str, token: str,
+                   step: Callable[[Dict[str, Any], Dict[str, Any]], None]) -> bool:
+    """Run one follow-up step fenced by this request's claim: under the store
+    lock, only while ``token`` still holds the claim, with the step's side
+    effect (a History or Review write) and its recorded outcome in the same
+    locked change. A request whose lease another one took over writes
+    nothing (#893 review F5, QA F7). ``step(tx, followup)`` updates
+    ``followup`` in place. False when the claim was lost."""
+    def change(tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        followup = dict((tx.get("metadata") or {}).get("rollback_followup") or {})
+        if followup.get("claim") != token:
+            return None
+        step(tx, followup)
+        return {"metadata": {"rollback_followup": followup}}
+
+    try:
+        return transactions.mutate(transaction_id, change) is not None
+    except KeyError:
+        return False
+
+
 def _run_rollback_followup(transaction_id: str) -> Optional[Dict[str, Any]]:
     """Drop a rolled-back import's Recently Imported row and put its source
     back in Review, once (QA-N4).
 
     Runs only while the rollback's own record says the follow-up is pending
-    (``metadata.rollback_followup.pending``, written with the rollback), so
-    a rollback from before that mark is never taken for an interrupted one
-    (N11). The claim is a compare-and-set under the store lock, so two
-    requests never both run it (R3). Each step's outcome is kept; ``done``
-    only when both are final, so a transient failure is retried (R4).
-    Returns the requeue result, or None when this request ran nothing."""
+    (``metadata.rollback_followup.pending``, written with the rollback), so a
+    rollback from before that mark is never taken for an interrupted one
+    (N11). The claim is a compare-and-set under the store lock (R3), and
+    every step runs fenced by it (``_followup_step``). The History row to
+    remove is pinned before it is removed (``history_target``), so a retry
+    after a crash removes no second row (F5). Each step's outcome is kept;
+    ``done`` only when both are final, so a transient failure is retried
+    (R4). Returns the requeue result, or None when this request ran nothing."""
     token, now = uuid.uuid4().hex, time.time()
 
     def claim(tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         followup = (tx.get("metadata") or {}).get("rollback_followup")
         if not isinstance(followup, dict) or not followup.get("pending"):
             return None
-        if followup.get("claim") and now - float(followup.get("claimed_at") or 0) < _FOLLOWUP_LEASE_SECONDS:
+        if followup.get("claim") and now - _claimed_at(followup.get("claimed_at")) < _FOLLOWUP_LEASE_SECONDS:
             return None
         return {"metadata": {"rollback_followup": {**followup, "claim": token, "claimed_at": now}}}
 
     try:
-        claimed = transactions.mutate(transaction_id, claim)
+        if transactions.mutate(transaction_id, claim) is None:
+            return None
     except KeyError:
         return None
-    if claimed is None:
-        return None
-    meta = claimed.get("metadata") or {}
-    followup = dict(meta["rollback_followup"])
-    if followup.get("history") not in ("done", "not_applicable"):
+
+    def history_failed(followup: Dict[str, Any], ex: Exception) -> None:
+        followup["history"] = "failed"
+        _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
+
+    def pin_history(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        if followup.get("history") in ("done", "not_applicable") or followup.get("history_target"):
+            return
+        meta = tx.get("metadata") or {}
         # A legacy row (no transaction id) is matched by release and folder,
         # but only for a transaction recorded before rows were keyed.
         legacy = {} if meta.get("history_keyed") else composite_workflows._recent_import_key(
             meta, (meta.get("rollback_result") or {}).get("removed"))
         try:
-            removed = _forget_recent_import(transaction_id, legacy.get("mb_albumid") or "",
-                                            legacy.get("aldir") or "")
-            followup["history"] = "done" if removed else "not_applicable"
+            target = _recent_import_target(transaction_id, legacy.get("mb_albumid") or "",
+                                           legacy.get("aldir") or "")
         except Exception as ex:  # history only: never fails the rollback
-            followup["history"] = "failed"
-            _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
-    requeue = followup.get("requeue")
-    if not isinstance(requeue, dict) or requeue.get("reason") == "requeue_failed":
-        requeue = _requeue_rolled_back_import(transaction_id, meta)
-        followup["requeue"] = requeue
-    done = followup["history"] in ("done", "not_applicable") and requeue.get("reason") != "requeue_failed"
-    followup.update(pending=not done, done=done)
-    followup.pop("claim", None)
-    followup.pop("claimed_at", None)
+            history_failed(followup, ex)
+            return
+        if target is None:
+            followup["history"] = "not_applicable"
+        else:
+            followup["history_target"] = target
 
-    def release(tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        current = (tx.get("metadata") or {}).get("rollback_followup") or {}
-        return {"metadata": {"rollback_followup": followup}} if current.get("claim") == token else None
+    def remove_history(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        if followup.get("history") in ("done", "not_applicable") or not followup.get("history_target"):
+            return
+        try:
+            _forget_recent_import_target(followup["history_target"])
+            followup["history"] = "done"
+        except Exception as ex:
+            history_failed(followup, ex)
 
-    transactions.mutate(transaction_id, release)
-    return requeue
+    def requeue(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        previous = followup.get("requeue")
+        if not isinstance(previous, dict) or previous.get("reason") == "requeue_failed":
+            followup["requeue"] = _requeue_rolled_back_import(transaction_id, tx.get("metadata") or {})
+
+    def finish(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        outcome = followup.get("requeue") if isinstance(followup.get("requeue"), dict) else {}
+        done = followup.get("history") in ("done", "not_applicable") and bool(outcome) \
+            and outcome.get("reason") != "requeue_failed"
+        followup.update(pending=not done, done=done)
+        followup.pop("claim", None)
+        followup.pop("claimed_at", None)
+
+    for step in (pin_history, remove_history, requeue, finish):
+        if not _followup_step(transaction_id, token, step):
+            return None  # another request took the follow-up over
+    try:
+        outcome = (transactions.get(transaction_id).get("metadata") or {}).get("rollback_followup") or {}
+    except KeyError:
+        return None
+    return outcome.get("requeue") if isinstance(outcome.get("requeue"), dict) else None
 
 
 def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:

@@ -3659,39 +3659,79 @@ def _record_recent_import(artist: str, album: str, year: int,
     if transaction_id:
         entry["transaction_id"] = transaction_id
     with _recent_imports_lock:
-        try:
-            existing = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
-        except Exception:
-            existing = []
+        existing = _load_recent_imports_strict()
         existing.insert(0, entry)
-        _RECENT_IMPORTS_FILE.write_text(json.dumps(existing[:100], indent=2))
+        atomic_write_json(_RECENT_IMPORTS_FILE, existing[:100], indent=2)
+
+
+class RecentImportsUnreadable(RuntimeError):
+    """The History file is not a readable JSON list; nothing was changed."""
+
+
+def _load_recent_imports_strict() -> List[Any]:
+    """The History rows for a load-modify-write. A torn or malformed file is
+    an error the caller retries, never an empty History it would then save
+    over the original (#893 review F6). Hold ``_recent_imports_lock``."""
+    if not _RECENT_IMPORTS_FILE.exists():
+        return []
+    try:
+        data = json.loads(_RECENT_IMPORTS_FILE.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise RecentImportsUnreadable("the Recently Imported file is not valid JSON") from exc
+    if not isinstance(data, list):
+        raise RecentImportsUnreadable("the Recently Imported file is not a list")
+    return data
+
+
+def _recent_import_fingerprint(entry: Any) -> str:
+    return hashlib.sha256(json.dumps(entry, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _recent_import_target(transaction_id: str, mb_albumid: str = "", aldir: str = "") -> Optional[Dict[str, Any]]:
+    """Which History row a rolled-back import removes, as an exact identity:
+    ``{"fingerprint", "count"}``, the row's content hash and how many rows
+    with that content the file holds now. None when there is no such row.
+
+    The row recorded with ``transaction_id`` (QA-N4); for a transaction from
+    before rows carried the id, the newest legacy row (no id) with this
+    release and folder. A row that names another transaction is never it."""
+    with _recent_imports_lock:
+        existing = _load_recent_imports_strict()
+        row = next((e for e in existing if transaction_id and isinstance(e, dict)
+                    and e.get("transaction_id") == transaction_id), None)
+        if row is None and mb_albumid and aldir:
+            row = next((e for e in existing if isinstance(e, dict)
+                        and not e.get("transaction_id") and e.get("mb_albumid") == mb_albumid
+                        and os.path.normpath(str(e.get("aldir") or "")) == os.path.normpath(aldir)), None)
+        if row is None:
+            return None
+        fingerprint = _recent_import_fingerprint(row)
+        return {"fingerprint": fingerprint,
+                "count": sum(1 for e in existing if _recent_import_fingerprint(e) == fingerprint)}
+
+
+def _forget_recent_import_target(target: Dict[str, Any]) -> bool:
+    """Remove the row ``target`` names, once. While the file still holds as
+    many rows with that content as when the target was taken, one goes;
+    fewer means an earlier attempt already removed it, so a retry after a
+    crash never removes a second identical row (#893 review F5). The file is
+    replaced atomically. True when the row is gone."""
+    fingerprint, count = str(target.get("fingerprint") or ""), int(target.get("count") or 0)
+    with _recent_imports_lock:
+        existing = _load_recent_imports_strict()
+        matches = [i for i, e in enumerate(existing) if _recent_import_fingerprint(e) == fingerprint]
+        if len(matches) < count or not matches:
+            return True
+        del existing[matches[0]]
+        atomic_write_json(_RECENT_IMPORTS_FILE, existing, indent=2)
+        return True
 
 
 def _forget_recent_import(transaction_id: str, mb_albumid: str = "", aldir: str = "") -> bool:
-    """Drop the History row of an import that was rolled back (Q1b-D13).
-
-    The row recorded with ``transaction_id`` goes (QA-N4). A legacy row
-    written before rows carried the id is matched by release and folder
-    instead (the newest such row); a row that names a different transaction
-    is never touched. True when a row was removed. Re-running it is harmless."""
-    with _recent_imports_lock:
-        try:
-            existing = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
-        except ValueError:  # unreadable JSON holds no row to remove; an OSError is raised for a retry (R4)
-            return False
-        if not isinstance(existing, list):
-            return False
-        index = next((i for i, e in enumerate(existing) if transaction_id and isinstance(e, dict)
-                      and e.get("transaction_id") == transaction_id), None)
-        if index is None and mb_albumid and aldir:
-            index = next((i for i, e in enumerate(existing) if isinstance(e, dict)
-                          and not e.get("transaction_id") and e.get("mb_albumid") == mb_albumid
-                          and os.path.normpath(str(e.get("aldir") or "")) == os.path.normpath(aldir)), None)
-        if index is None:
-            return False
-        del existing[index]
-        _RECENT_IMPORTS_FILE.write_text(json.dumps(existing, indent=2))
-        return True
+    """Drop the History row of an import that was rolled back (Q1b-D13), in
+    one go. True when a row was removed."""
+    target = _recent_import_target(transaction_id, mb_albumid, aldir)
+    return bool(target) and _forget_recent_import_target(target)
 
 
 def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid: str = "", aldir: str = "",

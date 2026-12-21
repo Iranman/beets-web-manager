@@ -11,6 +11,7 @@ from flask import jsonify, request
 import backend.job_contract as job_contract
 from backend.beets_adapter import BeetsError, BeetsUnavailableError
 import backend.composite_workflows as composite_workflows
+from backend.json_state import atomic_write_json
 import backend.import_reconciliation as _import_reconciliation
 import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
@@ -408,7 +409,7 @@ def get_ai_match_history():
 @app.post("/api/recent-imports/clear")
 def clear_recent_imports():
     """Clear the recent imports log."""
-    _RECENT_IMPORTS_FILE.write_text("[]")
+    atomic_write_json(_RECENT_IMPORTS_FILE, [])
     return jsonify({"ok": True})
 
 

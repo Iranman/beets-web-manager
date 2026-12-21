@@ -817,7 +817,7 @@ class RecentImportRollbackTests(unittest.TestCase):
         store = self._store()
         tid = self._rolled_back(store, followup={"pending": True})
         calls, gate = [], threading.Barrier(2)
-        real_forget = rm._forget_recent_import
+        real_forget = rm._recent_import_target
 
         def slow_forget(*args):
             calls.append(args)
@@ -829,7 +829,7 @@ class RecentImportRollbackTests(unittest.TestCase):
             rm._rollback_import_and_history(tid)
 
         real = cw.rollback_import_folder
-        with mock.patch.object(rm, "_forget_recent_import", side_effect=slow_forget), \
+        with mock.patch.object(rm, "_recent_import_target", side_effect=slow_forget), \
                 mock.patch.object(rm, "transactions", store), \
                 mock.patch.object(cw, "rollback_import_folder", side_effect=lambda op: real(op, store=store)):
             threads = [threading.Thread(target=worker) for _ in range(2)]
@@ -844,7 +844,7 @@ class RecentImportRollbackTests(unittest.TestCase):
         store = self._store()
         tid = self._rolled_back(store, followup={"pending": True})
         self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
-        with mock.patch.object(rm, "_forget_recent_import", side_effect=OSError("disk busy")):
+        with mock.patch.object(rm, "_forget_recent_import_target", side_effect=OSError("disk busy")):
             self._route(store, tid)
         followup = store.get(tid)["metadata"]["rollback_followup"]
         self.assertEqual((followup["history"], followup.get("done"), followup["pending"]), ("failed", False, True))
@@ -852,6 +852,126 @@ class RecentImportRollbackTests(unittest.TestCase):
         self._route(store, tid)
         followup = store.get(tid)["metadata"]["rollback_followup"]
         self.assertEqual((followup["history"], followup["done"]), ("done", True))
+        self.assertEqual(self._entries(), [])
+
+    # --- #893 external review F5/F6, QA F7, security I1 ---------------------
+
+    def _legacy_rows(self, n=2):
+        for k in range(n):
+            self.ai._record_recent_import("A", f"B{k}", 2020, 1, REL, "/music/A/B")
+
+    def test_f6_a_torn_history_file_stays_intact_and_the_step_stays_pending(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True})
+        self.file.write_text('[{"album": "B", "transaction_id": ')  # a torn write
+        before = self.file.read_bytes()
+        self._route(store, tid)
+        self.assertEqual(self.file.read_bytes(), before)
+        followup = store.get(tid)["metadata"]["rollback_followup"]
+        self.assertEqual((followup["history"], followup["pending"], followup.get("done")), ("failed", True, False))
+
+    def test_f6_a_write_that_fails_half_way_keeps_the_original_history(self):
+        import builtins
+        import io
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
+        before = self.file.read_bytes()
+        real_open = builtins.open
+
+        class _Torn:
+            def __init__(self, fh):
+                self.fh = fh
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.fh.close()
+                return False
+
+            def write(self, text):
+                self.fh.write(text[: len(text) // 2])
+                self.fh.flush()
+                raise OSError("disk full")
+
+            def __getattr__(self, name):
+                return getattr(self.fh, name)
+
+        def torn_open(file, mode="r", *args, **kwargs):
+            fh = real_open(file, mode, *args, **kwargs)
+            return _Torn(fh) if ("w" in mode or "x" in mode) and "recent_imports" in str(file) else fh
+
+        with mock.patch.object(builtins, "open", torn_open), mock.patch.object(io, "open", torn_open):
+            self._route(store, tid)
+        self.assertEqual(self.file.read_bytes(), before)
+        followup = store.get(tid)["metadata"]["rollback_followup"]
+        self.assertEqual((followup["history"], followup["pending"]), ("failed", True))
+        self._route(store, tid)
+        self.assertEqual(self._entries(), [])
+
+    def test_f5_a_crash_after_the_delete_never_removes_a_second_legacy_row(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True}, keyed=False)
+        self._legacy_rows(2)
+        real_update = store.update
+
+        def crash_on_history_record(op, **updates):
+            followup = (updates.get("metadata") or {}).get("rollback_followup") or {}
+            if followup.get("history") in ("done", "not_applicable"):
+                raise RuntimeError("crash before the result was recorded")
+            return real_update(op, **updates)
+
+        with mock.patch.object(store, "update", side_effect=crash_on_history_record):
+            with self.assertRaises(RuntimeError):
+                self._route(store, tid)
+        self.assertEqual(len(self._entries()), 1)
+        store.mutate(tid, lambda tx: {"metadata": {"rollback_followup": {
+            **tx["metadata"]["rollback_followup"], "claimed_at": 0}}})  # the lease ran out
+        self._route(store, tid)
+        self.assertEqual(len(self._entries()), 1, "the retry removed a second row")
+        self.assertTrue(store.get(tid)["metadata"]["rollback_followup"]["done"])
+
+    def test_f5_qa_f7_a_worker_that_outlives_its_lease_writes_nothing(self):
+        import routes_maintenance as rm
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True}, keyed=False)
+        self._legacy_rows(2)
+        paused, resume, requeues = threading.Event(), threading.Event(), []
+        real_step = rm._followup_step
+
+        def pause_first(*args, **kwargs):
+            if threading.current_thread().name == "stale" and not paused.is_set():
+                paused.set()
+                resume.wait(10)
+            return real_step(*args, **kwargs)
+
+        def requeue(op, meta):
+            requeues.append(threading.current_thread().name)
+            return rm._review_requeue_result("not_requeued", "already_in_review", "")
+
+        real = cw.rollback_import_folder
+        with mock.patch.object(rm, "_followup_step", side_effect=pause_first), \
+                mock.patch.object(rm, "_requeue_rolled_back_import", side_effect=requeue), \
+                mock.patch.object(rm, "transactions", store), \
+                mock.patch.object(cw, "rollback_import_folder", side_effect=lambda op: real(op, store=store)):
+            stale = threading.Thread(target=rm._rollback_import_and_history, args=(tid,), name="stale")
+            stale.start()
+            self.assertTrue(paused.wait(10))
+            store.mutate(tid, lambda tx: {"metadata": {"rollback_followup": {
+                **tx["metadata"]["rollback_followup"], "claimed_at": 0}}})  # its lease ran out
+            rm._rollback_import_and_history(tid)  # takes the follow-up over and finishes it
+            resume.set()
+            stale.join(10)
+        self.assertEqual(len(self._entries()), 1)
+        self.assertEqual(requeues, ["MainThread"])
+        self.assertTrue(store.get(tid)["metadata"]["rollback_followup"]["done"])
+
+    def test_i1_a_corrupt_claim_time_counts_as_expired(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True, "claim": "x", "claimed_at": "garbage"})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
+        self._route(store, tid)
         self.assertEqual(self._entries(), [])
 
     def test_route_rollback_runs_the_followup_once(self):
@@ -895,7 +1015,7 @@ class ReviewRequeueTests(unittest.TestCase):
                   mock.patch.object(prs, "_record_ai_review_decision"),
                   mock.patch.object(rm, "DOWNLOADS_ALLOWED_ROOTS", [self.downloads], create=True),
                   mock.patch.object(rm, "transactions", self.store),
-                  mock.patch.object(rm, "_forget_recent_import", return_value=True)):
+                  mock.patch.object(rm, "_recent_import_target", return_value=None)):
             p.start()
             self.addCleanup(p.stop)
         self.rm = rm
