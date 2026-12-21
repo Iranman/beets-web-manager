@@ -2426,6 +2426,8 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
             p["name"] for p in plugins_report.get("plugins", []) if p.get("enabled")
         })
         plugin_failures = plugins_report.get("summary", {}).get("errors", [])
+        musicbrainz_cause = next((p.get("cause") for p in plugins_report.get("plugins", [])
+                                  if p.get("name") == "musicbrainz"), None)
         # A missing musicbrainz is its own, plainer problem (setup status
         # blocking reason + MusicBrainz integration state), not a loader failure.
         unhealthy_required = {
@@ -2439,6 +2441,7 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         configured_plugins = []
         plugin_failures = []
         plugin_loader_ok = True
+        musicbrainz_cause = None
 
     loader_error = ""
     if not plugin_loader_ok and plugin_failures:
@@ -2488,6 +2491,7 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         "diagnostics_refresh_error": "",
         "configured_plugins": configured_plugins,
         "loaded_plugins": loaded_plugins,
+        "musicbrainz_cause": musicbrainz_cause,
         "installed_plugins": {},
         "pluginpath": ["/config/beetsplug"],
         "plugin_failures": [_redact_diagnostic_text(str(line)) for line in (plugin_failures or [])][:12],
@@ -2687,14 +2691,15 @@ def _musicbrainz_integration_status(diagnostics: Dict[str, Any]) -> Dict[str, An
     if not diagnostics.get("plugin_loader_ok"):
         return _loader_failed_status(diagnostics, required=True)
     if "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
-        return _integration_status(
+        # The plugin report's machine-readable cause (beets_plugins.musicbrainz_cause).
+        return {**_integration_status(
             configured=False, required=True, state="installed_but_disabled",
             note=_MUSICBRAINZ_NOT_LOADED,
-        )
-    return _integration_status(
+        ), "cause": diagnostics.get("musicbrainz_cause")}
+    return {**_integration_status(
         configured=True, required=True, state="connected",
         note="Core Beets metadata source; always available, no user API key required.",
-    )
+    ), "cause": None}
 
 
 # Integration keys that represent an external/network service (MusicBrainz,
@@ -4660,7 +4665,12 @@ def setup_plugins_recommended_preview():
         from backend.beets_plugins import preview_recommended_plugins
         from backend.config_manager import get_config_path
         beets_config_path = get_config_path()
-        result = preview_recommended_plugins(beets_config_path)
+        # ?plugins=a,b previews exactly what apply writes for that list;
+        # an unknown or refused name is a ValueError -> 400.
+        selection = request.args.get("plugins")
+        result = preview_recommended_plugins(
+            beets_config_path, None if selection is None else [p for p in selection.split(",") if p.strip()]
+        )
     except Exception as exc:
         return _beets_config_edit_error(exc, "setup_plugins_recommended_preview")
     return jsonify(result)

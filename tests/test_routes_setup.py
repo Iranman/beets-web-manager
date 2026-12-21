@@ -431,6 +431,25 @@ class RoutesSetupRemoteBeetsDiagnosticsTests(unittest.TestCase):
         self.assertNotEqual(body["integrations"]["musicbrainz"]["state"], "connected")
         self.assertEqual(body["integrations"]["musicbrainz"]["state"], "installed_but_disabled")
 
+    def test_musicbrainz_integration_carries_the_report_cause(self):
+        # #892 contract: integrations.musicbrainz.cause mirrors the plugin
+        # report's machine-readable cause; null when it is loaded.
+        base = self._plugin_status()
+        status = self._plugin_status(loaded_plugins=[p for p in base["loaded_plugins"] if p != "musicbrainz"])
+        for cause in ("not_listed", "disabled_plugins", "enabled_false", "listed_not_loaded"):
+            report = self._plugins_report(all_required_healthy=False, enabled_names=["fetchart"])
+            report["plugins"].append({"name": "musicbrainz", "enabled": False, "loaded": False,
+                                      "healthy": False, "cause": cause})
+            report["categories"]["required"] = [{"name": "musicbrainz", "healthy": False}]
+            self.module._invalidate_setup_status_cache()  # status is cached for 10 s
+            body = self._status_response(status, plugins_report=report)[0].get_json()
+            self.assertEqual(body["integrations"]["musicbrainz"]["cause"], cause)
+        self.module._invalidate_setup_status_cache()
+        body = self._status_response()[0].get_json()
+        self.assertEqual(body["integrations"]["musicbrainz"]["state"], "connected")
+        self.assertIn("cause", body["integrations"]["musicbrainz"])
+        self.assertIsNone(body["integrations"]["musicbrainz"]["cause"])
+
     def test_missing_chroma_does_not_block_independent_submission_commands(self):
         base = self._plugin_status()
         status = self._plugin_status(

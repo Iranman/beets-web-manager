@@ -971,6 +971,8 @@ export interface SetupStatusResponse {
      * services and togglable Beets plugins as visually distinct groups
      * instead of one flat list. */
     category?: 'service' | 'beets_plugin' | string;
+    /** musicbrainz only: why Beets did not load it; null when connected. */
+    cause?: MusicbrainzCause | null;
   }>;
   plugins?: BeetsPluginsReport;
   plugins_ready?: boolean;
@@ -992,6 +994,32 @@ export interface PluginHealthStatus {
   template_fields_available?: Record<string, boolean>;
   errors?: string[];
   note: string;
+  /** musicbrainz only: why Beets did not load it; null otherwise. Read this, never `note`. */
+  cause?: MusicbrainzCause | null;
+}
+
+/** Why Beets did not load musicbrainz (backend/beets_plugins.py musicbrainz_cause). */
+export type MusicbrainzCause = 'not_listed' | 'disabled_plugins' | 'enabled_false' | 'listed_not_loaded';
+
+/** GET /api/setup/plugins/recommended[?plugins=a,b]: with `plugins`, missing/would_change/diff
+ * describe exactly what the apply for that list writes; an unknown name is a 400. */
+export interface RecommendedPluginsPreview {
+  recommended: string[];
+  configured: string[];
+  missing: string[];
+  would_change: boolean;
+  diff: string;
+}
+
+/** POST /api/setup/plugins/recommended/apply {plugins: [...]}. */
+export interface RecommendedPluginsApplyResponse {
+  ok: boolean;
+  changed: boolean;
+  added: string[];
+  backup: string | null;
+  restart_required: boolean;
+  /** The restart instruction; present whenever restart_required is true. */
+  message?: string;
 }
 
 export interface BeetsPluginsReport {

@@ -232,6 +232,25 @@ class BeetsPluginVerificationTests(unittest.TestCase):
         # No `plugins:` key: Beets' default list already holds musicbrainz.
         self.assertIn("listed in `plugins:`", self._mb_note("directory: /music\n"))
 
+    def test_musicbrainz_cause_is_machine_readable(self):
+        # #892 contract: the UI reads `cause`, never the note text.
+        cases = (
+            ("plugins: [web]\n", {"web", "webmanager"}, "not_listed"),
+            ("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\n", {"web", "webmanager"}, "disabled_plugins"),
+            ("plugins: [web]\nmusicbrainz:\n  enabled: no\n", {"web", "webmanager"}, "enabled_false"),
+            ("plugins: [musicbrainz]\n", {"web", "webmanager"}, "listed_not_loaded"),
+            ("directory: /music\n", {"web", "webmanager"}, "listed_not_loaded"),  # Beets' default list
+            ("plugins: [musicbrainz]\n", {"web", "webmanager", "musicbrainz"}, None),
+        )
+        path = self.config_dir / "config.yaml"
+        for text, loaded, cause in cases:
+            path.write_text(text, encoding="utf-8")
+            report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins=set(loaded))
+            plugins = {p["name"]: p for p in report["plugins"]}
+            self.assertIn("cause", plugins["musicbrainz"], text)
+            self.assertEqual(plugins["musicbrainz"]["cause"], cause, text)
+            self.assertIsNone(plugins["fetchart"]["cause"])
+
     def test_config_with_musicbrainz_is_healthy(self):
         path = self._write_config(["musicbrainz", "web", "webmanager"])
         report = verify_all_plugins(self.config_dir, config_file=path,

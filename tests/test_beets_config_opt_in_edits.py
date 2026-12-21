@@ -353,6 +353,39 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertEqual(listed, ["musicbrainz", "fetchart"])
         self.assertEqual(doc["directory"], "/music")
 
+    def test_filtered_preview_equals_what_apply_writes(self):
+        # #892 contract: preview(plugins=X) describes exactly apply(X).
+        from backend.beets_plugins import _preview_diff, apply_recommended_plugins, preview_recommended_plugins
+        for text, selection in (
+            (_V0170_STARTER, ["musicbrainz"]),
+            ("directory: /music\n", ["fetchart"]),  # implicit musicbrainz is listed too
+            (_BASE_CONFIG, ["fetchart", "embedart"]),
+        ):
+            path = self._make_config(text)
+            preview = preview_recommended_plugins(path, selection)
+            self.assertEqual(path.read_text(encoding="utf-8"), text)  # read-only
+            result = apply_recommended_plugins(path, selection)
+            self.assertEqual(preview["missing"], result["added"], selection)
+            self.assertEqual(preview["would_change"], result["changed"], selection)
+            # The previewed diff is the diff of the file apply actually wrote.
+            self.assertEqual(preview["diff"], _preview_diff(text, path.read_text(encoding="utf-8")), selection)
+            self.assertTrue(result["message"])
+            self.assertIn("Restart app", result["message"])
+
+    def test_filtered_preview_rejects_bad_selection(self):
+        from backend.beets_plugins import preview_recommended_plugins
+        path = self._make_config()
+        for bad in (["notaplugin"], ["replaygain"], []):
+            with self.assertRaises(ValueError):
+                preview_recommended_plugins(path, bad)
+
+    def test_noop_apply_has_no_restart_message(self):
+        from backend.beets_plugins import apply_recommended_plugins
+        path = self._make_config("plugins: [musicbrainz]\n")
+        result = apply_recommended_plugins(path, ["musicbrainz"])
+        self.assertFalse(result["restart_required"])
+        self.assertNotIn("message", result)
+
     def test_apply_refuses_plugins_the_guard_refuses(self):
         from backend.beets_plugins import apply_recommended_plugins
         path = self._make_config("directory: /music\nplugins: [chroma]\n")
@@ -555,6 +588,22 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         self.assertEqual(body["added"], ["fetchart"])
         self.assertTrue(body["restart_required"])
         self.assertEqual(len(self._backups()), 1)
+
+    def test_filtered_preview_route_and_apply_message(self):
+        # #892 contract: ?plugins= previews exactly the apply for that list;
+        # apply carries the restart instruction.
+        preview = self.client.get("/api/setup/plugins/recommended?plugins=musicbrainz")
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.get_json()["missing"], ["musicbrainz"])
+        self.assertTrue(preview.get_json()["would_change"])
+        applied = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["musicbrainz"]})
+        body = applied.get_json()
+        self.assertEqual(body["added"], ["musicbrainz"])
+        self.assertTrue(body["restart_required"])
+        self.assertIn("Restart app", body["message"])
+        for bad in ("notaplugin", "replaygain", "", "musicbrainz,plexsync"):
+            r = self.client.get(f"/api/setup/plugins/recommended?plugins={bad}")
+            self.assertEqual(r.status_code, 400, bad)
 
     def test_apply_route_bad_requests_are_400_and_write_nothing(self):
         for payload in ({"plugins": ["notaplugin"]}, {"plugins": []}, {"plugins": "fetchart"}, {"x": 1}, [1]):

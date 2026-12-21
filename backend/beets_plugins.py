@@ -365,17 +365,28 @@ RESTART_TO_APPLY = ("restart Web Manager to apply it (Restart app in the top-rig
                     "or restart the container)")
 
 
-def musicbrainz_fix(listed: bool, disabled: Iterable[str], enabled_flag: Any) -> str:
-    """What to change when Beets did not load musicbrainz, by cause (QA N2).
+def musicbrainz_cause(listed: bool, disabled: Iterable[str], enabled_flag: Any) -> str:
+    """Why Beets did not load musicbrainz, machine-readable for the UI:
+    "disabled_plugins", "enabled_false", "listed_not_loaded" or "not_listed".
     ``listed``: in the effective `plugins:` list (Beets' default list counts);
     ``enabled_flag``: the deprecated `musicbrainz.enabled` value, if set."""
     if "musicbrainz" in set(disabled or ()):
+        return "disabled_plugins"
+    if enabled_flag is False:
+        return "enabled_false"
+    return "listed_not_loaded" if listed else "not_listed"
+
+
+def musicbrainz_fix(listed: bool, disabled: Iterable[str], enabled_flag: Any) -> str:
+    """What to change when Beets did not load musicbrainz, by cause (QA N2)."""
+    cause = musicbrainz_cause(listed, disabled, enabled_flag)
+    if cause == "disabled_plugins":
         return (f"Remove `musicbrainz` from `disabled_plugins:` in config.yaml (System → config "
                 f"editor), then {RESTART_TO_APPLY}.")
-    if enabled_flag is False:
+    if cause == "enabled_false":
         return ("Remove the deprecated `musicbrainz.enabled: no` from config.yaml (System → config "
                 f"editor){'' if listed else ' and add `musicbrainz` to `plugins:`'}, then {RESTART_TO_APPLY}.")
-    if listed:
+    if cause == "listed_not_loaded":
         return f"It is listed in `plugins:`: {RESTART_TO_APPLY}. If it still does not load, see the log."
     return f"Add `musicbrainz` to `plugins:` in config.yaml (System → config editor), then {RESTART_TO_APPLY}."
 
@@ -421,6 +432,9 @@ class PluginHealthStatus:
     template_fields_available: Dict[str, bool] = field(default_factory=dict)
     errors: List[str] = field(default_factory=list)
     note: str = ""
+    # musicbrainz only: why Beets did not load it (musicbrainz_cause()), or
+    # None when it is loaded. The UI reads this, never the note text.
+    cause: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -979,19 +993,18 @@ def _mask_config_diff(lines: Iterable[str]) -> str:
     return "".join(out)
 
 
-def preview_recommended_plugins(config_path: Path | str) -> Dict[str, Any]:
-    """Read-only preview of enabling the missing RECOMMENDED plugins (BI-5).
+def _selected_plugins(plugins: Iterable[str]) -> List[str]:
+    """The opt-in selection in canonical order; ValueError for an empty
+    selection or a name outside RECOMMENDED_CONFIG_PLUGINS."""
+    requested = [str(p).strip() for p in plugins]
+    unknown = sorted({p for p in requested if p not in RECOMMENDED_CONFIG_PLUGINS})
+    if unknown or not requested:
+        raise ValueError("unsupported plugin selection")
+    return [p for p in RECOMMENDED_CONFIG_PLUGINS if p in requested]
 
-    Preview and apply never add a `pluginpath:`: the image ships its own
-    plugins, and the code-execution guard refuses a pluginpath edit, so adding
-    one made every apply on a config without it fail (WB-01 Q1b-D01 (c))."""
-    path = Path(config_path)
-    text, _original = _read_config_text(path)
-    configured = parse_configured_plugins(text)
-    missing = [p for p in RECOMMENDED_CONFIG_PLUGINS if p not in configured]
-    new_text, _added, _changed = _plan_config_yaml_plugins(
-        text, missing, parse_configured_pluginpath(text)
-    )
+
+def _preview_diff(text: str, new_text: str) -> str:
+    """The masked unified diff the preview shows for ``text`` -> ``new_text``."""
     # F2n: without a trailing newline the last line always differs ("X" vs
     # "X\n") and would be shown on its own, out of its block context.
     def _lines(t: str) -> List[str]:
@@ -1010,15 +1023,35 @@ def preview_recommended_plugins(config_path: Path | str) -> Dict[str, Any]:
     # alias, a URL query secret, or a folded continuation; mask every secret
     # value YAML finds in the file, and show no diff if that cannot be proven.
     try:
-        diff = mask_config_secret_values(text, diff, _SECRET_MASK)
+        return mask_config_secret_values(text, diff, _SECRET_MASK)
     except ValueError:
-        diff = "(diff hidden: config.yaml secrets could not be masked)\n"
+        return "(diff hidden: config.yaml secrets could not be masked)\n"
+
+
+def preview_recommended_plugins(config_path: Path | str, plugins: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """Read-only preview of enabling the missing RECOMMENDED plugins (BI-5).
+
+    With ``plugins`` (validated like apply), ``missing``, ``would_change`` and
+    ``diff`` describe exactly what apply_recommended_plugins(plugins) would
+    write: the same planner on the same text. Without it, every missing one.
+
+    Preview and apply never add a `pluginpath:`: the image ships its own
+    plugins, and the code-execution guard refuses a pluginpath edit, so adding
+    one made every apply on a config without it fail (WB-01 Q1b-D01 (c))."""
+    selection = _selected_plugins(plugins) if plugins is not None else None
+    path = Path(config_path)
+    text, _original = _read_config_text(path)
+    configured = parse_configured_plugins(text)
+    missing = [p for p in RECOMMENDED_CONFIG_PLUGINS if p not in configured]
+    new_text, added, _changed = _plan_config_yaml_plugins(
+        text, missing if selection is None else selection, parse_configured_pluginpath(text)
+    )
     return {
         "recommended": list(RECOMMENDED_CONFIG_PLUGINS),
         "configured": [p for p in RECOMMENDED_CONFIG_PLUGINS if p in configured],
-        "missing": missing,
+        "missing": missing if selection is None else added,
         "would_change": new_text != text,
-        "diff": diff,
+        "diff": _preview_diff(text, new_text),
     }
 
 
@@ -1030,11 +1063,7 @@ def apply_recommended_plugins(config_path: Path | str, plugins: Iterable[str]) -
     timestamped backup (a failed backup aborts the write) and writes
     atomically. Beets must be restarted to load newly enabled plugins.
     """
-    requested = [str(p).strip() for p in plugins]
-    unknown = sorted({p for p in requested if p not in RECOMMENDED_CONFIG_PLUGINS})
-    if unknown or not requested:
-        raise ValueError("unsupported plugin selection")
-    ordered = [p for p in RECOMMENDED_CONFIG_PLUGINS if p in requested]
+    ordered = _selected_plugins(plugins)
 
     path = Path(config_path)
     text, original = _read_config_text(path)
@@ -1044,7 +1073,8 @@ def apply_recommended_plugins(config_path: Path | str, plugins: Iterable[str]) -
     if not changed:
         return {"ok": True, "changed": False, "added": [], "backup": None, "restart_required": False}
     backup = _write_config_text(path, new_text, backup_prefix=_timestamped_backup_prefix(path), original=original)
-    return {"ok": True, "changed": True, "added": added, "backup": backup, "restart_required": True}
+    return {"ok": True, "changed": True, "added": added, "backup": backup, "restart_required": True,
+            "message": f"Saved config.yaml: {RESTART_TO_APPLY}."}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1283,16 +1313,19 @@ def verify_all_plugins(
     doc = doc if isinstance(doc, dict) else {}
     mb_section = doc.get("musicbrainz") if isinstance(doc.get("musicbrainz"), dict) else {}
     disabled_raw = doc.get("disabled_plugins") or []
-    mb_fix = musicbrainz_fix(
+    mb_inputs = (
         "musicbrainz" in configured or "plugins" not in doc,
         disabled_raw.split() if isinstance(disabled_raw, str) else [str(p) for p in disabled_raw if isinstance(p, str)],
         mb_section.get("enabled"),
     )
+    mb_fix = musicbrainz_fix(*mb_inputs)
 
     results: List[PluginHealthStatus] = []
     for name, pdef in BEETS_PLUGIN_MANIFEST.items():
         st = verify_plugin(pdef, configured, loaded, cfg_dir, available_binaries=binaries,
                            not_loaded_fix=mb_fix if name == "musicbrainz" else "")
+        if name == "musicbrainz" and not st.loaded:
+            st.cause = musicbrainz_cause(*mb_inputs)
         results.append(st)
 
     required_statuses = [r for r in results if r.category == PluginCategory.REQUIRED]
