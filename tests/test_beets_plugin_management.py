@@ -210,6 +210,28 @@ class BeetsPluginVerificationTests(unittest.TestCase):
         self.assertIn("restart Web Manager", mb["note"])
         self.assertTrue(any(e.startswith("musicbrainz:") for e in report["summary"]["errors"]))
 
+    def _mb_note(self, text, loaded=frozenset({"web", "webmanager"})):
+        path = self.config_dir / "config.yaml"
+        path.write_text(text, encoding="utf-8")
+        report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins=set(loaded))
+        mb = {p["name"]: p for p in report["plugins"]}["musicbrainz"]
+        self.assertFalse(mb["healthy"])
+        return mb["note"]
+
+    def test_musicbrainz_note_names_the_fix_for_each_cause(self):
+        # QA N2: each reason musicbrainz is off gets its own instruction.
+        self.assertIn("Add `musicbrainz` to `plugins:` in config.yaml (System → config editor)",
+                      self._mb_note("plugins: [web]\n"))
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`",
+                      self._mb_note("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\n"))
+        self.assertIn("musicbrainz.enabled: no",
+                      self._mb_note("plugins: [web]\nmusicbrainz:\n  enabled: no\n"))
+        listed = self._mb_note("plugins: [musicbrainz]\n")
+        self.assertIn("listed in `plugins:`", listed)
+        self.assertIn("Restart app", listed)
+        # No `plugins:` key: Beets' default list already holds musicbrainz.
+        self.assertIn("listed in `plugins:`", self._mb_note("directory: /music\n"))
+
     def test_config_with_musicbrainz_is_healthy(self):
         path = self._write_config(["musicbrainz", "web", "webmanager"])
         report = verify_all_plugins(self.config_dir, config_file=path,

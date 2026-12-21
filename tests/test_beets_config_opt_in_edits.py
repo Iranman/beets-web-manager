@@ -339,6 +339,20 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
             self.assertEqual(result["added"], preview["missing"])
             self.assertFalse(preview_recommended_plugins(path)["missing"])
 
+    def test_apply_without_plugins_key_keeps_the_implicit_musicbrainz(self):
+        # QA N1: with no `plugins:` key Beets loads its default [musicbrainz];
+        # writing `plugins: fetchart` would silently drop it.
+        import yaml
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        path = self._make_config("directory: /music\n")
+        self.assertEqual(preview_recommended_plugins(path)["missing"][0], "musicbrainz")
+        result = apply_recommended_plugins(path, ["fetchart"])
+        self.assertEqual(result["added"], ["musicbrainz", "fetchart"])
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        listed = doc["plugins"].split() if isinstance(doc["plugins"], str) else doc["plugins"]
+        self.assertEqual(listed, ["musicbrainz", "fetchart"])
+        self.assertEqual(doc["directory"], "/music")
+
     def test_apply_refuses_plugins_the_guard_refuses(self):
         from backend.beets_plugins import apply_recommended_plugins
         path = self._make_config("directory: /music\nplugins: [chroma]\n")

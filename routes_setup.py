@@ -2663,9 +2663,10 @@ def _integration_status(
 
 
 _MUSICBRAINZ_NOT_LOADED = (
-    "The musicbrainz plugin is not loaded, so imports cannot find matches. Add `musicbrainz` to "
-    "`plugins:` in config.yaml (Setup's recommended-plugins edit, or the config.yaml editor), "
-    "then restart Web Manager (Restart app in the top-right menu, or restart the container)"
+    "The musicbrainz plugin is not loaded, so imports cannot find matches. Make sure `musicbrainz` "
+    "is in `plugins:` and not in `disabled_plugins:` in config.yaml (System → config editor; the "
+    "musicbrainz plugin note says which), then restart Web Manager (Restart app in the top-right "
+    "menu, or restart the container)"
 )
 
 

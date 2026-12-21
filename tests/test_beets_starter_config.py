@@ -75,15 +75,21 @@ elif scenario == "symlink_temp":
         out["victim_content"] = f.read()
     out["config_written"] = os.path.isfile(target)
 
-elif scenario in ("starter_self_test", "no_metadata_source"):
+elif scenario in ("starter_self_test", "no_metadata_source", "mb_disabled_plugins", "mb_enabled_no"):
     # WB-01 Q1b-D01: drive the REAL engine self-test against the written
     # starter config (or a hand-made one without musicbrainz) and report
     # which Beets metadata sources actually loaded.
-    if scenario == "no_metadata_source":
+    hand_made = {
+        "no_metadata_source": "plugins:\n  - web\n  - webmanager\n  - fetchart\n",
+        "mb_disabled_plugins": "plugins: [musicbrainz, web]\ndisabled_plugins: [musicbrainz]\n",
+        "mb_enabled_no": "plugins: [web]\nmusicbrainz:\n  enabled: no\n",
+    }
+    if scenario in hand_made:
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "w", encoding="utf-8") as f:
-            f.write("directory: %s\nlibrary: %s\nplugins:\n  - web\n  - webmanager\n  - fetchart\n"
-                    % (os.environ["MUSIC_ROOT"], os.path.join(os.path.dirname(target), "musiclibrary.blb")))
+            f.write("directory: %s\nlibrary: %s\n%s"
+                    % (os.environ["MUSIC_ROOT"], os.path.join(os.path.dirname(target), "musiclibrary.blb"),
+                       hand_made[scenario]))
     else:
         beets_embedded.write_starter_config_if_missing()
     beets_embedded._separate_beets_address = lambda: ""
@@ -204,6 +210,21 @@ class StarterConfigTests(unittest.TestCase):
         self.assertEqual(check["severity"], "warning")  # library browsing still works
         self.assertIn("musicbrainz", check["message"])
         self.assertIn("musicbrainz_not_loaded", res["public_codes"])
+        self.assertIn("Add `musicbrainz` to `plugins:`", check["message"])
+
+    def test_self_test_names_disabled_plugins_as_the_cause(self):
+        # QA N2: listed but switched off by disabled_plugins: say to remove that.
+        res = _run("mb_disabled_plugins", self.beetsdir, self.music)
+        check = res["source_checks"][0]
+        self.assertFalse(check["ok"])
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", check["message"])
+
+    def test_self_test_names_musicbrainz_enabled_no_as_the_cause(self):
+        # QA N2: the deprecated `musicbrainz.enabled: no` switches it off.
+        res = _run("mb_enabled_no", self.beetsdir, self.music)
+        check = res["source_checks"][0]
+        self.assertFalse(check["ok"])
+        self.assertIn("musicbrainz.enabled: no", check["message"])
 
 
 if __name__ == "__main__":

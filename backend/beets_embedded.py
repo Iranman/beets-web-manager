@@ -314,10 +314,17 @@ class EmbeddedBeets:
         # (mb_releasegroupid), so every import finds no candidate (WB-01
         # Q1b-D01). A warning, not an error: the library still opens and
         # browses. Never added in memory: the user's `plugins:` list is theirs.
+        mb_fix = ""
+        if "musicbrainz" not in loaded:
+            from backend.beets_plugins import musicbrainz_fix
+            try:
+                mb_enabled = config["musicbrainz"].flatten().get("enabled")
+            except Exception:
+                mb_enabled = None
+            mb_fix = musicbrainz_fix("musicbrainz" in configured, disabled, mb_enabled)
         _check(checks, "musicbrainz_not_loaded", "musicbrainz" in loaded,
                "The musicbrainz plugin is not loaded, so Beets has no metadata source and "
-               "imports cannot find matches. Add `musicbrainz` to `plugins:` in config.yaml, "
-               "then restart Web Manager.", severity="warning")
+               "imports cannot find matches. " + mb_fix, severity="warning")
 
         existed = os.path.isfile(dbpath)
         lib = None

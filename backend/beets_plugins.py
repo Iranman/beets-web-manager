@@ -364,6 +364,21 @@ IN_MEMORY_PLUGIN_NAMES = ("web", "webmanager")
 RESTART_TO_APPLY = ("restart Web Manager to apply it (Restart app in the top-right menu, "
                     "or restart the container)")
 
+
+def musicbrainz_fix(listed: bool, disabled: Iterable[str], enabled_flag: Any) -> str:
+    """What to change when Beets did not load musicbrainz, by cause (QA N2).
+    ``listed``: in the effective `plugins:` list (Beets' default list counts);
+    ``enabled_flag``: the deprecated `musicbrainz.enabled` value, if set."""
+    if "musicbrainz" in set(disabled or ()):
+        return (f"Remove `musicbrainz` from `disabled_plugins:` in config.yaml (System → config "
+                f"editor), then {RESTART_TO_APPLY}.")
+    if enabled_flag is False:
+        return ("Remove the deprecated `musicbrainz.enabled: no` from config.yaml (System → config "
+                f"editor){'' if listed else ' and add `musicbrainz` to `plugins:`'}, then {RESTART_TO_APPLY}.")
+    if listed:
+        return f"It is listed in `plugins:`: {RESTART_TO_APPLY}. If it still does not load, see the log."
+    return f"Add `musicbrainz` to `plugins:` in config.yaml (System → config editor), then {RESTART_TO_APPLY}."
+
 # Feature plugins Web Manager recommends but never adds to an existing
 # config.yaml on its own (BI-5). Fresh installs still get them from
 # config.yaml.example.
@@ -624,6 +639,10 @@ def _plan_config_yaml_plugins(
     """
     changed = False
     original_text = text
+    if plugins_to_ensure and not _PLUGINS_RE.search(text):
+        # No `plugins:` key: Beets loads its default [musicbrainz]. Writing a
+        # list without it would silently drop it (QA N1), so list it too.
+        plugins_to_ensure = ["musicbrainz"] + [p for p in plugins_to_ensure if p != "musicbrainz"]
     current_plugins = parse_configured_plugins(text)
     current_pluginpath = parse_configured_pluginpath(text)
 
@@ -1069,8 +1088,12 @@ def verify_plugin(
     loaded_plugins: Set[str],
     config_dir: Optional[Path | str] = None,
     available_binaries: Optional[Dict[str, bool]] = None,
+    not_loaded_fix: str = "",
 ) -> PluginHealthStatus:
-    """Perform comprehensive health verification for a single plugin."""
+    """Perform comprehensive health verification for a single plugin.
+
+    ``not_loaded_fix`` (musicbrainz only) is the cause-specific instruction
+    from musicbrainz_fix()."""
     name = plugin_def.name
     cfg_dir = Path(config_dir) if config_dir else DEFAULT_CONFIG_DIR
     beetsplug_dir = cfg_dir / "beetsplug"
@@ -1114,10 +1137,7 @@ def verify_plugin(
         if name == "musicbrainz" and not loaded:
             errors.append(
                 "Not loaded, so Beets has no metadata source and imports cannot find matches. "
-                + ("Add `musicbrainz` to `plugins:` in config.yaml (Setup's recommended-plugins "
-                   "edit, or the config.yaml editor), then " if not enabled else
-                   "It is listed in config.yaml: ")
-                + RESTART_TO_APPLY + "."
+                + (not_loaded_fix or musicbrainz_fix(enabled, (), None))
             )
         elif not enabled:
             errors.append(f"Plugin '{name}' is required by Web Manager but not enabled in config.yaml.")
@@ -1254,9 +1274,25 @@ def verify_all_plugins(
     # list, or the deprecated `musicbrainz.enabled`); loaded means enabled.
     configured |= {"musicbrainz"} & loaded
 
+    # Why musicbrainz is off, from the same file (QA N2). No `plugins:` key
+    # means Beets' default list, which holds musicbrainz.
+    try:
+        doc = yaml.safe_load(config_text) if config_text.strip() else {}
+    except yaml.YAMLError:
+        doc = {}
+    doc = doc if isinstance(doc, dict) else {}
+    mb_section = doc.get("musicbrainz") if isinstance(doc.get("musicbrainz"), dict) else {}
+    disabled_raw = doc.get("disabled_plugins") or []
+    mb_fix = musicbrainz_fix(
+        "musicbrainz" in configured or "plugins" not in doc,
+        disabled_raw.split() if isinstance(disabled_raw, str) else [str(p) for p in disabled_raw if isinstance(p, str)],
+        mb_section.get("enabled"),
+    )
+
     results: List[PluginHealthStatus] = []
     for name, pdef in BEETS_PLUGIN_MANIFEST.items():
-        st = verify_plugin(pdef, configured, loaded, cfg_dir, available_binaries=binaries)
+        st = verify_plugin(pdef, configured, loaded, cfg_dir, available_binaries=binaries,
+                           not_loaded_fix=mb_fix if name == "musicbrainz" else "")
         results.append(st)
 
     required_statuses = [r for r in results if r.category == PluginCategory.REQUIRED]
