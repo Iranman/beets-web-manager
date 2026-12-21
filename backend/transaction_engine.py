@@ -52,6 +52,23 @@ def acting_as(user: Optional[str]):
         _actor.reset(token)
 
 
+#: The job-wrapper transaction of the job running in this context (Q1b-D07).
+#: A transaction created inside it (an engine family's own record) is linked
+#: to it: ``metadata.parent_transaction_id`` on the child, and
+#: ``metadata.child_transaction_ids`` plus a rollback reason naming the child
+#: on the wrapper, so one confirm reads as one parent/child pair.
+_parent_tx: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("parent_transaction", default=None)
+
+
+@contextmanager
+def parent_transaction(transaction_id: Optional[str]):
+    token = _parent_tx.set(transaction_id or None)
+    try:
+        yield
+    finally:
+        _parent_tx.reset(token)
+
+
 def current_actor() -> str:
     """The user a transaction created now is attributed to: the job's
     starter, else the current request's verified user, else SYSTEM_ACTOR."""
@@ -387,6 +404,9 @@ def _summarize_result(result: Any) -> Any:
 
 _ROOT_LOCKS: Dict[str, Any] = {}
 _ROOT_LOCKS_GUARD = threading.Lock()
+#: TransactionStore._index_entries: {realpath(root): {"v": 1, "entries": {file name: entry}}}.
+_INDEX_CACHE: Dict[str, Dict[str, Any]] = {}
+_INDEX_GUARD = threading.Lock()
 
 
 def _job_sync_changes(current: Dict[str, Any], updates: Dict[str, Any]) -> bool:
@@ -594,8 +614,33 @@ class TransactionStore:
             "metadata": metadata or {},
             "settings": self.settings(),
         }
+        parent_id = _parent_tx.get()
+        if parent_id:
+            tx["metadata"] = {**tx["metadata"], "parent_transaction_id": parent_id}
         with self._lock:
-            return self._write(tx)
+            created = self._write(tx)
+            if parent_id:
+                self._link_child(parent_id, created["id"])
+            return created
+
+    def _link_child(self, parent_id: str, child_id: str) -> None:
+        """Record ``child_id`` on its job-wrapper parent (Q1b-D07). The wrapper
+        changes nothing itself; its rollback reason points at the child that
+        recorded the library change. Never fails the child's creation."""
+        try:
+            parent = self._read(parent_id)
+        except (KeyError, OSError, ValueError):
+            return
+        meta = parent.setdefault("metadata", {})
+        children = [c for c in meta.get("child_transaction_ids") or [] if c != child_id] + [child_id]
+        meta["child_transaction_ids"] = children
+        rollback = parent.setdefault("rollback", {})
+        if not rollback.get("operations"):
+            rollback["available"] = False
+            named = ", ".join(children[:3]) + (f" and {len(children) - 3} more" if len(children) > 3 else "")
+            rollback["reason"] = (f"This job's library changes are recorded in linked transaction(s) {named}; "
+                                  "review and roll back from there.")
+        self._write(parent)
 
     def settings(self) -> Dict[str, Any]:
         self._ensure()
@@ -679,40 +724,109 @@ class TransactionStore:
         operation_lc = operation.strip().lower()
         query_lc = query.strip().lower()
         job = job.strip()
-        rows: List[Dict[str, Any]] = []
-        with self._lock:
-            paths = sorted(self.root.glob("txn_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-            for path in paths:
-                try:
-                    tx = json.loads(path.read_text(encoding="utf-8"))
-                except Exception:
-                    continue
-                row = self.summary(tx)
-                if status_lc and str(row.get("status") or "").lower() != status_lc:
-                    continue
-                if operation_lc and str(row.get("operation_type") or "").lower() != operation_lc:
-                    continue
-                if job and str(row.get("originating_job") or "") != job:
-                    continue
-                if query_lc:
-                    haystack = json.dumps({
-                        "summary": row.get("summary"),
-                        "reason": row.get("reason"),
-                        "source": row.get("source"),
-                        "metadata": row.get("metadata"),
-                        "changes": tx.get("changes") or [],
-                    }, ensure_ascii=False, default=str).lower()
-                    if query_lc not in haystack:
-                        continue
-                rows.append((row, tx))
-        total = len(rows)
         offset = max(0, int(offset or 0))
         limit = max(1, min(500, int(limit or 50)))
-        page = rows[offset:offset + limit]
+        # PD-11/PD-13: filter and sort on the stat-validated index, newest
+        # created first, and read in full only the rows that are returned
+        # (plus every candidate when a free-text query must search changes).
+        candidates = [entry for entry in self._index_entries()
+                      if (not status_lc or entry["status"].lower() == status_lc)
+                      and (not operation_lc or entry["operation_type"].lower() == operation_lc)
+                      and (not job or entry["originating_job"] == job)]
+        candidates.sort(key=lambda e: (e["created_at"], e["id"]), reverse=True)
+
+        def full(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            try:
+                return self._read(entry["id"])
+            except (KeyError, OSError, ValueError):
+                return None  # removed or replaced since the scan
+
+        if query_lc:
+            # ponytail: a free-text query still reads every candidate record
+            # (it searches changes too); index a haystack if search gets slow.
+            matched = []
+            for entry in candidates:
+                tx = full(entry)
+                if tx is None:
+                    continue
+                row = self.summary(tx)
+                haystack = json.dumps({
+                    "summary": row.get("summary"),
+                    "reason": row.get("reason"),
+                    "source": row.get("source"),
+                    "metadata": row.get("metadata"),
+                    "changes": tx.get("changes") or [],
+                }, ensure_ascii=False, default=str).lower()
+                if query_lc in haystack:
+                    matched.append((row, tx))
+            total, page = len(matched), matched[offset:offset + limit]
+        else:
+            total = len(candidates)
+            page = [(self.summary(tx), tx) for tx in map(full, candidates[offset:offset + limit]) if tx]
         if rollback_fields is not None:
             for row, tx in page:
                 row.setdefault("rollback", {}).update(rollback_fields(tx))
         return [row for row, _tx in page], total
+
+    _INDEX_NAME = "list_index.v1.json"
+
+    def _index_entries(self) -> List[Dict[str, Any]]:
+        """One light entry per record (id, created_at, status, operation_type,
+        originating_job), reused while the file's (mtime_ns, size, inode) is
+        unchanged. Every write is an atomic replace, so a rewritten record
+        always has a new inode. The index is kept in memory per store root and
+        persisted beside the records, so a restart does not re-read them all.
+        Records are read without the store lock: each is replaced atomically."""
+        key = os.path.realpath(str(self.root))
+        with _INDEX_GUARD:
+            cache = _INDEX_CACHE.get(key)
+            if cache is None:
+                try:
+                    loaded = json.loads((self.root / self._INDEX_NAME).read_text(encoding="utf-8"))
+                    cache = loaded if isinstance(loaded, dict) and loaded.get("v") == 1 else None
+                except (OSError, ValueError):
+                    cache = None
+                cache = cache or {"v": 1, "entries": {}}
+                _INDEX_CACHE[key] = cache
+            old = dict(cache["entries"])
+        fresh: Dict[str, Any] = {}
+        changed = False
+        with os.scandir(self.root) as it:
+            for de in it:
+                name = de.name
+                if not (name.startswith("txn_") and name.endswith(".json")) or de.is_symlink():
+                    continue
+                try:
+                    st = de.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                sig = [st.st_mtime_ns, st.st_size, st.st_ino]
+                cached = old.get(name)
+                if cached and cached.get("sig") == sig:
+                    fresh[name] = cached
+                    continue
+                try:
+                    tx = self._read(name[:-5])
+                except (KeyError, OSError, ValueError):
+                    continue
+                created = tx.get("created_at")
+                fresh[name] = {
+                    "sig": sig,
+                    "id": str(tx.get("id") or name[:-5]),
+                    "created_at": float(created) if isinstance(created, (int, float)) else st.st_mtime_ns / 1e9,
+                    "status": str(tx.get("status") or ""),
+                    "operation_type": str(tx.get("operation_type") or ""),
+                    "originating_job": str(tx.get("originating_job") or ""),
+                }
+                changed = True
+        if changed or len(fresh) != len(old):
+            with _INDEX_GUARD:
+                _INDEX_CACHE[key] = {"v": 1, "entries": fresh}
+            try:
+                atomic_write_json(self.root / self._INDEX_NAME, {"v": 1, "entries": fresh})
+            except OSError as exc:  # the in-memory index still serves this process
+                LOG.warning("Could not persist the transaction list index: %s", type(exc).__name__)
+        return list(fresh.values())
 
     def update(self, transaction_id: str, **updates: Any) -> Dict[str, Any]:
         with self._lock:
