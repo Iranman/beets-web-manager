@@ -44,7 +44,7 @@ describe('first-run Finish after a reload (#892 QA R1)', () => {
     render(<FirstRunSetup />);
     await waitFor(() => expect(mocked.getAuthMe).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: /Get Started/ }));
-    expect(await screen.findByText(/account was already created/)).toBeTruthy();
+    expect(await screen.findByText(/administrator account already exists\. To change its username or password, finish setup, then open Settings › Account/)).toBeTruthy();
     expect((screen.getByLabelText('Password') as HTMLInputElement).disabled).toBe(true);
     await walkToReview();
     fireEvent.click(screen.getByRole('button', { name: 'Finish Setup' }));
@@ -78,6 +78,6 @@ describe('first-run Finish retry', () => {
     expect((screen.getByLabelText('Username') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText('Password') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText('Confirm password') as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText(/account was already created/)).toBeTruthy();
+    expect(screen.getByText(/administrator account already exists\. To change its username or password, finish setup, then open Settings › Account/)).toBeTruthy();
   });
 });

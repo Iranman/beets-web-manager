@@ -468,8 +468,8 @@ export default function FirstRunSetup() {
                 </p>
                 {adminCreated && (
                   <p role="status" className="mt-2 text-sm text-amber-200">
-                    This account was already created when you first pressed Finish, with these credentials. To
-                    change them, finish setup first, then use Settings.
+                    The administrator account already exists. To change its username or password, finish setup,
+                    then open Settings › Account (in the user menu at the top right).
                   </p>
                 )}
               </div>
