@@ -181,6 +181,8 @@ export default function FirstRunSetup() {
   const [finishSuccess, setFinishSuccess] = useState(false);
   const [finishWarnings, setFinishWarnings] = useState<SetupCompleteWarning[]>([]);
   const finishProgress = useRef({ adminCreated: false, envSaved: false });
+  // Mirrors finishProgress.adminCreated for rendering: the account exists, so the fields lock.
+  const [adminCreated, setAdminCreated] = useState(false);
 
   useEffect(() => {
     getSetupStatus().then((status) => {
@@ -347,6 +349,7 @@ export default function FirstRunSetup() {
       const msg = errorMessage(err, 'An error occurred while finishing setup.');
       setFinishError(msg);
     } finally {
+      setAdminCreated(finishProgress.current.adminCreated);
       setFinishing(false);
     }
   };
@@ -453,6 +456,12 @@ export default function FirstRunSetup() {
                 <p className="mt-1 text-sm text-zinc-400">
                   Set the primary username and password used to sign in to Beets Web Manager.
                 </p>
+                {adminCreated && (
+                  <p role="status" className="mt-2 text-sm text-amber-200">
+                    This account was already created when you first pressed Finish, with these credentials. To
+                    change them, finish setup first, then use Settings.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-4">
@@ -468,6 +477,7 @@ export default function FirstRunSetup() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     className={`mt-1.5 ${INPUT_FIELD}`}
+                    disabled={adminCreated}
                     required
                   />
                 </div>
@@ -485,6 +495,7 @@ export default function FirstRunSetup() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full rounded-md border border-field-border bg-graphite-950 py-2.5 pl-3.5 pr-10 text-sm text-graphite-50 focus:border-brass-400"
+                      disabled={adminCreated}
                       required
                     />
                     <button
@@ -512,6 +523,7 @@ export default function FirstRunSetup() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className={`mt-1.5 ${INPUT_FIELD}`}
+                    disabled={adminCreated}
                     required
                   />
                   {confirmPassword && !passwordsMatch && (

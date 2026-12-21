@@ -1,0 +1,52 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as client from '../src/api/client';
+import FirstRunSetup from '../src/components/FirstRunSetup';
+
+// #892 security F5: once Finish has created the admin account, a retry reuses it, so the wizard
+// must not let the credentials be edited and then silently ignored.
+
+vi.mock('../src/api/client', async (importActual) => ({
+  ...(await importActual<typeof import('../src/api/client')>()),
+  getSetupStatus: vi.fn(() => Promise.resolve({ beets: { version: '2.14.1' } })),
+  getPluginsStatus: vi.fn(() => new Promise(() => {})),
+  submitFirstRunSetup: vi.fn(),
+  saveSetupEnv: vi.fn(),
+  completeSetup: vi.fn(),
+}));
+const mocked = vi.mocked(client);
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const PASSWORD = 'correct horse battery staple 42';
+
+describe('first-run Finish retry', () => {
+  it('locks the credential fields once the admin account exists', async () => {
+    mocked.submitFirstRunSetup.mockResolvedValue({ ok: true } as never);
+    mocked.completeSetup.mockRejectedValue(new Error('Beets plugin health could not be checked'));
+    render(<FirstRunSetup />);
+    await waitFor(() => expect(mocked.getSetupStatus).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /Get Started/ }));
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: PASSWORD } });
+    // Walk forward to the review step with each step's own forward button.
+    for (let i = 0; i < 12 && !screen.queryByRole('button', { name: 'Finish Setup' }); i += 1) {
+      const next = screen.getAllByRole('button').find((b) => /^(Continue|Review|Skip)/.test(b.textContent?.trim() ?? '') && !b.hasAttribute('disabled'));
+      if (!next) throw new Error(`no forward button on step ${i}`);
+      fireEvent.click(next);
+      await Promise.resolve();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup' }));
+    expect(await screen.findByText(/could not be checked/)).toBeTruthy();
+    expect(mocked.submitFirstRunSetup).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Step 2: Admin' }));
+    expect((screen.getByLabelText('Username') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Password') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Confirm password') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText(/account was already created/)).toBeTruthy();
+  });
+});
