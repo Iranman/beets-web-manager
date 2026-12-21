@@ -39,7 +39,7 @@ import {
   downloadMethodLabel,
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
-import { DownloadBatchCard, jobLink, retryCounts } from './DownloadBatchCard';
+import { DownloadBatchCard, RetrySkips, jobLink, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
 type QueueAction = DownloadMethod | 'lidarr';
@@ -398,6 +398,8 @@ export function AcquisitionPanel({
   const [lidarrRetrying, setLidarrRetrying] = useState(false);
   const [batchStarting, setBatchStarting] = useState(false);
   const [batchError, setBatchError] = useState('');
+  /** Albums the last retry/resume left out, with the server's reason. */
+  const [retrySkips, setRetrySkips] = useState<RetrySkip[]>([]);
   const [batchLimit, setBatchLimit] = useState('25');
   const [batchMethod, setBatchMethod] = useState<BatchMethod>('slskd');
   const [batchMissingFirst, setBatchMissingFirst] = useState(true);
@@ -623,10 +625,20 @@ export function AcquisitionPanel({
     if (!confirmed) return;
     setBatchBusy(true);
     setBatchError('');
+    setRetrySkips([]);
+    const batchItems = shownBatch.items;
+    const skipsOf = (rows?: Array<{ key: string; action?: string; reason?: string }>) => (rows ?? [])
+      .filter((row) => row.action === 'skipped')
+      .map((row) => {
+        const found = batchItems.find((entry) => entry.key === row.key);
+        return { name: found ? [found.artist, found.album].filter(Boolean).join(' – ') || row.key : row.key, reason: row.reason };
+      });
     try {
       const started = await retryAcquisitionDownloadBatch(shownBatch.batch_id, mode);
+      setRetrySkips(skipsOf(started.items));
       followBatch(started.job_id);
     } catch (err) {
+      setRetrySkips(skipsOf((err as { body?: { items?: Array<{ key: string; action?: string; reason?: string }> } } | null)?.body?.items));
       setBatchError(retryErrorText(err, shownBatch.batch_id));
     } finally {
       setBatchBusy(false);
@@ -666,6 +678,7 @@ export function AcquisitionPanel({
   }
 
   async function runDownloadAll() {
+    setRetrySkips([]);
     // Exactly the rows shown and confirmed: the server orders its snapshot by sort_key
     // before applying `limit`, so sending more keys could download different albums.
     const selectedKeys = batchItems.map((item) => item.key);
@@ -821,6 +834,7 @@ export function AcquisitionPanel({
       {error ? <Alert severity="error">{error}</Alert> : null}
       {refreshError ? <Alert severity="error" onClose={() => setRefreshError('')}>{refreshError}</Alert> : null}
       {batchError && !batchRunning ? <Alert severity="error" onClose={() => setBatchError('')}>{batchError}</Alert> : null}
+      <RetrySkips skips={retrySkips} />
       {sources && !sources.slskd_configured && batchMethod === 'slskd' ? (
         <Alert severity="warning">
           SLSKD downloads cannot start: {sources.slskd_error || 'slskd is not configured'}. Set it in the container environment and recreate the container, or use a direct source button on a row.

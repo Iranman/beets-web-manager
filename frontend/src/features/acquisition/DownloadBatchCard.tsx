@@ -206,3 +206,37 @@ export function DownloadBatchCard({
     </div>
   );
 }
+
+/** Why the retry endpoint left an album out (its `items[].reason`), in plain words. */
+const SKIP_REASON: Record<string, string> = {
+  already_present: 'already in the library with every track, so nothing is downloaded again',
+  library_unavailable: 'the library could not be read to check this album; retry once the library is reachable again',
+  library_ambiguous: 'more than one library album matches this release; resolve the duplicate in the Library before retrying',
+  library_album_only: 'the album is in the library but its tracks could not be checked against the release, so it is not downloaded again; check it in the Library',
+  already_downloading: 'it is downloading in another job right now',
+};
+
+export function skipReasonText(reason?: string) {
+  if (!reason) return 'skipped by the server';
+  return SKIP_REASON[reason] ?? reason.replace(/_/g, ' ');
+}
+
+export type RetrySkip = { name: string; reason?: string };
+
+/** The albums a retry or resume left out, one line each with its reason. */
+export function RetrySkips({ skips }: { skips: RetrySkip[] }) {
+  if (!skips.length) return null;
+  return (
+    <div className="rounded border border-amber-700/50 bg-amber-950/20 p-3 text-sm text-zinc-200">
+      <p>{`${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} not retried:`}</p>
+      <ul aria-label="Albums not retried" className="mt-1 space-y-1 text-xs">
+        {skips.map((skip) => (
+          <li key={skip.name}>
+            <span className="text-zinc-100">{skip.name}</span>
+            <span className="text-zinc-300">{`: ${skipReasonText(skip.reason)}`}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
