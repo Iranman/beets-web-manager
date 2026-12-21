@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Jobs from '../src/views/Jobs';
@@ -62,6 +62,15 @@ describe('Jobs deep link (#356 last_job_id)', () => {
     expect((await screen.findAllByText(/Soulseek Import: A/)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Playlist sync broke/)).toBeNull();
     expect(screen.getByText(/Showing only these job types: download-import/)).toBeTruthy();
+  });
+
+  it('"Show all jobs" from ?status=failed&type= resets the status filter to All (WB-01 review)', async () => {
+    const okImport = { job_id: 'imp-2', label: 'Soulseek Import: Fine', status: 'success', created_at: 4, log: [], metadata: { type: 'download-import' } };
+    stubJobs([failedImport, failedSync, okImport]);
+    renderAt('/jobs?status=failed&type=download-import');
+    fireEvent.click(await screen.findByRole('link', { name: 'Show all jobs' }));
+    expect(await screen.findByRole('button', { name: 'All', pressed: true })).toBeTruthy();
+    expect((await screen.findAllByText(/Soulseek Import: Fine/)).length).toBeGreaterThan(0);
   });
 
   it('?status=failed opens Job History filtered to failed jobs (WB-01 header link)', async () => {

@@ -36,8 +36,8 @@ const OUTCOME_LABEL: Record<DownloadBatchOutcome, string> = {
 };
 
 /** Outcomes the retry endpoint takes, per mode (acquisition_batch.RETRYABLE/RESUMABLE_OUTCOMES). */
-const RETRYABLE: DownloadBatchOutcome[] = ['failed', 'partial', 'cancelled', 'interrupted', 'transferred'];
-const RESUMABLE: DownloadBatchOutcome[] = ['cancelled', 'interrupted'];
+export const RETRYABLE: DownloadBatchOutcome[] = ['failed', 'partial', 'cancelled', 'interrupted', 'transferred'];
+export const RESUMABLE: DownloadBatchOutcome[] = ['cancelled', 'interrupted'];
 
 const OUTCOME_ORDER: DownloadBatchOutcome[] = ['imported', 'partial', 'already_present', 'review', 'transferred', 'failed', 'cancelled', 'interrupted', 'skipped'];
 
@@ -217,11 +217,10 @@ const SKIP_REASON: Record<string, string> = {
 };
 
 export function skipReasonText(reason?: string) {
-  if (!reason) return 'skipped by the server';
-  return SKIP_REASON[reason] ?? reason.replace(/_/g, ' ');
+  return (reason && SKIP_REASON[reason]) || 'the server did not retry it; open the batch in Jobs for details';
 }
 
-export type RetrySkip = { name: string; reason?: string };
+export type RetrySkip = { key: string; name: string; reason?: string };
 
 /** The albums a retry or resume left out, one line each with its reason. */
 export function RetrySkips({ skips }: { skips: RetrySkip[] }) {
@@ -231,7 +230,7 @@ export function RetrySkips({ skips }: { skips: RetrySkip[] }) {
       <p>{`${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} not retried:`}</p>
       <ul aria-label="Albums not retried" className="mt-1 space-y-1 text-xs">
         {skips.map((skip) => (
-          <li key={skip.name}>
+          <li key={skip.key}>
             <span className="text-zinc-100">{skip.name}</span>
             <span className="text-zinc-300">{`: ${skipReasonText(skip.reason)}`}</span>
           </li>

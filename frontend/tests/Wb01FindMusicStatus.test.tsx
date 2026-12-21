@@ -125,7 +125,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 
@@ -362,6 +362,73 @@ describe('Find Music batch card (WB-01)', () => {
     await tick();
     expect(await screen.findByText('Batch running')).toBeTruthy();
     expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
+  it('while the first status read is still pending, a new batch cannot start (WB-01 review)', async () => {
+    let resolveFirst: (value: unknown) => void = () => undefined;
+    mocked.getAcquisitionDownloadAllActive.mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve; }) as never);
+    renderPanel();
+    expect(await screen.findByText('Checking batch status…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Download next/ })).toBeNull();
+    await act(async () => { resolveFirst(active(BATCH_A, 'success')); });
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    expect((start as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('after Retry failed on a mixed batch, lists only genuine skips in plain words, then clears once the new batch shows', async () => {
+    const mixed = batch('batch-a', {
+      status: 'success', job_status: 'success', finished_at: 2,
+      items: [
+        item({ index: 0, key: 'k0', artist: 'A', album: 'Got1', outcome: 'imported', stage: 'finished' }),
+        item({ index: 1, key: 'k1', artist: 'A', album: 'Got2', outcome: 'imported', stage: 'finished' }),
+        item({ index: 2, key: 'k2', artist: 'A', album: 'Check', outcome: 'review', stage: 'finished' }),
+        item({ index: 3, key: 'k3', artist: 'A', album: 'Present', outcome: 'failed', stage: 'finished' }),
+        item({ index: 4, key: 'k4', artist: 'A', album: 'Again', outcome: 'failed', stage: 'finished' }),
+      ],
+      summary: { ...batch('x').summary, albums: albums({ total: 5, imported: 2, review: 1, failed: 2 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(mixed, 'success') as never);
+    mocked.retryAcquisitionDownloadBatch.mockResolvedValue({ ok: true, job_id: 'batch-r', retry_of: 'batch-a', mode: 'retry_failed', count: 1, items: [
+      { key: 'k0', index: 0, outcome: 'imported', action: 'skipped', reason: 'outcome imported is not retried in retry failed' },
+      { key: 'k1', index: 1, outcome: 'imported', action: 'skipped', reason: 'outcome imported is not retried in retry failed' },
+      { key: 'k2', index: 2, outcome: 'review', action: 'skipped', reason: 'outcome review is not retried in retry failed' },
+      { key: 'k3', index: 3, outcome: 'failed', action: 'skipped', reason: 'already_present' },
+      { key: 'k4', index: 4, outcome: 'failed', action: 'queued' },
+    ] } as never);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 2 failed' }));
+    expect(await screen.findByText(/1 album was not retried/)).toBeTruthy();
+    const notice = screen.getByRole('list', { name: 'Albums not retried' });
+    expect(within(notice).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(notice).getByText(/A – Present/).closest('li')?.textContent).toMatch(/already in the library with every track/);
+    expect(screen.queryByText(/outcome imported/)).toBeNull();
+    expect(screen.queryByText(/outcome review/)).toBeNull();
+    // The server reports the new batch: the old retry notice no longer sits above it.
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-r', { items: [item({ stage: 'searching' })] })) as never);
+    await tick();
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    expect(screen.queryByText(/was not retried/)).toBeNull();
+  });
+
+  it('a followed batch that ran and then left /active (restart) no longer blocks a new start (WB-01 review)', async () => {
+    renderPanel();
+    expect(await screen.findByText(/3 imported/)).toBeTruthy();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const running = batch('batch-b', { items: [item({ stage: 'searching' })] });
+    const finished = { ...running, status: 'success', job_status: 'success', finished_at: 3 };
+    // Seen running, then a restart cleared it (/active has no job), then another batch finished.
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(running) as never);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce({ ok: true, active: false, job: null, batch: null, previous_batch: finished, last_job: null } as never);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-c', { status: 'success', job_status: 'success', finished_at: 4 }), 'success') as never);
+    fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    await tick();
+    await tick();
+    expect(screen.queryByText('Batch running')).toBeNull();
+    expect(screen.queryByText(/Starting batch/)).toBeNull();
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    expect((start as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('a newly started batch shows no numbers from the batch before it', async () => {

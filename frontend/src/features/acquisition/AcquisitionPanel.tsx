@@ -39,7 +39,7 @@ import {
   downloadMethodLabel,
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
-import { DownloadBatchCard, RetrySkips, jobLink, retryCounts, type RetrySkip } from './DownloadBatchCard';
+import { DownloadBatchCard, RESUMABLE, RETRYABLE, RetrySkips, jobLink, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
 type QueueAction = DownloadMethod | 'lidarr';
@@ -570,6 +570,8 @@ export function AcquisitionPanel({
   const batchRunning = !batchReadError && (following || shownJob?.status === 'running');
   // Unknown also when no read has ever succeeded: a batch may be running that this page cannot see.
   const batchStatusUnknown = Boolean(batchReadError && (!batchView || following || shownJob?.status === 'running'));
+  // The first read has not answered yet: a batch may already be running, so nothing can start.
+  const batchChecking = !batchView && !batchReadError;
   const unknownBatchId = (following ? followJobId : shownJob?.job_id) || '';
   const processableItems = useMemo(
     () => visibleItems.filter((item) => Boolean(item.mbid && item.actions?.can_download)),
@@ -587,6 +589,7 @@ export function AcquisitionPanel({
     !batchStarting &&
     !batchRunning &&
     !batchStatusUnknown &&
+    !batchChecking &&
     (
       batchMethod === 'slskd' ||
       directDownloadMethodEnabled(batchMethod, ytdlpStatus) ||
@@ -600,6 +603,18 @@ export function AcquisitionPanel({
     const timer = window.setInterval(() => void loadBatch(), BATCH_POLL_MS);
     return () => window.clearInterval(timer);
   }, [loadBatch, pollBatch]);
+
+  // Following only bridges the gap until the server shows the batch. Once it has (as the job,
+  // the batch or the last batch), the server's answer alone decides, so a batch that later
+  // leaves /active (restart, cleared jobs) or is replaced never leaves the page stuck.
+  // The retry notice belongs to the request that started it, so it goes too.
+  useEffect(() => {
+    if (!followJobId || !batchView) return;
+    const seen = [batchView.job?.job_id, batchView.batch?.batch_id, batchView.previous_batch?.batch_id, batchView.last_job?.job_id];
+    if (!seen.includes(followJobId)) return;
+    setFollowJobId(null);
+    setRetrySkips([]);
+  }, [batchView, followJobId]);
 
   // A batch seen running that then succeeds refreshes the list once (after_download).
   useEffect(() => {
@@ -627,18 +642,20 @@ export function AcquisitionPanel({
     setBatchError('');
     setRetrySkips([]);
     const batchItems = shownBatch.items;
-    const skipsOf = (rows?: Array<{ key: string; action?: string; reason?: string }>) => (rows ?? [])
-      .filter((row) => row.action === 'skipped')
+    const eligible: readonly string[] = mode === 'resume' ? RESUMABLE : RETRYABLE;
+    // Only albums this mode would have retried; rows it never takes (imported, review…) are not skips.
+    const skipsOf = (rows?: Array<{ key: string; outcome?: string; action?: string; reason?: string }>) => (rows ?? [])
+      .filter((row) => row.action === 'skipped' && eligible.includes(row.outcome ?? ''))
       .map((row) => {
         const found = batchItems.find((entry) => entry.key === row.key);
-        return { name: found ? [found.artist, found.album].filter(Boolean).join(' – ') || row.key : row.key, reason: row.reason };
+        return { key: row.key, name: found ? [found.artist, found.album].filter(Boolean).join(' – ') || row.key : row.key, reason: row.reason };
       });
     try {
       const started = await retryAcquisitionDownloadBatch(shownBatch.batch_id, mode);
       setRetrySkips(skipsOf(started.items));
       followBatch(started.job_id);
     } catch (err) {
-      setRetrySkips(skipsOf((err as { body?: { items?: Array<{ key: string; action?: string; reason?: string }> } } | null)?.body?.items));
+      setRetrySkips(skipsOf((err as { body?: { items?: Array<{ key: string; outcome?: string; action?: string; reason?: string }> } } | null)?.body?.items));
       setBatchError(retryErrorText(err, shownBatch.batch_id));
     } finally {
       setBatchBusy(false);
@@ -794,6 +811,10 @@ export function AcquisitionPanel({
           ) : batchStatusUnknown ? (
             <span className="rounded border border-amber-700/70 px-3 py-1.5 text-sm font-medium text-amber-200">
               Batch status unknown
+            </span>
+          ) : batchChecking ? (
+            <span className="rounded border border-graphite-700 px-3 py-1.5 text-sm font-medium text-muted">
+              Checking batch status…
             </span>
           ) : batchItems.length ? (
             <Button

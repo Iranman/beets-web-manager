@@ -1757,7 +1757,8 @@ function JobHistorySection({
         ) : null}
       </div>
       <div className={cx(expanded ? 'max-h-[36rem]' : 'max-h-[26rem]', 'flex min-w-0 flex-col overflow-hidden')}>
-        <ConsoleHistory initialStatus={initialStatus} jobs={visibleJobs} selectedJobId={selectedJobId} onSelectJob={onSelectJob} />
+        {/* Keyed by the linked filter: a new link (e.g. Show all jobs) resets the status buttons. */}
+        <ConsoleHistory key={initialStatus} initialStatus={initialStatus} jobs={visibleJobs} selectedJobId={selectedJobId} onSelectJob={onSelectJob} />
       </div>
     </section>
   );
