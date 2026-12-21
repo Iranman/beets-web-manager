@@ -82,6 +82,27 @@ class ConfirmedImportAuditTests(unittest.TestCase):
         self.assertTrue(tx["rollback"]["available"])
         self.assertNotIn("item_paths", tx["metadata"]["engine_result"])
 
+    def test_qa_n8_lock_busy_and_verify_failure_still_count_the_files(self):
+        from backend.resource_locks import ResourceLockConflictError
+        busy = mock.patch.object(cw, "_apply_locks",
+                                 side_effect=ResourceLockConflictError("album:9", {"owner": "other"}, "me"))
+        ad_fail = _import_adapter()
+        rows = [[{"id": 31, "path": "/music/A/B/01.flac"}, {"id": 32, "path": "/music/A/B/02.flac"}]]
+        ad_fail.find_all_items_by_album_id.side_effect = (
+            lambda _aid: rows.pop(0) if rows else (_ for _ in ()).throw(RuntimeError("db gone")))
+        for label, ad, patcher, code in (("lock busy", _import_adapter(), busy, "resource_busy"),
+                                         ("verify failed", ad_fail, None, "import_verify_failed")):
+            with self.subTest(label):
+                if patcher:
+                    with patcher:
+                        res, tx = self._run(ad)
+                else:
+                    res, tx = self._run(ad)
+                self.assertEqual(res["code"], code)
+                self.assertEqual((tx["counts"]["items"], tx["counts"]["files"]), (2, 2))
+                self.assertEqual([c["path"] for c in tx["changes"]],
+                                 ["/music/A/B/01.flac", "/music/A/B/02.flac"])
+
     def test_nothing_imported_says_so_instead_of_not_captured(self):
         ad = mock.MagicMock()
         ad.find_all_albums_by_mb_albumid.return_value = []

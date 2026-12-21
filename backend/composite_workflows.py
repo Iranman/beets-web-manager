@@ -5450,8 +5450,11 @@ def apply_confirmed_import(
     #: are, and a moved import can be taken back to where it came from.
     move_files = not in_place
     try:
-        item_ids = [int(i.get("id")) for i in ad.find_all_items_by_album_id(album_id)
-                    if i.get("id") is not None]
+        first_items = [i for i in ad.find_all_items_by_album_id(album_id) if i.get("id") is not None]
+        item_ids = [int(i.get("id")) for i in first_items]
+        # Kept for every later failure path, so its audit counts the files
+        # too (QA-N8); replaced by the live paths once they are re-read.
+        item_paths = {int(i.get("id")): _s(i.get("path")) for i in first_items}
     except Exception as ex:
         return _fail("Running", "import_verify_failed",
                      f"The import finished but its rows could not be read: {type(ex).__name__}",
@@ -5522,14 +5525,16 @@ def apply_confirmed_import(
     except ResourceLockConflictError as exc:
         return _fail("Running", "resource_busy", _lock_busy(operation_id, exc)["error"], mutated=True,
                      album_ids=[album_id],
-                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files})
+                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files,
+                           "item_paths": item_paths})
     except Exception as ex:
         # Imported rows exist but verification could not finish. Record what
         # rollback needs rather than leaving the transaction Running.
         return _fail("Running", "import_verify_failed",
                      f"The import finished but its verification failed: {type(ex).__name__}",
                      mutated=True, album_ids=[album_id],
-                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files})
+                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files,
+                           "item_paths": item_paths})
     return {"ok": True, "operation_id": operation_id, "status": "Completed", "album_id": album_id,
             "item_ids": item_ids, "album_id_verified": True, "mb_releasegroupid": got_rg}
 
