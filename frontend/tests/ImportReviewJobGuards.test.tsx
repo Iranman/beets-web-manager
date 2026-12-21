@@ -51,8 +51,9 @@ const REL = '66666666-7777-4888-9999-aaaaaaaaaaaa';
 const FOLDER = '/downloads/Artist/First Album';
 const TRACK = `${FOLDER}/01.flac`;
 const DESTINATION = '/music/Artist/First Album (2000)';
-// Looks like a provider key; must never reach the page.
-const FAKE_KEY = 'sk-or-v1-0123456789abcdef0123456789abcdef';
+// Stands in for a credential quoted in a provider body; must never reach the
+// page. Deliberately not key-shaped, so the repo secret scan stays strict.
+const FAKE_KEY = 'Bearer FAKE-PROVIDER-CREDENTIAL-91c4e2';
 
 function pendingItem(album: string, extra: Record<string, unknown> = {}): ReviewItem {
   return {
