@@ -191,5 +191,46 @@ class NothingChangedTests(_RollbackBase):
         del art_sha
 
 
+class PreviewMatchesApplyTests(_RollbackBase):
+    """QA F5: the preview gives the refusal the rollback gives, in the same
+    order of checks."""
+
+    def _tx(self, album_id, item_ids):
+        self.adapter = _RealErrorsBridge(self.client)
+        return self.store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "mb_albumid": REL,
+            "engine_result": {"album_id": album_id, "item_ids": item_ids, "move_files": True}})["id"]
+
+    def _both(self, tid):
+        preview = cw.preview_import_rollback(tid, adapter=self.adapter, store=self.store)
+        applied = cw.rollback_import_folder(tid, adapter=self.adapter, store=self.store)
+        return preview["refusal_code"], applied.get("refusal_code")
+
+    def test_an_extra_track_in_the_album(self):
+        album, _paths = self._add_wav_album(count=2, folder="Extra/Album")
+        ids = sorted(i.id for i in album.items())
+        tid = self._tx(album.id, ids[:1])  # the import added one; the album now holds two
+        self.assertEqual(self._both(tid), ("ALBUM_MEMBERSHIP_CHANGED", "ALBUM_MEMBERSHIP_CHANGED"))
+
+    def test_a_recorded_track_left_the_library(self):
+        album, _paths = self._add_wav_album(count=2, folder="Gone/Album")
+        ids = sorted(i.id for i in album.items())
+        self.lib.get_item(ids[1]).remove(delete=False, with_album=False)
+        self.lib._connection().commit()
+        tid = self._tx(album.id, ids)
+        self.assertEqual(self._both(tid), ("ITEM_NOT_FOUND", "ITEM_NOT_FOUND"))
+
+    def test_a_recorded_track_moved_to_another_album(self):
+        album, _paths = self._add_wav_album(count=2, folder="Moved/Album")
+        other, _ = self._add_wav_album(count=1, folder="Moved/Other")
+        ids = sorted(i.id for i in album.items())
+        item = self.lib.get_item(ids[1])
+        item.album_id = other.id
+        item.store()
+        self.lib._connection().commit()
+        tid = self._tx(album.id, ids)
+        self.assertEqual(self._both(tid), ("ITEM_NOT_IN_ALBUM", "ITEM_NOT_IN_ALBUM"))
+
+
 if __name__ == "__main__":
     unittest.main()

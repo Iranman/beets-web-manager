@@ -5603,20 +5603,30 @@ def preview_import_rollback(
     # (#893 security review F5). Without it nothing is claimed.
     plan: Dict[str, Any] = {}
     refusal: Optional[Dict[str, str]] = None
-    # The rollback refuses these too, so preview and apply agree (QA-N9).
-    gone_or_changed = "ALBUM_NOT_FOUND" if album_id and album is None else (
-        "ALBUM_MEMBERSHIP_CHANGED" if album is not None and not membership else "")
-    if gone_or_changed:
-        refusal = {"refusal_code": gone_or_changed, "refusal_message":
-                   f"{_IMPORT_ROLLBACK_REFUSALS[gone_or_changed]} The rollback refuses and changes nothing."}
-    if move_files and membership and item_ids:
+    def refused(code: str) -> Dict[str, str]:
+        return {"refusal_code": code, "refusal_message":
+                f"{_IMPORT_ROLLBACK_REFUSALS[code]} The rollback refuses and changes nothing."}
+
+    # The rollback refuses this too, so preview and apply agree (QA-N9).
+    if album_id and album is None:
+        refusal = refused("ALBUM_NOT_FOUND")
+    elif album is not None and item_ids:
+        # The plugin's dry run runs the rollback's own checks in the rollback's
+        # order (each recorded track first, then the album's membership), so
+        # the preview names the refusal the rollback will give (QA F5).
         try:
-            plan = ad.preview_rollback_import(album_id, item_ids, move_files=True) or {}
+            dry = ad.preview_rollback_import(album_id, item_ids, move_files=move_files) or {}
+            if dry.get("membership_matches") is False:
+                refusal = refused("ALBUM_MEMBERSHIP_CHANGED")
+            elif move_files:
+                plan = dry
         except BeetsError as exc:
             # A refusal is the answer the user needs (QA-N1); other errors
             # only mean the exact plan is unknown.
             refusal = _import_rollback_refusal(exc)
             log.warning("Import rollback dry run failed for %s: %s", operation_id, type(exc).__name__)
+        if refusal is None and not membership and not plan:
+            refusal = refused("ALBUM_MEMBERSHIP_CHANGED")  # the dry run could not say; the live rows do
     return {
         "ok": True, "operation_id": operation_id, "supported": True,
         "album_id": album_id, "album_present": album is not None,
