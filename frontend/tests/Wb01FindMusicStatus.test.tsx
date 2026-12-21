@@ -671,6 +671,40 @@ describe('Find Music batch card (WB-01)', () => {
     expect(await screen.findByText('Batch running')).toBeTruthy();
   });
 
+  it('a start whose status read was overtaken by a newer failed poll sends nothing (round 6)', async () => {
+    renderPanel();
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let releaseOld: (value: unknown) => void = () => undefined;
+    mocked.getAcquisitionDownloadAllActive.mockReturnValueOnce(new Promise((resolve) => { releaseOld = resolve; }) as never);
+    mocked.getAcquisitionDownloadAllActive.mockRejectedValue(new Error('gateway timeout'));
+    fireEvent.click(start);
+    // A newer poll fails while the start's own read is still out.
+    await act(async () => { await vi.advanceTimersByTimeAsync(BATCH_IDLE_POLL_MS + 100); });
+    expect(await screen.findByText(/could not be read: gateway timeout/)).toBeTruthy();
+    await act(async () => { releaseOld(active(BATCH_A, 'success')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(mocked.startAcquisitionDownloadAll).not.toHaveBeenCalled();
+  });
+
+  it('a retry whose status read was overtaken by a newer failed poll sends nothing (round 6)', async () => {
+    const done = batch('batch-a', { status: 'success', job_status: 'success', finished_at: 2, items: [item({ outcome: 'failed', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    const retry = await screen.findByRole('button', { name: 'Retry 1 failed' });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let releaseOld: (value: unknown) => void = () => undefined;
+    mocked.getAcquisitionDownloadAllActive.mockReturnValueOnce(new Promise((resolve) => { releaseOld = resolve; }) as never);
+    mocked.getAcquisitionDownloadAllActive.mockRejectedValue(new Error('gateway timeout'));
+    fireEvent.click(retry);
+    await act(async () => { await vi.advanceTimersByTimeAsync(BATCH_IDLE_POLL_MS + 100); });
+    expect(await screen.findByText(/could not be read: gateway timeout/)).toBeTruthy();
+    await act(async () => { releaseOld(active(done, 'success')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(mocked.retryAcquisitionDownloadBatch).not.toHaveBeenCalled();
+  });
+
   it('a newly started batch shows no numbers from the batch before it', async () => {
     renderPanel();
     expect(await screen.findByText(/3 imported/)).toBeTruthy();

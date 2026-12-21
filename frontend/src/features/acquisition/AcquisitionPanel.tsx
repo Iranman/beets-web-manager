@@ -515,12 +515,13 @@ export function AcquisitionPanel({
     }
   }, [load, showUnmonitored]);
 
-  /** Re-reads /active; returns the answer (null when it could not be read). */
+  /** Re-reads /active; returns the answer, or null when it failed or a newer read overtook it
+   * (that newer read may have failed, so an older success is not the current status). */
   const loadBatch = useCallback(async (): Promise<AcquisitionDownloadAllActiveResponse | null> => {
     const requestId = ++batchRequestRef.current;
     try {
       const next = await getAcquisitionDownloadAllActive();
-      if (requestId !== batchRequestRef.current) return next;
+      if (requestId !== batchRequestRef.current) return null;
       setBatchReadError('');
       setBatchView((current) => {
         const shown = current?.batch;
