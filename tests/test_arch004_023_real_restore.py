@@ -430,6 +430,8 @@ class ImportRollbackRestoreTests(RealRestoreBase):
         # Simulate a crash after one quarantine move and before the final
         # status write: one original is back, both rows are still absent.
         first = body["removed"][0]
+        # A crash mid-apply happens before the emptied folders are pruned.
+        os.makedirs(os.path.dirname(first["original_path"]), exist_ok=True)
         os.replace(first["quarantine_path"], first["original_path"])
         manifest = self._read_manifest(quarantine_id)
         manifest["status"] = "applying"
@@ -467,6 +469,7 @@ class ImportRollbackRestoreTests(RealRestoreBase):
         response = self._post("/webmanager/import/rollback",
                               {"album_id": album.id, "item_ids": item_ids, "move_files": True})
         quarantine_id = response.get_json()["quarantine_id"]
+        os.makedirs(os.path.dirname(paths[0]), exist_ok=True)  # the rollback pruned the emptied folder
         with open(paths[0], "wb") as fh:
             fh.write(b"an operator put a different file here")
         response = self._post("/webmanager/import/rollback/undo", {"quarantine_id": quarantine_id})

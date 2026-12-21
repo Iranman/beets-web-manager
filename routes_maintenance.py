@@ -17,6 +17,7 @@ from backend.app_runtime import MAINTENANCE_RUNNER_LAST_FILE, MUSIC_ROOT, _app_l
 from backend.dedup_service import _maintenance_full_duplicate_scan
 import backend.job_contract as job_contract
 from backend.transaction_engine import RECOVER_IMPORT_FAMILY, validated_settings
+from backend.ai_service import _forget_recent_import
 from backend.job_service import _running_job_of_type, _wait_for_child_job
 from backend.library_service import _artist_id_alias_groups, _folder_placeholder_summary, _run_item_metadata_restore, _run_item_recording_id_restore, _scan_folder_name_placeholders, start_fetch_missing_art, start_library_fix_genres
 from backend.maintenance_service import _library_health_payload, _maintenance_artist_folder_merge_step, _maintenance_clean_all_counts, _maintenance_extract_child_job_id, _maintenance_final_verification, _maintenance_initial_task_state, _maintenance_load_last_report, _maintenance_release_group_merge, _maintenance_remove_missing_file_rows, _maintenance_resume_from_report, _maintenance_resume_summary, _maintenance_root_folder_repair, _maintenance_running_job, _maintenance_save_last_report, _maintenance_task_result_summary
@@ -883,6 +884,27 @@ def api_transaction_detail(transaction_id):
         return jsonify({"ok": False, "error": "Transaction not found"}), 404
 
 
+@app.get("/api/transactions/<transaction_id>/rollback-preview")
+def api_transaction_rollback_preview(transaction_id):
+    """What a rollback of this transaction would do, read-only (Q1b-D11), plus
+    the same ``rollback.allowed`` verdict as the detail. ``preview`` is null for
+    a family without a preview executor (today only confirmed imports have one)."""
+    try:
+        tx = transactions.get(transaction_id)
+    except KeyError:
+        return jsonify({"ok": False, "error": "Transaction not found"}), 404
+    rollback = {**(tx.get("rollback") or {}), **_rollback_fields(tx)}
+    rollback.pop("operations", None)
+    preview = None
+    if (tx.get("metadata") or {}).get("mutation_family") == composite_workflows.CONFIRMED_IMPORT_FAMILY:
+        try:
+            preview = composite_workflows.preview_import_rollback(transaction_id)
+        except (BeetsError, BeetsUnavailableError) as exc:
+            return jsonify({"ok": False, "error": "Beets did not answer the rollback preview.",
+                            "code": exc.error_code or "beets_unavailable"}), 503
+    return jsonify({"ok": True, "transaction_id": transaction_id, "rollback": rollback, "preview": preview})
+
+
 @app.post("/api/transactions/<transaction_id>/approve")
 def api_transaction_approve(transaction_id):
     """Approve a Preview transaction (compare-and-set, LT-16). Any other
@@ -979,6 +1001,19 @@ def _item_file_replacement_response(fn, transaction_id, *, rollback_family=None)
     return jsonify(res), status_code
 
 
+def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:
+    """Roll back a confirmed import, then drop its Recently Imported row
+    (Q1b-D13). Only a rollback that ran now reports ``recent_import``; a replay
+    of an already rolled-back one does not, so a later re-import's row stays."""
+    res = composite_workflows.rollback_import_folder(transaction_id)
+    recent = res.pop("recent_import", None) if isinstance(res, dict) else None
+    if res.get("ok") and isinstance(recent, dict):
+        try:
+            _forget_recent_import(recent.get("mb_albumid") or "", recent.get("aldir") or "")
+        except Exception as ex:  # history only: never fails the rollback
+            _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
+    return res
+
 #: Engine-backed transaction families: (apply, rollback). Each apply needs an
 #: Approved transaction, holds its durable resource locks, records the engine
 #: request first and verifies afterwards; see backend/transaction_recovery.py.
@@ -1012,8 +1047,9 @@ _ENGINE_FAMILIES = {
     composite_workflows.ALBUM_MAINTENANCE_FAMILY: (composite_workflows.apply_album_maintenance,
                                                   composite_workflows.rollback_album_maintenance),
     composite_workflows.CONFIRMED_IMPORT_FAMILY: (composite_workflows.apply_confirmed_import,
-                                                  composite_workflows.rollback_import_folder),
+                                                  _rollback_import_and_history),
 }
+
 
 #: Families applied only by their own workflow (the generic apply route
 #: would skip its re-validation), whose rollback this route still offers

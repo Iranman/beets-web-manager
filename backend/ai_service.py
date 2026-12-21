@@ -3663,6 +3663,25 @@ def _record_recent_import(artist: str, album: str, year: int,
         _RECENT_IMPORTS_FILE.write_text(json.dumps(existing[:100], indent=2))
 
 
+def _forget_recent_import(mb_albumid: str, aldir: str) -> bool:
+    """Drop the newest History row for this release at this folder: its import
+    was rolled back (Q1b-D13). Both keys must match; nothing else changes."""
+    if not mb_albumid or not aldir:
+        return False
+    with _recent_imports_lock:
+        try:
+            existing = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
+        except Exception:
+            return False
+        for index, entry in enumerate(existing):
+            if isinstance(entry, dict) and entry.get("mb_albumid") == mb_albumid \
+                    and os.path.normpath(str(entry.get("aldir") or "")) == os.path.normpath(aldir):
+                del existing[index]
+                _RECENT_IMPORTS_FILE.write_text(json.dumps(existing, indent=2))
+                return True
+    return False
+
+
 def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid: str = "", aldir: str = "") -> None:
     """One History row for an album an import just added. Reads the album
     back from Beets for artist/album/year/tracks; a failed read still records

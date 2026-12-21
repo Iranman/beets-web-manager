@@ -487,6 +487,11 @@ def get_loaded_plugin_names() -> List[str]:
         return []
 
 
+def _engine_quarantine_root() -> str:
+    from .engine_common import _quarantine_root  # at call time: engine_common imports this module lazily
+    return _quarantine_root()
+
+
 @webmanager_bp.route("/status", methods=["GET"])
 def get_status():
     """Healthcheck and capability status handshake endpoint."""
@@ -510,6 +515,8 @@ def get_status():
             "web_include_paths": get_web_include_paths(),
             "fpcalc_available": _binary_available("fpcalc"),
             "ffmpeg_available": _binary_available("ffmpeg"),
+            # Added in plugin 1.29.1 (additive): where rollbacks quarantine files.
+            "quarantine_root": _engine_quarantine_root(),
         }
     )
 
