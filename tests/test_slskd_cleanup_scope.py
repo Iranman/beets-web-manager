@@ -91,6 +91,16 @@ class CleanupScopeTests(unittest.TestCase):
         self.assertTrue(unqueued.exists())
         self.assertTrue(cover.exists())
 
+    def test_a_reported_non_audio_local_file_is_never_deleted(self):
+        """#889 security N1: the extension check applies to the file slskd
+        reported (the one deleted), not only to the remote name."""
+        for name in ("notes.txt", "cover.jpg"):
+            with self.subTest(name=name):
+                other = _touch(self.dl / "Album" / name, b"abcd")  # matching size and mtime
+                removed, _ = self._run([_own("Album/01.flac", 4, self.queued_at, other)])
+                self.assertEqual(removed, 0)
+                self.assertTrue(other.exists())
+
     def test_a_reported_path_outside_the_downloads_root_is_never_deleted(self):
         with tempfile.TemporaryDirectory() as other:
             outside = _touch(Path(other) / "01.flac", b"abcd")
@@ -157,6 +167,15 @@ class DefaultLayoutEvidenceTests(unittest.TestCase):
 
 
 class NoOwnershipTests(unittest.TestCase):
+    def test_a_reported_non_audio_file_is_never_handed_to_unlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = Path(tmp)
+            notes = _touch(dl / "Album" / "notes.txt", b"abcd")
+            remote = _own("Album/01.flac", 4, time.time() - 60, notes)
+            with mock.patch("backend.slskd._unlink_proven_under", return_value=True) as unlink:
+                cleanup_failed_candidate_files(dl, "peer", [remote], EXTS, [], [dl])
+            unlink.assert_not_called()
+
     """Runs on every platform: without an owned transfer nothing is deleted."""
 
     def test_a_same_named_same_sized_fresh_file_is_never_deleted_without_ownership(self):
