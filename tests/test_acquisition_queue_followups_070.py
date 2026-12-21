@@ -8,6 +8,7 @@ from unittest import mock
 
 import tests.test_acquisition_queue_cache as base
 from tests.test_acquisition_queue_cache import _CacheCase, _wanted
+from tests._batch_slot import free_download_all_slot
 
 
 def setUpModule():
@@ -141,6 +142,7 @@ class DownloadPatchTests(_CacheCase):
 
     def test_download_all_marks_its_successes(self):
         started = mock.Mock(return_value=mock.Mock(job_id="batch"))
+        self.addCleanup(free_download_all_slot)  # in case the job body below never runs
         with mock.patch.object(base.routes.jobs, "start_python", started):
             res = self.client.post("/api/acquisition/download-all",
                                    json={"keys": [self.rows[0]["key"], self.rows[1]["key"],

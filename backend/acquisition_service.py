@@ -3188,7 +3188,9 @@ def _acq_verify_in_library(album_id: int, mbid: str) -> Dict[str, Any]:
     except Exception as ex:
         error = _redact_security_text(str(ex))[:300]
     try:
-        present = bool(composite_workflows.get_album(int(album_id)))
+        # Only Beets' explicit "not found" is "missing"; a malformed or
+        # unreadable answer is "unavailable" (#889 review round 5).
+        present = beets_adapter.get_album_strict(int(album_id)) is not None
     except Exception as ex:
         return {"check": "unavailable", "error": f"{error}; {_redact_security_text(str(ex))[:200]}"}
     return {"check": "album_only" if present else "missing", "error": error}
@@ -3228,7 +3230,7 @@ def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) ->
         ids = {_acq_positive_album_id(a) for a in found}
         if recorded_album_id and int(recorded_album_id) not in ids:
             # A stale id: the album is gone, or the id now names another album.
-            record = composite_workflows.get_album(int(recorded_album_id))
+            record = beets_adapter.get_album_strict(int(recorded_album_id))
             if isinstance(record, dict) and _s(record.get("mb_releasegroupid")).strip().lower() == rgid:
                 ids.add(int(recorded_album_id))
     except Exception:
@@ -3362,7 +3364,10 @@ def _acq_classify_result(item: Dict[str, Any], result: Any) -> None:
         acquisition_batch.finish(item, "failed", reason_code="not_verified_in_library",
                                  error=check.get("error") or "the album could not be read back from the library")
     elif check["check"] == "album_only":
-        acquisition_batch.finish(item, "imported", reason_code="tracks_unverified", stage="verified_in_library")
+        # The album row is there but its tracks could not be read back: it may
+        # be partial, so it stays a retry_failed candidate (#889 review round 5).
+        acquisition_batch.finish(item, "partial", reason_code="tracks_unverified",
+                                 error=check.get("error") or "the album's tracks could not be verified")
     elif check["missing"]:
         if check["in_library"] > before:
             acquisition_batch.finish(item, "partial", reason_code="tracks_missing", stage="verified_in_library")

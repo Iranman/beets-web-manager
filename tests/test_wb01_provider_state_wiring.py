@@ -11,6 +11,7 @@ from unittest import mock
 
 import tests.test_acquisition_queue_cache as base
 from tests.test_acquisition_queue_cache import _CacheCase, _wanted
+from tests._batch_slot import free_download_all_slot
 
 batch_model = None
 
@@ -193,6 +194,7 @@ class DownloadAllDedupeTests(_CacheCase):
         snap = dict(_acq()._acq_queue["snapshot"], items=[row("a", 7), row("b", 8)])
         _acq()._acq_queue["snapshot"] = snap
         started = mock.Mock(return_value=mock.Mock(job_id="b"))
+        self.addCleanup(free_download_all_slot)
         with mock.patch.object(base.routes.jobs, "start_python", started):
             res = self.client.post("/api/acquisition/download-all", json={"keys": ["a", "b"]})
         body = res.get_json()

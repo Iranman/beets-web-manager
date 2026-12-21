@@ -248,8 +248,14 @@ class WorkflowAdoptionTests(unittest.TestCase):
         # WB-01: the route takes the in-process lock, then runs the service
         # body, which enters the contract (and closes it) inside that lock.
         route = _between("routes_acquisition.py", '"type": ACQ_BATCH_JOB_TYPE', "    job = jobs.start_python(")
-        self.assertLess(route.index("_acq_download_all_lock.acquire(blocking=False)"), route.index("run_download_batch("))
-        self.assertLess(route.index("run_download_batch("), route.index("_acq_download_all_lock.release()"))
+        # #889 review: the slot is reserved through the one reservation point,
+        # which takes _acq_download_all_lock (or takes over a dead holder's).
+        self.assertLess(route.index("_acq_reserve_batch_slot()"), route.index("run_download_batch("))
+        self.assertLess(route.index("run_download_batch("), route.index("_acq_release_batch_slot(token)"))
+        reserve = _between("routes_acquisition.py", "def _acq_reserve_batch_slot(", "def _acq_batch_slot_update(")
+        self.assertIn("_acq_download_all_lock.acquire(blocking=False)", reserve)
+        release = _between("routes_acquisition.py", "def _acq_release_batch_slot(", "@app.post(")
+        self.assertIn("_acq_download_all_lock.release()", release)
         body = _between("backend/acquisition_service.py", "def run_download_batch(", "def present_download_batch(")
         self.assertIn("job_contract.enter(", body)
         self.assertIn("contract.close()", body[body.index("job_contract.enter("):])
