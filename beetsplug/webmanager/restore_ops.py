@@ -27,7 +27,11 @@ POST /webmanager/import/rollback
     record of exactly what happened (ARCH-023). With ``move_files`` the
     album's cover file is quarantined as well, the directories the moves
     left empty are removed (never one that still holds anything), and the
-    result names the quarantine folder (``quarantine_dir``) (Q1b-D12).
+    result names the quarantine folder (``quarantine_dir``) (Q1b-D12). The
+    cover goes only when it is a regular file no other album's cover is, and
+    pruning never removes an allowed root, an import root or the library
+    directory. ``dry_run: true`` validates and returns ``files``, ``art`` and
+    ``pruned_dirs`` from the same code, changing nothing (the rollback preview).
 
 POST /webmanager/import/rollback/undo
     {"quarantine_id": "<32 hex>"}
@@ -148,25 +152,69 @@ def _move_no_clobber(src: str, dst: str) -> None:
         raise
 
 
-def _prune_empty_dirs(paths: List[str], stop: str = "") -> List[str]:
+def _prune_stops(lib) -> set:
+    """Directories a rollback never removes, resolved: every allowed root,
+    every import root and the library directory itself, so a nested root or an
+    import root left empty survives (#893 security review F1)."""
+    roots = [*ops.get_allowed_roots(), *ops.get_import_roots(), _fspath(lib.directory)]
+    return {os.path.realpath(r) for r in roots if r}
+
+
+def _prune_empty_dirs(paths: List[str], stops: set, gone: Optional[List[str]] = None) -> List[str]:
     """Remove the directories that moving ``paths`` away left EMPTY, walking
-    up to (never including) an allowed root (Q1b-D12). ``os.rmdir`` refuses a
-    directory that holds anything, so no file, and no folder that still holds
-    one, is ever touched. Same idea as Beets' own prune_dirs, without its
-    clutter deletion."""
+    up while a directory is inside an allowed root and is not in ``stops``
+    (Q1b-D12, F1). ``os.rmdir`` refuses a directory that holds anything, so no
+    file, and no folder that still holds one, is ever touched. Same idea as
+    Beets' own prune_dirs, without its clutter deletion.
+
+    Dry run (``gone`` given, the paths the rollback would move away): nothing
+    is removed; a directory counts as empty when everything in it is in
+    ``gone`` or was itself predicted. The walk is the same one, so the preview
+    lists exactly what the rollback would remove (F5)."""
     pruned: List[str] = []
-    stop_real = os.path.realpath(stop) if stop else ""
+    predicted = None if gone is None else {os.path.normpath(p) for p in gone}
     for start in sorted({os.path.dirname(p) for p in paths if p}, key=len, reverse=True):
         current = start
         while current and _inside_allowed(current) and os.path.isdir(current) \
-                and not os.path.islink(current) and os.path.realpath(current) != stop_real:
-            try:
-                os.rmdir(current)
-            except OSError:
-                break  # not empty (or not ours to remove): stop here
-            pruned.append(current)
+                and not os.path.islink(current) and os.path.realpath(current) not in stops:
+            if predicted is None:
+                try:
+                    os.rmdir(current)
+                except OSError:
+                    break  # not empty (or not ours to remove): stop here
+            elif current not in pruned:
+                try:
+                    entries = os.listdir(current)
+                except OSError:
+                    break
+                if any(os.path.normpath(os.path.join(current, e)) not in predicted for e in entries):
+                    break
+                predicted.add(os.path.normpath(current))
+            if current not in pruned:
+                pruned.append(current)
             current = os.path.dirname(current)
     return pruned
+
+
+def _art_to_quarantine(lib, album, item_paths) -> str:
+    """The album's cover file when an import rollback quarantines it, else "".
+    Only a regular file (never a symlink, as art_ops refuses one) inside the
+    allowed roots, that is not one of the items and that no other album's
+    cover is -- compared by file identity, so an alias path counts (F3)."""
+    art_path = _fspath(album.artpath)
+    if not art_path or os.path.islink(art_path) or not os.path.isfile(art_path) \
+            or not _inside_allowed(art_path) or art_path in item_paths:
+        return ""
+    for other in lib.albums():
+        other_path = _fspath(other.artpath)
+        if other.id == album.id or not other_path:
+            continue
+        try:
+            if os.path.samefile(other_path, art_path):
+                return ""
+        except OSError:
+            continue  # that album's cover is missing: it shares nothing
+    return art_path
 
 
 def _row_matches(row, snapshot: Dict[str, Any]) -> bool:
@@ -373,15 +421,21 @@ def run_import_rollback():
     if len(requested) > MAX_ITEMS:
         return _error(f"item_ids must hold at most {MAX_ITEMS} entries", "INVALID_ITEM_IDS")
     move_files = bool(data.get("move_files", True))
+    # dry_run: validate and report exactly what would be quarantined and
+    # pruned, changing nothing and recording no operation (F5).
+    dry_run = data.get("dry_run") is True
 
     # Precheck before the album/item lookups: a retry after a successful
     # rollback must replay the original result instead of ALBUM_NOT_FOUND (H5).
-    op_id, _fingerprint, early = ops._idempotency_precheck("import_rollback", data)
-    if early is not None:
-        return early
+    op_id = None
+    if not dry_run:
+        op_id, _fingerprint, early = ops._idempotency_precheck("import_rollback", data)
+        if early is not None:
+            return early
 
     def fail(message: str, code: str, status: int = 400):
-        ops.update_operation(op_id, "failed", error=message, error_code=code)
+        if op_id is not None:
+            ops.update_operation(op_id, "failed", error=message, error_code=code)
         return _error(message, code, status)
 
     album = lib.get_album(album_id)
@@ -412,6 +466,18 @@ def run_import_rollback():
                 return fail(f"item {item_id}: file outside allowed roots", "ITEM_PATH_INVALID")
         plan.append({"item": item, "path": path, "snapshot": _snapshot(item)})
 
+    if dry_run:
+        paths = [step["path"] for step in plan]
+        art_path = _art_to_quarantine(lib, album, set(paths)) if move_files else ""
+        moved = paths + ([art_path] if art_path else [])
+        live_ids = {int(i.id) for i in lib.items(f"album_id:{album_id}")}
+        return jsonify({"dry_run": True, "album_id": album_id, "files_moved": move_files,
+                        "membership_matches": live_ids == seen,
+                        "files": paths if move_files else [], "art": art_path,
+                        "quarantine_root": _quarantine_root() if move_files else "",
+                        "pruned_dirs": (_prune_empty_dirs(moved, _prune_stops(lib), gone=moved)
+                                        if move_files else [])})
+
     quarantine_id = uuid.uuid4().hex
     qdir = os.path.join(_quarantine_root(), quarantine_id)
     album_snapshot = _album_snapshot(album)
@@ -439,10 +505,8 @@ def run_import_rollback():
     # the import created. Kept when another album row shares it.
     art: Optional[Dict[str, Any]] = None
     if move_files:
-        art_path = _fspath(album.artpath)
-        if art_path and os.path.isfile(art_path) and _inside_allowed(art_path) \
-                and art_path not in {r["original_path"] for r in records} \
-                and not any(_fspath(a.artpath) == art_path for a in lib.albums() if a.id != album_id):
+        art_path = _art_to_quarantine(lib, album, {r["original_path"] for r in records})
+        if art_path:
             try:
                 art = {"original_path": art_path, "sha256": _sha256_file(art_path), "file_moved": False,
                        "quarantine_path": os.path.join(qdir, "art", os.path.basename(art_path))}
@@ -514,7 +578,7 @@ def run_import_rollback():
             if move_files:
                 manifest["pruned_dirs"] = _prune_empty_dirs(
                     [r["original_path"] for r in records] + ([art["original_path"]] if art else []),
-                    stop=_fspath(lib.directory))
+                    _prune_stops(lib))
             manifest["status"] = "applied"
             _write_manifest(qdir, manifest)
         result = {"success": True, "quarantine_id": quarantine_id, "album_id": album_id,
@@ -685,19 +749,27 @@ def run_import_rollback_undo():
 
             art = manifest.get("art") if isinstance(manifest.get("art"), dict) else None
             art_move = False
-            if art is not None and art.get("file_moved"):
-                a_orig = _fspath(art.get("original_path"))
-                a_q = _fspath(art.get("quarantine_path"))
-                if not a_orig or not _inside_allowed(a_orig) or not a_q or not _contained(a_q, folder):
-                    return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+            a_orig = _fspath((art or {}).get("original_path"))
+            a_q = _fspath((art or {}).get("quarantine_path"))
+            if art is not None and (not a_orig or not _inside_allowed(a_orig)
+                                    or not a_q or not _contained(a_q, folder)):
+                return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+            # A crash between the cover's move and the manifest write that
+            # records it leaves file_moved false with the file already in
+            # quarantine: the file on disk decides (F2).
+            if art is not None and (art.get("file_moved") or os.path.isfile(a_q)):
                 a_sha = str(art.get("sha256") or "")
                 if os.path.isfile(a_q):
                     if a_sha and _sha256_file(a_q) != a_sha:
                         return fail("quarantined album art changed; nothing was restored",
                                     "QUARANTINE_FILE_CHANGED", 409)
                     if os.path.exists(a_orig):
-                        return fail(f"{a_orig} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
-                    art_move = True
+                        # Same rule as the items: a crash mid-copy leaves both;
+                        # a byte-identical original is already back.
+                        if not (a_sha and os.path.isfile(a_orig) and _sha256_file(a_orig) == a_sha):
+                            return fail(f"{a_orig} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
+                    else:
+                        art_move = True
                 elif not (os.path.isfile(a_orig) and a_sha and _sha256_file(a_orig) == a_sha):
                     return fail("quarantined album art is missing; nothing was restored",
                                 "QUARANTINE_FILE_MISSING", 409)

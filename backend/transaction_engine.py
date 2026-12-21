@@ -407,6 +407,39 @@ _ROOT_LOCKS_GUARD = threading.Lock()
 #: TransactionStore._index_entries: {realpath(root): {"v": 1, "entries": {file name: entry}}}.
 _INDEX_CACHE: Dict[str, Dict[str, Any]] = {}
 _INDEX_GUARD = threading.Lock()
+_INDEX_MAX_BYTES = 64 * 1024 * 1024
+_INDEX_TEXT_FIELDS = ("status", "operation_type", "originating_job")
+
+
+def _load_list_index(path: Path) -> Dict[str, Any]:
+    """The persisted list index's entries, or {} on any problem. The file is
+    untrusted (#893 security review F4): never followed through a symlink,
+    a regular file only, size-capped. Entries are checked one by one when
+    used (_valid_index_entry)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        with os.fdopen(fd, "rb") as fh:
+            info = os.fstat(fh.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > _INDEX_MAX_BYTES:
+                return {}
+            loaded = json.loads(fh.read(_INDEX_MAX_BYTES + 1))
+        entries = loaded.get("entries") if isinstance(loaded, dict) and loaded.get("v") == 1 else None
+        return dict(entries) if isinstance(entries, dict) else {}
+    except Exception:  # any unreadable or malformed index is just a cold cache
+        return {}
+
+
+def _valid_index_entry(name: str, entry: Any) -> bool:
+    """A cached entry is used only when every field has the shape list()
+    relies on and it names the record file it sits under; otherwise it is a
+    cache miss and the record is read again."""
+    stem = name[:-5] if name.endswith(".json") else ""
+    sig = entry.get("sig") if isinstance(entry, dict) else None
+    created = entry.get("created_at") if isinstance(entry, dict) else None
+    return (isinstance(sig, list) and len(sig) == 3 and all(type(v) is int for v in sig)
+            and bool(_TRANSACTION_ID_RE.fullmatch(stem)) and entry.get("id") == stem
+            and isinstance(created, (int, float)) and not isinstance(created, bool)
+            and all(isinstance(entry.get(k), str) for k in _INDEX_TEXT_FIELDS))
 
 
 def _job_sync_changes(current: Dict[str, Any], updates: Dict[str, Any]) -> bool:
@@ -781,12 +814,7 @@ class TransactionStore:
         with _INDEX_GUARD:
             cache = _INDEX_CACHE.get(key)
             if cache is None:
-                try:
-                    loaded = json.loads((self.root / self._INDEX_NAME).read_text(encoding="utf-8"))
-                    cache = loaded if isinstance(loaded, dict) and loaded.get("v") == 1 else None
-                except (OSError, ValueError):
-                    cache = None
-                cache = cache or {"v": 1, "entries": {}}
+                cache = {"v": 1, "entries": _load_list_index(self.root / self._INDEX_NAME)}
                 _INDEX_CACHE[key] = cache
             old = dict(cache["entries"])
         fresh: Dict[str, Any] = {}
@@ -802,7 +830,7 @@ class TransactionStore:
                     continue
                 sig = [st.st_mtime_ns, st.st_size, st.st_ino]
                 cached = old.get(name)
-                if cached and cached.get("sig") == sig:
+                if _valid_index_entry(name, cached) and cached["sig"] == sig:
                     fresh[name] = cached
                     continue
                 try:
@@ -812,7 +840,7 @@ class TransactionStore:
                 created = tx.get("created_at")
                 fresh[name] = {
                     "sig": sig,
-                    "id": str(tx.get("id") or name[:-5]),
+                    "id": name[:-5],  # the file it indexes; _read() takes this id
                     "created_at": float(created) if isinstance(created, (int, float)) else st.st_mtime_ns / 1e9,
                     "status": str(tx.get("status") or ""),
                     "operation_type": str(tx.get("operation_type") or ""),

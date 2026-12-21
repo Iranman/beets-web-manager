@@ -5560,23 +5560,28 @@ def preview_import_rollback(
     album = ad.get_album(album_id) if album_id else None
     live = [i for i in (ad.find_all_items_by_album_id(album_id) if album else []) if i.get("id") is not None]
     paths = [_s(i.get("path")) for i in live if int(i.get("id")) in set(item_ids)]
-    art = _s((album or {}).get("artpath")) if move_files else ""
-    try:
-        quarantine_root = _s(ad.get_plugin_status().get("quarantine_root"))
-    except Exception:
-        quarantine_root = ""
+    membership = album is not None and sorted(int(i.get("id")) for i in live) == item_ids
+    # The plugin's dry run walks the same code as the rollback, so the cover
+    # and the folders listed are exactly what it would quarantine and remove
+    # (#893 security review F5). Without it nothing is claimed.
+    plan: Dict[str, Any] = {}
+    if move_files and membership and item_ids:
+        try:
+            plan = ad.preview_rollback_import(album_id, item_ids, move_files=True) or {}
+        except BeetsError as exc:
+            log.warning("Import rollback dry run failed for %s: %s", operation_id, type(exc).__name__)
     return {
         "ok": True, "operation_id": operation_id, "supported": True,
         "album_id": album_id, "album_present": album is not None,
         "album": {"albumartist": _s((album or {}).get("albumartist")), "album": _s((album or {}).get("album"))},
         "items": len(item_ids),
-        "membership_matches": album is not None and sorted(int(i.get("id")) for i in live) == item_ids,
+        "membership_matches": membership,
         "move_files": move_files,
-        "files": paths if move_files else [],
-        "art": art,
-        "quarantine_root": quarantine_root if move_files else "",
-        "folders_removed_if_empty": sorted({os.path.dirname(p) for p in paths + ([art] if art else [])})
-        if move_files else [],
+        "files": [_s(p) for p in (plan.get("files") or paths)] if move_files else [],
+        "art": _s(plan.get("art")),
+        "quarantine_root": _s(plan.get("quarantine_root")) if move_files else "",
+        "folders_removed_if_empty": [_s(p) for p in (plan.get("pruned_dirs") or [])],
+        "plan_exact": bool(plan.get("dry_run")),
         "tags_remain": not move_files and bool(engine.get("write_tags", True)),
     }
 

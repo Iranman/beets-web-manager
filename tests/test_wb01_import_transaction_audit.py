@@ -28,6 +28,7 @@ import backend.composite_workflows as cw
 import backend.transaction_engine as te
 from backend.transaction_engine import TransactionStore, parent_transaction
 from backend.beets_adapter import BeetsAdapterError, BeetsAdapterNotFoundError
+import beetsplug.webmanager.operations as ops_mod
 from tests.test_arch004_023_real_restore import RealRestoreBase, _Bridge, _image, _sha
 from tests.test_staging_mutation_hardening import _RouteEnv as _RouteEnvBase
 
@@ -273,6 +274,54 @@ class ListIndexFreshnessTests(unittest.TestCase):
         os.remove(self.store._path(b["id"]))
         self.assertEqual(self.store.list()[1], 1)
 
+    # Security review of #893, F4: the persisted index is untrusted input.
+    def _poison(self, entries_for):
+        a = self.store.create(operation_type="Import", status="Preview")
+        name = f"{a['id']}.json"
+        st = os.stat(self.store._path(a["id"]))
+        entries = entries_for(name, [st.st_mtime_ns, st.st_size, st.st_ino], a["id"])
+        te._INDEX_CACHE.clear()
+        return a, json.dumps({"v": 1, "entries": entries})
+
+    def _assert_self_heals(self, a):
+        te._INDEX_CACHE.clear()
+        rows, total = self.store.list(status="Preview")
+        self.assertEqual(([r["id"] for r in rows], total), ([a["id"]], 1))
+        self.assertEqual(self.store.list(status="Bogus")[1], 0)
+
+    def test_f4_malformed_index_self_heals(self):
+        cases = {
+            "entries-not-a-dict": lambda name, sig, tid: [1, 2],
+            "entry-missing-status": lambda name, sig, tid: {name: {
+                "sig": sig, "id": tid, "created_at": 1.0, "operation_type": "Import", "originating_job": ""}},
+            "entry-lies-about-status": lambda name, sig, tid: {name: {
+                "sig": sig, "id": "txn_1_aaaaaaaa", "created_at": 1.0, "status": "Bogus",
+                "operation_type": "Import", "originating_job": ""}},
+        }
+        for label, entries_for in cases.items():
+            with self.subTest(label):
+                for f in Path(self.store.root).glob("txn_*.json"):
+                    f.unlink()
+                a, text = self._poison(entries_for)
+                (Path(self.store.root) / ".list-index.v1").write_text(text, encoding="utf-8")
+                self._assert_self_heals(a)
+
+    def test_f4_symlinked_index_is_ignored(self):
+        a, text = self._poison(lambda name, sig, tid: {name: {
+            "sig": sig, "id": tid, "created_at": 1.0, "status": "Bogus",
+            "operation_type": "Import", "originating_job": ""}})
+        elsewhere = Path(self.store.root).parent / "planted-index"
+        elsewhere.write_text(text, encoding="utf-8")
+        self.addCleanup(lambda: elsewhere.exists() and elsewhere.unlink())
+        index = Path(self.store.root) / ".list-index.v1"
+        if index.exists():
+            index.unlink()
+        try:
+            os.symlink(elsewhere, index)
+        except (OSError, NotImplementedError):
+            self.skipTest("cannot create symlinks here")
+        self._assert_self_heals(a)
+
     def test_query_still_searches_changes(self):
         self.store.create(operation_type="Import", changes=[{"path": "/music/Needle/01.flac"}])
         self.store.create(operation_type="Import")
@@ -385,6 +434,105 @@ class ImportRollbackResidueTests(RealRestoreBase):
         self.assertIn(res["quarantine_dir"], logs)
         replay = cw.rollback_import_folder(tx["id"], adapter=self.adapter, store=self.store)
         self.assertNotIn("recent_import", replay)
+
+    # --- security review of #893 (F1-F3, F5) ---------------------------------
+
+    def _album_under(self, base, folder, count=1):
+        music, self.music = self.music, base
+        try:
+            return self._add_wav_album(count=count, folder=folder)
+        finally:
+            self.music = music
+
+    def _rollback(self, album):
+        res = self._post("/webmanager/import/rollback",
+                         {"album_id": album.id, "item_ids": sorted(i.id for i in album.items()),
+                          "move_files": True})
+        self.assertEqual(res.status_code, 200, res.get_json())
+        return res.get_json()
+
+    def _link(self, link, target):
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("cannot create symlinks here")
+
+    def test_f1_prune_never_removes_an_allowed_or_import_root(self):
+        downloads = os.path.join(self.td, "downloads")
+        for name, allowed, imports in (("import-root", [self.td], [downloads]),
+                                       ("nested-allowed-root", [self.td, downloads], None)):
+            with self.subTest(name):
+                ops_mod.set_allowed_roots(allowed)
+                ops_mod.set_import_roots(imports)
+                album, paths = self._album_under(downloads, f"Al-{name}")
+                body = self._rollback(album)
+                self.assertEqual(body["pruned_dirs"], [os.path.dirname(paths[0])])
+                self.assertTrue(os.path.isdir(downloads), "an empty import/allowed root was removed")
+
+    def test_f2_undo_restores_a_cover_moved_just_before_a_crash(self):
+        album, _paths, art = self._album_with_art(folder="Crash/Album", count=1)
+        art_sha = _sha(art)
+        body = self._rollback(album)
+        manifest = self._read_manifest(body["quarantine_id"])
+        manifest["status"] = "applying"
+        manifest["art"]["file_moved"] = False  # the crash hit before this was persisted
+        self._manifest(body["quarantine_id"]).write_text(json.dumps(manifest), encoding="utf-8")
+        undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual(undo.status_code, 200, undo.get_json())
+        self.assertTrue(os.path.isfile(art), "the quarantined cover was not put back")
+        self.assertEqual(_sha(art), art_sha)
+
+    def test_f3_a_symlinked_cover_is_not_quarantined(self):
+        album, _paths = self._add_wav_album(count=1, folder="Link/Album")
+        target = os.path.join(self.music, "elsewhere.jpg")
+        Path(target).write_bytes(_image())
+        link = os.path.join(self.music, "Link", "Album", "cover.jpg")
+        self._link(link, target)
+        album.artpath = link
+        album.store()
+        self.lib._connection().commit()
+        body = self._rollback(album)
+        self.assertIsNone(body["art"])
+        self.assertTrue(os.path.islink(link) and os.path.isfile(target))
+
+    def test_f3_a_cover_another_album_reaches_through_an_alias_stays(self):
+        album, _paths, art = self._album_with_art(folder="Alias/Album", count=1)
+        other, _ = self._add_wav_album(count=1, folder="Alias/Other")
+        alias = os.path.join(self.music, "Alias", "Other", "cover.jpg")
+        self._link(alias, art)
+        other.artpath = alias
+        other.store()
+        self.lib._connection().commit()
+        body = self._rollback(album)
+        self.assertIsNone(body["art"])
+        self.assertTrue(os.path.isfile(art))
+
+    def test_f5_preview_lists_exactly_what_the_rollback_prunes_and_quarantines(self):
+        self.adapter = _NotFoundBridge(self.client)
+        cases = []
+        album, paths, art = self._album_with_art(folder="Deep/Artist/Album")
+        cases.append((album, True))
+        shared, _p, shared_art = self._album_with_art(folder="Shared2/Album", count=1)
+        other, _ = self._add_wav_album(count=1, folder="Shared2/Other")
+        other.artpath = shared_art
+        other.store()
+        self.lib._connection().commit()
+        cases.append((shared, False))
+        for album, art_moves in cases:
+            item_ids = sorted(i.id for i in album.items())
+            tx = self.store.create(operation_type="Import", status="Completed", metadata={
+                "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "mb_albumid": REL,
+                "engine_result": {"album_id": album.id, "item_ids": item_ids, "move_files": True}})
+            preview = cw.preview_import_rollback(tx["id"], adapter=self.adapter, store=self.store)
+            folder = os.path.dirname(os.fsdecode(album.items()[0].path))
+            self.assertTrue(os.path.isdir(folder))  # the preview changed nothing
+            body = self._rollback(album)
+            self.assertEqual(sorted(preview["folders_removed_if_empty"]), sorted(body["pruned_dirs"]))
+            self.assertEqual(bool(preview["art"]), art_moves)
+            self.assertEqual(bool(body["art"]), art_moves)
+            if art_moves:  # the ancestors left empty are listed, not just the album folder
+                self.assertIn(os.path.join(self.music, "Deep"), preview["folders_removed_if_empty"])
+        self.assertFalse(os.path.exists(os.path.join(self.music, "Deep")))
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +672,9 @@ class RollbackPreviewRouteTests(_RouteEnvBase):
         ad = mock.MagicMock()
         ad.get_album.return_value = {"id": 9, "album": "B", "albumartist": "A", "artpath": "/music/A/B/cover.jpg"}
         ad.find_all_items_by_album_id.return_value = [{"id": 31, "path": "/music/A/B/01.flac"}]
-        ad.get_plugin_status.return_value = {"quarantine_root": "/config/webmanager-quarantine"}
+        ad.preview_rollback_import.return_value = {
+            "dry_run": True, "files": ["/music/A/B/01.flac"], "art": "/music/A/B/cover.jpg",
+            "quarantine_root": "/config/webmanager-quarantine", "pruned_dirs": ["/music/A/B", "/music/A"]}
         before = json.dumps(self.store.get(tx["id"]), sort_keys=True)
         with mock.patch.object(cw, "beets_adapter", ad):
             resp = self.client.get(f"/api/transactions/{tx['id']}/rollback-preview")
@@ -534,7 +684,9 @@ class RollbackPreviewRouteTests(_RouteEnvBase):
         self.assertNotIn("operations", body["rollback"])
         self.assertEqual(body["preview"]["files"], ["/music/A/B/01.flac"])
         self.assertEqual(body["preview"]["quarantine_root"], "/config/webmanager-quarantine")
-        self.assertEqual(body["preview"]["folders_removed_if_empty"], ["/music/A/B"])
+        self.assertEqual(body["preview"]["folders_removed_if_empty"], ["/music/A/B", "/music/A"])
+        self.assertTrue(body["preview"]["plan_exact"])
+        ad.preview_rollback_import.assert_called_once_with(9, [31], move_files=True)
         for name in ("remove", "rollback_import", "run_import", "modify"):
             getattr(ad, name).assert_not_called()
         stored = self.store.get(tx["id"])

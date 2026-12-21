@@ -349,6 +349,14 @@ Each entry: affected area, evidence, current risk, desired state, safe migration
 - Fix: the plugin walks the import source (no link following, fail closed on errors) right before it starts the import session, and refuses a source with any link below the source root. This changes plugin behaviour, so it needs a `PLUGIN_VERSION` bump and a Beets restart (a MINOR release under the versioning policy).
 - Status: Open. Not a release blocker for 0.7.0.
 
+## SEC-008 Rollback File Operations Check A Path, Then Use It (#893 security review F6, pre-existing)
+
+- Scope: the webmanager plugin's quarantine moves and restores (`beetsplug/webmanager/restore_ops.py` `_move_no_clobber`, `_prune_empty_dirs`, the import rollback and its undo; the same pattern in the other `*_ops.py` rollbacks).
+- Risk: each operation validates a path (inside an allowed root, not a symlink, byte hash) and then opens, moves or removes it by name. `ops.mutation_lock` serialises Web Manager's own mutations, but it is in-process only: another process with write access to the library or downloads folder could swap a path component for a symlink between the check and the use.
+- Mitigations today: destinations are reserved with `O_CREAT|O_EXCL`, copies are verified by SHA-256 before the source is removed, quarantine paths are re-checked by resolved containment, `os.rmdir` only removes empty directories, and the roots are operator-controlled.
+- Fix: operate relative to pinned directory descriptors (`dir_fd` with `O_NOFOLLOW` on every component, `os.rename`/`os.unlink`/`os.rmdir` with `dir_fd`) so a swapped component fails instead of being followed.
+- Priority: P3. Status: Open.
+
 ## SEC-006 Review Queue Writes After A Failed Load (0.7.1 security review)
 
 - Status: Closed in 0.7.1. Every load-modify-write path loads with `_load_pending_reviews(strict=True)`, which raises `PendingReviewLoadError` on an unreadable or torn queue file instead of returning `[]`; `_add_to_pending`, `DELETE /api/ai-pending-review` and the stale-cleanup route save nothing and answer with fixed text. A `BeetsUnavailableError` during the prune keeps the remaining rows unpruned. All queue saves go through `_save_pending_reviews` (atomic temp file plus replace). List-only readers still get `[]` on a failed load.
