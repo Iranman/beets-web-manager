@@ -620,6 +620,75 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         self.assertEqual([(i["key"], i["action"]) for i in body["items"]], [("part", "queued")])
         self.assertEqual(run.call_args.args[0][0]["payload"]["existing_album_id"], 21)
 
+    def _fake_download_run(self, groups):
+        """Patch the album download run: release resolution yields the group
+        in ``groups`` (by requested reference), and the download itself
+        blocks until released. Returns (release event, refs that downloaded)."""
+        release, runs = threading.Event(), []
+        self.addCleanup(release.set)
+
+        def resolve(run):
+            ref = run.req.mb_albumid
+            run.resolved_release_group_id = groups.get(ref, "")
+
+        def download(run):  # the first step after the release is resolved
+            runs.append(run.req.mb_albumid)
+            release.wait(20)
+            return {"ok": True, "already_complete": True}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        for target, attr, value in ((_acq(), "validated_downloads_root", mock.Mock(return_value=Path(tmp.name))),
+                                    (_acq(), "slskd_configured", mock.Mock(return_value=True)),
+                                    (_acq()._AlbumDownloadRun, "_resolve_release", resolve),
+                                    (_acq()._AlbumDownloadRun, "_reconcile_existing_album", download)):
+            stack.enter_context(mock.patch.object(target, attr, value))
+        return release, runs
+
+    def _start_single(self, mb_albumid, album="Room 112"):
+        body, status = _acq().start_album_download({"artist": "112", "album": album, "method": "slskd",
+                                                    "mb_albumid": mb_albumid, "auto_import": False})
+        self.assertEqual((status, body["ok"]), (200, True), body)
+        return self.store.get(body["job_id"])
+
+    def test_a_release_download_blocks_a_retry_of_its_release_group(self):
+        """#889 review round 7: a single download started with a concrete
+        release id and a retry naming the same album by its release group are
+        one album. The retry skips the row (already_downloading) and starts no
+        child; a second start by group URL is refused by the download guard."""
+        release_id = "99999999-9999-4999-8999-999999999999"
+        group = self.RG["todo"]
+        group_url = f"https://musicbrainz.org/release-group/{group}"
+        release, runs = self._fake_download_run({release_id: group, group_url: group})
+        first = self._start_single(release_id)
+        deadline = time.time() + 5
+        while time.time() < deadline and not runs:
+            time.sleep(0.01)
+        self.assertEqual(runs, [release_id])
+        self.assertEqual(first.state.get("release_group_id"), group)
+        self._library_now()
+        status, out, run = self._retry(mode="resume", keys=["todo"])
+        self.assertEqual((status, out["code"]), (400, "nothing_to_retry"), out)
+        self.assertEqual([(i["key"], i["action"], i["reason"], i["job_id"]) for i in out["items"]],
+                         [("todo", "skipped", "already_downloading", first.job_id)])
+        run.assert_not_called()
+        # The guard itself: the same album by its group URL never downloads alongside.
+        second = self._start_single(group_url, album="Room 112 (Deluxe)")
+        second._thread.join(10)
+        self.assertEqual(second.status, "failed")
+        self.assertEqual(runs, [release_id])
+        release.set()
+        first._thread.join(10)
+        self.assertEqual(first.status, "success")
+
+    def test_a_release_whose_group_cannot_be_resolved_downloads_nothing(self):
+        release, runs = self._fake_download_run({})  # MusicBrainz gave no release group
+        job = self._start_single("99999999-9999-4999-8999-999999999999")
+        job._thread.join(10)
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(runs, [])
+
     def test_a_malformed_album_read_after_a_valid_lookup_never_re_downloads(self):
         """#889 review round 5: the lookup finds album 13, its tracklist cannot
         be read, and Beets answers GET /album/13 with a non-object. That is
@@ -1001,6 +1070,35 @@ class PartialImportStaysInFindMusicTests(_RunnerCase):
                 12: _completeness(PART_III, set(range(1, 11)))})
         self.assertEqual([i["outcome"] for i in result["batch"]["items"]], ["imported", "partial"])
         mark.assert_called_once_with(keys=["full"])
+
+    def _install_list(self, keys):
+        items = [{"key": k, "mbid": f"mbid-{k}", "sources": ["beets"], "local": {}} for k in keys]
+        with _acq()._acq_queue_lock:
+            _acq()._acq_queue.update(loaded=True, snapshot={"built_at": time.time(), "items": items,
+                                                            "counts": _acq()._acq_queue_counts(items)})
+
+    def _listed(self):
+        return [r["key"] for r in _acq().acquisition_queue_snapshot()[0]["items"]]
+
+    def test_a_list_rebuilt_while_a_later_row_runs_keeps_an_album_incomplete_again(self):
+        """#889 review round 7: A completes and leaves the list at once. While
+        B runs, one of A's tracks is deleted and the list is rebuilt, so A is
+        listed again. The batch end must not remove A a second time."""
+        entries = [_entry("a", "Forever", 0, 9), _entry("b", "Part III", 0, 24)]
+        ok = lambda aid: {"imported": True, "import_result": {"album_ids": [aid], "mb_albumid": ""}}
+        self._install_list(["a", "b"])
+        seen = {}
+
+        def b_runs_while_the_list_is_rebuilt():
+            seen["after_a"] = self._listed()
+            self._install_list(["a", "b"])  # A lost a track: the rebuild lists it again
+            return ok(12)
+        result, _ = self._run(entries, [ok(11), b_runs_while_the_list_is_rebuilt], completeness={
+            11: _completeness(FOREVER, set(range(1, 10))),
+            12: _completeness(PART_III, set(range(1, 11)))})
+        self.assertEqual([i["outcome"] for i in result["batch"]["items"]], ["imported", "partial"])
+        self.assertEqual(seen["after_a"], ["b"])  # A left the list when it was verified
+        self.assertEqual(self._listed(), ["a", "b"])  # and the rebuilt list keeps it
 
     def test_the_child_wrapper_marks_done_only_a_verified_complete_album(self):
         entered = {"imported": True, "import_result": {"album_ids": [12], "mb_albumid": ""}}

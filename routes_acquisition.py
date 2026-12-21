@@ -10,7 +10,7 @@ import backend.job_contract as job_contract
 import backend.provider_boundary as provider_boundary
 from backend.audio_preferences import load_replacement_statuses as _load_music_format_replacement_statuses
 from backend.acquisition_service import ACQ_BATCH_JOB_TYPE, acq_retry_library_state, _ACQ_QUEUE_SOURCES, _DOWNLOAD_METHODS, _acq_item_mbid, _download_sources_status, _load_acq_download_all_last, acq_batch_entry, acquisition_lidarr_status, acquisition_queue_page, retry_lidarr_wanted, acquisition_queue_snapshot, present_download_batch, run_download_batch, ensure_acquisition_queue_fresh, refresh_acquisition_queue, start_acquisition_queue_build, _qbit_hardlink_missing_impl, _qbit_status_payload, start_album_download
-from backend.app_runtime import QBIT_CATEGORY, QBIT_FILTER, QBIT_URL, YTDLP_ALLOW_BROWSER_COOKIES, _app_logger, _s, _ytdlp_ready, jobs
+from backend.app_runtime import QBIT_CATEGORY, QBIT_FILTER, QBIT_URL, YTDLP_ALLOW_BROWSER_COOKIES, _MB_UUID_RE, _app_logger, _s, _ytdlp_ready, jobs
 import backend.acquisition_batch as acquisition_batch
 from backend.recover_service import (
     recover_cookie_state,
@@ -573,8 +573,16 @@ def acquisition_download_all_retry(batch_id):
     if not view or not isinstance(raw, dict):
         return jsonify({"ok": False, "code": "batch_has_no_state",
                         "error": "This batch predates structured batch state; start a new download instead."}), 409
-    downloading = {_s((j.metadata or {}).get("mb_albumid")).strip().lower(): j.job_id for j in jobs.all()
-                   if j.status == "running" and (j.metadata or {}).get("type") == "download-import"}
+    # Running downloads by their exact text and by canonical release group
+    # (#889 review round 7): a release id and its group's URL are one album.
+    downloading: Dict[str, str] = {}
+    for j in jobs.all():
+        meta = j.metadata or {}
+        if j.status == "running" and meta.get("type") == "download-import":
+            for ref in (_s(meta.get("mb_albumid")).strip().lower(), _s(meta.get("release_group_id")).strip().lower(),
+                        _s((j.state or {}).get("release_group_id")).strip().lower()):
+                if ref:
+                    downloading.setdefault(ref, j.job_id)
     entries: List[Dict[str, Any]] = []
     pre_skipped: List[Dict[str, Any]] = []  # real skips: rows of the new batch, finished without a child
     report: List[Dict[str, Any]] = []
@@ -591,8 +599,11 @@ def acquisition_download_all_retry(batch_id):
         pre_skip_entry = {"key": shown["key"], "artist": shown["artist"], "album": shown["album"],
                           "year": shown["year"], "mbid": shown["mbid"],
                           "release_group_id": shown["release_group_id"], "payload": dict(child_payload)}
-        if mbid and mbid in downloading:
-            report.append(dict(line, action="skipped", reason="already_downloading", job_id=downloading[mbid]))
+        rgid = _s(shown.get("release_group_id")).strip().lower()
+        busy = next((downloading[ref] for ref in (mbid, rgid if _MB_UUID_RE.match(rgid) else "")
+                     if ref and ref in downloading), "")
+        if busy:
+            report.append(dict(line, action="skipped", reason="already_downloading", job_id=busy))
             pre_skipped.append(dict(pre_skip_entry, pre_skip={"reason": "already_downloading", "album_id": 0}))
             continue
         # Read the library now: the album may have been imported since this row ended.
