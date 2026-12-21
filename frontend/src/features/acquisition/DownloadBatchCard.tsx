@@ -50,6 +50,9 @@ function megabytes(bytes: number) {
 }
 
 function reasonText(row: DownloadBatchItem) {
+  // A row settled before start (the retry route's skips) gets the same plain words as the retry notice.
+  const skip = row.outcome === 'skipped' ? SKIP_REASON[row.reason_code] : '';
+  if (skip) return skip.charAt(0).toUpperCase() + skip.slice(1);
   if (row.error) return row.error;
   if (!row.reason_code) return '';
   const text = row.reason_code.replace(/_/g, ' ');
@@ -207,13 +210,13 @@ export function DownloadBatchCard({
   );
 }
 
-/** Why the retry endpoint left an album out (its `items[].reason`), in plain words. */
+/** Why the retry endpoint left an album out (its `items[].reason`, or a skipped row's `reason_code`), in plain words. */
 const SKIP_REASON: Record<string, string> = {
   already_present: 'already in the library with every track, so nothing is downloaded again',
   library_unavailable: 'the library could not be read to check this album; retry once the library is reachable again',
   library_ambiguous: 'more than one library album matches this release; resolve the duplicate in the Library before retrying',
   library_album_only: 'the album is in the library but its tracks could not be checked against the release, so it is not downloaded again; check it in the Library',
-  already_downloading: 'it is downloading in another job right now',
+  already_downloading: 'it is downloading in another job right now; retry it once that download finishes',
   identity_missing: 'it has no MusicBrainz release-group ID, so it cannot be checked against the library safely; match it in the Library first',
 };
 

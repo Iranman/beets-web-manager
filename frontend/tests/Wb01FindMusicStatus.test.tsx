@@ -244,6 +244,48 @@ describe('Find Music batch card (WB-01)', () => {
     expect(within(list).getByText(/Queued for review/)).toBeTruthy();
   });
 
+  it('rows a retry settled before start show plain skip reasons, count in the total, and are not offered for retry (#889 round 3)', async () => {
+    // The retry route's skips are rows of the new batch: outcome skipped (or already_present), no child job.
+    const retried = batch('batch-r', {
+      status: 'success', job_status: 'success', finished_at: 3, retry_of: 'batch-a', mode: 'retry_failed',
+      items: [
+        item({ index: 0, key: 'k0', artist: 'A', album: 'Busy', outcome: 'skipped', stage: 'finished', reason_code: 'already_downloading', error: 'Another download job is fetching this album right now.' }),
+        item({ index: 1, key: 'k1', artist: 'A', album: 'NoId', outcome: 'skipped', stage: 'finished', reason_code: 'identity_missing', error: 'The row has no release-group id to check the library with; it was not downloaded again.' }),
+        item({ index: 2, key: 'k2', artist: 'A', album: 'Twice', outcome: 'skipped', stage: 'finished', reason_code: 'library_ambiguous', error: 'The library could not be checked safely; the row was not downloaded again.' }),
+        item({ index: 3, key: 'k3', artist: 'A', album: 'Present', outcome: 'already_present', stage: 'verified_in_library', reason_code: 'already_present' }),
+        item({ index: 4, key: 'k4', artist: 'A', album: 'Lost', outcome: 'failed', stage: 'finished', error: 'No Soulseek result' }),
+      ],
+      summary: { ...batch('x').summary, albums: albums({ total: 5, skipped: 3, already_present: 1, failed: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(retried, 'success') as never);
+    renderPanel();
+    expect(await screen.findByText(/5 of 5 albums finished/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry 1 failed' })).toBeTruthy();
+    fireEvent.click(screen.getByText('Details'));
+    const list = screen.getByRole('list', { name: 'Albums in this batch' });
+    expect(within(list).getByText(/A – Busy/).closest('li')?.textContent).toMatch(/retry it once that download finishes/i);
+    expect(within(list).getByText(/A – NoId/).closest('li')?.textContent).toMatch(/no MusicBrainz release-group ID/i);
+    expect(within(list).getByText(/A – Twice/).closest('li')?.textContent).toMatch(/more than one library album matches/i);
+    expect(within(list).queryByText(/could not be checked safely/)).toBeNull();
+    expect(within(list).getByText(/A – Lost/).closest('li')?.textContent).toMatch(/No Soulseek result/);
+  });
+
+  it('a partly imported album stays in the Find Music list after its batch finishes (#889 round 3)', async () => {
+    const running = batch('batch-b', { items: [item({ key: 'k1', stage: 'importing' })] });
+    const partial = { ...running, status: 'success', job_status: 'success', finished_at: 3,
+      items: [item({ key: 'k1', artist: 'Artist 1', album: 'Album 1', outcome: 'partial', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, partial: 1 }) as DownloadBatch['summary']['albums'] } };
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(running) as never);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(partial, 'success') as never);
+    renderPanel();
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    await tick();
+    await waitFor(() => expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledWith(false, true));
+    await tick();
+    // The server keeps the row (not verified complete); the page shows what the server lists.
+    expect(screen.getAllByText(/Artist 1 - Album 1/).length).toBeGreaterThan(0);
+  });
+
   it('Retry failed and Resume use the batch retry endpoint after confirmation, then follow the new batch', async () => {
     const done = batch('batch-a', {
       status: 'interrupted', job_status: 'success', finished_at: 2,
@@ -279,8 +321,8 @@ describe('Find Music batch card (WB-01)', () => {
 
   const fiveFailed = () => batch('batch-a', {
     status: 'success', job_status: 'success', finished_at: 2,
-    items: ['Queued', 'Present', 'Offline', 'Twice', 'Unchecked', 'NoId'].map((album, index) => item({ index, key: `k${index}`, artist: 'A', album, outcome: 'failed', stage: 'finished' })),
-    summary: { ...batch('x').summary, albums: albums({ total: 6, failed: 6 }) as DownloadBatch['summary']['albums'] },
+    items: ['Queued', 'Present', 'Offline', 'Twice', 'Unchecked', 'NoId', 'Busy'].map((album, index) => item({ index, key: `k${index}`, artist: 'A', album, outcome: 'failed', stage: 'finished' })),
+    summary: { ...batch('x').summary, albums: albums({ total: 7, failed: 7 }) as DownloadBatch['summary']['albums'] },
   });
   const SKIPS = [
     { key: 'k0', index: 0, outcome: 'failed', action: 'queued' },
@@ -289,6 +331,7 @@ describe('Find Music batch card (WB-01)', () => {
     { key: 'k3', index: 3, outcome: 'failed', action: 'skipped', reason: 'library_ambiguous' },
     { key: 'k4', index: 4, outcome: 'failed', action: 'skipped', reason: 'library_album_only' },
     { key: 'k5', index: 5, outcome: 'failed', action: 'skipped', reason: 'identity_missing' },
+    { key: 'k6', index: 6, outcome: 'failed', action: 'skipped', reason: 'already_downloading' },
   ];
 
   it('explains every album a retry skipped, by reason', async () => {
@@ -296,15 +339,16 @@ describe('Find Music batch card (WB-01)', () => {
     mocked.retryAcquisitionDownloadBatch.mockResolvedValue({ ok: true, job_id: 'batch-r', retry_of: 'batch-a', mode: 'retry_failed', count: 1, items: SKIPS } as never);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 6 failed' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 7 failed' }));
     const notice = await screen.findByRole('list', { name: 'Albums not retried' });
     expect(within(notice).getByText(/A – Present/).closest("li")?.textContent).toMatch(/already in the library with every track/);
     expect(within(notice).getByText(/A – Offline/).closest("li")?.textContent).toMatch(/library could not be read/);
     expect(within(notice).getByText(/A – Twice/).closest("li")?.textContent).toMatch(/more than one library album/);
     expect(within(notice).getByText(/A – Unchecked/).closest("li")?.textContent).toMatch(/tracks could not be checked/);
     expect(within(notice).getByText(/A – NoId/).closest("li")?.textContent).toMatch(/no MusicBrainz release-group ID/);
+    expect(within(notice).getByText(/A – Busy/).closest("li")?.textContent).toMatch(/retry it once that download finishes/);
     expect(within(notice).queryByText(/A – Queued/)).toBeNull();
-    expect(screen.getByText(/5 albums were not retried/)).toBeTruthy();
+    expect(screen.getByText(/6 albums were not retried/)).toBeTruthy();
   });
 
   it('a refused retry (nothing_to_retry) still says why each album was skipped', async () => {
@@ -314,7 +358,7 @@ describe('Find Music batch card (WB-01)', () => {
     }));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 6 failed' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 7 failed' }));
     expect(await screen.findByText(/Nothing was retried/)).toBeTruthy();
     const notice = screen.getByRole('list', { name: 'Albums not retried' });
     expect(within(notice).getByText(/A – Twice/).closest("li")?.textContent).toMatch(/more than one library album/);
