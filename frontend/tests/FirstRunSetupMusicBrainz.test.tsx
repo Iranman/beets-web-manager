@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { MusicBrainzSummaryRow, RequiredPluginCard, SetupCompleteNotice } from '../src/components/FirstRunSetup';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MusicBrainzSummaryRow, RequiredPluginCard, SetupCompleteNotice, finishSetupSteps } from '../src/components/FirstRunSetup';
 import type { PluginHealthStatus } from '../src/api/types';
 
 // #892 QA N3: since musicbrainz is a required plugin the user's config.yaml must list,
@@ -80,6 +80,50 @@ describe('setup complete notice', () => {
     render(<SetupCompleteNotice warnings={[]} />);
     expect(screen.getByText(/Redirecting/)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+// #892 review 4: Finish creates the admin, saves env, then completes. If a later step fails, a
+// retry must resume there: creating the admin again answers 409 and dead-ends the wizard.
+describe('finishSetupSteps', () => {
+  it('resumes after a failed completion without creating the admin again', async () => {
+    const progress = { adminCreated: false, envSaved: false };
+    const createAdmin = vi.fn().mockResolvedValue({ ok: true });
+    const saveEnv = vi.fn().mockResolvedValue({ ok: true });
+    const complete = vi.fn()
+      .mockRejectedValueOnce(new Error('Beets plugin health could not be checked'))
+      .mockResolvedValueOnce({ ok: true, warnings: [] });
+    const steps = { createAdmin, saveEnv, complete };
+
+    await expect(finishSetupSteps(progress, steps)).rejects.toThrow(/could not be checked/);
+    expect(progress).toEqual({ adminCreated: true, envSaved: true });
+
+    await expect(finishSetupSteps(progress, steps)).resolves.toEqual({ ok: true, warnings: [] });
+    expect(createAdmin).toHaveBeenCalledTimes(1);
+    expect(saveEnv).toHaveBeenCalledTimes(1);
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries the env save when that was the step that failed', async () => {
+    const progress = { adminCreated: false, envSaved: false };
+    const createAdmin = vi.fn().mockResolvedValue({ ok: true });
+    const saveEnv = vi.fn().mockRejectedValueOnce(new Error('env')).mockResolvedValueOnce({ ok: true });
+    const complete = vi.fn().mockResolvedValue({ ok: true });
+    await expect(finishSetupSteps(progress, { createAdmin, saveEnv, complete })).rejects.toThrow('env');
+    await finishSetupSteps(progress, { createAdmin, saveEnv, complete });
+    expect(createAdmin).toHaveBeenCalledTimes(1);
+    expect(saveEnv).toHaveBeenCalledTimes(2);
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused admin creation stops before anything else', async () => {
+    const progress = { adminCreated: false, envSaved: false };
+    const createAdmin = vi.fn().mockResolvedValue({ ok: false, error: 'weak password' });
+    const saveEnv = vi.fn();
+    const complete = vi.fn();
+    await expect(finishSetupSteps(progress, { createAdmin, saveEnv, complete })).rejects.toThrow('weak password');
+    expect(progress.adminCreated).toBe(false);
+    expect(saveEnv).not.toHaveBeenCalled();
   });
 });
 

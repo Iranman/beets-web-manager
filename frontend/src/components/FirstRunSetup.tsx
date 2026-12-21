@@ -1,6 +1,6 @@
 import { errorMessage } from '../lib/errors';
 import { DEFAULT_AI_BASE_URL, aiSetupEnv, effectiveAiBaseUrl } from '../lib/aiSetup';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RecordMark } from './RecordMark';
 import { WarningIcon } from './WarningIcon';
 import {
@@ -16,7 +16,7 @@ import {
   testSetupPlex,
   verifyPlugins,
 } from '../api/client';
-import type { BeetsPluginsReport, PluginHealthStatus, SetupCompleteWarning, SetupStatusResponse } from '../api/types';
+import type { BeetsPluginsReport, PluginHealthStatus, SetupCompleteResponse, SetupCompleteWarning, SetupStatusResponse } from '../api/types';
 
 // Shared Record-shelf controls. One brass primary per decision (the polished-sheen contained button,
 // mirroring theme.ts's MuiButton-contained); secondary and test buttons are the shelf secondary
@@ -110,6 +110,31 @@ export function MusicBrainzSummaryRow({ integration }: { integration?: SetupStat
   );
 }
 
+/** Finish's three steps, resumable (#892 review 4): `progress` remembers what already succeeded,
+ * so a retry after a failed env save or completion does not create the admin again (that answers
+ * 409 and the session from the first attempt is already in place). */
+export async function finishSetupSteps(
+  progress: { adminCreated: boolean; envSaved: boolean },
+  steps: {
+    createAdmin: () => Promise<{ ok: boolean; error?: string | null }>;
+    saveEnv: () => Promise<unknown>;
+    complete: () => Promise<SetupCompleteResponse>;
+  },
+): Promise<SetupCompleteResponse> {
+  if (!progress.adminCreated) {
+    const res = await steps.createAdmin();
+    if (!res.ok) throw new Error(res.error || 'Failed to create administrator account.');
+    progress.adminCreated = true;
+  }
+  if (!progress.envSaved) {
+    await steps.saveEnv();
+    progress.envSaved = true;
+  }
+  const res = await steps.complete();
+  if (!res.ok) throw new Error('Failed to mark setup complete.');
+  return res;
+}
+
 export default function FirstRunSetup() {
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [setupStatus, setSetupStatus] = useState<SetupStatusResponse | null>(null);
@@ -155,6 +180,7 @@ export default function FirstRunSetup() {
   const [finishError, setFinishError] = useState<string | null>(null);
   const [finishSuccess, setFinishSuccess] = useState(false);
   const [finishWarnings, setFinishWarnings] = useState<SetupCompleteWarning[]>([]);
+  const finishProgress = useRef({ adminCreated: false, envSaved: false });
 
   useEffect(() => {
     getSetupStatus().then((status) => {
@@ -294,30 +320,20 @@ export default function FirstRunSetup() {
     setFinishing(true);
     setFinishError(null);
     try {
-      // 1. Create admin user
-      const adminRes = await submitFirstRunSetup({ username: username.trim(), password });
-      if (!adminRes.ok) {
-        throw new Error(adminRes.error || 'Failed to create administrator account.');
-      }
-
-      // 2. Save configured environment variables
-      const envUpdates: Record<string, string> = {};
-      if (acoustidKey && !acoustidSkipped) envUpdates['ACOUSTID_API_KEY'] = acoustidKey;
-      if (aiApiKey && !aiSkipped) Object.assign(envUpdates, aiSetupEnv(aiApiKey, aiBaseUrl, aiModel));
-      if (plexUrl && plexToken && !plexSkipped) {
-        envUpdates['PLEX_URL'] = plexUrl;
-        envUpdates['PLEX_TOKEN'] = plexToken;
-      }
-
-      if (Object.keys(envUpdates).length > 0) {
-        await saveSetupEnv({ variables: envUpdates });
-      }
-
-      // 3. Complete setup
-      const completeRes = await completeSetup();
-      if (!completeRes.ok) {
-        throw new Error('Failed to mark setup complete.');
-      }
+      const completeRes = await finishSetupSteps(finishProgress.current, {
+        createAdmin: () => submitFirstRunSetup({ username: username.trim(), password }),
+        saveEnv: async () => {
+          const envUpdates: Record<string, string> = {};
+          if (acoustidKey && !acoustidSkipped) envUpdates['ACOUSTID_API_KEY'] = acoustidKey;
+          if (aiApiKey && !aiSkipped) Object.assign(envUpdates, aiSetupEnv(aiApiKey, aiBaseUrl, aiModel));
+          if (plexUrl && plexToken && !plexSkipped) {
+            envUpdates['PLEX_URL'] = plexUrl;
+            envUpdates['PLEX_TOKEN'] = plexToken;
+          }
+          if (Object.keys(envUpdates).length > 0) await saveSetupEnv({ variables: envUpdates });
+        },
+        complete: completeSetup,
+      });
 
       const warnings = completeRes.warnings ?? [];
       setFinishWarnings(warnings);
