@@ -38,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
+from backend.config_manager import EMBEDDED_SAFE_PLUGINS
 from backend.config_layers import SECRET_CONFIG_KEYS, is_secret_config_key, mask_config_secret_values, url_userinfo_spans
 
 log = logging.getLogger("beets.plugins.manifest")
@@ -370,10 +371,14 @@ RECOMMENDED_PLUGIN_NAMES: List[str] = [
     name for name, p in BEETS_PLUGIN_MANIFEST.items() if p.category == PluginCategory.RECOMMENDED
 ]
 
-# What the explicit opt-in config.yaml edit (preview/apply) may add: the
-# recommended plugins plus musicbrainz, the one required plugin that is not
-# added in memory -- this edit is its fix path.
-RECOMMENDED_CONFIG_PLUGINS: List[str] = ["musicbrainz"] + RECOMMENDED_PLUGIN_NAMES
+# What the explicit opt-in config.yaml edit (preview/apply) may add:
+# musicbrainz first (the one required plugin not added in memory -- this edit
+# is its fix path), then the recommended plugins the code-execution guard
+# allows the browser to add. The others (mbsubmit, replaygain) run commands,
+# so offering them made "apply all missing" always 403 (#892 security N1).
+RECOMMENDED_CONFIG_PLUGINS: List[str] = [
+    name for name in ["musicbrainz"] + RECOMMENDED_PLUGIN_NAMES if name in EMBEDDED_SAFE_PLUGINS
+]
 
 OPTIONAL_PLUGIN_NAMES: List[str] = [
     name for name, p in BEETS_PLUGIN_MANIFEST.items() if p.category == PluginCategory.OPTIONAL
@@ -1147,8 +1152,8 @@ def verify_plugin(
         if plugin_def.category == PluginCategory.INTEGRATION:
             note = "Optional integration (disabled / not configured)"
         elif plugin_def.category == PluginCategory.RECOMMENDED:
-            note = ("Recommended (not enabled in config.yaml; add it there or with Setup's "
-                    "recommended-plugins edit, then restart Web Manager)")
+            note = ("Recommended (not enabled: add it to `plugins:` in config.yaml, "
+                    "then restart Web Manager)")
         elif plugin_def.category == PluginCategory.OPTIONAL:
             note = "Optional (disabled in config.yaml)"
         else:

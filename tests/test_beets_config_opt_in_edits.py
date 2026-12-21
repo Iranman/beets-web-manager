@@ -25,6 +25,29 @@ from pathlib import Path
 
 from tests.test_routes_setup import _load_routes_setup_against_stub_app
 
+# The exact starter config.yaml the v0.17.0 setup wizard wrote (no musicbrainz).
+_V0170_STARTER = """\
+# Beets config created by Beets Web Manager at first setup.
+# Edit freely -- Web Manager reads this file. It always runs the web + webmanager
+# plugins (added in memory even if you remove them here). Keep secrets OUT of this
+# file; the AcoustID API key is managed by Web Manager, not stored here.
+directory: /music
+library: /config/musiclibrary.blb
+
+plugins:
+  - web
+  - webmanager
+  - chroma        # AcoustID fingerprinting (needs fpcalc -- included in the image)
+  - fetchart
+  - embedart
+
+import:
+  write: yes
+  copy: yes
+  resume: ask
+  duplicate_action: skip
+"""
+
 _BASE_CONFIG = """\
 # Stock LinuxServer Beets config (user comments must survive)
 directory: /music
@@ -286,7 +309,8 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         path = self._make_config()
         result = preview_recommended_plugins(path)
         self.assertEqual(result["recommended"], list(RECOMMENDED_CONFIG_PLUGINS))
-        self.assertIn("replaygain", result["configured"])
+        # replaygain runs commands, so the guard refuses adding it: never offered.
+        self.assertNotIn("replaygain", result["recommended"])
         self.assertNotIn("replaygain", result["missing"])
         self.assertIn("fetchart", result["missing"])
         # WB-01 (c): the opt-in edit is the fix path for a missing metadata
@@ -298,20 +322,37 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG)
         self.assertEqual(self._backups(), [])
 
+    def test_preview_then_apply_all_missing_succeeds(self):
+        # #892 security N1: preview proposed plugins the code-execution guard
+        # refuses (mbsubmit, replaygain), so "apply all missing" was always a
+        # 403. Preview may offer only what the guard allows, musicbrainz first.
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        from backend.config_manager import EMBEDDED_SAFE_PLUGINS
+        for text in ("directory: /music\nplugins: [chroma]\n", _V0170_STARTER):
+            path = self._make_config(text)
+            preview = preview_recommended_plugins(path)
+            self.assertEqual(preview["missing"][0], "musicbrainz", text)
+            self.assertTrue(set(preview["missing"]) <= EMBEDDED_SAFE_PLUGINS, preview["missing"])
+            self.assertNotIn("replaygain", preview["diff"])
+            result = apply_recommended_plugins(path, preview["missing"])
+            self.assertTrue(result["changed"], text)
+            self.assertEqual(result["added"], preview["missing"])
+            self.assertFalse(preview_recommended_plugins(path)["missing"])
+
+    def test_apply_refuses_plugins_the_guard_refuses(self):
+        from backend.beets_plugins import apply_recommended_plugins
+        path = self._make_config("directory: /music\nplugins: [chroma]\n")
+        for name in ("replaygain", "mbsubmit"):
+            with self.assertRaises(ValueError):
+                apply_recommended_plugins(path, [name])
+
     def test_apply_adds_musicbrainz_to_the_v0170_starter_config(self):
         # WB-01 (c): the documented fix for a wizard-written v0.17.0 config.
         # It has no `pluginpath:`; the edit used to add one, which the
         # code-execution guard refuses, so the fix path always failed.
         import yaml
         from backend.beets_plugins import apply_recommended_plugins
-        starter = (
-            "# Beets config created by Beets Web Manager at first setup.\n"
-            "directory: /music\nlibrary: /config/musiclibrary.blb\n\n"
-            "plugins:\n  - web\n  - webmanager\n"
-            "  - chroma        # AcoustID fingerprinting\n  - fetchart\n  - embedart\n\n"
-            "import:\n  write: yes\n"
-        )
-        path = self._make_config(starter)
+        path = self._make_config(_V0170_STARTER)
         result = apply_recommended_plugins(path, ["musicbrainz"])
         self.assertTrue(result["changed"])
         self.assertEqual(result["added"], ["musicbrainz"])
@@ -341,13 +382,14 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
 
     def test_apply_already_configured_is_a_noop(self):
         from backend.beets_plugins import apply_recommended_plugins
-        path = self._make_config()
-        result = apply_recommended_plugins(path, ["replaygain"])
+        text = _BASE_CONFIG.replace("plugins: web webmanager replaygain", "plugins: web webmanager replaygain fetchart")
+        path = self._make_config(text)
+        result = apply_recommended_plugins(path, ["fetchart"])
         self.assertFalse(result["changed"])
         self.assertEqual(result["added"], [])
         self.assertIsNone(result["backup"])
         self.assertFalse(result["restart_required"])
-        self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG)
+        self.assertEqual(path.read_text(encoding="utf-8"), text)
 
     def test_apply_rejects_unknown_and_empty_selection(self):
         from backend.beets_plugins import apply_recommended_plugins
@@ -670,10 +712,13 @@ class ConfigFollowupTests(_TempConfigMixin, unittest.TestCase):
     def test_append_after_unterminated_literal_block_is_refused(self):
         """Appending a settings block after `|` text with no final newline
         would change that value to end in a newline: refuse, fail closed."""
-        from backend.beets_plugins import BeetsConfigEditError, preview_recommended_plugins
-        path = self._make_config("plugins: web webmanager\nmyplugin:\n  password: |\n    X1X")
+        # The opt-in edit no longer offers replaygain (#892 N1), the one plugin
+        # with a settings block, so drive the shared planner directly.
+        from backend.beets_plugins import BeetsConfigEditError, _plan_config_yaml_plugins
         with self.assertRaises(BeetsConfigEditError):
-            preview_recommended_plugins(path)
+            _plan_config_yaml_plugins(
+                "plugins: web webmanager\nmyplugin:\n  password: |\n    X1X", ["replaygain"], []
+            )
 
     def test_plugin_dirs_are_appended_to_sys_path_f9(self):
         import sys

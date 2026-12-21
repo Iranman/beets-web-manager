@@ -210,12 +210,13 @@ class TestEmbeddedCodeExecutionEditGuard(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.BASE)
 
     def test_apply_recommended_plugins_is_guarded(self):
-        # The opt-in edit goes through the same guard: replaygain runs
-        # commands, so adding it (and its settings block) is refused.
-        from backend.beets_plugins import apply_recommended_plugins
+        # The opt-in edit goes through the same guard. It no longer offers a
+        # refused plugin, so widen its list to prove the guard still fires.
+        from backend import beets_plugins
         self.path.write_text(self.BASE, encoding="utf-8")
-        with self.assertRaises(ConfigCodeExecutionEditRefused) as ctx:
-            apply_recommended_plugins(self.path, ["replaygain"])
+        with mock.patch.object(beets_plugins, "RECOMMENDED_CONFIG_PLUGINS", ["replaygain"]), \
+                self.assertRaises(ConfigCodeExecutionEditRefused) as ctx:
+            beets_plugins.apply_recommended_plugins(self.path, ["replaygain"])
         self.assertIn("replaygain", str(ctx.exception))
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.BASE)
 
