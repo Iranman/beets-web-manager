@@ -385,7 +385,7 @@ describe('Find Music batch card (WB-01)', () => {
     expect(await screen.findByText(/Nothing was retried: 6 albums were skipped/)).toBeTruthy();
     expect(screen.queryByText(/no album in this batch can be retried now/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
-    const notice = screen.getByRole('list', { name: 'Albums not retried' });
+    const notice = within(screen.getByRole('region', { name: 'Refused retry' })).getByRole('list');
     expect(within(notice).getByText(/A – Twice/).closest("li")?.textContent).toMatch(/more than one library album/);
   });
 
@@ -565,6 +565,59 @@ describe('Find Music batch card (WB-01)', () => {
     mocked.startAcquisitionDownloadAll.mockResolvedValue({ ok: true, job_id: 'batch-s' } as never);
     fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
     await waitFor(() => expect(screen.queryByText(/was not retried/)).toBeNull());
+  });
+
+  it('a failed poll after an idle batch is unknown: warning shown, Start disabled, until a read succeeds (round 5)', async () => {
+    renderPanel();
+    expect(await screen.findByRole('button', { name: /Download next 1/ })).toBeTruthy();
+    mocked.getAcquisitionDownloadAllActive.mockRejectedValue(new Error('gateway timeout'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(BATCH_IDLE_POLL_MS + 100); });
+    expect(await screen.findByText(/could not be read: gateway timeout/)).toBeTruthy();
+    expect(screen.getByText('Batch status unknown')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Download next/ })).toBeNull();
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(BATCH_A, 'success') as never);
+    await tick();
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    expect((start as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(screen.queryByText('Batch status unknown')).toBeNull();
+  });
+
+  it('a refused all-skipped retry shows its own block and keeps the earlier retry notice (round 5)', async () => {
+    const done = batch('batch-a', { status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ key: 'k9', artist: 'A', album: 'First', outcome: 'failed', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    const second = batch('batch-r', { status: 'success', job_status: 'success', finished_at: 3,
+      items: [item({ key: 'k8', artist: 'A', album: 'Second', outcome: 'failed', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    mocked.retryAcquisitionDownloadBatch.mockResolvedValueOnce({ ok: true, job_id: 'batch-r', retry_of: 'batch-a', mode: 'retry_failed', count: 0, skipped: 1,
+      items: [{ key: 'k9', index: 0, outcome: 'failed', action: 'skipped', reason: 'already_present' }] } as never);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    const firstRetry = await screen.findByRole('button', { name: 'Retry 1 failed' });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(second, 'success') as never);
+    fireEvent.click(firstRetry);
+    const earlier = await screen.findByRole('region', { name: 'Retry notice' });
+    expect(within(earlier).getByText(/A – First/)).toBeTruthy();
+    // batch-r is shown; its retry is refused with every album skipped.
+    mocked.retryAcquisitionDownloadBatch.mockRejectedValueOnce(Object.assign(new Error('No rows of this batch can be retried'), {
+      body: { ok: false, code: 'nothing_to_retry', error: 'No rows of this batch can be retried', retry_of: 'batch-r', mode: 'retry_failed', count: 0, skipped: 1,
+        items: [{ key: 'k8', index: 0, outcome: 'failed', action: 'skipped', reason: 'library_ambiguous' }] },
+    }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry 1 failed' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry 1 failed' }));
+    const refused = await screen.findByRole('region', { name: 'Refused retry' });
+    expect(within(refused).getByText(/Nothing was retried: 1 album was skipped/)).toBeTruthy();
+    expect(within(refused).getByText(/A – Second/)).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Retry notice' })).getByText(/A – First/)).toBeTruthy();
+    fireEvent.click(within(refused).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('region', { name: 'Refused retry' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Retry notice' })).toBeTruthy();
+    // A batch that actually starts replaces the earlier notice.
+    mocked.startAcquisitionDownloadAll.mockResolvedValue({ ok: true, job_id: 'batch-s' } as never);
+    fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Retry notice' })).toBeNull());
   });
 
   it('a newly started batch shows no numbers from the batch before it', async () => {

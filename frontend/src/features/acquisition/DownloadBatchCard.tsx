@@ -239,14 +239,14 @@ export type RetrySkip = { key: string; name: string; reason?: string };
 export function RetrySkips({ skips, nothingStarted = false, onDismiss }: { skips: RetrySkip[]; nothingStarted?: boolean; onDismiss: () => void }) {
   if (!skips.length) return null;
   return (
-    <div className="rounded border border-amber-700/50 bg-amber-950/20 p-3 text-sm text-zinc-200">
+    <section aria-label={nothingStarted ? 'Refused retry' : 'Retry notice'} className="rounded border border-amber-700/50 bg-amber-950/20 p-3 text-sm text-zinc-200">
       <div className="flex items-start justify-between gap-2">
         <p>{nothingStarted
           ? `Nothing was retried: ${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} skipped:`
           : `${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} not retried:`}</p>
         <Button size="small" variant="text" onClick={onDismiss}>Dismiss</Button>
       </div>
-      <ul aria-label="Albums not retried" className="mt-1 space-y-1 text-xs">
+      <ul aria-label={nothingStarted ? 'Albums the refused retry skipped' : 'Albums not retried'} className="mt-1 space-y-1 text-xs">
         {skips.map((skip) => (
           <li key={skip.key}>
             <span className="text-zinc-100">{skip.name}</span>
@@ -254,6 +254,6 @@ export function RetrySkips({ skips, nothingStarted = false, onDismiss }: { skips
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }

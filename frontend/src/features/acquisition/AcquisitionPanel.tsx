@@ -411,8 +411,8 @@ export function AcquisitionPanel({
   const [batchError, setBatchError] = useState('');
   /** Albums the last retry/resume left out, with the server's reason. */
   const [retrySkips, setRetrySkips] = useState<RetrySkip[]>([]);
-  /** The skips shown are from a retry that started nothing (nothing_to_retry). */
-  const [retryNothingStarted, setRetryNothingStarted] = useState(false);
+  /** Albums a refused retry (nothing started) skipped; shown apart, so the last notice stays. */
+  const [refusedSkips, setRefusedSkips] = useState<RetrySkip[]>([]);
   const [batchLimit, setBatchLimit] = useState('25');
   const [batchMethod, setBatchMethod] = useState<BatchMethod>('slskd');
   const [batchMissingFirst, setBatchMissingFirst] = useState(true);
@@ -584,8 +584,8 @@ export function AcquisitionPanel({
   const following = Boolean(followJobId && shownJob?.job_id !== followJobId);
   // A failed read is unknown, never "running" forever.
   const batchRunning = !batchReadError && (following || shownJob?.status === 'running');
-  // Unknown also when no read has ever succeeded: a batch may be running that this page cannot see.
-  const batchStatusUnknown = Boolean(batchReadError && (!batchView || following || shownJob?.status === 'running'));
+  // Any failed read is unknown until a later read succeeds: a batch may have started that this page cannot see.
+  const batchStatusUnknown = Boolean(batchReadError);
   // The first read has not answered yet: a batch may already be running, so nothing can start.
   const batchChecking = !batchView && !batchReadError;
   const unknownBatchId = (following ? followJobId : shownJob?.job_id) || '';
@@ -679,16 +679,14 @@ export function AcquisitionPanel({
       if (!(await batchIsFree())) return;
       const started = await retryAcquisitionDownloadBatch(shownBatch.batch_id, mode);
       setRetrySkips(skipsOf(started.items));
-      setRetryNothingStarted(false);
+      setRefusedSkips([]);
       followBatch(started.job_id);
     } catch (err) {
       // A refusal that itemises its skips replaces the notice; any other failure keeps the last one.
       const skips = skipsOf((err as { body?: { items?: Array<{ key: string; outcome?: string; action?: string; reason?: string }> } } | null)?.body?.items);
       const nothingToRetry = errorCode(err) === 'nothing_to_retry';
-      if (skips.length) {
-        setRetrySkips(skips);
-        setRetryNothingStarted(nothingToRetry);
-      }
+      // Nothing started, so the last retry's notice stays; this refusal gets its own block.
+      if (skips.length) setRefusedSkips(skips);
       // When nothing started, the per-album notice says why; a bare error would only repeat it.
       if (!(nothingToRetry && skips.length)) setBatchError(retryErrorText(err, shownBatch.batch_id));
     } finally {
@@ -751,7 +749,9 @@ export function AcquisitionPanel({
         prioritize: batchMissingFirst ? 'beets_first' : 'queue',
         limit: parsedBatchLimit,
       });
-      setRetrySkips([]); // the notice belonged to the last retry; a new batch has started
+      // The notices belonged to earlier retries; a new batch has started.
+      setRetrySkips([]);
+      setRefusedSkips([]);
       followBatch(started.job_id);
     } catch (err) {
       if (errorCode(err) === 'queue_not_ready') {
@@ -890,7 +890,8 @@ export function AcquisitionPanel({
       {error ? <Alert severity="error">{error}</Alert> : null}
       {refreshError ? <Alert severity="error" onClose={() => setRefreshError('')}>{refreshError}</Alert> : null}
       {batchError && !batchRunning ? <Alert severity="error" onClose={() => setBatchError('')}>{batchError}</Alert> : null}
-      <RetrySkips nothingStarted={retryNothingStarted} skips={retrySkips} onDismiss={() => setRetrySkips([])} />
+      <RetrySkips skips={retrySkips} onDismiss={() => setRetrySkips([])} />
+      <RetrySkips nothingStarted skips={refusedSkips} onDismiss={() => setRefusedSkips([])} />
       {sources && !sources.slskd_configured && batchMethod === 'slskd' ? (
         <Alert severity="warning">
           SLSKD downloads cannot start: {sources.slskd_error || 'slskd is not configured'}. Set it in the container environment and recreate the container, or use a direct source button on a row.
