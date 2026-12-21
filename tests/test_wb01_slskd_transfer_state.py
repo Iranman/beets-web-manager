@@ -289,6 +289,9 @@ class SearchAndQueueTests(unittest.TestCase):
         self.states = []
         self.held = []
         self.also_on_post = {}
+        self.fail_on_post = {}
+        self.answer_201 = False
+        self.listing_reads = 0
         for patcher in (module_time(slskd, sleep=mock.Mock()),
                         mock.patch.object(slskd, "SLSKD_API_KEY", "k")):
             patcher.start()
@@ -302,13 +305,22 @@ class SearchAndQueueTests(unittest.TestCase):
         if path.startswith("searches/"):
             return [_search_response()]
         if method == "GET" and path == "transfers/downloads/peer":
+            self.listing_reads += 1
             return _listing(*self.held)
         if method == "POST" and path == "transfers/downloads/peer":
-            self.posts.append(body[0]["filename"])
-            # slskd lists the new transfer under a fresh id.
-            self.held.append(_rec("Queued, Locally", name=body[0]["filename"], id=f"posted-{len(self.posts)}"))
-            self.held.extend(self.also_on_post.pop(body[0]["filename"], []))
-            return {}
+            name = body[0]["filename"]
+            self.posts.append(name)
+            tid = f"posted-{len(self.posts)}"
+            failed = self.fail_on_post.get(name)
+            if failed is None:
+                # slskd lists the new transfer under a fresh id.
+                self.held.append(_rec("Queued, Locally", name=name, id=tid))
+            self.held.extend(self.also_on_post.pop(name, []))
+            if not self.answer_201:
+                return {}  # older slskd / empty body
+            if failed is not None:
+                return {"enqueued": [], "failed": [{"filename": name, "message": failed}]}
+            return {"enqueued": [{"id": tid, "filename": name, "state": "Queued, Locally"}], "failed": []}
         raise AssertionError((method, path))
 
     def _cancel_against_held(self, username, queued):
@@ -403,6 +415,48 @@ class SearchAndQueueTests(unittest.TestCase):
             username, queued, _e, _d = slskd._slskd_search_and_queue("Artist", "Album", "", [])
         self.assertTrue(all(q.transfer_ids == () for q in queued))
         self.assertEqual(self._cancel_against_held(username, queued), [])
+
+    def test_a_file_slskd_lists_as_failed_in_its_201_is_never_queued_or_waited_on(self):
+        """#889 security N1: slskd answers 201 with per-file failures. The file
+        it did not queue was still waited on until the stall timeout."""
+        one, two = ("Music\\Artist - Album\\01 - Song 1.flac", "Music\\Artist - Album\\02 - Song 2.flac")
+        self.answer_201 = True
+        self.fail_on_post[one] = "File not shared. api_key=hunter2"
+        log = []
+        with mock.patch.object(slskd, "_slskd_req", side_effect=self._fake):
+            _u, queued, _e, _d = slskd._slskd_search_and_queue("Artist", "Album", "", log)
+        self.assertEqual(list(queued), [two])
+        warn = [line for line in log if "did not queue" in line]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("File not shared", warn[0])
+        self.assertNotIn("hunter2", " ".join(log))
+        # Every file failed: the candidate fails at once, nothing to wait on.
+        self.fail_on_post[two] = "Rejected"
+        self.held, self.posts = [], []
+        with mock.patch.object(slskd, "_slskd_req", side_effect=self._fake), \
+                self.assertRaisesRegex(RuntimeError, "Failed to queue any downloads"):
+            slskd._slskd_search_and_queue("Artist", "Album", "", [])
+
+    def test_the_enqueued_id_from_slskd_is_the_exact_proof(self):
+        self.answer_201 = True
+        username, queued, _e, _d = self._run()
+        self.assertEqual(sorted(q.transfer_ids for q in queued), [("posted-1",), ("posted-2",)])
+        self.assertEqual(self.listing_reads, 1)  # the baseline only: no listing diff needed
+
+    def test_an_empty_enqueue_body_falls_back_to_the_listing_diff(self):
+        username, queued, _e, _d = self._run()
+        self.assertEqual(sorted(q.transfer_ids for q in queued), [("posted-1",), ("posted-2",)])
+        self.assertEqual(self.listing_reads, 2)  # baseline + the after-read
+
+    def test_with_an_enqueued_id_a_concurrent_same_name_transfer_is_left_alone(self):
+        """The known limit of the listing diff: another owner's same-named
+        transfer appears in the same window. slskd's own answer names ours."""
+        one = "Music\\Artist - Album\\01 - Song 1.flac"
+        self.answer_201 = True
+        self.also_on_post[one] = [_rec("Queued, Locally", name=one, id="theirs")]
+        username, queued, _e, _d = self._run()
+        self.assertEqual(next(q for q in queued if q == one).transfer_ids, ("posted-1",))
+        self.assertEqual(self._cancel_against_held(username, queued), ["posted-1", "posted-2"])
 
     def test_rate_limited_search_start_is_retried_with_a_next_retry_time(self):
         """The real request path: slskd's 429 body is never echoed, so the

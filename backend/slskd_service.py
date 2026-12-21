@@ -10,7 +10,7 @@ from backend.matching import strip_track_filename_id_suffix as _canonical_strip_
 from backend.title_normalize import split_ws_led, strip_bracket_credits
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, _redact_security_text, AUDIO_EXT, DOWNLOADS_ROOT, SLSKD_URL, _MISSING_TRACK_FILE_MATCH_SCORE, _MISSING_TRACK_TITLE_FUZZY_SCORE, _s, _up, _ur
 from backend.slskd import QueuedRemote as _SlskdQueuedRemote, build_album_candidates as _slskd_build_album_candidates, cleanup_failed_candidate_files as _slskd_cleanup_failed_candidate_files_impl, file_remote_name as _slskd_file_remote_name, file_size as _slskd_file_size, slskd_download_candidate_roots as _slskd_download_candidate_roots_impl, peer_download_dir as _slskd_peer_download_dir, safe_peer_username as _slskd_safe_peer_username, within_roots as _slskd_within_roots
 import backend.app_runtime as _app_runtime
@@ -854,15 +854,22 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
             reused += 1
             continue
         try:
-            _slskd_req("POST",
-                       f"transfers/downloads/{_up.quote(username, safe='')}",
-                       [{"filename": remote_name, "size": _slskd_file_size(f)}])
-            queued.append(_SlskdQueuedRemote(remote_name, _slskd_file_size(f), queued_at))
+            resp = _slskd_req("POST", user_path, [{"filename": remote_name, "size": _slskd_file_size(f)}])
+            outcome, detail = _slskd_enqueue_outcome(resp, remote_name)
+            if outcome == "failed":
+                # slskd answers 201 with per-file failures: never wait on one.
+                log.append(f"  [slskd] WARN: slskd did not queue {remote_name or '?'}: {detail}")
+                continue
+            remote = _SlskdQueuedRemote(remote_name, _slskd_file_size(f), queued_at)
+            if outcome == "enqueued":
+                remote.transfer_ids = (detail,)  # exact proof from slskd itself
+            queued.append(remote)
         except Exception as ex:
             log.append(f"  [slskd] WARN: queue failed for {remote_name or '?'}: {ex}")
     if not queued:
         raise RuntimeError("Failed to queue any downloads from slskd")
-    _slskd_prove_transfer_ids(username, user_path, [q for q in queued if not q.reused], before_ids, log)
+    _slskd_prove_transfer_ids(username, user_path, [q for q in queued if not q.reused and not q.transfer_ids],
+                              before_ids, log)
     if reused:
         log.append(f"  [slskd] {reused} file(s) already in slskd's transfer list; not queued again")
     log.append(f"  [slskd] Queued {len(queued)} file(s)")
@@ -871,6 +878,40 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
     # DOWNLOADS_ROOT / <remote folder name>; the finder searches both.
     expected_dir = str(_slskd_peer_download_dir(DOWNLOADS_ROOT, username, best_dir_remote))
     return username, queued, expected_dir, best_dir_remote
+
+
+def _ci_get(obj: Any, key: str) -> Any:
+    """``obj[key]`` with the key matched case-insensitively (slskd's JSON is
+    camelCase; older builds and proxies differ)."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if _s(k).lower() == key:
+                return v
+    return None
+
+
+def _slskd_enqueue_outcome(resp: Any, remote_name: str) -> Tuple[str, str]:
+    """Read slskd's enqueue answer for one file (``POST transfers/downloads/
+    {username}`` returns 201 ``{enqueued: [transfer], failed: [(filename,
+    message)]}``). Returns ``("enqueued", transfer id)``, ``("failed",
+    redacted reason)`` or ``("unknown", "")`` when the body says neither
+    (older slskd, an empty body): the listing diff then proves ownership."""
+    name = _s(remote_name).lower()
+    enqueued = _ci_get(resp, "enqueued")
+    failed = _ci_get(resp, "failed")
+    for rec in failed if isinstance(failed, list) else []:
+        fname = _ci_get(rec, "filename") or _ci_get(rec, "item1") if isinstance(rec, dict) else rec
+        if _s(fname).lower() == name:
+            msg = (_ci_get(rec, "message") or _ci_get(rec, "item2")) if isinstance(rec, dict) else ""
+            return "failed", _redact_security_text(_s(msg).strip())[:200] or "rejected by slskd"
+    if isinstance(enqueued, list):
+        for rec in enqueued:
+            if _s(_ci_get(rec, "filename")).lower() == name and _s(_ci_get(rec, "id")) not in ("", ".", ".."):
+                return "enqueued", _s(_ci_get(rec, "id"))
+        if enqueued or isinstance(failed, list):
+            # A real answer that does not list this file as enqueued.
+            return "failed", "not in slskd's enqueued list"
+    return "unknown", ""
 
 
 def _slskd_prove_transfer_ids(username: str, user_path: str, mine: list,

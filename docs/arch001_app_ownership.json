@@ -549,7 +549,7 @@
     "_acq_verify_in_library",
     "_add_to_pending"
    ],
-   "caller_count": 722,
+   "caller_count": 724,
    "dependencies": []
   },
   {
@@ -841,6 +841,7 @@
     "_run_item_metadata_restore",
     "_run_item_recording_id_restore",
     "_sanitize_confirmation_reason",
+    "_slskd_enqueue_outcome",
     "_slskd_search_and_queue",
     "_slskd_wait_downloads",
     "_trigger_plex_refresh",
@@ -850,10 +851,9 @@
     "create_unmatched_draft",
     "playlist_create",
     "playlist_delete",
-    "run_download_batch",
-    "slskd_transfer_state"
+    "run_download_batch"
    ],
-   "caller_count": 25,
+   "caller_count": 26,
    "dependencies": [
     "_redact_secret_assignment_match",
     "_s"
@@ -7384,10 +7384,10 @@
    "module": "backend/slskd_service.py",
    "lines": [
     534,
-    873
+    880
    ],
-   "size": 340,
-   "body_lines": 327,
+   "size": 347,
+   "body_lines": 334,
    "route": null,
    "mutation_capable": false,
    "domain": "SLSKD",
@@ -7402,6 +7402,7 @@
     "_redact_security_text",
     "_s",
     "_slskd_emit",
+    "_slskd_enqueue_outcome",
     "_slskd_file_wanted_match_score",
     "_slskd_pause",
     "_slskd_prove_transfer_ids",
@@ -7415,11 +7416,57 @@
    ]
   },
   {
+   "name": "_ci_get",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    883,
+    890
+   ],
+   "size": 8,
+   "body_lines": 5,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "UNCLASSIFIED",
+   "desired_owner": "UNCLASSIFIED",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "_slskd_enqueue_outcome"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_s"
+   ]
+  },
+  {
+   "name": "_slskd_enqueue_outcome",
+   "module": "backend/slskd_service.py",
+   "lines": [
+    893,
+    914
+   ],
+   "size": 22,
+   "body_lines": 16,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "SLSKD",
+   "desired_owner": "backend/slskd_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_slskd_search_and_queue"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_ci_get",
+    "_redact_security_text",
+    "_s"
+   ]
+  },
+  {
    "name": "_slskd_prove_transfer_ids",
    "module": "backend/slskd_service.py",
    "lines": [
-    876,
-    899
+    917,
+    940
    ],
    "size": 24,
    "body_lines": 18,
@@ -7442,8 +7489,8 @@
    "name": "_slskd_download_candidate_roots",
    "module": "backend/slskd_service.py",
    "lines": [
-    902,
-    906
+    943,
+    947
    ],
    "size": 5,
    "body_lines": 3,
@@ -7462,8 +7509,8 @@
    "name": "_slskd_cancel_queued_downloads",
    "module": "backend/slskd_service.py",
    "lines": [
-    909,
-    941
+    950,
+    982
    ],
    "size": 33,
    "body_lines": 30,
@@ -7486,8 +7533,8 @@
    "name": "_slskd_cleanup_failed_candidate_files",
    "module": "backend/slskd_service.py",
    "lines": [
-    944,
-    948
+    985,
+    989
    ],
    "size": 5,
    "body_lines": 3,
@@ -7506,8 +7553,8 @@
    "name": "_find_slskd_downloaded_files",
    "module": "backend/slskd_service.py",
    "lines": [
-    951,
-    1233
+    992,
+    1274
    ],
    "size": 283,
    "body_lines": 270,
@@ -7532,8 +7579,8 @@
    "name": "_slskd_wait_downloads",
    "module": "backend/slskd_service.py",
    "lines": [
-    1236,
-    1499
+    1277,
+    1540
    ],
    "size": 264,
    "body_lines": 249,
@@ -7566,8 +7613,8 @@
    "name": "_normalise_download_method",
    "module": "backend/slskd_service.py",
    "lines": [
-    1520,
-    1523
+    1561,
+    1564
    ],
    "size": 4,
    "body_lines": 3,
@@ -7609,8 +7656,8 @@
    "name": "_download_method_list",
    "module": "backend/slskd_service.py",
    "lines": [
-    1526,
-    1532
+    1567,
+    1573
    ],
    "size": 7,
    "body_lines": 6,
@@ -7634,8 +7681,8 @@
    "name": "_slskd_fallback_methods",
    "module": "backend/slskd_service.py",
    "lines": [
-    1535,
-    1547
+    1576,
+    1588
    ],
    "size": 13,
    "body_lines": 9,
@@ -7658,8 +7705,8 @@
    "name": "_strip_track_filename_id_suffix",
    "module": "backend/slskd_service.py",
    "lines": [
-    1550,
-    1555
+    1591,
+    1596
    ],
    "size": 6,
    "body_lines": 5,
