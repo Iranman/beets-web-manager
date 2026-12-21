@@ -277,5 +277,36 @@ class StarterConfigTests(unittest.TestCase):
         self.assertIn("Make `disabled_plugins:` a list", res["source_checks"][0]["message"])
 
 
+class WriteNewFileTests(unittest.TestCase):
+    """#892 security F4: the O_EXCL fallback must not leave a short config.yaml."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.target = os.path.join(tmp.name, "config.yaml")
+
+    def test_failed_write_removes_the_file_it_created(self):
+        from unittest import mock
+        from backend.beets_embedded import _write_new_file
+        with mock.patch("os.write", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            _write_new_file(self.target, "plugins: [musicbrainz]\n")
+        self.assertFalse(os.path.exists(self.target))
+
+    def test_never_replaces_an_existing_file(self):
+        from backend.beets_embedded import _write_new_file
+        with open(self.target, "w", encoding="utf-8") as f:
+            f.write("mine\n")
+        with self.assertRaises(FileExistsError):
+            _write_new_file(self.target, "plugins: [musicbrainz]\n")
+        with open(self.target, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "mine\n")
+
+    def test_writes_the_whole_body(self):
+        from backend.beets_embedded import _write_new_file
+        _write_new_file(self.target, "plugins: [musicbrainz]\n")
+        with open(self.target, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "plugins: [musicbrainz]\n")
+
+
 if __name__ == "__main__":
     unittest.main()

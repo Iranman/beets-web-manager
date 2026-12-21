@@ -95,6 +95,29 @@ import:
 """
 
 
+def _write_new_file(target: str, body: str) -> None:
+    """Create ``target`` O_EXCL and write ``body``. If the write fails, remove
+    the short file, but only while it is still the one created here (same
+    device and inode), never a file someone else put there (#892 security F4)."""
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    ours = os.fstat(fd)
+    try:
+        data = body.encode("utf-8")
+        while data:
+            data = data[os.write(fd, data):]
+        os.fsync(fd)
+    except BaseException:
+        os.close(fd)  # first: Windows cannot unlink an open file
+        try:
+            now = os.lstat(target)
+            if (now.st_dev, now.st_ino) == (ours.st_dev, ours.st_ino):
+                os.unlink(target)
+        except OSError:
+            pass
+        raise
+    os.close(fd)
+
+
 def write_starter_config_if_missing() -> Optional[str]:
     """Write a curated starter ``config.yaml`` on a fresh install, only when no
     Beets config file exists yet. Returns the path written, or None if one was
@@ -157,10 +180,8 @@ def write_starter_config_if_missing() -> Optional[str]:
                 raise
             except OSError:
                 # A mount without hard links: create the file O_EXCL instead
-                # (still never replaces one; a crash mid-write could leave it short).
-                with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "w",
-                               encoding="utf-8") as f:
-                    f.write(body)
+                # (still never replaces one).
+                _write_new_file(target, body)
         except FileExistsError:
             log.info("A Beets config appeared at %s while the starter was written; keeping it", target)
             return None
