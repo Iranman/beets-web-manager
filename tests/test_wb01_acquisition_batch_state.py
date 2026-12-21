@@ -688,8 +688,8 @@ class InterruptedBatchAndRetryTests(_CacheCase):
     def test_a_held_slot_starts_no_job(self):
         """Both start routes go through _start_download_batch: with the slot
         held it starts nothing and says so ("" -> 409 in the routes)."""
-        lock = _routes()._acq_download_all_lock
-        self.assertTrue(lock.acquire(blocking=False))
+        token = _routes()._acq_reserve_batch_slot()  # a fresh holder, inside the grace
+        self.assertTrue(token)
         try:
             before = self._jobs()
             with mock.patch.object(_routes(), "run_download_batch") as run:
@@ -698,7 +698,7 @@ class InterruptedBatchAndRetryTests(_CacheCase):
             self.assertEqual(self._jobs(), before)
             run.assert_not_called()
         finally:
-            lock.release()
+            _routes()._acq_release_batch_slot(token)
 
     def test_an_unreadable_or_ambiguous_library_never_re_downloads(self):
         cases = ((dict(side_effect=RuntimeError("beets down")), "library_unavailable"),
