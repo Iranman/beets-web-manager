@@ -501,6 +501,9 @@ def cleanup_failed_candidate_files(downloads_root: Path, username: str,
         path = Path(raw)
         if not path.is_absolute():
             path = root / path
+        if path.suffix.lower() not in audio_ext_set:  # the file deleted is the reported one, not rp
+            unproven.append(rp.name)
+            continue
         if not within_roots(path, allowed):
             unproven.append(rp.name)
             continue
