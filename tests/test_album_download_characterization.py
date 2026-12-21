@@ -572,6 +572,10 @@ class World:
                                       spy("library_by_rg", lambda rg: self.cfg.get("library_by_rg", []))),
                     # A recovery or replacement re-reads its album row (rounds 9-10): still
                     # there, and in the release group its release resolved to.
+                    # A replacement re-reads the items it replaces (round 11): still on the album.
+                    mock.patch.object(acq.beets_adapter, "get_item", spy("item_row", lambda iid: {
+                        "id": iid, "album_id": int(self.cfg["payload"].get("existing_album_id")
+                                                   or self.cfg["payload"].get("album_id") or 0)})),
                     mock.patch.object(acq.beets_adapter, "get_album_strict",
                                       spy("album_row", lambda aid: self.cfg.get("album_row") or {
                                           "id": aid, "mb_releasegroupid":

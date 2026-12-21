@@ -2369,7 +2369,8 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)"
+   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
+   "[download] Stopped: provider_failed"
   ],
   "outcomes": [
    {
@@ -3839,7 +3840,8 @@
    "[fallback] SoundCloud failed: soundcloud failed",
    "[fallback] Trying YouTube for the full album.",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
-   "[fallback] YouTube failed: ytdlp failed"
+   "[fallback] YouTube failed: ytdlp failed",
+   "[download] Stopped: provider_failed"
   ],
   "outcomes": [
    {
@@ -3961,7 +3963,8 @@
    "[import] SLSKD batch mode: album tracks will be queued together",
    "[slskd] Failed: no peers",
    "[fallback] Skipped SoundCloud: no binary",
-   "[fallback] Skipped YouTube: no cookies"
+   "[fallback] Skipped YouTube: no cookies",
+   "[download] Stopped: provider_failed"
   ],
   "outcomes": [
    {
@@ -4042,7 +4045,8 @@
    }
   },
   "log": [
-   "[import] Resolving MusicBrainz release before download…"
+   "[import] Resolving MusicBrainz release before download…",
+   "[download] Stopped: cancelled"
   ],
   "outcomes": [
    {
@@ -4706,7 +4710,8 @@
    "  Downloading via SoundCloud → <TMP>/downloads/Artist/Album (2024)",
    "[import] Starting Beets import/tag/move for <TMP>/downloads/Artist/Album (2024)",
    "[import] Job import-1 started; waiting for completion...",
-   "[fallback] SoundCloud failed: import job failed: Could not merge the imported track(s) into the existing album [reason_code=existing_album_merge_failed]"
+   "[fallback] SoundCloud failed: import job failed: Could not merge the imported track(s) into the existing album [reason_code=existing_album_merge_failed]",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -5064,7 +5069,8 @@
    "[fallback] SoundCloud failed: soundcloud failed",
    "[fallback] Trying YouTube for the full album.",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
-   "[fallback] YouTube failed: ytdlp failed"
+   "[fallback] YouTube failed: ytdlp failed",
+   "[download] Stopped: provider_failed"
   ],
   "outcomes": [
    {
@@ -5938,7 +5944,8 @@
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
-   "  [recovery] WARN carrier could not be reloaded for review hand-off; failing closed to avoid stranding the folder."
+   "  [recovery] WARN carrier could not be reloaded for review hand-off; failing closed to avoid stranding the folder.",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -6724,7 +6731,8 @@
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
-   "  [recovery] WARN carrier failed-state not recorded: OSError"
+   "  [recovery] WARN carrier failed-state not recorded: OSError",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -7162,7 +7170,8 @@
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
-   "  [recovery] WARN review hand-off raised: OSError"
+   "  [recovery] WARN review hand-off raised: OSError",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -8091,7 +8100,8 @@
    "[import] Resolving MusicBrainz release before download…",
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
-   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
+   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -8713,7 +8723,8 @@
    "[import] Resolving MusicBrainz release before download…",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
    "[import] Starting Beets import/tag/move for <TMP>/downloads/Artist/Album (2024)",
-   "[import] Job import-1 started; waiting for completion..."
+   "[import] Job import-1 started; waiting for completion...",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -8938,13 +8949,14 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "  MusicBrainz track count: 2"
+   "  MusicBrainz track count: 2",
+   "[download] Stopped: identity_unproven"
   ],
   "outcomes": [
    {
     "error": [
      [
-      "RuntimeError",
+      "DownloadRefused",
       "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded."
      ]
     ]
@@ -9394,6 +9406,13 @@
     "library_by_rg",
     [
      "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
+    "item_row",
+    [
+     7
     ],
     {}
    ],
@@ -13587,13 +13606,14 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "  MusicBrainz track count: 2"
+   "  MusicBrainz track count: 2",
+   "[download] Stopped: identity_unproven"
   ],
   "outcomes": [
    {
     "error": [
      [
-      "RuntimeError",
+      "DownloadRefused",
       "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded."
      ]
     ]
@@ -13718,6 +13738,13 @@
     "library_by_rg",
     [
      "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
+    "item_row",
+    [
+     5
     ],
     {}
    ],
@@ -13953,6 +13980,13 @@
     "library_by_rg",
     [
      "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
+    "item_row",
+    [
+     5
     ],
     {}
    ],
@@ -14210,13 +14244,14 @@
    }
   },
   "log": [
-   "[import] Resolving MusicBrainz release before download…"
+   "[import] Resolving MusicBrainz release before download…",
+   "[download] Stopped: identity_unproven"
   ],
   "outcomes": [
    {
     "error": [
      [
-      "RuntimeError",
+      "DownloadRefused",
       "Could not resolve a MusicBrainz release ID before download"
      ]
     ]
@@ -14279,13 +14314,14 @@
    }
   },
   "log": [
-   "[import] Resolving MusicBrainz release before download…"
+   "[import] Resolving MusicBrainz release before download…",
+   "[download] Stopped: identity_unproven"
   ],
   "outcomes": [
    {
     "error": [
      [
-      "RuntimeError",
+      "DownloadRefused",
       "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded."
      ]
     ]
@@ -14594,13 +14630,14 @@
    }
   },
   "log": [
-   "[import] Resolving MusicBrainz release before download…"
+   "[import] Resolving MusicBrainz release before download…",
+   "[download] Stopped: identity_unproven"
   ],
   "outcomes": [
    {
     "error": [
      [
-      "RuntimeError",
+      "DownloadRefused",
       "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded."
      ]
     ]
@@ -20612,7 +20649,8 @@
    }
   },
   "log": [
-   "[recovery] Could not read carrier to resume (OSError); not re-running -- retry later."
+   "[recovery] Could not read carrier to resume (OSError); not re-running -- retry later.",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -21686,7 +21724,8 @@
    "  [slskd] Candidate failed: No queued Soulseek files found at <TMP>/slskd/bad after download; refusing unrelated fallback folders",
    "  [slskd] Skipping that peer/folder and continuing automatically.",
    "  [slskd] Trying another Soulseek candidate (12/12)...",
-   "  [slskd] Candidate failed after queueing; cancelling it before retrying."
+   "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
+   "[download] Stopped: no_results"
   ],
   "outcomes": [
    {
@@ -23006,7 +23045,8 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "[import] SLSKD batch mode: album tracks will be queued together",
-   "  [slskd] Candidate failed after queueing; cancelling it before retrying."
+   "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
+   "[download] Stopped: cancelled"
   ],
   "outcomes": [
    {
@@ -23148,7 +23188,8 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "[import] SLSKD batch mode: album tracks will be queued together",
-   "  [slskd] Candidate failed after queueing; cancelling it before retrying."
+   "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
+   "[download] Stopped: cancelled"
   ],
   "outcomes": [
    {
@@ -23281,7 +23322,8 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "[import] SLSKD batch mode: album tracks will be queued together"
+   "[import] SLSKD batch mode: album tracks will be queued together",
+   "[download] Stopped: provider_failed"
   ],
   "outcomes": [
    {
@@ -25755,7 +25797,8 @@
    "[import] Starting Beets import/tag/move for <TMP>/staged-12",
    "[import] Job import-1 started; waiting for completion...",
    "  [slskd] Downloaded candidate failed import validation: import job failed: Could not resolve a MusicBrainz release ID for import [reason_code=file_unverified]",
-   "  [slskd] Cleaning failed candidate before trying another source."
+   "  [slskd] Cleaning failed candidate before trying another source.",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -29046,7 +29089,8 @@
    "[import] Job import-1 started; waiting for completion...",
    "  [slskd] Downloaded candidate failed import validation: import job failed: Could not resolve a MusicBrainz release ID for import [reason_code=acoustid_unavailable]",
    "  [slskd] Cleaning failed candidate before trying another source.",
-   "  [slskd] Not trying other Soulseek peers: import refused for a reason that is not specific to this copy (acoustid_unavailable); every peer's copy would be refused the same way."
+   "  [slskd] Not trying other Soulseek peers: import refused for a reason that is not specific to this copy (acoustid_unavailable); every peer's copy would be refused the same way.",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -29277,7 +29321,8 @@
    "[import] Job import-1 started; waiting for completion...",
    "  [slskd] Downloaded candidate failed import validation: import job failed: Could not merge the imported track(s) into the existing album [reason_code=existing_album_merge_failed]",
    "  [slskd] Cleaning failed candidate before trying another source.",
-   "  [slskd] Not trying other Soulseek peers or direct sources: the import into the existing album did not complete (existing_album_merge_failed); see the import log for its Review status."
+   "  [slskd] Not trying other Soulseek peers or direct sources: the import into the existing album did not complete (existing_album_merge_failed); see the import log for its Review status.",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -29523,7 +29568,8 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "[import] SLSKD batch mode: album tracks will be queued together"
+   "[import] SLSKD batch mode: album tracks will be queued together",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -31442,7 +31488,8 @@
    "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
    "  [slskd] Candidate failed: No queued Soulseek files found at <TMP>/slskd/bad after download; refusing unrelated fallback folders",
    "  [slskd] Skipping that peer/folder and continuing automatically.",
-   "  [slskd] Trying another Soulseek candidate (2/12)..."
+   "  [slskd] Trying another Soulseek candidate (2/12)...",
+   "[download] Stopped: no_results"
   ],
   "outcomes": [
    {
@@ -31547,7 +31594,8 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "[import] SLSKD batch mode: album tracks will be queued together"
+   "[import] SLSKD batch mode: album tracks will be queued together",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -31689,7 +31737,8 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "[import] SLSKD batch mode: album tracks will be queued together",
-   "  [slskd] Candidate failed after queueing; cancelling it before retrying."
+   "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
+   "[download] Stopped: cancelled"
   ],
   "outcomes": [
    {
@@ -31847,7 +31896,8 @@
    "[import] Resolving MusicBrainz release before download…",
    "[import] SLSKD batch mode: album tracks will be queued together",
    "  [slskd] OK 2 file(s) in <TMP>/slskd/peer",
-   "  [slskd] Download phase complete for this candidate; no additional Soulseek sources will be queued unless import validation fails."
+   "  [slskd] Download phase complete for this candidate; no additional Soulseek sources will be queued unless import validation fails.",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -33116,7 +33166,8 @@
    "[fallback] SoundCloud failed: soundcloud failed",
    "[fallback] Trying YouTube for 1 missing track(s).",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
-   "[fallback] YouTube failed: ytdlp failed"
+   "[fallback] YouTube failed: ytdlp failed",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -34529,7 +34580,8 @@
    "  [slskd] Download phase complete for this candidate; no additional Soulseek sources will be queued unless import validation fails.",
    "[import] Starting Beets import/tag/move for <TMP>/staged-1",
    "[import] Job import-1 started; waiting for completion...",
-   "[import] Complete — files imported, tagged, and moved into the music folder"
+   "[import] Complete — files imported, tagged, and moved into the music folder",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -35704,7 +35756,8 @@
    "[import] SLSKD batch mode: 2 requested missing track(s) will be queued together",
    "  [slskd] OK 2 file(s) in <TMP>/slskd/peer",
    "  [slskd] Download phase complete for this candidate; no additional Soulseek sources will be queued unless import validation fails.",
-   "[import] No downloaded file fingerprint-accepted; 2 requested track(s) left staged in <TMP>/staged-1 for the metadata-slot recovery gate to verify."
+   "[import] No downloaded file fingerprint-accepted; 2 requested track(s) left staged in <TMP>/staged-1 for the metadata-slot recovery gate to verify.",
+   "[download] Stopped: import_failed"
   ],
   "outcomes": [
    {
@@ -37513,7 +37566,8 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)"
+   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -38354,7 +38408,8 @@
    "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
    "  [slskd] Candidate failed: Downloaded candidate has only 1/3 expected files; refusing incomplete import",
    "  [slskd] Skipping that peer/folder and continuing automatically.",
-   "  [slskd] Trying another Soulseek candidate (2/12)..."
+   "  [slskd] Trying another Soulseek candidate (2/12)...",
+   "[download] Stopped: no_results"
   ],
   "outcomes": [
    {
@@ -40019,7 +40074,8 @@
    "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
    "  [slskd] Candidate failed: Downloaded candidate has only 2/5 expected files; refusing incomplete import",
    "  [slskd] Skipping that peer/folder and continuing automatically.",
-   "  [slskd] Trying another Soulseek candidate (3/12)..."
+   "  [slskd] Trying another Soulseek candidate (3/12)...",
+   "[download] Stopped: no_results"
   ],
   "outcomes": [
    {
@@ -45472,7 +45528,8 @@
    "[import] Resolving MusicBrainz release before download…",
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
-   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
+   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
+   "[download] Stopped: verification_failed"
   ],
   "outcomes": [
    {
