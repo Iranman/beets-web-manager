@@ -109,6 +109,8 @@ def _write_new_file(target: str, body: str) -> None:
     except BaseException:
         os.close(fd)  # first: Windows cannot unlink an open file
         try:
+            # ponytail: lstat->unlink is not atomic; a swap in that window needs write
+            # access to the config dir, which already allows replacing config.yaml.
             now = os.lstat(target)
             if (now.st_dev, now.st_ino) == (ours.st_dev, ours.st_ino):
                 os.unlink(target)
