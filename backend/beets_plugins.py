@@ -403,7 +403,8 @@ def disabled_plugins_list_advice(listed_plugins: Iterable[str]) -> str:
     Settings › config.yaml accepts (#892 QA R2): the browser may not turn on a
     plugin outside EMBEDDED_SAFE_PLUGINS, so those stay in the list."""
     unsafe = sorted(set(listed_plugins) - EMBEDDED_SAFE_PLUGINS)
-    value = f"`disabled_plugins: [{', '.join(unsafe)}]`"
+    # safe_dump quotes names that would not read back as strings (`yes`, `123`), #892 QA X2.
+    value = f"`disabled_plugins: {yaml.safe_dump(unsafe, default_flow_style=True, width=1 << 20).strip()}`"
     if not unsafe:
         return f"use {value} for none"
     return (f"use {value}, which keeps {', '.join(unsafe)} off: Settings cannot turn on plugins that "

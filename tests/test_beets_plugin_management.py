@@ -290,6 +290,17 @@ class BeetsPluginVerificationTests(unittest.TestCase):
                 self.assertIn("Settings › config.yaml", note)
         self.assertIn("`disabled_plugins: [convert, hook]`", note)
 
+    def test_disabled_plugins_advice_round_trips_as_strings(self):
+        # #892 QA X2: `yes`, `on`, `123` would not read back as plugin-name strings unquoted.
+        import re
+        import yaml
+        from backend.beets_plugins import disabled_plugins_list_advice
+        names = ["yes", "on", "123", "replaygain", "null"]
+        advice = disabled_plugins_list_advice(names)
+        value = re.search(r"`disabled_plugins: (\[[^\]]*\])`", advice).group(1)
+        self.assertEqual(yaml.safe_load(value), sorted(names))
+        self.assertIn("`disabled_plugins: []`", disabled_plugins_list_advice(["musicbrainz"]))
+
     def test_invalid_disabled_plugins_with_include_points_to_the_server(self):
         path = self.config_dir / "config.yaml"
         path.write_text("include: [extra.yaml]\nplugins: [musicbrainz]\ndisabled_plugins: true\n", encoding="utf-8")
