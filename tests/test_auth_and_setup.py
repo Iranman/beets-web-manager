@@ -133,10 +133,10 @@ class AuthAndSetupTests(unittest.TestCase):
             return self.client.post("/api/setup/complete", headers=headers)
 
     @staticmethod
-    def _report(*unhealthy):
+    def _report(*unhealthy, cause="not_listed"):
         note = "Not loaded, so Beets has no metadata source and imports cannot find matches. Add it."
         plugins = [{"name": n, "category": "REQUIRED", "healthy": n not in unhealthy,
-                    "note": note if n == "musicbrainz" else "broken", "cause": "not_listed" if n == "musicbrainz" else None}
+                    "note": note if n == "musicbrainz" else "broken", "cause": cause if n == "musicbrainz" else None}
                    for n in ("web", "webmanager", "musicbrainz")]
         return {"all_required_healthy": not unhealthy, "plugins": plugins}
 
@@ -152,6 +152,18 @@ class AuthAndSetupTests(unittest.TestCase):
         self.assertEqual(len(warning), 1, body)
         self.assertIn("won't find candidates", warning[0]["message"])
         self.assertIn("Enable MusicBrainz", warning[0]["message"])
+
+    def test_setup_warning_names_the_button_only_for_not_listed(self):
+        # QA F2: System's Enable MusicBrainz fixes only `not_listed`; other
+        # causes get Settings › config.yaml and the plugin's own note.
+        report = self._report("musicbrainz", cause="disabled_plugins")
+        report["plugins"][2]["note"] = "Remove `musicbrainz` from `disabled_plugins:` in config.yaml."
+        resp = self._complete_with_plugin_report(report)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        message = resp.get_json()["warnings"][0]["message"]
+        self.assertNotIn("Enable MusicBrainz", message)
+        self.assertIn("Settings › config.yaml", message)
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", message)
 
     def test_setup_still_blocks_on_other_required_plugins(self):
         resp = self._complete_with_plugin_report(self._report("webmanager", "musicbrainz"))

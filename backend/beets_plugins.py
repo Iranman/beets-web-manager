@@ -874,7 +874,9 @@ def _write_config_text(
         except Exception as exc:
             raise BeetsConfigEditError(f"Could not re-read {path.name}: {type(exc).__name__}") from exc
         if original is not None and current != original:
-            raise BeetsConfigEditError(f"{path.name} changed while it was being edited; try again")
+            # A save landed between the read (or preview) and this lock: the
+            # same conflict as a stale preview revision (#892 QA F4).
+            raise ConfigConflictError(_PREVIEW_STALE)
         # ADR 0006 / S1 on #457: every Web Manager writer passes the embedded allowlist.
         refuse_code_execution_edits(current.decode("utf-8", "replace"), text)
         if backup_prefix:

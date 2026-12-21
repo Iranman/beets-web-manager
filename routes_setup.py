@@ -2672,17 +2672,23 @@ def _integration_status(
 _MUSICBRAINZ_NOT_LOADED = (
     "The musicbrainz plugin is not loaded, so imports cannot find matches. Make sure `musicbrainz` "
     "is in `plugins:` and not in `disabled_plugins:` in config.yaml (Settings › config.yaml, or "
-    "System → Enable MusicBrainz; the musicbrainz plugin note says which), then restart Web Manager "
-    "(Restart app in the top-right menu, or restart the container)"
+    "System → Enable MusicBrainz when musicbrainz is simply not listed; the musicbrainz plugin note "
+    "says which), then restart Web Manager (Restart app in the top-right menu, or restart the container)"
 )
 
 
-# Returned by POST /api/setup/complete when setup completes without musicbrainz (QA N5).
-_MUSICBRAINZ_SETUP_WARNING = (
-    "Setup is complete, but MusicBrainz isn't loaded: matching and import won't find candidates "
-    "until it is fixed. Go to System and use Enable MusicBrainz (or edit Settings › config.yaml), "
-    "then restart Web Manager (Restart app in the top-right menu, or restart the container)."
-)
+def _musicbrainz_setup_warning(cause: Any, note: Any) -> str:
+    """POST /api/setup/complete's warning when setup completes without
+    musicbrainz (QA N5). The System button is named only for `not_listed`, the
+    one cause it fixes; otherwise the plugin's own note says what to change
+    (#892 QA F2)."""
+    head = ("Setup is complete, but MusicBrainz isn't loaded: matching and import won't find "
+            "candidates until it is fixed. ")
+    if cause == "not_listed":
+        return head + ("Go to System and use Enable MusicBrainz (or add `musicbrainz` to `plugins:` in "
+                       "Settings › config.yaml), then restart Web Manager (Restart app in the top-right "
+                       "menu, or restart the container).")
+    return head + "In Settings › config.yaml: " + (str(note or "").strip() or _MUSICBRAINZ_NOT_LOADED + ".")
 
 
 def _musicbrainz_integration_status(diagnostics: Dict[str, Any]) -> Dict[str, Any]:
@@ -4485,9 +4491,10 @@ def setup_mark_complete():
                     ]
                     if "musicbrainz" in unhealthy:
                         unhealthy.remove("musicbrainz")
+                        mb = next(p for p in plugins_check.get("plugins", []) if p.get("name") == "musicbrainz")
                         completion_warnings.append({
                             "id": "musicbrainz_not_loaded", "severity": "warning",
-                            "message": _MUSICBRAINZ_SETUP_WARNING,
+                            "message": _musicbrainz_setup_warning(mb.get("cause"), mb.get("note")),
                         })
                     if unhealthy:
                         return jsonify({

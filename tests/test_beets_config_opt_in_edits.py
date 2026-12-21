@@ -388,6 +388,29 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         fresh = preview_recommended_plugins(path, ["fetchart"])["revision"]
         self.assertTrue(apply_recommended_plugins(path, ["fetchart"], expected_revision=fresh)["changed"])
 
+    def _save_during_plan(self, path):
+        """Patch the planner so another writer saves config.yaml after the
+        revision check passed and before the write lock is taken."""
+        from backend import beets_plugins
+        real = beets_plugins._plan_config_yaml_plugins
+
+        def plan(*args, **kwargs):
+            path.write_text(_BASE_CONFIG + "# saved meanwhile\n", encoding="utf-8")
+            return real(*args, **kwargs)
+        return mock.patch.object(beets_plugins, "_plan_config_yaml_plugins", side_effect=plan)
+
+    def test_save_in_the_window_is_a_revision_conflict(self):
+        # QA F4: a save landing between the revision check and the write lock
+        # is the same conflict, not the generic edit refusal.
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        from backend.config_manager import ConfigConflictError
+        path = self._make_config()
+        revision = preview_recommended_plugins(path, ["fetchart"])["revision"]
+        with self._save_during_plan(path), self.assertRaises(ConfigConflictError):
+            apply_recommended_plugins(path, ["fetchart"], expected_revision=revision)
+        self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG + "# saved meanwhile\n")
+        self.assertEqual(self._backups(), [])
+
     def test_filtered_preview_rejects_bad_selection(self):
         from backend.beets_plugins import preview_recommended_plugins
         path = self._make_config()
@@ -639,6 +662,20 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         self.assertEqual(r.get_json()["code"], "config_revision_conflict")
         self.assertIn("changed since the preview", r.get_json()["error"])
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG + "# edited elsewhere\n")
+        self.assertEqual(self._backups(), [])
+
+    def test_apply_route_save_in_the_window_is_409_revision_conflict(self):
+        from backend import beets_plugins
+        real = beets_plugins._plan_config_yaml_plugins
+
+        def plan(*args, **kwargs):
+            self.config_path.write_text(_BASE_CONFIG + "# saved meanwhile\n", encoding="utf-8")
+            return real(*args, **kwargs)
+        with mock.patch.object(beets_plugins, "_plan_config_yaml_plugins", side_effect=plan):
+            r = self.client.post("/api/setup/plugins/recommended/apply",
+                                 json={"plugins": ["fetchart"], "revision": self._rev()})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.get_json()["code"], "config_revision_conflict")
         self.assertEqual(self._backups(), [])
 
     def test_apply_route_bad_requests_are_400_and_write_nothing(self):

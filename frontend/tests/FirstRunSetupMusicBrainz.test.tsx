@@ -35,9 +35,21 @@ describe('required plugin card', () => {
     'offers no config-writing button before sign-in (cause %s)', (cause) => {
       render(<RequiredPluginCard plugin={plugin({ cause })} />);
       expect(screen.queryByRole('button')).toBeNull();
-      expect(screen.getByText(/Finish setup, then use System → Enable MusicBrainz/)).toBeTruthy();
+      expect(screen.getByText(/You can finish setup without it/)).toBeTruthy();
       expect(screen.getByText(NOTE)).toBeTruthy();
     });
+
+  // QA F2: System's button fixes only `not_listed`, so only that cause names it.
+  it('names System → Enable MusicBrainz only for the not_listed cause', () => {
+    render(<RequiredPluginCard plugin={plugin({ cause: 'not_listed' })} />);
+    expect(screen.getByText(/Finish setup, then use System → Enable MusicBrainz/)).toBeTruthy();
+    for (const cause of ['disabled_plugins', 'enabled_false', 'config_invalid'] as const) {
+      cleanup();
+      render(<RequiredPluginCard plugin={plugin({ cause })} />);
+      expect(screen.queryByText(/Enable MusicBrainz/)).toBeNull();
+      expect(screen.getByText(/the note above describes in Settings › config\.yaml/)).toBeTruthy();
+    }
+  });
 
   it('adds a restart hint when musicbrainz is listed but not loaded', () => {
     render(<RequiredPluginCard plugin={plugin({ cause: 'listed_not_loaded' })} />);

@@ -57,8 +57,9 @@ export function RequiredPluginCard({ plugin }: { plugin: PluginHealthStatus }) {
       )}
       {plugin.name === 'musicbrainz' && !plugin.healthy && plugin.cause !== 'listed_not_loaded' && (
         <p className="mt-1 text-zinc-300">
-          You can finish setup without it. Finish setup, then use System → Enable MusicBrainz (or Settings ›
-          config.yaml); or edit config.yaml on the server now and restart Web Manager.
+          {plugin.cause === 'not_listed'
+            ? 'You can finish setup without it. Finish setup, then use System → Enable MusicBrainz (or Settings › config.yaml); or edit config.yaml on the server now and restart Web Manager.'
+            : 'You can finish setup without it. Finish setup, then make the change the note above describes in Settings › config.yaml; or edit config.yaml on the server now and restart Web Manager.'}
         </p>
       )}
     </div>
