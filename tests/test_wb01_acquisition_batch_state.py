@@ -604,52 +604,30 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                     self.assertRaises(Exception):
                 adapter.get_album_strict(13)
 
-    def _two_starts_racing(self, post):
-        """Both requests pass every check, then reach the job start together."""
+    def test_two_simultaneous_batch_starts_get_exactly_one_batch(self):
+        """#889 review round 5: both routes (start and retry) reserve the slot
+        in _start_download_batch before they answer. Two requests that passed
+        every check reach it together: exactly one starts a job; the other
+        gets "" (the routes answer 409)."""
         barrier = threading.Barrier(2)
         release = threading.Event()
         self.addCleanup(release.set)
-        real_acquire = _routes()._acq_download_all_lock
-
-        class _SyncedLock:
-            def acquire(self, blocking=True):
-                barrier.wait(5)
-                return real_acquire.acquire(blocking)
-
-            def release(self):
-                real_acquire.release()
-
-            def locked(self):
-                return False  # both requests got past the early check
-
         results = []
-        with mock.patch.object(_routes(), "_acq_download_all_lock", _SyncedLock()), \
-                mock.patch.object(_routes(), "run_download_batch", side_effect=lambda *a, **k: release.wait(10)):
-            threads = [threading.Thread(target=lambda: results.append(post())) for _ in range(2)]
+
+        def start(key):
+            barrier.wait(5)
+            results.append(_routes()._start_download_batch([_entry(key, key, 0, 9)], method="slskd", skipped=0,
+                                                           try_source_fallback=False))
+        with mock.patch.object(_routes(), "run_download_batch", side_effect=lambda *a, **k: release.wait(10)):
+            threads = [threading.Thread(target=start, args=(k,)) for k in ("a", "b")]
             for t in threads:
                 t.start()
             for t in threads:
                 t.join(10)
-        release.set()
-        for job in self.store.all():
-            if job._thread is not None:
-                job._thread.join(10)
-        self.assertFalse(real_acquire.locked())  # the winner's job gave the slot back
-        return sorted(results)
-
-    def test_two_simultaneous_retries_get_exactly_one_batch(self):
-        """#889 review round 5: the slot is reserved before success is returned."""
-        self._library_now()
-        app = self.client.application
-
-        keys = iter([["todo"], ["mid"]])  # different requests: the job engine's duplicate guard does not apply
-
-        def post(rows=None):
-            rows = next(keys)
-            with app.test_client() as client:
-                return client.post(f"/api/acquisition/download-all/{self.batch_id}/retry",
-                                   json={"mode": "resume", "keys": rows}).status_code
-        self.assertEqual(self._two_starts_racing(post), [200, 409])
+            self.assertEqual(sorted(bool(r) for r in results), [False, True], results)
+            release.set()
+            self.store.get(next(r for r in results if r))._thread.join(10)
+        self.assertFalse(_routes()._acq_download_all_lock.locked())  # the job gave the slot back
 
     def test_a_held_slot_starts_no_job(self):
         """Both start routes go through _start_download_batch: with the slot
