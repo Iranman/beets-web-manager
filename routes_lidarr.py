@@ -17,6 +17,7 @@ from app import (  # noqa: E402
     LIDARR_KEY,
     LIDARR_URL,
     _acq_fetch_lidarr_wanted,
+    lidarr_album_search,
     _s,
     _ur,
     app,
@@ -238,12 +239,13 @@ def lidarr_command():
     if not album_ids:
         return jsonify({"ok": False, "error": "albumIds must include at least one positive ID"}), 400
     try:
-        result = _lidarr_request_json("/api/v1/command", method="POST", body={"name": name, "albumIds": album_ids})
-        return jsonify({
-            "ok": True,
-            "command_id": result.get("id") if isinstance(result, dict) else None,
-            "status": result.get("status") if isinstance(result, dict) else "queued",
-        })
+        # Invariant I (#889 review round 11): the library is read under each
+        # album's release-group lock before anything is sent to Lidarr.
+        body, status = lidarr_album_search(
+            album_ids,
+            lambda album_id: _lidarr_request_json(f"/api/v1/album/{album_id}"),
+            lambda ids: _lidarr_request_json("/api/v1/command", method="POST", body={"name": name, "albumIds": ids}))
+        return jsonify(body), status
     except Exception as exc:  # network/config boundary; response is redacted
         message, status = _http_error_message(exc)
         return jsonify({"ok": False, "error": message}), status

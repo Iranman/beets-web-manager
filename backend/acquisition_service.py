@@ -297,6 +297,66 @@ def _acq_request_release_group(payload: Dict[str, Any]) -> str:
 DOWNLOAD_RG_WORKFLOW = "download-import-rg-"
 
 
+class DownloadRefused(RuntimeError):
+    """A download stopped, before any provider call, for a stable reason
+    (acquisition_batch.ACQUISITION_REASON_CODES). The message is the log detail."""
+
+    def __init__(self, reason_code: str, detail: str = "") -> None:
+        if reason_code not in acquisition_batch.ACQUISITION_REASON_CODES:
+            raise ValueError(f"unknown reason code {reason_code!r}")
+        super().__init__(detail or acquisition_batch.failure_reason(reason_code))
+        self.reason_code = reason_code
+
+
+_NO_RESULTS_RE = re.compile(r"could not find a usable candidate|no (?:search )?results|found no|no candidates",
+                            re.I)
+_VERIFY_FAILED_RE = re.compile(r"fingerprint-verify|refusing incomplete import|no downloaded audio files", re.I)
+_IMPORT_FAILED_RE = re.compile(r"import stopped|import job failed|requested missing track\(s\), but|"
+                               r"could not merge", re.I)
+_PROVIDER_FAILED_RE = re.compile(r"\bslskd\b|direct-source|soulseek|yt-?dlp|youtube|spotiflac|soundcloud", re.I)
+
+
+def download_failure_code(exc: BaseException, cancelled: bool = False) -> str:
+    """The stable code for why a download job failed (#889 review round 11)."""
+    if cancelled or _s(exc).strip().lower() == "cancelled":
+        return "cancelled"
+    code = _s(getattr(exc, "reason_code", ""))
+    if isinstance(exc, DownloadRefused) and code in acquisition_batch.ACQUISITION_REASON_CODES:
+        return code
+    if isinstance(exc, job_contract.WorkflowBusyError):
+        return "already_downloading"
+    text = _s(exc)
+    for pattern, code in ((_NO_RESULTS_RE, "no_results"), (_VERIFY_FAILED_RE, "verification_failed"),
+                          (_IMPORT_FAILED_RE, "import_failed"), (_PROVIDER_FAILED_RE, "provider_failed")):
+        if pattern.search(text):
+            return code
+    if isinstance(exc, (AudioInspectionIncomplete, ChildJobFailed)):
+        return "import_failed"
+    return "download_failed"
+
+
+def _with_failure_contract(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a download job so every failure leaves ``error_code`` and a plain
+    ``error_summary`` in its state (the frontend shows error_summary); the
+    raw detail stays in the job log."""
+
+    def _job(log, cancel_event=None, update_state=None):
+        def record(code: str) -> None:
+            log.append(f"[download] Stopped: {code}")
+            if update_state is not None:
+                update_state(error_code=code, error_summary=acquisition_batch.failure_reason(code))
+        try:
+            result = fn(log, cancel_event, update_state)
+        except Exception as exc:
+            record(download_failure_code(exc, cancel_event is not None and cancel_event.is_set()))
+            raise
+        if isinstance(result, dict) and result.get("ok") is False:
+            code = _s(result.get("reason_code"))
+            record(code if code in acquisition_batch.ACQUISITION_REASON_CODES else "download_failed")
+        return result
+    return _job
+
+
 def _acq_carrier_identity_matches(req: _AlbumDownloadRequest, carrier: Optional[Dict[str, Any]]) -> bool:
     """Finding A / QA-2: a client-supplied recovery_carrier_id may only be
     honored when the STORED carrier is the SAME recovery as THIS request --
@@ -521,8 +581,8 @@ def start_album_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     lock_keys = [job_contract.workflow_key(workflow)]
     if release_group:
         lock_keys.append(job_contract.workflow_key(DOWNLOAD_RG_WORKFLOW + release_group))
-    job = jobs.start_python(job_contract.guarded(_do_and_patch, workflow=workflow, keys=lock_keys,
-                                                 fail_fast_in_process=True), label=label,
+    guarded = job_contract.guarded(_do_and_patch, workflow=workflow, keys=lock_keys, fail_fast_in_process=True)
+    job = jobs.start_python(_with_failure_contract(guarded), label=label,
                             metadata={"type": "download-import", "mutating": True, "artist": req.artist,
                                       "album": req.album, "year": req.year,
                                       "track_count": req.track_count,
@@ -558,6 +618,7 @@ class _AlbumDownloadRun:
         self.resolved_mbid = req.mb_albumid
         self.effective_track_count = req.track_count
         self.job_wanted_tracks = list(req.wanted_tracks)
+        self.release_tracks: List[Any] = []  # the resolved release's tracklist
         self.release_group_requested = False
         self.resolved_release_group_id = ""
         self.locked_release_group = ""  # the verified group whose lock this run holds
@@ -650,20 +711,24 @@ class _AlbumDownloadRun:
         if not _MB_UUID_RE.match(group):
             # Round 8: a group named by the caller is never trusted on its own.
             if supplied or self.req.auto_import or re.search(_RG_UUID_RE, _s(self.req.mb_albumid), re.I):
-                raise RuntimeError("The album's MusicBrainz release group could not be resolved, so the "
-                                   "one-download-per-album check cannot run; nothing was downloaded.")
+                raise DownloadRefused("identity_unproven",
+                                      "The album's MusicBrainz release group could not be resolved, so the "
+                                      "one-download-per-album check cannot run; nothing was downloaded.")
             return contextlib.nullcontext()  # no MusicBrainz identity at all: the text lock only
         if supplied and supplied != group:
             # The start lock was taken on the supplied group; the album is another one.
-            raise RuntimeError(f"The request names release group {supplied}, but MusicBrainz places this "
-                               f"release in {group}; nothing was downloaded.")
+            raise DownloadRefused("identity_unproven",
+                                  f"The request names release group {supplied}, but MusicBrainz places this "
+                                  f"release in {group}; nothing was downloaded.")
         self.locked_release_group = group
         if self.update_state is not None:
             self.update_state(release_group_id=group)  # the retry route's already-downloading check reads it
         if group == supplied:
             return contextlib.nullcontext()  # locked at start, now verified
+        # Published as the job's nested lock, so a restart releases it at
+        # once instead of after its ttl (#889 review round 11).
         return job_contract.held(DOWNLOAD_RG_WORKFLOW + group, log=self.log, cancel_event=self.cancel_event,
-                                 fail_fast_in_process=True)
+                                 update_state=self.update_state, fail_fast_in_process=True, nested=True)
 
     def _library_gate(self) -> Optional[Dict[str, Any]]:
         """Invariant I (#889 review round 8): nothing downloads unless, while
@@ -692,6 +757,7 @@ class _AlbumDownloadRun:
         existing = int(req.existing_album_id or 0)
         if existing and (req.replace_existing or req.is_recovery):
             self._existing_album_gate(existing, group)
+            self._replacement_items_gate(existing)
             return None
         now = acq_retry_library_state(self.resolved_mbid, group, int(req.existing_album_id or 0))
         if now["reason"] == "already_present":
@@ -700,12 +766,38 @@ class _AlbumDownloadRun:
             return {"aldir": "", "method": req.method, "files": 0, "mb_albumid": self.resolved_mbid,
                     "imported": True, "already_complete": True, "existing_album_id": now["album_id"]}
         if now["action"] != "queue":
-            raise RuntimeError(f"The library could not be checked safely right before the download "
-                               f"({now['reason']}); nothing was downloaded.")
+            raise DownloadRefused(_LIBRARY_SKIP_CODES.get(now["reason"], "library_unavailable"),
+                                  f"The library could not be checked safely right before the download "
+                                  f"({now['reason']}); nothing was downloaded.")
         if now["album_id"] and now["album_id"] != int(req.existing_album_id or 0):
-            raise RuntimeError(f"This album is now partly in the library (album {now['album_id']}); start the "
-                               "download again so it fetches only the missing tracks. Nothing was downloaded.")
+            raise DownloadRefused("partly_present",
+                                  f"This album is now partly in the library (album {now['album_id']}); start the "
+                                  "download again so it fetches only the missing tracks. Nothing was downloaded.")
         return None
+
+    def _replacement_items_gate(self, existing: int) -> None:
+        """A format replacement (round 11, QA F4): under the lock, the tracks
+        it replaces must still be on the album. Named items are read one by
+        one; without names the album's tracks are read strictly. Unreadable
+        or gone fails closed."""
+        req = self.req
+        if not (req.replace_existing and self.job_wanted_tracks):
+            return
+        ids = [int(i) for i in (req.replace_existing_item_ids or [])]
+        try:
+            if not ids:
+                _wanted_tracks_not_in_album(existing, self.resolved_mbid, self.job_wanted_tracks, self.log,
+                                            strict=True)
+                return
+            items = [beets_adapter.get_item(i) for i in ids]
+        except Exception as exc:
+            raise DownloadRefused("tracks_unreadable", f"The tracks of album {existing} could not be read right "
+                                                       "before the download; nothing was downloaded.") from exc
+        gone = [i for i, item in zip(ids, items)
+                if not isinstance(item, dict) or int(item.get("album_id") or 0) != existing]
+        if gone:
+            raise DownloadRefused("items_gone", f"Item(s) {gone} chosen for replacement are no longer on album "
+                                                f"{existing}; nothing was downloaded.")
 
     def _existing_album_gate(self, existing: int, group: str) -> None:
         """Invariant I for a recovery or replacement of album ``existing``:
@@ -716,21 +808,23 @@ class _AlbumDownloadRun:
             album = beets_adapter.get_album_strict(existing)
             ids = {_acq_positive_album_id(a) for a in beets_adapter.find_albums_by_releasegroupid_strict(group)}
         except Exception as exc:
-            raise RuntimeError("The library could not be read right before the download; nothing was "
-                               "downloaded.") from exc
+            raise DownloadRefused("library_unavailable", "The library could not be read right before the "
+                                                         "download; nothing was downloaded.") from exc
         if album is None:
-            raise RuntimeError(f"Album {existing} is no longer in the library; nothing was downloaded.")
+            raise DownloadRefused("album_gone", f"Album {existing} is no longer in the library; nothing was "
+                                                "downloaded.")
         album_group = _s(album.get("mb_releasegroupid")).strip().lower()
         if _MB_UUID_RE.match(album_group) and album_group != group:
-            raise RuntimeError(f"Album {existing} now belongs to release group {album_group}, not {group}; "
-                               "nothing was downloaded.")
+            raise DownloadRefused("album_regrouped", f"Album {existing} now belongs to release group "
+                                                     f"{album_group}, not {group}; nothing was downloaded.")
         if album_group != group and existing not in ids:
-            raise RuntimeError(f"Album {existing} cannot be confirmed as part of release group {group}; "
-                               "nothing was downloaded.")
+            raise DownloadRefused("identity_unproven", f"Album {existing} cannot be confirmed as part of release "
+                                                       f"group {group}; nothing was downloaded.")
         others = sorted(ids - {existing})
         if others:
-            raise RuntimeError(f"Another album of this release group is now in the library (album {others[0]}); "
-                               "nothing was downloaded. Check the library before downloading again.")
+            raise DownloadRefused("group_conflict", f"Another album of this release group is now in the library "
+                                                    f"(album {others[0]}); nothing was downloaded. Check the "
+                                                    "library before downloading again.")
 
     def _execute_resolved(self) -> Dict[str, Any]:
         present = self._library_gate()
@@ -1049,6 +1143,7 @@ class _AlbumDownloadRun:
                 # that group is read from the resolved Release below.
                 self.release_group_requested = True
             mb_release = _fetch_mb_release_tracklist(self.resolved_mbid, log)
+            self.release_tracks = list(mb_release.get("tracks") or []) if mb_release.get("ok") else []
             mb_tracks = len(mb_release.get("tracks") or []) if mb_release.get("ok") else 0
             if mb_release.get("release_group"):
                 self.resolved_release_group_id = _s(mb_release.get("release_group")).strip().lower()
@@ -1056,7 +1151,7 @@ class _AlbumDownloadRun:
                 log.append(f"  MusicBrainz track count: {mb_tracks}")
                 self.effective_track_count = mb_tracks
         elif req.auto_import:
-            raise RuntimeError("Could not resolve a MusicBrainz release ID before download")
+            raise DownloadRefused("identity_unproven", "Could not resolve a MusicBrainz release ID before download")
 
     def _reconcile_existing_album(self) -> Optional[Dict[str, Any]]:
         """Narrow the wanted tracks to what the existing album still lacks; the
@@ -1075,8 +1170,9 @@ class _AlbumDownloadRun:
                 self.job_wanted_tracks = _wanted_tracks_not_in_album(
                     req.existing_album_id, self.resolved_mbid, self.job_wanted_tracks, log, strict=True)
             except Exception as exc:
-                raise RuntimeError(f"The tracks of album {req.existing_album_id} could not be read right before "
-                                   "the download; nothing was downloaded.") from exc
+                raise DownloadRefused("tracks_unreadable", f"The tracks of album {req.existing_album_id} could "
+                                                           "not be read right before the download; nothing was "
+                                                           "downloaded.") from exc
         if self.job_wanted_tracks:
             log.append(
                 f"[import] Missing-track mode: {len(self.job_wanted_tracks)} track(s) "
@@ -1084,6 +1180,13 @@ class _AlbumDownloadRun:
             )
             self._recovery_create_carrier()
             return None
+        if self._requested_tracks_on_release():
+            # Read strictly just now and nothing requested is missing: the
+            # tracks are present. Done, and nothing for Review (QA F6).
+            log.append(f"[import] Every requested track is in the library now (album {req.existing_album_id}); "
+                       "nothing to download")
+            return {"aldir": "", "method": req.method, "files": 0, "mb_albumid": self.resolved_mbid,
+                    "imported": True, "already_complete": True, "existing_album_id": req.existing_album_id}
         review_reason = (
             "Requested missing track(s) are not missing for the selected "
             "MusicBrainz release. Verify the release edition before downloading."
@@ -1104,6 +1207,23 @@ class _AlbumDownloadRun:
             "already_complete": True,
             "existing_album_id": req.existing_album_id,
         }
+
+    def _requested_tracks_on_release(self) -> bool:
+        """Every requested track is a track of the resolved release (by
+        recording id, or disc and position), so "not missing" means present.
+        A request with no tracks needs only a readable release. Anything else
+        (another edition's track) still goes to Review."""
+        release = [t for t in self.release_tracks if isinstance(t, dict)]
+        if not release:
+            return False
+        ids = {_s(t.get("mb_trackid")).strip().lower() for t in release} - {""}
+        slots = {(int(t.get("disc") or 1), int(t.get("track") or 0)) for t in release}
+        for want in _normalise_wanted_tracks(self.req.wanted_tracks):
+            rid = _s(want.get("mb_trackid")).strip().lower()
+            slot = (int(want.get("disc") or 1), int(want.get("track") or 0))
+            if not ((rid and rid in ids) or (slot[1] and slot in slots)):
+                return False
+        return True
 
     def _queue_requested_tracks_for_review(self, album_folder: str, review_reason: str) -> None:
         req, log = self.req, self.log
@@ -3438,13 +3558,6 @@ def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) ->
             "local": check["in_library"], "expected": check["expected"]}
 
 
-_PRE_START_SKIP_ERRORS = {
-    "already_downloading": "Another download job is fetching this album right now.",
-    "identity_missing": "The row has no release-group id to check the library with; it was not downloaded again.",
-    "tracks_unreadable": "The album is in the library but its tracklist could not be read; retry once it can be.",
-}
-
-
 def _acq_finish_pre_start_skip(item: Dict[str, Any], now: Dict[str, Any], log: List[str]) -> None:
     """Finish a row that a pre-start check kept from downloading (the retry
     route's read, or the batch's own read right before the row): no child job
@@ -3458,8 +3571,9 @@ def _acq_finish_pre_start_skip(item: Dict[str, Any], now: Dict[str, Any], log: L
         acquisition_batch.finish(item, "already_present", reason_code="already_present",
                                  stage="verified_in_library")
     else:
-        acquisition_batch.finish(item, "skipped", reason_code=reason, error=_PRE_START_SKIP_ERRORS.get(
-            reason, "The library could not be checked safely; the row was not downloaded again."))
+        if reason not in acquisition_batch.ACQUISITION_REASON_CODES:
+            reason = "library_unavailable"  # an unknown answer is no safe answer
+        acquisition_batch.finish(item, "skipped", reason_code=reason, error=acquisition_batch.failure_reason(reason))
     log.append(f"  SKIPPED before download ({reason}): {item['artist']} - {item['album']}")
 
 
@@ -3517,12 +3631,81 @@ def _acq_pending_review_for(item: Dict[str, Any], since: float) -> Optional[Dict
     return None
 
 
+_LIBRARY_SKIP_CODES = {"library_unavailable": "library_unavailable", "library_ambiguous": "group_conflict",
+                       "identity_missing": "identity_unproven", "tracks_unreadable": "tracks_unreadable"}
+
+
+def _acq_child_failure(child_id: str, exc: BaseException, cancelled: bool) -> Tuple[str, str]:
+    """(reason_code, plain sentence) for a row whose child download failed:
+    the child's own recorded code when it has one (#889 review round 11)."""
+    child = jobs.get(child_id) if child_id else None
+    state = (getattr(child, "state", None) or {}) if child is not None else {}
+    code = _s(state.get("error_code"))
+    if code not in acquisition_batch.ACQUISITION_REASON_CODES:
+        code = _s(getattr(exc, "reason_code", ""))
+        if code not in acquisition_batch.ACQUISITION_REASON_CODES and code != CHILD_OUTCOME_UNKNOWN:
+            code = download_failure_code(exc, cancelled)
+    return code, acquisition_batch.failure_reason(code)
+
+
+def lidarr_album_search(album_ids: List[int], fetch_album: Callable[[int], Any],
+                        send: Callable[[List[int]], Any]) -> Tuple[Dict[str, Any], int]:
+    """Search Lidarr for albums (#889 review round 11, invariant I): under
+    each album's release-group download lock, the library is read first. A
+    complete album is not searched; an unreadable library, an unproven
+    group or an album partly in the library is refused with a plain reason.
+    Only the remaining albums go to Lidarr, in one command."""
+    groups: Dict[int, str] = {}
+    results: List[Dict[str, Any]] = []
+
+    def refuse(album_id: int, code: str) -> None:
+        results.append({"album_id": album_id, "reason_code": code,
+                        "reason": acquisition_batch.failure_reason(code)})
+    for album_id in album_ids:
+        record = fetch_album(album_id)
+        group = _s(record.get("foreignAlbumId") if isinstance(record, dict) else "").strip().lower()
+        if _MB_UUID_RE.match(group):
+            groups[album_id] = group
+        else:
+            refuse(album_id, "identity_unproven")
+    allowed: List[int] = []
+    keys = sorted({job_contract.workflow_key(DOWNLOAD_RG_WORKFLOW + g) for g in groups.values()})
+    try:
+        with (job_contract.held("lidarr-album-search", keys=keys, wait_seconds=0.0, fail_fast_in_process=True)
+              if keys else contextlib.nullcontext()):
+            for album_id, group in groups.items():
+                now = acq_retry_library_state("", group)
+                if now["reason"] == "already_present":
+                    refuse(album_id, "already_complete")
+                elif now["action"] != "queue":
+                    refuse(album_id, _LIBRARY_SKIP_CODES.get(now["reason"], "library_unavailable"))
+                elif now["album_id"]:
+                    refuse(album_id, "partly_present")
+                else:
+                    allowed.append(album_id)
+            sent = send(allowed) if allowed else None
+    except job_contract.WorkflowBusyError:
+        allowed, sent = [], None
+        results = [{"album_id": a, "reason_code": "already_downloading",
+                    "reason": acquisition_batch.failure_reason("already_downloading")} for a in album_ids]
+    body: Dict[str, Any] = {"ok": bool(allowed) or all(r["reason_code"] == "already_complete" for r in results),
+                            "searched": allowed, "skipped": results}
+    if allowed:
+        body.update(command_id=sent.get("id") if isinstance(sent, dict) else None,
+                    status=sent.get("status") if isinstance(sent, dict) else "queued")
+    elif results:
+        body.update(reason_code=results[0]["reason_code"], reason=results[0]["reason"],
+                    error=results[0]["reason"])
+    return body, 200 if body["ok"] else 409
+
+
 def _acq_classify_result(item: Dict[str, Any], result: Any) -> None:
     """Set the row's outcome from what the child returned and what the library says."""
     payload = item.get("payload") or {}
     tracks = item["tracks"]
     if not isinstance(result, dict):
-        acquisition_batch.finish(item, "failed", reason_code="no_result", error="the download job returned no result")
+        acquisition_batch.finish(item, "failed", reason_code="download_failed",
+                                 error=acquisition_batch.failure_reason("download_failed"))
         return
     if result.get("already_complete"):
         acquisition_batch.finish(item, "already_present", reason_code="already_complete")
@@ -3538,8 +3721,8 @@ def _acq_classify_result(item: Dict[str, Any], result: Any) -> None:
     album_ids = [int(a) for a in (inner.get("album_ids") or []) if _s(a).isdigit()]
     album_id = album_ids[0] if album_ids else int(result.get("existing_album_id") or payload.get("existing_album_id") or 0)
     if not album_id:
-        acquisition_batch.finish(item, "failed", reason_code="not_in_library",
-                                 error="the import finished but named no library album")
+        acquisition_batch.finish(item, "failed", reason_code="not_imported",
+                                 error=acquisition_batch.failure_reason("not_imported"))
         return
     check = _acq_verify_in_library(album_id, _s(inner.get("mb_albumid") or result.get("mb_albumid") or item.get("mbid")))
     item["library"] = {"album_id": album_id, "verified": check["check"] in ("verified", "album_only"),
@@ -3550,18 +3733,18 @@ def _acq_classify_result(item: Dict[str, Any], result: Any) -> None:
     before = tracks.get("local_before") or 0
     if check["check"] in ("missing", "unavailable"):
         acquisition_batch.finish(item, "failed", reason_code="not_verified_in_library",
-                                 error=check.get("error") or "the album could not be read back from the library")
+                                 error=acquisition_batch.failure_reason("not_verified_in_library"))
     elif check["check"] == "album_only":
         # The album row is there but its tracks could not be read back: it may
         # be partial, so it stays a retry_failed candidate (#889 review round 5).
         acquisition_batch.finish(item, "partial", reason_code="tracks_unverified",
-                                 error=check.get("error") or "the album's tracks could not be verified")
+                                 error=acquisition_batch.failure_reason("tracks_unverified"))
     elif check["missing"]:
         if check["in_library"] > before:
             acquisition_batch.finish(item, "partial", reason_code="tracks_missing", stage="verified_in_library")
         else:
             acquisition_batch.finish(item, "failed", reason_code="no_tracks_added",
-                                     error=f"{len(check['missing'])} track(s) are still missing")
+                                     error=acquisition_batch.failure_reason("no_tracks_added"))
     elif check["in_library"] > before:
         acquisition_batch.finish(item, "imported", stage="verified_in_library")
     else:
@@ -3613,6 +3796,10 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
             log.append(f"[{item['index']}/{len(items)}] {item['artist']} - {item['album']} {item['year']}".strip())
             _acq_finish_pre_start_skip(item, now, log)
         publish()
+        # Saved at once, not at the next throttled save, so a crash in the
+        # first seconds keeps the rows (#889 review round 11, QA F7).
+        if job_ref.get("job_id"):
+            jobs.save_now(job_ref["job_id"])
         for item in items:
             idx = item["index"]
             if item["outcome"]:
@@ -3656,18 +3843,22 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                 log.append(f"  {item['outcome'].upper()}: {item['artist']} - {item['album']}")
             except Exception as exc:
                 totals["failed"] += 1
-                err = _redact_security_text(_s(exc))[:500]  # persisted and shown in the UI
-                totals["failures"].append({"key": item["key"], "artist": item["artist"],
-                                           "album": item["album"], "error": err})
                 cancelled = cancel_event is not None and cancel_event.is_set()
-                code = _s(getattr(exc, "reason_code", ""))
+                # A code and a plain sentence for the row; the raw detail only
+                # in the (redacted) job log (#889 review round 11).
+                code, err = _acq_child_failure(child_id, exc, cancelled)
+                log.append(f"  detail: {_redact_security_text(_s(exc))[:500]}")
+                totals["failures"].append({"key": item["key"], "artist": item["artist"],
+                                           "album": item["album"], "error": err, "reason_code": code})
                 if cancelled:
                     child = jobs.get(child_id) if child_id else None
                     item["library_effect"] = (
                         "unknown" if code == CHILD_OUTCOME_UNKNOWN or (child_id and child is None)
                         else "may_have_changed" if child is not None and (child.state or {}).get("mutation_started")
                         else "none")
-                    acquisition_batch.finish(item, "cancelled", reason_code=code or "cancelled", error=err)
+                    acquisition_batch.finish(item, "cancelled",
+                                             reason_code=code if code == CHILD_OUTCOME_UNKNOWN else "cancelled",
+                                             error=acquisition_batch.failure_reason("cancelled"))
                 else:
                     review = _acq_pending_review_for(item, item["started_at"])
                     if review:
@@ -3675,7 +3866,7 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                         acquisition_batch.finish(item, "review", reason_code="queued_for_review", error=err,
                                                  stage="awaiting_review")
                     else:
-                        acquisition_batch.finish(item, "failed", reason_code=code or "child_failed", error=err)
+                        acquisition_batch.finish(item, "failed", reason_code=code, error=err)
                 log.append(f"  {item['outcome'].upper()}: {err}")
             publish()
             _acq_trim_batch_log(log)
