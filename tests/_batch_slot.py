@@ -5,6 +5,8 @@ never runs that body, so it frees the slot itself."""
 
 def free_download_all_slot() -> None:
     import routes_acquisition
-    lock = routes_acquisition._acq_download_all_lock
-    if lock.locked():
-        lock.release()
+    with routes_acquisition._acq_batch_guard:
+        lock = routes_acquisition._acq_download_all_lock
+        if lock.locked():
+            routes_acquisition._acq_batch_holder.update(job_id="", body_started=False)
+            lock.release()

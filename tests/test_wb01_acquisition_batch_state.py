@@ -629,6 +629,51 @@ class InterruptedBatchAndRetryTests(_CacheCase):
             self.store.get(next(r for r in results if r))._thread.join(10)
         self.assertFalse(_routes()._acq_download_all_lock.locked())  # the job gave the slot back
 
+    def _start(self, key):
+        return _routes()._start_download_batch([_entry(key, key, 0, 9)], method="slskd", skipped=0,
+                                               try_source_fallback=False)
+
+    def _age_reservation(self, seconds):
+        with _routes()._acq_batch_guard:
+            _routes()._acq_batch_holder["reserved_at"] -= seconds
+
+    def test_a_slot_whose_job_body_never_runs_is_taken_over_after_the_grace(self):
+        """#889 review: the job's thread died before running its body (e.g.
+        its first state write raised), so nothing would ever give the slot
+        back. Within the grace it still counts as held; after it, the next
+        start takes the slot over."""
+        import job_engine
+        with mock.patch.object(job_engine.PythonJob, "_run", lambda self: None):  # the body never runs
+            ghost = self._start("a")
+        self.assertTrue(ghost)
+        self.assertEqual(self.store.get(ghost).status, "running")
+        self.assertEqual(self._start("b"), "")  # within the grace: 409
+        self._age_reservation(_routes()._ACQ_BATCH_START_GRACE + 1)
+        with mock.patch.object(_routes(), "run_download_batch", return_value={}) as run, \
+                self.assertLogs(level="WARNING") as logs:
+            fresh = self._start("c")
+            self.store.get(fresh)._thread.join(10)
+        self.assertTrue(fresh)
+        self.assertNotEqual(fresh, ghost)
+        run.assert_called_once()
+        self.assertIn(f"taken over from job {ghost}", " ".join(logs.output))
+        self.assertFalse(_routes()._acq_download_all_lock.locked())  # the new holder gave it back
+
+    def test_a_live_running_holder_still_blocks_after_the_grace(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(_routes(), "run_download_batch", side_effect=lambda *a, **k: release.wait(10)):
+            live = self._start("a")
+            deadline = time.time() + 5
+            while time.time() < deadline and not _routes()._acq_batch_holder["body_started"]:
+                time.sleep(0.01)
+            self._age_reservation(_routes()._ACQ_BATCH_START_GRACE + 1)
+            self.assertEqual(self._start("b"), "")
+            self.assertTrue(_routes()._acq_batch_slot_busy())
+            release.set()
+            self.store.get(live)._thread.join(10)
+        self.assertFalse(_routes()._acq_download_all_lock.locked())
+
     def test_a_held_slot_starts_no_job(self):
         """Both start routes go through _start_download_batch: with the slot
         held it starts nothing and says so ("" -> 409 in the routes)."""

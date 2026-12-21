@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import copy, os, re, threading
+import copy, os, re, threading, time
 from typing import Any, Dict, List
 from flask import jsonify, request
 import backend.job_contract as job_contract
@@ -285,6 +285,67 @@ def acquisition_queue_retry_lidarr():
 
 
 _acq_download_all_lock = threading.Lock()
+# Who holds the batch slot (#889 review): the reservation token, its job id
+# once the job exists, when it was reserved, and whether the job body ran.
+_acq_batch_holder: Dict[str, Any] = {"token": 0, "job_id": "", "reserved_at": 0.0, "body_started": False}
+_acq_batch_guard = threading.Lock()  # guards the holder record and every slot hand-over
+#: A reserved job whose body has not started this long after the
+#: reservation never will (its thread died before running it, e.g. its
+#: first state write failed): the slot may be taken over.
+_ACQ_BATCH_START_GRACE = 60.0
+
+
+def _acq_batch_holder_is_dead() -> bool:
+    """Call with _acq_batch_guard held. True when the slot's holder can no
+    longer give it back: its job is missing or terminal, or its body never
+    started within the grace."""
+    holder = _acq_batch_holder
+    if not holder["body_started"]:
+        return time.time() - float(holder["reserved_at"] or 0.0) >= _ACQ_BATCH_START_GRACE
+    job = jobs.get(holder["job_id"]) if holder["job_id"] else None
+    return job is None or job.status != "running"
+
+
+def _acq_batch_slot_busy() -> bool:
+    """Read-only check for the routes' early answer; the reservation itself
+    is _acq_reserve_batch_slot."""
+    with _acq_batch_guard:
+        return _acq_download_all_lock.locked() and not _acq_batch_holder_is_dead()
+
+
+def _acq_reserve_batch_slot() -> int:
+    """The one reservation point for Download All batches: a token (> 0) for
+    the caller, or 0 when a live batch holds the slot. A dead holder's slot
+    is taken over (and logged), so a job that never ran cannot block every
+    later batch until a restart."""
+    with _acq_batch_guard:
+        if not _acq_download_all_lock.acquire(blocking=False):
+            if not _acq_batch_holder_is_dead():
+                return 0
+            _app_logger.warning("Download All batch slot taken over from job %s (reserved %.0fs ago, body %s)",
+                                _acq_batch_holder["job_id"] or "-", time.time() - _acq_batch_holder["reserved_at"],
+                                "started" if _acq_batch_holder["body_started"] else "never started")
+        token = int(_acq_batch_holder["token"]) + 1
+        _acq_batch_holder.update(token=token, job_id="", reserved_at=time.time(), body_started=False)
+        return token
+
+
+def _acq_batch_slot_update(token: int, **fields: Any) -> bool:
+    """Record ``fields`` on the holder if ``token`` still holds the slot."""
+    with _acq_batch_guard:
+        if _acq_batch_holder["token"] != token or not _acq_download_all_lock.locked():
+            return False
+        _acq_batch_holder.update(fields)
+        return True
+
+
+def _acq_release_batch_slot(token: int) -> None:
+    """Give the slot back, only if ``token`` still holds it (a taken-over
+    holder must never free its successor's slot)."""
+    with _acq_batch_guard:
+        if _acq_batch_holder["token"] == token and _acq_download_all_lock.locked():
+            _acq_batch_holder.update(job_id="", body_started=False)
+            _acq_download_all_lock.release()
 
 
 @app.post("/api/acquisition/download-all")
@@ -313,7 +374,7 @@ def acquisition_download_all():
         limit = 0
     limit = max(0, limit)
 
-    if _acq_download_all_lock.locked():
+    if _acq_batch_slot_busy():
         return jsonify({"ok": False, "error": "An Acquire Download All job is already running"}), 409
 
     selected_keys = {_s(key).strip() for key in raw_keys if _s(key).strip()}
@@ -401,18 +462,23 @@ def _start_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped
     # Reserve the one batch slot before the job exists, so two simultaneous
     # requests can never both be told they started (#889 review round 5).
     # The job gives it back when it ends; "" means another batch holds it.
-    if not _acq_download_all_lock.acquire(blocking=False):
+    token = _acq_reserve_batch_slot()
+    if not token:
         return ""
 
     def _do(log, cancel_event=None, update_state=None):
         id_known.wait(10)
+        if not _acq_batch_slot_update(token, body_started=True):
+            # Started after its slot was taken over: another batch may be
+            # running, so this one must not (#889 review).
+            raise RuntimeError("this batch's slot was given to a later batch; start it again")
         try:
             return run_download_batch(entries, method=method, skipped=skipped, label=label,
                                       job_metadata=job_metadata, job_ref=job_ref, log=log,
                                       cancel_event=cancel_event, update_state=update_state,
                                       retry_of=retry_of, mode=mode)
         finally:
-            _acq_download_all_lock.release()
+            _acq_release_batch_slot(token)
 
     try:
         job = jobs.start_python(
@@ -421,8 +487,9 @@ def _start_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped
             metadata=job_contract.contract_metadata(ACQ_BATCH_JOB_TYPE, job_metadata),
         )
     except BaseException:
-        _acq_download_all_lock.release()  # the job never started, so nothing else will
+        _acq_release_batch_slot(token)  # the job never started, so nothing else will
         raise
+    _acq_batch_slot_update(token, job_id=job.job_id)
     job_ref["job_id"] = job.job_id
     id_known.set()
     return job.job_id
@@ -494,7 +561,7 @@ def acquisition_download_all_retry(batch_id):
         job = _RecordJob(last_job) if last_job and _s(last_job.get("job_id")) == _s(batch_id) else None
     if job is None:
         return jsonify({"ok": False, "code": "batch_not_found", "error": "No such Download All batch"}), 404
-    if job.status == "running" or _acq_download_all_lock.locked():
+    if job.status == "running" or _acq_batch_slot_busy():
         return jsonify({"ok": False, "code": "batch_running",
                         "error": "A Download All batch is still running; cancel it or wait for it to finish."}), 409
     view = present_download_batch(job)
