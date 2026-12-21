@@ -16,7 +16,7 @@ import {
   testSetupPlex,
   verifyPlugins,
 } from '../api/client';
-import type { BeetsPluginsReport, SetupStatusResponse } from '../api/types';
+import type { BeetsPluginsReport, PluginHealthStatus, SetupStatusResponse } from '../api/types';
 
 // Shared Record-shelf controls. One brass primary per decision (the polished-sheen contained button,
 // mirroring theme.ts's MuiButton-contained); secondary and test buttons are the shelf secondary
@@ -30,6 +30,48 @@ const TEST_BUTTON =
 const INPUT_FIELD =
   'w-full rounded-md border border-field-border bg-graphite-950 px-3.5 py-2.5 text-sm text-graphite-50 focus:border-brass-400';
 const INFO_PANEL = 'rounded-lg border border-graphite-700 bg-graphite-950';
+
+/** One required-plugin card. An unhealthy plugin shows the backend's note, which names the
+ * cause and the fix (for musicbrainz: not listed, disabled_plugins, `enabled: no`, or a restart). */
+export function RequiredPluginCard({ plugin }: { plugin: PluginHealthStatus }) {
+  return (
+    <div className={`${INFO_PANEL} p-2.5 text-xs`}>
+      <div className="flex items-center justify-between">
+        <div className="min-w-0 pr-2">
+          <div className="font-semibold text-graphite-50 truncate">{plugin.display_name || plugin.name}</div>
+          <div className="text-xs text-zinc-400 truncate">{plugin.description}</div>
+        </div>
+        <span className={`shrink-0 px-2 py-0.5 rounded-md text-xs font-bold ${
+          plugin.healthy
+            ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800'
+            : 'bg-amber-950/80 text-amber-400 border border-amber-800'
+        }`}>
+          {plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Action required</>}
+        </span>
+      </div>
+      {!plugin.healthy && plugin.note && <p className="mt-2 text-amber-200">{plugin.note}</p>}
+    </div>
+  );
+}
+
+/** Review-screen MusicBrainz row, from /api/setup/status integrations.musicbrainz (never assumed). */
+export function MusicBrainzSummaryRow({ integration }: { integration?: SetupStatusResponse['integrations'][string] }) {
+  const state = integration?.state;
+  const label = state === 'connected' ? 'Connected' : state ? 'Not connected' : 'Unknown';
+  return (
+    <div className="py-2">
+      <div className="flex justify-between items-center">
+        <span className="text-zinc-400">MusicBrainz</span>
+        <span className={`font-semibold ${state === 'connected' ? 'text-success' : 'text-amber-400'}`}>{label}</span>
+      </div>
+      {state !== 'connected' && (
+        <p className="mt-1 text-amber-200">
+          {integration?.note || 'Setup status did not report MusicBrainz. Go back to Beets Plugins and press Recheck.'}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function FirstRunSetup() {
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -197,6 +239,7 @@ export default function FirstRunSetup() {
     try {
       const res = await verifyPlugins();
       setPluginsReport(res);
+      getSetupStatus().then(setSetupStatus).catch(() => {});
       setPluginsActionMessage({
         text: res.ok ? 'All required plugins verified healthy.' : 'Some plugins have unresolved issues.',
         ok: res.ok,
@@ -903,26 +946,11 @@ export default function FirstRunSetup() {
                   <h3 className="text-xs font-bold text-zinc-300">
                     Required core plugins ({pluginsReport?.categories?.required?.length || 0})
                   </h3>
-                  <span className="text-xs text-muted">Auto-configured for Web Manager</span>
+                  <span className="text-xs text-muted">web and webmanager built in; musicbrainz must be in <code>plugins:</code></span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(pluginsReport?.categories?.required || []).map((plugin) => (
-                    <div
-                      key={plugin.name}
-                      className={`${INFO_PANEL} p-2.5 flex items-center justify-between text-xs`}
-                    >
-                      <div className="min-w-0 pr-2">
-                        <div className="font-semibold text-graphite-50 truncate">{plugin.display_name || plugin.name}</div>
-                        <div className="text-xs text-zinc-400 truncate">{plugin.description}</div>
-                      </div>
-                      <span className={`shrink-0 px-2 py-0.5 rounded-md text-xs font-bold ${
-                        plugin.healthy
-                          ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800'
-                          : 'bg-amber-950/80 text-amber-400 border border-amber-800'
-                      }`}>
-                        {plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Action required</>}
-                      </span>
-                    </div>
+                    <RequiredPluginCard key={plugin.name} plugin={plugin} />
                   ))}
                 </div>
               </div>
@@ -1146,10 +1174,7 @@ export default function FirstRunSetup() {
                       <span className="text-zinc-400">Music Library</span>
                       <span className="font-mono text-zinc-300">{setupStatus?.paths?.music_library?.path || '/music'}</span>
                     </div>
-                    <div className="py-2 flex justify-between items-center">
-                      <span className="text-zinc-400">MusicBrainz</span>
-                      <span className="font-semibold text-success">Connected</span>
-                    </div>
+                    <MusicBrainzSummaryRow integration={setupStatus?.integrations?.musicbrainz} />
                     <div className="py-2 flex justify-between items-center">
                       <span className="text-zinc-400">AcoustID</span>
                       <span className="font-semibold text-zinc-300">
