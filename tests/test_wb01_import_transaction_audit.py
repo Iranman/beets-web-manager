@@ -557,6 +557,31 @@ class ImportRollbackResidueTests(RealRestoreBase):
         for qpath in partials:
             self.assertTrue(os.path.isfile(qpath), "the partial quarantine copy should be left in place")
 
+    def test_qa_n2_a_cover_shared_while_the_rollback_waits_for_the_lock_stays(self):
+        album, paths, art = self._album_with_art(folder="Race/Album", count=1)
+        other, _ = self._add_wav_album(count=1, folder="Race/Other")
+        real_lock, lib = ops_mod.mutation_lock, self.lib
+
+        class _ShareThenLock:
+            """Another writer points a second album at the cover just before
+            the rollback gets the lock."""
+            def __enter__(self_inner):
+                other.artpath = art
+                other.store()
+                lib._connection().commit()
+                return real_lock.__enter__()
+
+            def __exit__(self_inner, *exc):
+                return real_lock.__exit__(*exc)
+
+        with mock.patch.object(ops_mod, "mutation_lock", _ShareThenLock()):
+            res = self._post("/webmanager/import/rollback",
+                             {"album_id": album.id, "item_ids": [i.id for i in album.items()],
+                              "move_files": True})
+        self.assertEqual((res.status_code, res.get_json().get("error_code")), (409, "ART_CHANGED"))
+        self.assertTrue(os.path.isfile(art) and os.path.isfile(paths[0]))
+        self.assertIsNotNone(self.lib.get_album(album.id))
+
     def test_f3_a_symlinked_cover_is_not_quarantined(self):
         album, _paths = self._add_wav_album(count=1, folder="Link/Album")
         target = os.path.join(self.music, "elsewhere.jpg")

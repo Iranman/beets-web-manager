@@ -558,8 +558,12 @@ def run_import_rollback():
                                     "ITEM_CONTENT_CHANGED", 409)
                 step["item"] = live
                 record["snapshot"] = _snapshot(live)
+            # Under the lock, the whole eligibility check again (QA-N2): another
+            # album may have started to share the cover, or it may have become
+            # a symlink, since the plan was made.
             if art is not None and (_fspath(album.artpath) != art["original_path"]
-                                    or not os.path.isfile(art["original_path"])
+                                    or _art_to_quarantine(lib, album, {r["original_path"] for r in records})
+                                    != art["original_path"]
                                     or _sha256_file(art["original_path"]) != art["sha256"]):
                 return fail("the album art changed while the rollback was preparing", "ART_CHANGED", 409)
             os.makedirs(os.path.join(qdir, "files"))
