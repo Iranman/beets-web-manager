@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from backend.slskd import QueuedRemote, cleanup_failed_candidate_files
@@ -24,64 +25,22 @@ def _ticks(epoch: float) -> int:
     return int(epoch * 10_000_000) + 621355968000000000
 
 
+def _own(name, size, queued_at, local_path=None, tid="t-1"):
+    """A file this candidate queued: it owns slskd transfer ``tid`` and slskd
+    reported ``local_path`` as where it wrote it (#889 review)."""
+    remote = QueuedRemote(name, size, queued_at)
+    remote.transfer_ids = (tid,)
+    remote.local_path = str(local_path or "")
+    return remote
+
+
+_DIR_FD = hasattr(os, "O_NOFOLLOW") and os.unlink in os.supports_dir_fd
+
+
+@unittest.skipUnless(_DIR_FD, "the proven unlink needs dir_fd support")
 class CleanupScopeTests(unittest.TestCase):
-    def _run(self, dl: Path, remotes):
-        # The real queue gives every remote its queued size and queue time.
-        log, queued_at = [], time.time() - 60
-        remotes = [QueuedRemote(r, 1, queued_at) for r in remotes]
-        return cleanup_failed_candidate_files(dl, "peer", remotes, EXTS, log, [dl]), log
-
-    def test_same_named_file_in_other_download_folder_survives(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dl = Path(tmp)
-            own_full = _touch(dl / "peer" / "Music" / "Album" / "01.flac")
-            own_flat = _touch(dl / "peer" / "Album" / "02.flac")
-            other_flat = _touch(dl / "Album" / "01.flac", b"other")
-            other_nested = _touch(dl / "Music" / "Album" / "02.flac")
-            other_peer = _touch(dl / "otherpeer" / "Album" / "01.flac")
-
-            removed, log = self._run(dl, [r"Music\Album\01.flac", r"Music\Album\02.flac"])
-
-            self.assertEqual(removed, 2)
-            self.assertFalse(own_full.exists())
-            self.assertFalse(own_flat.exists())
-            for survivor in (other_flat, other_nested, other_peer):
-                self.assertTrue(survivor.exists(), survivor)
-            self.assertIn("Removed 2 partial file", "\n".join(log))
-
-    def test_same_name_in_another_folder_of_same_peer_survives(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dl = Path(tmp)
-            own = _touch(dl / "peer" / "Album A" / "01.flac")
-            sibling = _touch(dl / "peer" / "Album A" / "Bonus" / "01.flac")
-            other_album = _touch(dl / "peer" / "Album B" / "01.flac")
-
-            removed, _ = self._run(dl, [r"Album A\01.flac"])
-
-            self.assertEqual(removed, 1)
-            self.assertFalse(own.exists())
-            self.assertTrue(sibling.exists())
-            self.assertTrue(other_album.exists())
-
-    def test_non_audio_and_unqueued_files_survive(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dl = Path(tmp)
-            own = _touch(dl / "peer" / "Album" / "01.mp3")
-            unqueued = _touch(dl / "peer" / "Album" / "03.mp3")
-            cover = _touch(dl / "peer" / "Album" / "cover.jpg")
-
-            removed, _ = self._run(dl, ["Album/01.mp3", "Album/cover.jpg"])
-
-            self.assertEqual(removed, 1)
-            self.assertFalse(own.exists())
-            self.assertTrue(unqueued.exists())
-            self.assertTrue(cover.exists())
-
-
-class DefaultLayoutEvidenceTests(unittest.TestCase):
-    """slskd's default layout <dl>/<remote folder>/<file> has no peer folder:
-    a file there is removed only with the queued size and a write time at or
-    after the queue time."""
+    """#277 / #889 review: only the exact file slskd reported for a transfer
+    this candidate owns is removed; same-named files anywhere else survive."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -95,64 +54,126 @@ class DefaultLayoutEvidenceTests(unittest.TestCase):
         log = []
         return cleanup_failed_candidate_files(self.dl, "peer", remotes, EXTS, log, [self.dl]), log
 
-    def _q(self, name, size=4):
-        return QueuedRemote(name, size, self.queued_at)
+    def test_a_concurrent_same_name_same_size_file_in_every_candidate_folder_survives(self):
+        """#889 review: another job's same-named, same-sized file written in this
+        candidate's window, in every folder the old layout guess looked in."""
+        name = r"Music\Album\01.flac"
+        foreign = [_touch(self.dl / "Album" / "01.flac", b"abcd"),
+                   _touch(self.dl / "peer" / "Music" / "Album" / "01.flac", b"abcd"),
+                   _touch(self.dl / "peer" / "Album" / "01.flac", b"abcd")]
+        mine = _touch(self.dl / "slskd-wrote-here" / "01.flac", b"abcd")
+        for remotes in ([QueuedRemote(name, 4, self.queued_at)],      # no owned transfer
+                        [_own(name, 4, self.queued_at)]):              # owned, no reported path
+            removed, log = self._run(remotes)
+            self.assertEqual(removed, 0)
+            self.assertIn("Left 1 file(s) of the failed candidate in place", " ".join(log))
+        removed, _ = self._run([_own(name, 4, self.queued_at, mine)])
+        self.assertEqual(removed, 1)
+        self.assertFalse(mine.exists())
+        for p in foreign:
+            self.assertTrue(p.exists(), p)
 
-    def test_own_flat_files_are_removed(self):
+    def test_a_reused_transfer_is_never_cleaned_even_with_a_path(self):
+        theirs = _touch(self.dl / "Album" / "01.flac", b"abcd")
+        remote = _own(r"Music\Album\01.flac", 4, self.queued_at, theirs)
+        remote.reused = True
+        self.assertEqual(self._run([remote])[0], 0)
+        self.assertTrue(theirs.exists())
+
+    def test_non_audio_and_unqueued_files_survive(self):
+        own = _touch(self.dl / "peer" / "Album" / "01.mp3", b"abcd")
+        unqueued = _touch(self.dl / "peer" / "Album" / "03.mp3", b"abcd")
+        cover = _touch(self.dl / "peer" / "Album" / "cover.jpg", b"abcd")
+        removed, _ = self._run([_own("Album/01.mp3", 4, self.queued_at, own),
+                                _own("Album/cover.jpg", 4, self.queued_at, cover, tid="t-2")])
+        self.assertEqual(removed, 1)
+        self.assertFalse(own.exists())
+        self.assertTrue(unqueued.exists())
+        self.assertTrue(cover.exists())
+
+    def test_a_reported_path_outside_the_downloads_root_is_never_deleted(self):
+        with tempfile.TemporaryDirectory() as other:
+            outside = _touch(Path(other) / "01.flac", b"abcd")
+            self.assertEqual(self._run([_own("Album/01.flac", 4, self.queued_at, outside)])[0], 0)
+            self.assertTrue(outside.exists())
+
+    def test_a_relative_reported_path_is_under_the_downloads_root(self):
+        own = _touch(self.dl / "Album" / "01.flac", b"abcd")
+        self.assertEqual(self._run([_own("Album/01.flac", 4, self.queued_at, "Album/01.flac")])[0], 1)
+        self.assertFalse(own.exists())
+
+
+@unittest.skipUnless(_DIR_FD, "the proven unlink needs dir_fd support")
+class DefaultLayoutEvidenceTests(unittest.TestCase):
+    """Even at the reported path, the file is removed only with the queued
+    size and a write time at or after the queue time."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dl = Path(self.tmp.name)
+        self.queued_at = time.time() - 60
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, remotes):
+        log = []
+        return cleanup_failed_candidate_files(self.dl, "peer", remotes, EXTS, log, [self.dl]), log
+
+    def test_own_files_are_removed(self):
         own = [_touch(self.dl / "Album" / n, b"abcd") for n in ("01.flac", "02.flac")]
-        removed, _ = self._run([self._q(r"Music\Album\01.flac"), self._q(r"Music\Album\02.flac")])
+        removed, _ = self._run([_own(r"Music\Album\01.flac", 4, self.queued_at, own[0]),
+                                _own(r"Music\Album\02.flac", 4, self.queued_at, own[1], tid="t-2")])
         self.assertEqual(removed, 2)
         for p in own:
             self.assertFalse(p.exists(), p)
 
-    def test_flat_file_with_other_size_survives_and_is_logged(self):
+    def test_reported_file_with_other_size_survives_and_is_logged(self):
         other = _touch(self.dl / "Album" / "01.flac", b"abcdef")
-        removed, log = self._run([self._q(r"Music\Album\01.flac")])
+        removed, log = self._run([_own(r"Music\Album\01.flac", 4, self.queued_at, other)])
         self.assertEqual(removed, 0)
         self.assertTrue(other.exists())
-        self.assertIn(repr(str(Path("Album") / "01.flac")), "\n".join(log))
+        self.assertIn(repr(str(Path("Album") / "01.flac")), " ".join(log))
 
-    def test_flat_file_older_than_queue_time_survives(self):
+    def test_reported_file_older_than_queue_time_survives(self):
         other = _touch(self.dl / "Album" / "01.flac", b"abcd", mtime=self.queued_at - 3600)
-        removed, _ = self._run([self._q(r"Music\Album\01.flac")])
-        self.assertEqual(removed, 0)
+        self.assertEqual(self._run([_own(r"Music\Album\01.flac", 4, self.queued_at, other)])[0], 0)
         self.assertTrue(other.exists())
 
-    def test_flat_file_without_evidence_survives(self):
+    def test_reported_file_without_size_evidence_survives(self):
         other = _touch(self.dl / "Album" / "01.flac", b"abcd")
-        no_size = QueuedRemote(r"Music\Album\01.flac", 0, self.queued_at)
-        removed, log = self._run([r"Music\Album\01.flac", no_size])
+        removed, log = self._run([r"Music\Album\01.flac", _own(r"Music\Album\01.flac", 0, self.queued_at, other)])
         self.assertEqual(removed, 0)
         self.assertTrue(other.exists())
-        self.assertIn("Left", "\n".join(log))
+        self.assertIn("Left", " ".join(log))
 
-    def test_own_renamed_copy_is_removed_and_original_survives(self):
+    def test_a_renamed_copy_slskd_reports_is_removed_and_the_original_survives(self):
         original = _touch(self.dl / "Album" / "01.flac", b"zz", mtime=self.queued_at - 3600)
         renamed = _touch(self.dl / "Album" / f"01_{_ticks(self.queued_at + 5)}.flac", b"abcd")
-        older_copy = _touch(self.dl / "Album" / f"01_{_ticks(self.queued_at - 600)}.flac", b"abcd")
-        wrong_size = _touch(self.dl / "Album" / f"01_{_ticks(self.queued_at + 9)}.flac", b"abcdef")
-        removed, _ = self._run([self._q(r"Music\Album\01.flac")])
+        removed, _ = self._run([_own(r"Music\Album\01.flac", 4, self.queued_at, renamed)])
         self.assertEqual(removed, 1)
         self.assertFalse(renamed.exists())
-        for p in (original, older_copy, wrong_size):
-            self.assertTrue(p.exists(), p)
+        self.assertTrue(original.exists())
 
-    def test_peer_folder_file_also_needs_proof(self):
-        """The peer name is peer-chosen: <dl>/<peer> can be another
-        download's album folder, so the peer-folder forms need proof too."""
-        foreign = _touch(self.dl / "peer" / "01.flac", b"abcdef")
-        own = _touch(self.dl / "peer" / "Album" / "01.flac", b"abcd")
-        removed, log = self._run([self._q("01.flac"), self._q(r"Music\Album\01.flac")])
-        self.assertEqual(removed, 1)
-        self.assertTrue(foreign.exists())
-        self.assertFalse(own.exists())
-        self.assertIn(repr(str(Path("peer") / "01.flac")), "\n".join(log))
 
-    def test_renamed_copy_in_peer_folder_is_removed(self):
-        renamed = _touch(self.dl / "peer" / "Music" / "Album" / f"01_{_ticks(self.queued_at + 5)}.flac", b"abcd")
-        removed, _ = self._run([self._q(r"Music\Album\01.flac")])
-        self.assertEqual(removed, 1)
-        self.assertFalse(renamed.exists())
+class NoOwnershipTests(unittest.TestCase):
+    """Runs on every platform: without an owned transfer nothing is deleted."""
+
+    def test_a_same_named_same_sized_fresh_file_is_never_deleted_without_ownership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = Path(tmp)
+            foreign = [_touch(dl / "Album" / "01.flac", b"abcd"),
+                       _touch(dl / "peer" / "Music" / "Album" / "01.flac", b"abcd"),
+                       _touch(dl / "peer" / "Album" / "01.flac", b"abcd")]
+            log = []
+            # Stand in for the dir_fd unlink so this runs on every platform: it
+            # must never even be asked to remove a file nobody proved is ours.
+            with mock.patch("backend.slskd._unlink_proven_under", return_value=True) as unlink:
+                cleanup_failed_candidate_files(
+                    dl, "peer", [QueuedRemote(r"Music\Album\01.flac", 4, time.time() - 60)], EXTS, log, [dl])
+            unlink.assert_not_called()
+            for p in foreign:
+                self.assertTrue(p.exists(), p)
 
 
 class QueueEvidenceTests(unittest.TestCase):

@@ -123,7 +123,7 @@ class ModelTests(unittest.TestCase):
 
 
 class _RunnerCase(_CacheCase):
-    def _run(self, entries, waits, completeness=None, cancel=None):
+    def _run(self, entries, waits, completeness=None, cancel=None, mode="start"):
         """Run the batch body with child jobs faked: ``waits`` yields each
         child's result (or exception); ``completeness`` maps album_id to the
         library read-back."""
@@ -133,6 +133,8 @@ class _RunnerCase(_CacheCase):
 
         def wait(child_id, log, cancel_event, prefix="", progress=None, **kw):
             out = next(waits)
+            if callable(out):  # the library changes while this child runs
+                out = out()
             if isinstance(out, Exception):
                 raise out
             return out
@@ -153,7 +155,8 @@ class _RunnerCase(_CacheCase):
             try:
                 result = _acq().run_download_batch(
                     entries, method="slskd", skipped=0, label="t", job_metadata={}, job_ref={"job_id": "b" * 32},
-                    log=[], cancel_event=cancel or threading.Event(), update_state=lambda **kw: states.append(kw))
+                    log=[], cancel_event=cancel or threading.Event(), update_state=lambda **kw: states.append(kw),
+                    mode=mode, retry_of="" if mode == "start" else "f" * 32)
             except RuntimeError as exc:
                 result = exc
         return result, states
@@ -442,7 +445,8 @@ class InterruptedBatchAndRetryTests(_CacheCase):
             self.assertEqual(res.status_code, 200, body)
             self.store.get(body["job_id"])._thread.join(10)
         actions = {i["key"]: (i["action"], i.get("reason", "")) for i in body["items"]}
-        self.assertEqual(actions["done"][0], "skipped")
+        # Imported rows were never candidates for a resume: not a skip (#889 review).
+        self.assertEqual(actions["done"], ("not_applicable", "outcome_not_retried"))
         self.assertEqual(actions["mid"][0], "queued")
         self.assertEqual(actions["todo"][0], "queued")
         self.assertEqual(actions["busy"], ("skipped", "already_downloading"))
@@ -481,6 +485,22 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         self.assertEqual(status, 200, body)
         self.assertEqual(run.call_args.args[0][0]["payload"]["existing_album_id"], 13)
 
+    def test_the_retry_entry_carries_the_fresh_track_counts(self):
+        """#889 review: an out-of-band import made it 9/14 since the row ended."""
+        self._library_now({self.RG["mid"]: [12]},
+                          {12: {"check": "verified", "expected": 14, "in_library": 9, "missing": [{}] * 5}})
+        status, body, run = self._retry(mode="resume", keys=["mid"])
+        self.assertEqual(status, 200, body)
+        entry = run.call_args.args[0][0]
+        self.assertEqual((entry["local_track_count"], entry["expected_track_count"]), (9, 14))
+
+    def test_rows_that_are_not_candidates_for_the_mode_are_not_skips(self):
+        self._library_now()
+        status, body, run = self._retry(mode="retry_failed", keys=["done"])
+        self.assertEqual(status, 400)
+        self.assertEqual([(i["action"], i["reason"]) for i in body["items"]],
+                         [("not_applicable", "outcome_not_retried")])
+
     def test_an_unreadable_or_ambiguous_library_never_re_downloads(self):
         cases = ((dict(side_effect=RuntimeError("beets down")), "library_unavailable"),
                  (dict(side_effect=lambda rg: [{"id": 13}, {"id": 14}]), "library_ambiguous"))
@@ -502,6 +522,128 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         res = self.client.post(f"/api/acquisition/download-all/{self.batch_id}/retry",
                                json={"mode": "retry_failed", "keys": ["done"]})
         self.assertEqual((res.status_code, res.get_json()["code"]), (400, "nothing_to_retry"))
+
+
+class RetryReadsTheLibraryBeforeEachRowTests(_RunnerCase):
+    """#889 review round 2: a retried row reads the library again immediately
+    before its child job starts, and starts from the fresh track counts."""
+
+    RG1, RG2 = "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666"
+
+    def _albums(self, albums):
+        patcher = mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                                    side_effect=lambda rg: [{"id": i} for i in albums.get(rg, [])])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _rows(self, *rgs):
+        rows = []
+        for n, rg in enumerate(rgs, 1):
+            row = _entry(f"r{n}", f"Album {n}", 0, 9)
+            row["release_group_id"] = rg
+            rows.append(row)
+        return rows
+
+    def test_an_album_imported_while_an_earlier_row_runs_is_not_downloaded(self):
+        albums = {}
+        self._albums(albums)
+        completeness = {21: _completeness(FOREVER, set(range(1, 10))),
+                        22: _completeness(FOREVER, set(range(1, 10)))}
+
+        def first_child():
+            albums[self.RG2] = [22]  # another job imports row 2's album meanwhile
+            return {"imported": True, "import_result": {"album_ids": [21], "mb_albumid": ""}}
+        result, _ = self._run(self._rows(self.RG1, self.RG2), [first_child], completeness=completeness,
+                              mode="retry_failed")
+        self.assertTrue(result["batch"]["items"][0]["child_job_id"])
+        second = result["batch"]["items"][1]
+        self.assertEqual((second["outcome"], second["reason_code"], second["child_job_id"]),
+                         ("already_present", "already_present", ""))
+        self.assertEqual((second["library"]["album_id"], second["tracks"]["local_before"]), (22, 9))
+
+    def test_a_first_download_does_not_re_read_the_library(self):
+        albums = {self.RG1: [21]}
+        self._albums(albums)
+        result, _ = self._run(self._rows(self.RG1),
+                              [{"imported": True, "import_result": {"album_ids": [21]}}],
+                              completeness={21: _completeness(FOREVER, set(range(1, 10)))})
+        self.assertEqual(result["batch"]["items"][0]["tracks"]["local_before"], 0)
+
+    def test_a_row_without_a_release_group_is_skipped_not_downloaded(self):
+        result, _ = self._run(self._rows(""), [], mode="retry_failed")  # no child result to hand out
+        row = result["batch"]["items"][0]
+        self.assertEqual((row["outcome"], row["reason_code"]), ("skipped", "identity_missing"))
+
+    def _partial_retry(self, added):
+        """9 of 14 tracks are in the library (imported out of band) when the
+        retried row starts; the child adds ``added`` more."""
+        tracklist = _tracklist([f"T{n}" for n in range(1, 15)])
+        self._albums({self.RG1: [13]})
+        completeness = {13: _completeness(tracklist, set(range(1, 10)))}
+
+        def child():
+            completeness[13] = _completeness(tracklist, set(range(1, 10 + added)))
+            return {"imported": True, "import_result": {"album_ids": [13]}}
+        row = self._rows(self.RG1)[0]
+        row.update(local_track_count=2, expected_track_count=24)  # stale, from the old batch
+        result, _ = self._run([row], [child], completeness=completeness, mode="retry_failed")
+        return result["batch"]
+
+    def test_the_row_starts_from_the_fresh_count_not_the_old_batch(self):
+        batch = self._partial_retry(0)
+        row = batch["items"][0]
+        self.assertEqual((row["tracks"]["local_before"], row["tracks"]["expected"]), (9, 14))
+        self.assertEqual((row["outcome"], row["reason_code"]), ("failed", "no_tracks_added"))
+
+    def test_five_added_to_a_nine_of_fourteen_album_counts_five(self):
+        batch = self._partial_retry(5)
+        row = batch["items"][0]
+        self.assertEqual((row["outcome"], row["tracks"]["local_before"], row["tracks"]["local_after"]),
+                         ("imported", 9, 14))
+        self.assertEqual(batch["summary"]["tracks"]["added"], 5)
+
+
+class RetryLibraryStateIdentityTests(unittest.TestCase):
+    """#889 review round 2: identity is proven before a retry trusts the library."""
+
+    RG = "77777777-7777-4777-8777-777777777777"
+    OTHER_RG = "88888888-8888-4888-8888-888888888888"
+    MBID = "99999999-9999-4999-8999-999999999999"
+
+    def _state(self, found, recorded=0, albums=None, verify=None):
+        albums = albums or {}
+        with mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                               side_effect=lambda rg: [{"id": i} for i in found]) as find, \
+                mock.patch.object(_acq().composite_workflows, "get_album", side_effect=albums.get), \
+                mock.patch.object(_acq(), "_acq_verify_in_library",
+                                  side_effect=lambda aid, mbid: (verify or {}).get(aid, {"check": "missing"})):
+            return _acq().acq_retry_library_state(self.MBID, self.RG, recorded), find
+
+    def test_missing_or_invalid_identifiers_fail_closed(self):
+        for mbid, rgid in (("", ""), (self.MBID, ""), (self.MBID, "not-a-uuid"), ("", "x" * 36)):
+            with self.subTest(mbid=mbid, rgid=rgid), \
+                    mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict") as find, \
+                    mock.patch.object(_acq().composite_workflows, "find_all_albums_by_mb_albumid") as by_mbid:
+                now = _acq().acq_retry_library_state(mbid, rgid, 0)
+                self.assertEqual((now["action"], now["reason"]), ("skip", "identity_missing"))
+                find.assert_not_called()
+                by_mbid.assert_not_called()
+
+    def test_a_stale_recorded_id_now_naming_another_album_is_ignored(self):
+        now, _ = self._state([], recorded=50, albums={50: {"id": 50, "mb_releasegroupid": self.OTHER_RG}},
+                             verify={50: {"check": "verified", "expected": 9, "in_library": 9, "missing": []}})
+        self.assertEqual((now["action"], now["album_id"]), ("queue", 0))
+
+    def test_a_deleted_recorded_id_is_ignored_not_ambiguous(self):
+        now, _ = self._state([13], recorded=50, albums={},
+                             verify={13: {"check": "verified", "expected": 14, "in_library": 9,
+                                          "missing": [{}] * 5}})
+        self.assertEqual((now["action"], now["album_id"], now["reason"]), ("queue", 13, ""))
+        self.assertEqual((now["local"], now["expected"]), (9, 14))
+
+    def test_a_recorded_id_still_in_the_release_group_is_checked(self):
+        now, _ = self._state([13], recorded=50, albums={50: {"id": 50, "mb_releasegroupid": self.RG.upper()}})
+        self.assertEqual((now["action"], now["reason"]), ("skip", "library_ambiguous"))
 
 
 if __name__ == "__main__":

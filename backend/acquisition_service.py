@@ -3182,36 +3182,82 @@ def _acq_verify_in_library(album_id: int, mbid: str) -> Dict[str, Any]:
 
 def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) -> Dict[str, Any]:
     """The album's state in the library *now*, before a batch row is retried:
-    ``{"action": "queue"|"skip", "album_id", "reason"}``. A row recorded as
-    failed or interrupted may have been imported since; downloading it again
-    would import a duplicate. The album is found by its release group (the
-    canonical identity), else by its release id, and read back with the same
-    check the batch uses. Anything uncertain is skipped, never re-downloaded."""
+    ``{"action": "queue"|"skip", "album_id", "reason", "local", "expected"}``.
+
+    A row recorded as failed or interrupted may have been imported since;
+    downloading it again would import a duplicate. The album is found by its
+    release group (the canonical identity; a strict lookup, so a malformed
+    answer is an error, not "no album") and read back with the batch's own
+    check. ``local``/``expected`` are the fresh track counts the retried row
+    starts from. Fails closed (#889 review): no valid release group, an
+    unreadable library, several albums or an unverifiable tracklist skip the
+    row with a reason; nothing uncertain is downloaded again. A recorded album
+    id is used only while that album still exists in the same release group."""
     mbid, rgid = _s(mbid).strip().lower(), _s(rgid).strip().lower()
+
+    def skip(reason: str, album_id: int = 0) -> Dict[str, Any]:
+        return {"action": "skip", "album_id": album_id, "reason": reason, "local": None, "expected": None}
+
+    if not _MB_UUID_RE.match(rgid):
+        return skip("identity_missing")
     try:
-        if _MB_UUID_RE.match(rgid):
-            found = beets_adapter.find_albums_by_releasegroupid_strict(rgid)
-        elif _MB_UUID_RE.match(mbid):
-            found = composite_workflows.find_all_albums_by_mb_albumid(mbid)
-        else:
-            found = []
-        ids = sorted({int(a.get("id") or 0) for a in found if isinstance(a, dict)} - {0})
+        found = beets_adapter.find_albums_by_releasegroupid_strict(rgid)
+        ids = {int(a.get("id") or 0) for a in found if isinstance(a, dict)} - {0}
+        if recorded_album_id and int(recorded_album_id) not in ids:
+            # A stale id: the album is gone, or the id now names another album.
+            record = composite_workflows.get_album(int(recorded_album_id))
+            if isinstance(record, dict) and _s(record.get("mb_releasegroupid")).strip().lower() == rgid:
+                ids.add(int(recorded_album_id))
     except Exception:
-        return {"action": "skip", "album_id": 0, "reason": "library_unavailable"}
-    if recorded_album_id and recorded_album_id not in ids:
-        ids.append(int(recorded_album_id))  # still checked: it may hold another edition
+        return skip("library_unavailable")
     if not ids:
-        return {"action": "queue", "album_id": 0, "reason": ""}
+        return {"action": "queue", "album_id": 0, "reason": "", "local": 0, "expected": None}
     if len(ids) > 1:
-        return {"action": "skip", "album_id": 0, "reason": "library_ambiguous"}
-    check = _acq_verify_in_library(ids[0], mbid)
+        return skip("library_ambiguous")
+    album_id = next(iter(ids))
+    check = _acq_verify_in_library(album_id, mbid)
     if check["check"] == "missing":
-        return {"action": "queue", "album_id": 0, "reason": ""}
+        return {"action": "queue", "album_id": 0, "reason": "", "local": 0, "expected": None}
     if check["check"] != "verified":
-        return {"action": "skip", "album_id": ids[0], "reason": f"library_{check['check']}"}
+        return skip(f"library_{check['check']}", album_id)
     if not check["missing"]:
-        return {"action": "skip", "album_id": ids[0], "reason": "already_present"}
-    return {"action": "queue", "album_id": ids[0], "reason": ""}
+        return dict(skip("already_present", album_id), local=check["in_library"], expected=check["expected"])
+    return {"action": "queue", "album_id": album_id, "reason": "",
+            "local": check["in_library"], "expected": check["expected"]}
+
+
+def _acq_recheck_retry_row(item: Dict[str, Any], log: List[str]) -> bool:
+    """Read the library again immediately before a retried row's child job
+    starts (#889 review): an earlier row of this batch, another job or the
+    user may have imported the album meanwhile. True when the row should
+    still download; its payload and starting track counts are then fresh."""
+    payload = item["payload"]
+    try:
+        recorded = int(payload.get("existing_album_id") or 0)
+    except (TypeError, ValueError):
+        recorded = 0
+    now = acq_retry_library_state(item.get("mbid") or payload.get("mb_albumid"),
+                                  item.get("release_group_id"), recorded)
+    item["library"]["album_id"] = now["album_id"]
+    if now["action"] != "queue":
+        if now["local"] is not None:
+            item["tracks"].update(local_before=now["local"], local_after=now["local"],
+                                  expected=now["expected"], verified=True)
+        if now["reason"] == "already_present":
+            acquisition_batch.finish(item, "already_present", reason_code="already_present",
+                                     stage="verified_in_library")
+        else:
+            acquisition_batch.finish(item, "skipped", reason_code=now["reason"],
+                                     error="The library could not be checked safely; the row was not downloaded again.")
+        log.append(f"  SKIPPED before download ({now['reason']}): {item['artist']} - {item['album']}")
+        return False
+    payload.pop("existing_album_id", None)
+    if now["album_id"]:
+        payload["existing_album_id"] = now["album_id"]
+    item["tracks"].update(local_before=now["local"])
+    if now["expected"] is not None:
+        item["tracks"]["expected"] = now["expected"]
+    return True
 
 
 def _acq_pending_review_for(item: Dict[str, Any], since: float) -> Optional[Dict[str, Any]]:
@@ -3332,8 +3378,11 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
             log.append(f"[{idx}/{len(items)}] {item['artist']} - {item['album']} {item['year']}".strip())
             batch["current_index"] = idx
             item["started_at"] = time.time()
-            acquisition_batch.set_stage(item, "searching")
             child_id = ""
+            if mode != "start" and not _acq_recheck_retry_row(item, log):
+                publish()
+                continue
+            acquisition_batch.set_stage(item, "searching")
             try:
                 payload = dict(item["payload"], parent_job_id=job_ref.get("job_id", ""))
                 child_id = _acq_start_download_job(payload)

@@ -195,8 +195,10 @@ class FailedCandidateCleanupContainmentTests(unittest.TestCase):
             started = _apply(tree.patches())
             try:
                 log = []
-                slskd._slskd_cleanup_failed_candidate_files(
-                    "DJ Böb", [QueuedRemote(remote, 1, time.time() - 60)], log)
+                queued = QueuedRemote(remote, 1, time.time() - 60)
+                queued.transfer_ids = ("t-1",)       # #889: owned transfer
+                queued.local_path = str(partial)    # at the path slskd reported
+                slskd._slskd_cleanup_failed_candidate_files("DJ Böb", [queued], log)
             finally:
                 for p in started:
                     p.stop()

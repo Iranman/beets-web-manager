@@ -392,16 +392,16 @@ class QueuedRemote(str):
     # slskd transfer ids this candidate proved it queued (new in the listing
     # after its enqueue, one per file). Only these are ever cancelled.
     transfer_ids: tuple = ()
+    # The local file slskd reported for an owned transfer id (read from its
+    # transfer listing before the cancel removes the record). The only path
+    # failed-candidate cleanup may delete (#889 review).
+    local_path: str = ""
 
     def __new__(cls, name, size=0, queued_at=0.0):
         obj = super().__new__(cls, _s(name))
         obj.size = file_size({"size": size})
         obj.queued_at = float(queued_at or 0)
         return obj
-
-
-# .NET DateTime ticks (100 ns since 0001-01-01) at the Unix epoch.
-_DOTNET_UNIX_EPOCH_TICKS = 621355968000000000
 
 
 def _proven_from_transfer(path: Path, remote) -> bool:
@@ -416,29 +416,6 @@ def _proven_from_transfer(path: Path, remote) -> bool:
     except OSError:
         return False
     return st.st_size == size and st.st_mtime >= queued_at
-
-
-def _renamed_copies(directory: Path, name: str, queued_at: float) -> List[Path]:
-    """Files slskd renamed on collision for ``name`` after ``queued_at``.
-
-    With Destination.Exists "rename" (the default) slskd's FileService.MoveFile
-    saves <stem>_<DateTime.UtcNow.Ticks><ext> when <stem><ext> exists.
-    """
-    if queued_at <= 0:
-        return []
-    stem, ext = Path(name).stem, Path(name).suffix
-    pattern = re.compile(re.escape(stem) + r"_(\d{1,20})" + re.escape(ext))
-    min_ticks = int(queued_at * 10_000_000) + _DOTNET_UNIX_EPOCH_TICKS
-    try:
-        entries = list(directory.iterdir()) if directory.is_dir() else []
-    except OSError:
-        return []
-    out = []
-    for entry in entries:
-        m = pattern.fullmatch(entry.name)
-        if m and int(m.group(1)) >= min_ticks:
-            out.append(entry)
-    return out
 
 
 def _unlink_proven_under(root: Path, path: Path, remote) -> bool:
@@ -481,19 +458,18 @@ def cleanup_failed_candidate_files(downloads_root: Path, username: str,
                                    audio_exts: Iterable[str],
                                    log: list,
                                    allowed_roots: Iterable) -> int:
-    """Remove only queued audio files from a failed SLSKD candidate.
+    """Remove only the audio files a failed SLSKD candidate provably wrote.
 
-    Never searches by base name (#277). Candidate paths per queued file:
-    <root>/<remote folder>/<file> (slskd's default layout),
-    <root>/<peer>/<remote path> and <root>/<peer>/<remote folder>/<file>
-    (peer-folder layouts), and slskd's rename-on-collision copies
-    <stem>_<ticks><ext> in those folders. Every one is removed only when
-    ``_proven_from_transfer`` (queued size, mtime at or after the queue
-    time): the peer name is peer-chosen, so <root>/<peer> can be another
-    download's album folder (peer "CD1", remote "01.flac"). A same-named
-    file without that proof is left and logged.
-
-    Never outside ``allowed_roots`` (#248).
+    #889 review: a same-named, same-sized file written in the candidate's
+    window (another job's download in a shared folder) is no proof. A file is
+    removed only when all of these hold:
+    - this candidate owns the slskd transfer (``transfer_ids``, from slskd's
+      enqueue answer or the listing diff; never a ``reused`` transfer);
+    - slskd reported that transfer's local file (``local_path``), and that
+      exact path is under ``downloads_root`` and ``allowed_roots`` (#248);
+    - the file there passes ``_proven_from_transfer`` (queued size, written
+      after the queue time), re-checked fd-relatively on the entry deleted.
+    Nothing is searched by name (#277). Anything else is left and logged.
     """
     audio_ext_set = {str(ext).lower() for ext in audio_exts}
     root = Path(downloads_root)
@@ -501,7 +477,6 @@ def cleanup_failed_candidate_files(downloads_root: Path, username: str,
     if not username:
         return 0
     allowed = tuple(allowed_roots or ())
-    peer_root = root / username
 
     def rel(path: Path) -> str:
         try:
@@ -511,29 +486,28 @@ def cleanup_failed_candidate_files(downloads_root: Path, username: str,
 
     targets: Dict[Path, Any] = {}
     left: List[Path] = []
+    unproven: List[str] = []
     for remote in remote_files or []:
         rp = _remote_path(remote)
         if not rp.name or rp.suffix.lower() not in audio_ext_set:
             continue
-        candidates = [root / rp.parent.name, peer_root / rp.parent]
-        # #281: the flattened peer path <peer>/<remote folder name> is only a
-        # fallback. When the file exists at the full peer path, slskd used
-        # that layout, and the flattened folder can be another album of this
-        # peer; the transfer proof still guards the fallback.
-        if not os.path.lexists(peer_root / rp.parent / rp.name):
-            candidates.append(peer_root / rp.parent.name)
-        for d in dict.fromkeys(candidates):
-            if not within_roots(d, allowed):
-                continue
-            exact = d / rp.name
-            if exact.is_file():
-                if _proven_from_transfer(exact, remote):
-                    targets.setdefault(exact, remote)
-                else:
-                    left.append(exact)
-            for copy in _renamed_copies(d, rp.name, getattr(remote, "queued_at", 0.0)):
-                if _proven_from_transfer(copy, remote):
-                    targets.setdefault(copy, remote)
+        if getattr(remote, "reused", False) or not getattr(remote, "transfer_ids", ()):
+            unproven.append(rp.name)  # not this candidate's transfer
+            continue
+        raw = _s(getattr(remote, "local_path", "")).strip()
+        if not raw:
+            unproven.append(rp.name)  # slskd did not say where it wrote it
+            continue
+        path = Path(raw)
+        if not path.is_absolute():
+            path = root / path
+        if not within_roots(path, allowed):
+            unproven.append(rp.name)
+            continue
+        if path.is_file() and _proven_from_transfer(path, remote):
+            targets.setdefault(path, remote)
+        elif os.path.lexists(path):
+            left.append(path)
 
     removed = 0
     touched_dirs: set[Path] = set()
@@ -548,6 +522,9 @@ def cleanup_failed_candidate_files(downloads_root: Path, username: str,
             pass
     for path in dict.fromkeys(p for p in left if p not in targets):
         log.append(f"  [slskd] Left {rel(path)!r}: no proof it belongs to the failed candidate.")
+    if unproven:
+        log.append(f"  [slskd] Left {len(unproven)} file(s) of the failed candidate in place: no slskd "
+                   "transfer this candidate owns reported where it wrote them.")
 
     for start in sorted(touched_dirs, key=lambda p: len(str(p)), reverse=True):
         cur = start

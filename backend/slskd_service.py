@@ -880,6 +880,31 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
     return username, queued, expected_dir, best_dir_remote
 
 
+_SLSKD_LOCAL_FILE_KEYS = ("localfilename", "localpath", "filepath", "downloadpath")
+
+
+def _slskd_note_local_paths(result: Any, username: str, remote_files: list) -> None:
+    """Record on each owned queued file the local path slskd reported for its
+    transfer id, if slskd reports one. Failed-candidate cleanup deletes only
+    that exact path; a transfer with no reported path is never cleaned up."""
+    owned = {tid: r for r in remote_files or [] if not getattr(r, "reused", False)
+             for tid in (getattr(r, "transfer_ids", ()) or ())}
+    if not owned:
+        return
+    users = result if isinstance(result, list) else [result] if isinstance(result, dict) else []
+    for user_obj in users:
+        if not isinstance(user_obj, dict) or _s(user_obj.get("username") or username).lower() != _s(username).lower():
+            continue
+        for d in user_obj.get("directories") or []:
+            for f in (d.get("files") if isinstance(d, dict) else None) or []:
+                remote = owned.get(_s((f or {}).get("id"))) if isinstance(f, dict) else None
+                if remote is None or _s(f.get("filename")) != _s(remote):
+                    continue
+                path = next((_s(_ci_get(f, k)).strip() for k in _SLSKD_LOCAL_FILE_KEYS if _s(_ci_get(f, k)).strip()), "")
+                if path:
+                    remote.local_path = path
+
+
 def _ci_get(obj: Any, key: str) -> Any:
     """``obj[key]`` with the key matched case-insensitively (slskd's JSON is
     camelCase; older builds and proxies differ)."""
@@ -963,6 +988,7 @@ def _slskd_cancel_queued_downloads(username: str, remote_files: list, log: list)
     # One filename can hold several records (another owner's, or an earlier
     # failed attempt): only the ids this candidate proved it queued are its own.
     ids = _slskd_user_transfer_ids(result, username)
+    _slskd_note_local_paths(result, username, remote_files)  # before the records are removed
     cancelled = 0
     failed = 0
     for remote in remote_files:
