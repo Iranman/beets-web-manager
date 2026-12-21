@@ -289,11 +289,37 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertIn("replaygain", result["configured"])
         self.assertNotIn("replaygain", result["missing"])
         self.assertIn("fetchart", result["missing"])
+        # WB-01 (c): the opt-in edit is the fix path for a missing metadata
+        # source, so it must be able to add musicbrainz.
+        self.assertIn("musicbrainz", result["missing"])
         self.assertTrue(result["would_change"])
         self.assertIn("+", result["diff"])
         self.assertIn("fetchart", result["diff"])
         self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG)
         self.assertEqual(self._backups(), [])
+
+    def test_apply_adds_musicbrainz_to_the_v0170_starter_config(self):
+        # WB-01 (c): the documented fix for a wizard-written v0.17.0 config.
+        # It has no `pluginpath:`; the edit used to add one, which the
+        # code-execution guard refuses, so the fix path always failed.
+        import yaml
+        from backend.beets_plugins import apply_recommended_plugins
+        starter = (
+            "# Beets config created by Beets Web Manager at first setup.\n"
+            "directory: /music\nlibrary: /config/musiclibrary.blb\n\n"
+            "plugins:\n  - web\n  - webmanager\n"
+            "  - chroma        # AcoustID fingerprinting\n  - fetchart\n  - embedart\n\n"
+            "import:\n  write: yes\n"
+        )
+        path = self._make_config(starter)
+        result = apply_recommended_plugins(path, ["musicbrainz"])
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["added"], ["musicbrainz"])
+        self.assertTrue(result["backup"])
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["plugins"], ["web", "webmanager", "chroma", "fetchart", "embedart", "musicbrainz"])
+        self.assertNotIn("pluginpath", doc)
+        self.assertEqual(len(self._backups()), 1)
 
     def test_apply_adds_only_selected_and_keeps_existing_blocks(self):
         from backend.beets_plugins import apply_recommended_plugins, parse_configured_plugins

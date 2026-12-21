@@ -75,6 +75,27 @@ elif scenario == "symlink_temp":
         out["victim_content"] = f.read()
     out["config_written"] = os.path.isfile(target)
 
+elif scenario in ("starter_self_test", "no_metadata_source"):
+    # WB-01 Q1b-D01: drive the REAL engine self-test against the written
+    # starter config (or a hand-made one without musicbrainz) and report
+    # which Beets metadata sources actually loaded.
+    if scenario == "no_metadata_source":
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            f.write("directory: %s\nlibrary: %s\nplugins:\n  - web\n  - webmanager\n  - fetchart\n"
+                    % (os.environ["MUSIC_ROOT"], os.path.join(os.path.dirname(target), "musiclibrary.blb")))
+    else:
+        beets_embedded.write_starter_config_if_missing()
+    beets_embedded._separate_beets_address = lambda: ""
+    beets_embedded._beet_commands = lambda: []
+    beets_embedded.reset()
+    st = beets_embedded.status()
+    from beets.metadata_plugins import find_metadata_source_plugins
+    out["metadata_sources"] = sorted(p.name for p in find_metadata_source_plugins())
+    out["loaded_plugins"] = st.get("loaded_plugins")
+    out["source_checks"] = [c for c in st.get("checks", []) if c["code"] == "musicbrainz_not_loaded"]
+    out["public_codes"] = beets_embedded.public_status()["codes"]
+
 else:  # "fresh"
     out["result"] = beets_embedded.write_starter_config_if_missing()
     out["exists"] = os.path.isfile(target)
@@ -115,7 +136,7 @@ class StarterConfigTests(unittest.TestCase):
         doc = yaml.safe_load(res["text"])  # must be valid YAML beets can read
         self.assertEqual(doc["directory"], str(self.music))
         self.assertEqual(doc["library"], str(self.beetsdir / "musiclibrary.blb"))
-        self.assertEqual(doc["plugins"], ["web", "webmanager", "chroma", "fetchart", "embedart"])
+        self.assertEqual(doc["plugins"], ["musicbrainz", "web", "webmanager", "chroma", "fetchart", "embedart"])
         self.assertEqual(doc["import"],
                          {"write": True, "copy": True, "resume": "ask", "duplicate_action": "skip"})
         # Header comments survive (they explain the file is the user's to edit).
@@ -161,6 +182,28 @@ class StarterConfigTests(unittest.TestCase):
         checks = res["config_missing_checks"]
         self.assertEqual(len(checks), 1, f"expected one config_missing check, got {checks}")
         self.assertTrue(checks[0]["ok"], f"config_missing still failing after write: {checks[0]}")
+
+    def test_starter_config_loads_musicbrainz_as_a_metadata_source(self):
+        # WB-01 Q1b-D01: since Beets 2.4 MusicBrainz is a plugin; a starter
+        # config without it left embedded Beets with no metadata source, so
+        # every import found zero candidates while health said OK.
+        res = _run("starter_self_test", self.beetsdir, self.music)
+        self.assertIn("musicbrainz", res["loaded_plugins"])
+        self.assertIn("musicbrainz", res["metadata_sources"])
+        self.assertEqual(len(res["source_checks"]), 1, res["source_checks"])
+        self.assertTrue(res["source_checks"][0]["ok"], res["source_checks"][0])
+        self.assertNotIn("musicbrainz_not_loaded", res["public_codes"])
+
+    def test_config_without_musicbrainz_is_flagged_by_the_self_test(self):
+        # WB-01 Q1b-D02: the problem must be visible in /api/health's codes.
+        res = _run("no_metadata_source", self.beetsdir, self.music)
+        self.assertEqual(res["metadata_sources"], [])
+        self.assertEqual(len(res["source_checks"]), 1, res["source_checks"])
+        check = res["source_checks"][0]
+        self.assertFalse(check["ok"])
+        self.assertEqual(check["severity"], "warning")  # library browsing still works
+        self.assertIn("musicbrainz", check["message"])
+        self.assertIn("musicbrainz_not_loaded", res["public_codes"])
 
 
 if __name__ == "__main__":

@@ -80,6 +80,7 @@ _STARTER_CONFIG_TEMPLATE = """\
 {library_line}
 
 plugins:
+  - musicbrainz   # Beets' metadata source: without it imports find no matches
   - web
   - webmanager
   - chroma        # AcoustID fingerprinting (needs fpcalc -- included in the image)
@@ -308,6 +309,15 @@ class EmbeddedBeets:
                f"Beets plugin(s) {', '.join(failed)} failed to load (see the log for the import "
                "error). Check the names in config.yaml `plugins:`; a plugin with extra Python "
                "dependencies needs them in the image.")
+        # Since Beets 2.4 MusicBrainz is a plugin. Without it Beets has no
+        # metadata source for Web Manager's canonical identity
+        # (mb_releasegroupid), so every import finds no candidate (WB-01
+        # Q1b-D01). A warning, not an error: the library still opens and
+        # browses. Never added in memory: the user's `plugins:` list is theirs.
+        _check(checks, "musicbrainz_not_loaded", "musicbrainz" in loaded,
+               "The musicbrainz plugin is not loaded, so Beets has no metadata source and "
+               "imports cannot find matches. Add `musicbrainz` to `plugins:` in config.yaml, "
+               "then restart Web Manager.", severity="warning")
 
         existed = os.path.isfile(dbpath)
         lib = None

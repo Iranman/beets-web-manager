@@ -204,6 +204,9 @@ class ConfigEditorRoundTripTests(unittest.TestCase):
         status, body = post(shown)
         self.assertEqual(status, 200, body)
         self.assertEqual(self.path.read_text(encoding="utf-8"), STORED)
+        # WB-01 (d): Beets reads config.yaml only at start; say so, and how.
+        self.assertTrue(body["restart_required"])
+        self.assertIn("Restart app", body["message"])
 
         status, body = post(shown + f'lastfm:\n    token: "{R}"\n')
         self.assertEqual(status, 400)

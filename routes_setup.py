@@ -2426,7 +2426,14 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
             p["name"] for p in plugins_report.get("plugins", []) if p.get("enabled")
         })
         plugin_failures = plugins_report.get("summary", {}).get("errors", [])
-        plugin_loader_ok = bool(plugins_report.get("all_required_healthy", True))
+        # A missing musicbrainz is its own, plainer problem (setup status
+        # blocking reason + MusicBrainz integration state), not a loader failure.
+        unhealthy_required = {
+            p.get("name") for p in (plugins_report.get("categories") or {}).get("required", [])
+            if not p.get("healthy")
+        }
+        plugin_loader_ok = (bool(plugins_report.get("all_required_healthy", True))
+                            or unhealthy_required == {"musicbrainz"})
     except Exception as ex:
         app.logger.warning("Plugin verification failed in diagnostics: %s", ex)
         configured_plugins = []
@@ -2655,21 +2662,21 @@ def _integration_status(
     return payload
 
 
-def _musicbrainz_integration_status(diagnostics: Dict[str, Any]) -> Dict[str, Any]:
-    """MusicBrainz is core Beets metadata capability, not an optional plugin.
+_MUSICBRAINZ_NOT_LOADED = (
+    "The musicbrainz plugin is not loaded, so imports cannot find matches. Add `musicbrainz` to "
+    "`plugins:` in config.yaml (Setup's recommended-plugins edit, or the config.yaml editor), "
+    "then restart Web Manager (Restart app in the top-right menu, or restart the container)"
+)
 
-    Beets has no "musicbrainz" entry in its `plugins:` enable list --
-    release/recording autotagging against MusicBrainz is always active
-    whenever the engine itself is reachable and its plugin loader completed,
-    configurable only via the `musicbrainz:` config *section* (host,
-    mirror, rate limit), never via plugin enable/disable. Routing this
-    through the same configured_plugins/loaded_plugins membership check used
-    for real optional plugins (fetchart, discogs, mbsync, ...) made
-    MusicBrainz permanently report "installed but disabled" in real
-    deployments, since no plugin by that name ever appears to be enabled --
-    exactly the "MusicBrainz is just another plugin row" bug this avoids.
-    Reports control-agent/plugin-loader health only, never plugin
-    membership, and never depends on any AI provider credential.
+
+def _musicbrainz_integration_status(diagnostics: Dict[str, Any]) -> Dict[str, Any]:
+    """MusicBrainz is Beets' core metadata source and a required service.
+
+    Since Beets 2.4 it is the `musicbrainz` plugin: when Beets did not load
+    it, Beets has no metadata source and every import finds no candidate, so
+    this reports "installed_but_disabled" rather than "connected" (WB-01
+    Q1b-D02). Otherwise it reports engine/plugin-loader health, and it never
+    depends on any AI provider credential.
     """
     if not diagnostics.get("remote_reachable"):
         return _integration_status(
@@ -2678,6 +2685,11 @@ def _musicbrainz_integration_status(diagnostics: Dict[str, Any]) -> Dict[str, An
         )
     if not diagnostics.get("plugin_loader_ok"):
         return _loader_failed_status(diagnostics, required=True)
+    if "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
+        return _integration_status(
+            configured=False, required=True, state="installed_but_disabled",
+            note=_MUSICBRAINZ_NOT_LOADED,
+        )
     return _integration_status(
         configured=True, required=True, state="connected",
         note="Core Beets metadata source; always available, no user API key required.",
@@ -3232,6 +3244,8 @@ def _build_setup_status_payload() -> Dict[str, Any]:
         # Only a "missing" state blocks; "unknown" (Beets unreachable) never does.
         if fpcalc_state == "missing":
             blocking.append("fpcalc (chromaprint) not found on PATH — AcoustID fingerprinting will not work")
+        if diagnostics.get("plugin_loader_ok") and "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
+            blocking.append(_MUSICBRAINZ_NOT_LOADED)
         if beets_config_exists and not diagnostics.get("plugin_loader_ok"):
             blocking.append(
                 "Beets plugin loader did not complete successfully — see beets.plugin_loader_error for details."
@@ -4450,7 +4464,7 @@ def setup_mark_complete():
                     if unhealthy:
                         return jsonify({
                             "ok": False,
-                            "error": f"Cannot complete setup: required Beets plugins are not yet healthy ({', '.join(unhealthy)}). Please run plugin installation and configuration first.",
+                            "error": f"Cannot complete setup: required Beets plugins are not yet healthy ({', '.join(unhealthy)}). Fix them as the plugin notes say (for musicbrainz: add it to `plugins:` in config.yaml), then restart Web Manager.",
                             "unhealthy_plugins": unhealthy,
                         }), 400
             except Exception as exc:

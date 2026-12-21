@@ -3081,6 +3081,8 @@ export interface ConfigFileResponse extends ApiOkResponse {
 export interface ConfigSaveResponse extends ApiOkResponse {
   revision?: string;
   backed_up?: boolean;
+  restart_required?: boolean;
+  message?: string;
 }
 export type MusicFormatLayout = 'mono' | 'stereo' | '2.1' | '5.1' | '7.1' | 'atmos';
 export type MusicFormatKey = 'flac' | 'mp3' | 'aac' | 'alac' | 'opus' | 'wav' | 'eac3' | 'truehd';

@@ -1,8 +1,9 @@
 """Authoritative Beets Plugin Manifest & Management Engine for Beets Web Manager.
 
 Beets runs inside Web Manager (backend/beets_embedded.py) and is the only
-engine. Its required plugins (webmanager, web, musicbrainz) ship in the image
-and always load; this module maintains the plugin manifest, makes the
+engine. Its required plugins (webmanager, web, musicbrainz) ship in the image;
+web and webmanager always load, musicbrainz loads when config.yaml lists it
+(Beets' default when there is no `plugins:` list). This module maintains the plugin manifest, makes the
 user-initiated opt-in config.yaml plugin edit safely, and reports the plugins
 the engine actually loaded (BeetsAdapter.get_plugin_status()).
 
@@ -194,7 +195,11 @@ BEETS_PLUGIN_MANIFEST: Dict[str, PluginDefinition] = {
     "musicbrainz": PluginDefinition(
         name="musicbrainz",
         display_name="MusicBrainz Autotagger (Core)",
-        category=PluginCategory.RECOMMENDED,
+        # REQUIRED since Beets 2.4 made it a plugin: it is Beets' metadata
+        # source for the canonical mb_releasegroupid; without it every import
+        # finds no candidate (WB-01 Q1b-D01). Unlike web/webmanager it is never
+        # added in memory -- the user's `plugins:` list stays theirs.
+        category=PluginCategory.REQUIRED,
         plugin_type=PluginType.BUILTIN,
         description="Core MusicBrainz album matching, release queries, and track identification.",
         commands=[],
@@ -350,14 +355,13 @@ REQUIRED_PLUGIN_NAMES: List[str] = [
     name for name, p in BEETS_PLUGIN_MANIFEST.items() if p.category == PluginCategory.REQUIRED
 ]
 
-# Plugins Web Manager needs loaded: the transport plus `musicbrainz`.
-# Since Beets 2.4 MusicBrainz is a plugin; without it in `plugins:` the
-# importer finds no candidates and a quiet import skips every album. Older
-# Beets, where it is built in, only logs "plugin musicbrainz not found".
-REQUIRED_CONFIG_PLUGINS: List[str] = [
-    name for name, p in BEETS_PLUGIN_MANIFEST.items()
-    if p.category == PluginCategory.REQUIRED and name != "musicbrainz"
-] + ["musicbrainz"]
+# Required plugins the embedded engine adds in memory whatever config.yaml
+# says (backend/beets_embedded.py _REQUIRED_PLUGINS). musicbrainz is not one.
+IN_MEMORY_PLUGIN_NAMES = ("web", "webmanager")
+
+# How to apply a config.yaml change: Beets reads it only when it starts.
+RESTART_TO_APPLY = ("restart Web Manager to apply it (Restart app in the top-right menu, "
+                    "or restart the container)")
 
 # Feature plugins Web Manager recommends but never adds to an existing
 # config.yaml on its own (BI-5). Fresh installs still get them from
@@ -366,9 +370,10 @@ RECOMMENDED_PLUGIN_NAMES: List[str] = [
     name for name, p in BEETS_PLUGIN_MANIFEST.items() if p.category == PluginCategory.RECOMMENDED
 ]
 
-RECOMMENDED_CONFIG_PLUGINS: List[str] = [
-    name for name in RECOMMENDED_PLUGIN_NAMES if name != "musicbrainz"
-]
+# What the explicit opt-in config.yaml edit (preview/apply) may add: the
+# recommended plugins plus musicbrainz, the one required plugin that is not
+# added in memory -- this edit is its fix path.
+RECOMMENDED_CONFIG_PLUGINS: List[str] = ["musicbrainz"] + RECOMMENDED_PLUGIN_NAMES
 
 OPTIONAL_PLUGIN_NAMES: List[str] = [
     name for name, p in BEETS_PLUGIN_MANIFEST.items() if p.category == PluginCategory.OPTIONAL
@@ -951,13 +956,17 @@ def _mask_config_diff(lines: Iterable[str]) -> str:
 
 
 def preview_recommended_plugins(config_path: Path | str) -> Dict[str, Any]:
-    """Read-only preview of enabling the missing RECOMMENDED plugins (BI-5)."""
+    """Read-only preview of enabling the missing RECOMMENDED plugins (BI-5).
+
+    Preview and apply never add a `pluginpath:`: the image ships its own
+    plugins, and the code-execution guard refuses a pluginpath edit, so adding
+    one made every apply on a config without it fail (WB-01 Q1b-D01 (c))."""
     path = Path(config_path)
     text, _original = _read_config_text(path)
     configured = parse_configured_plugins(text)
     missing = [p for p in RECOMMENDED_CONFIG_PLUGINS if p not in configured]
     new_text, _added, _changed = _plan_config_yaml_plugins(
-        text, missing, parse_configured_pluginpath(text) or ["/config/beetsplug"]
+        text, missing, parse_configured_pluginpath(text)
     )
     # F2n: without a trailing newline the last line always differs ("X" vs
     # "X\n") and would be shown on its own, out of its block context.
@@ -1006,7 +1015,7 @@ def apply_recommended_plugins(config_path: Path | str, plugins: Iterable[str]) -
     path = Path(config_path)
     text, original = _read_config_text(path)
     new_text, added, changed = _plan_config_yaml_plugins(
-        text, ordered, parse_configured_pluginpath(text) or ["/config/beetsplug"]
+        text, ordered, parse_configured_pluginpath(text)
     )
     if not changed:
         return {"ok": True, "changed": False, "added": [], "backup": None, "restart_required": False}
@@ -1097,10 +1106,19 @@ def verify_plugin(
 
     # 4. Configuration and Loaded Status
     if plugin_def.category == PluginCategory.REQUIRED:
-        if not enabled:
+        if name == "musicbrainz" and not loaded:
+            errors.append(
+                "Not loaded, so Beets has no metadata source and imports cannot find matches. "
+                + ("Add `musicbrainz` to `plugins:` in config.yaml (Setup's recommended-plugins "
+                   "edit, or the config.yaml editor), then " if not enabled else
+                   "It is listed in config.yaml: ")
+                + RESTART_TO_APPLY + "."
+            )
+        elif not enabled:
             errors.append(f"Plugin '{name}' is required by Web Manager but not enabled in config.yaml.")
         elif not loaded and not errors:
-            errors.append(f"Plugin '{name}' is enabled in config.yaml but failed to load in the Beets runtime.")
+            errors.append(f"Plugin '{name}' is enabled in config.yaml but not loaded: "
+                          f"{RESTART_TO_APPLY}. If it still does not load, see the log.")
 
     # 5. Commands
     for cmd in plugin_def.commands:
@@ -1129,13 +1147,14 @@ def verify_plugin(
         if plugin_def.category == PluginCategory.INTEGRATION:
             note = "Optional integration (disabled / not configured)"
         elif plugin_def.category == PluginCategory.RECOMMENDED:
-            note = "Recommended (not enabled in config.yaml; opt in via preview)"
+            note = ("Recommended (not enabled in config.yaml; add it there or with Setup's "
+                    "recommended-plugins edit, then restart Web Manager)")
         elif plugin_def.category == PluginCategory.OPTIONAL:
             note = "Optional (disabled in config.yaml)"
         else:
             note = "; ".join(errors) if errors else "Disabled"
     elif not loaded:
-        note = "; ".join(errors) if errors else "Enabled but not loaded by Beets engine"
+        note = "; ".join(errors) if errors else f"Enabled in config.yaml but not loaded: {RESTART_TO_APPLY}"
     elif healthy:
         note = "Ready"
     else:
@@ -1191,7 +1210,7 @@ def verify_all_plugins(
     # config so a fresh/config-less install is not reported as missing its
     # required plugins; a required plugin that still fails to LOAD remains
     # unhealthy (verify_plugin: enabled-but-not-loaded).
-    configured |= set(REQUIRED_PLUGIN_NAMES)
+    configured |= set(IN_MEMORY_PLUGIN_NAMES)
 
     # Plugin status as the engine reports it via BeetsAdapter
     loaded: Set[str] = set(loaded_plugins) if loaded_plugins is not None else set()
@@ -1225,6 +1244,10 @@ def verify_all_plugins(
         binaries["fpcalc"] = bool(remote_status.get("fpcalc_available"))
     if "ffmpeg" not in binaries and isinstance(remote_status, dict) and "ffmpeg_available" in remote_status:
         binaries["ffmpeg"] = bool(remote_status.get("ffmpeg_available"))
+
+    # Beets also enables musicbrainz without a `plugins:` entry (its default
+    # list, or the deprecated `musicbrainz.enabled`); loaded means enabled.
+    configured |= {"musicbrainz"} & loaded
 
     results: List[PluginHealthStatus] = []
     for name, pdef in BEETS_PLUGIN_MANIFEST.items():

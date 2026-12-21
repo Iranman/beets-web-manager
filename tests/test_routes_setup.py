@@ -411,6 +411,26 @@ class RoutesSetupRemoteBeetsDiagnosticsTests(unittest.TestCase):
         self.assertFalse(body["beets"]["plugin_loader_ok"])
         self.assertNotIn("super-secret-key", response.get_data(as_text=True))
 
+    def test_musicbrainz_not_loaded_is_a_plain_blocking_reason(self):
+        # WB-01 Q1b-D02: with no metadata source System said "MusicBrainz
+        # Connected / All systems OK" while every import found no candidate.
+        base = self._plugin_status()
+        status = self._plugin_status(loaded_plugins=[p for p in base["loaded_plugins"] if p != "musicbrainz"])
+        report = self._plugins_report(all_required_healthy=False, errors=["musicbrainz: not loaded"])
+        report["categories"]["required"] = [{"name": "musicbrainz", "healthy": False}]
+        response, _ = self._status_response(status, plugins_report=report)
+
+        body = response.get_json()
+        self.assertEqual(body["status"], "warning")
+        mb_reasons = [r for r in body["blocking_reasons"] if "musicbrainz" in r]
+        self.assertEqual(len(mb_reasons), 1, body["blocking_reasons"])
+        self.assertIn("imports cannot find matches", mb_reasons[0])
+        # Not misreported as a broken plugin loader: only musicbrainz is missing.
+        self.assertTrue(body["beets"]["plugin_loader_ok"])
+        self.assertFalse(any("plugin loader" in r for r in body["blocking_reasons"]))
+        self.assertNotEqual(body["integrations"]["musicbrainz"]["state"], "connected")
+        self.assertEqual(body["integrations"]["musicbrainz"]["state"], "installed_but_disabled")
+
     def test_missing_chroma_does_not_block_independent_submission_commands(self):
         base = self._plugin_status()
         status = self._plugin_status(
