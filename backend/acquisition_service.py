@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import backend.provider_boundary as provider_boundary
 from backend import config_layers
-import copy, difflib, json, math, os, re, threading, time, uuid
+import contextlib, copy, difflib, json, math, os, re, threading, time, uuid
 import urllib.error
 from dataclasses import dataclass
 from pathlib import Path
@@ -149,6 +149,8 @@ class _AlbumDownloadRequest:
     recovery_carrier_id: str = ""
     recovery_identity_key: str = ""
     recovery_stage_prefix: Optional[str] = None
+    # The release group the request names outright; its lock is taken at start.
+    lock_release_group: str = ""
     # Set once the job has started.
     job_id: str = ""
 
@@ -278,6 +280,21 @@ def _acq_resolve_release_rgid(value: Any) -> str:
     except Exception:
         return raw
     return resolved or raw
+
+
+def _acq_request_release_group(payload: Dict[str, Any]) -> str:
+    """The release group a download request names outright, without asking
+    MusicBrainz: an explicit ``mb_releasegroupid`` or a ``/release-group/``
+    path in ``mb_albumid``. A release id is resolved later, by the run
+    (``_AlbumDownloadRun._hold_release_group``)."""
+    explicit = _acq_canonical_rgid(payload.get("mb_releasegroupid"))
+    if explicit:
+        return explicit
+    m = _RG_PATH_RE.search(_s(payload.get("mb_albumid")))
+    return m.group(1).lower() if m else ""
+
+
+DOWNLOAD_RG_WORKFLOW = "download-import-rg-"
 
 
 def _acq_carrier_identity_matches(req: _AlbumDownloadRequest, carrier: Optional[Dict[str, Any]]) -> bool:
@@ -472,6 +489,7 @@ def start_album_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     if refusal is not None:
         return refusal
     _acq_bind_recovery_identity(req, payload_in)
+    release_group = req.lock_release_group = _acq_request_release_group(payload_in)
 
     def _do(log, cancel_event=None, update_state=None):
         # Fresh state per run: a re-run starts from the request, not the last run.
@@ -496,11 +514,20 @@ def start_album_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             else req.recovery_carrier_id)
     else:
         workflow = "download-import-" + job_contract.slug(f"{req.artist}|{req.album}|{req.mb_albumid}")
-    job = jobs.start_python(job_contract.guarded(_do_and_patch, workflow=workflow, fail_fast_in_process=True), label=label,
+    # Also one download per release group (#889 review round 7): a release id
+    # and its group's URL name the same album but not the same text. A group
+    # named outright is locked here; one reached from a release id is locked
+    # by the run as soon as it is resolved (_hold_release_group).
+    lock_keys = [job_contract.workflow_key(workflow)]
+    if release_group:
+        lock_keys.append(job_contract.workflow_key(DOWNLOAD_RG_WORKFLOW + release_group))
+    job = jobs.start_python(job_contract.guarded(_do_and_patch, workflow=workflow, keys=lock_keys,
+                                                 fail_fast_in_process=True), label=label,
                             metadata={"type": "download-import", "mutating": True, "artist": req.artist,
                                       "album": req.album, "year": req.year,
                                       "track_count": req.track_count,
                                       "mb_albumid": req.mb_albumid, "method": req.method,
+                                      "release_group_id": release_group,
                                       "albumartist": req.forced_albumartist,
                                       "existing_album_id": req.existing_album_id,
                                       "missing_track_count": len(req.wanted_tracks),
@@ -607,6 +634,31 @@ class _AlbumDownloadRun:
 
     def _execute_reserved(self) -> Dict[str, Any]:
         self._resolve_release()
+        with self._hold_release_group():
+            return self._execute_resolved()
+
+    def _hold_release_group(self) -> Any:
+        """One download per release group (#889 review round 7). The request
+        may name a release; once it is resolved, hold its group's lock for
+        the rest of the run, so a download of the same album by another
+        reference (its group URL, another edition) cannot run alongside.
+        Fails closed: a request that names a MusicBrainz id whose group could
+        not be resolved does not download."""
+        group = _s(self.resolved_release_group_id).strip().lower()
+        held_at_start = _s(getattr(self.req, "lock_release_group", "")).strip().lower()
+        if not _MB_UUID_RE.match(group):
+            if held_at_start or not re.search(_RG_UUID_RE, _s(self.req.mb_albumid), re.I):
+                return contextlib.nullcontext()  # locked at start, or no MusicBrainz id at all
+            raise RuntimeError("The album's MusicBrainz release group could not be resolved, so the "
+                               "one-download-per-album check cannot run; nothing was downloaded.")
+        if self.update_state is not None:
+            self.update_state(release_group_id=group)  # the retry route's already-downloading check reads it
+        if group == held_at_start:
+            return contextlib.nullcontext()
+        return job_contract.held(DOWNLOAD_RG_WORKFLOW + group, log=self.log, cancel_event=self.cancel_event,
+                                 fail_fast_in_process=True)
+
+    def _execute_resolved(self) -> Dict[str, Any]:
         already_complete = self._reconcile_existing_album()
         if already_complete is not None:
             return already_complete
@@ -3408,7 +3460,6 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
     totals: Dict[str, Any] = {"total": len(items) + max(0, int(skipped or 0) - len(pre_skips)),
                               "success": 0, "failed": 0, "skipped": int(skipped or 0),
                               "ytdlp_fallback_disabled": False, "failures": []}
-    done_keys: List[str] = []
     lock = threading.Lock()
 
     def publish() -> None:
@@ -3463,7 +3514,15 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                 totals["success"] += 1  # after classification: a raise counts as failed only (#889 review)
                 if (download_entered_library(result) and item["outcome"] == "imported"
                         and item["library"]["check"] == "verified" and not item["tracks"]["missing"]):
-                    done_keys.append(item["key"])  # verified complete; a partial row stays (#889 review)
+                    # Verified complete (a partial row stays): drop it from the
+                    # list now, against the snapshot current at this moment. A
+                    # patch delayed to the batch end would also hit a list rebuilt
+                    # since, where the album may be incomplete again (#889 review
+                    # round 7).
+                    try:
+                        acquisition_queue_mark_done(keys=[item["key"]])
+                    except Exception as exc:
+                        log.append(f"  Find Music list not patched ({type(exc).__name__}); the next refresh rebuilds it")
                 log.append(f"  {item['outcome'].upper()}: {item['artist']} - {item['album']}")
             except Exception as exc:
                 totals["failed"] += 1
@@ -3504,7 +3563,6 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
         log.append("Done: " + ", ".join(f"{albums[o]} {o}" for o in acquisition_batch.OUTCOMES if albums[o]) + ".")
         persist(batch["status"])
         _invalidate_lib_cache()
-        acquisition_queue_mark_done(keys=done_keys)
         if cancelled:
             raise RuntimeError("cancelled")
         return dict(totals, batch=copy.deepcopy(batch))
