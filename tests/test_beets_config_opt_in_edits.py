@@ -270,13 +270,28 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertIn("musicbrainz", preview_recommended_plugins(self._make_config(flow), ["musicbrainz"])["diff"])
         # disabled_plugins items too; a secret and a comment in the same diff stay masked.
         old = "plugins:\n- web\ndisabled_plugins:\n- hook\nlastfm:\n  apikey: SECRETXYZ\n  extra:\n  - SECRETITEM\n"
-        new = ("plugins:\n- web\n- musicbrainz\ndisabled_plugins:\n- hook\n- convert  # SECRETCOMMENT\n- replaygain\n"
+        new = ("plugins:\n- web\n- musicbrainz\ndisabled_plugins:\n- hook\n- replaygain\n- convert  # SECRETCOMMENT\n"
                "lastfm:\n  apikey: SECRETNEW\n  extra:\n  - SECRETITEM\n  - SECRETITEM2\n")
         diff = _preview_diff(old, new)
         self.assertIn("+- musicbrainz\n", diff)
         self.assertIn("+- replaygain\n", diff)
         for leaked in ("SECRETNEW", "SECRETXYZ", "SECRETITEM2", "SECRETCOMMENT", "convert"):
             self.assertNotIn(leaked, diff)
+
+    def test_preview_diff_shows_only_real_top_level_plugin_names(self):
+        # #892 security N1: a deeper `- NAME` under a mapping is not a plugin name.
+        from backend.beets_plugins import _preview_diff
+        self.assertNotIn("SECRETXYZ", _preview_diff(
+            "plugins:\n  innocent: &v\n    - SECRETXYZ\n  password: *v\n",
+            "plugins:\n  innocent: &v []\n  password: *v\n"))
+        # A deeper line (YAML folds it into the item: "musicbrainz - SECRETDEEP") stays masked.
+        self.assertNotIn("SECRETDEEP", _preview_diff("plugins:\n  - web\n",
+                                                     "plugins:\n  - web\n  - musicbrainz\n    - SECRETDEEP\n"))
+        # Items after a line that is not `- name` are not shown, even if they look like names.
+        diff = _preview_diff("plugins:\n  - web\n", "plugins:\n  - web\n  - 'quoted'\n  - fetchart\n")
+        self.assertNotIn("fetchart", diff)
+        # A name YAML does not read as a string (`yes` is a bool) stays masked.
+        self.assertNotIn("yes", _preview_diff("plugins:\n  - web\n", "plugins:\n  - web\n  - yes\n"))
 
     def test_preview_diff_hides_comments_on_changed_lines(self):
         # #892 review 7 (was N8): a comment is free text and may hold a secret;

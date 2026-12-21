@@ -1015,23 +1015,48 @@ _YAML_COMMENT = re.compile(r"(?:^|(?<=[ \t]))#")
 
 
 def _plugin_item_lines(text: str) -> set:
-    """1-based numbers of the lines that are a bare plugin name in a top-level
+    """1-based numbers of the lines that are a plugin name in a top-level
     block `plugins:` / `disabled_plugins:` list (#892 QA R5): plugin names are
-    not secrets, so the preview shows them. A line with a comment, a quote or
-    anything but a name is not listed, and stays masked."""
+    not secrets, so the preview shows them.
+
+    A line counts only when YAML itself reads that key as a list of strings
+    holding the name (#892 security N1), and the line is a bare ``- name`` at
+    the indent of the list's first item; any other line ends the list. A line
+    with a comment, a quote or anything but a name stays masked."""
+    try:
+        doc = yaml.safe_load(text)
+    except Exception:  # unparsable: show nothing unmasked
+        return set()
+    if not isinstance(doc, dict):
+        return set()
+    names = {}
+    for key in ("plugins", "disabled_plugins"):
+        value = doc.get(key)
+        if isinstance(value, list) and all(isinstance(p, str) for p in value):
+            names[key] = set(value)
     found = set()
-    in_list = False
+    allowed: Optional[set] = None
+    item_indent: Optional[int] = None
     for number, line in enumerate(text.splitlines(), 1):
         body = line.rstrip()
         if not body:
             continue
-        if not line[:1].isspace() and not body.startswith("-"):
-            in_list = body in ("plugins:", "disabled_plugins:")
+        indent = len(body) - len(body.lstrip(" "))
+        if indent == 0 and not body.startswith("- "):
+            allowed = names.get(body[:-1]) if body in ("plugins:", "disabled_plugins:") else None
+            item_indent = None
             continue
-        item = body.lstrip(" \t")
-        name = item[1:].strip() if item.startswith("- ") else ""
-        if in_list and name and all(c.isalnum() or c in "_-" for c in name):
-            found.add(number)
+        if allowed is None:
+            continue
+        item = body[indent:]
+        name = item[2:] if item.startswith("- ") else ""
+        if item_indent is None:
+            item_indent = indent
+        if (indent != item_indent or not name or name not in allowed
+                or not all(c.isalnum() or c in "_-" for c in name)):
+            allowed = None  # anything but a listed name at the item indent ends the list
+            continue
+        found.add(number)
     return found
 
 
