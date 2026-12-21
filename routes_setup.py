@@ -2441,12 +2441,18 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         app.logger.warning("Plugin verification failed in diagnostics: %s", ex)
         configured_plugins = []
         plugin_failures = []
-        plugin_loader_ok = True
+        # #892 QA N-c: unverified means unknown, never healthy.
+        plugin_loader_ok = False
+        verification_failed = True
         musicbrainz_cause = None
         musicbrainz_note = ""
+    else:
+        verification_failed = False
 
     loader_error = ""
-    if not plugin_loader_ok and plugin_failures:
+    if verification_failed:
+        loader_error = "Beets plugins could not be verified, so their state is unknown. See the log."
+    elif not plugin_loader_ok and plugin_failures:
         loader_error = "; ".join(plugin_failures[:3])
     elif not plugin_loader_ok:
         loader_error = "One or more required Beets plugins are not healthy."

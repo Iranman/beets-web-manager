@@ -126,12 +126,35 @@ class V0110UpgradeAndMatchedStackTests(unittest.TestCase):
         plugins_report = plugins_report if plugins_report is not None else self._plugins_report()
         with mock.patch("backend.beets_adapter.beets_adapter.get_plugin_status", return_value=plugin_status), \
              mock.patch("backend.beets_adapter.beets_adapter.get_stats", return_value={"items": 0, "albums": 0}), \
-             mock.patch("backend.beets_plugins.verify_all_plugins", return_value=plugins_report):
+             mock.patch("backend.beets_plugins.verify_all_plugins", return_value=plugins_report), \
+             mock.patch.object(routes_setup, "_checked_beets_config_path", return_value=(self.beets_config_path, "")):
+            # Pinned: a temp path can resolve differently (Windows) and be refused,
+            # which now (correctly) reads as plugin state unknown (#892 QA N-c).
             return routes_setup._beets_plugin_diagnostics(self.beets_config_path)
 
     # -------------------------------------------------------------------------
     # ReplayGain Backend Integration Tests
     # -------------------------------------------------------------------------
+    def test_plugin_verification_error_means_plugin_state_unknown(self):
+        # #892 QA N-c: an exception from verify_all_plugins used to leave plugin_loader_ok True.
+        self.beets_config_path.parent.mkdir(parents=True, exist_ok=True)
+        self.beets_config_path.write_text("", encoding="utf-8")
+        with mock.patch("backend.beets_adapter.beets_adapter.get_plugin_status", return_value=self._sample_plugin_status()), \
+             mock.patch("backend.beets_adapter.beets_adapter.get_stats", return_value={"items": 0, "albums": 0}), \
+             mock.patch("backend.beets_plugins.verify_all_plugins", side_effect=RuntimeError("boom")), \
+             mock.patch.object(routes_setup, "_checked_beets_config_path", return_value=(self.beets_config_path, "")):
+            diag = routes_setup._beets_plugin_diagnostics(self.beets_config_path)
+        self.assertIs(diag["plugin_loader_ok"], False)
+        self.assertIn("could not be verified", diag["plugin_loader_error"])
+        self.assertEqual(routes_setup._musicbrainz_integration_status(diag)["state"], "plugin_loader_failed")
+
+    def test_unknown_listed_plugin_is_surfaced_without_failing_the_loader(self):
+        # #892 QA N-b: musicbrainz works, so the loader stays ok; the failed plugin is still reported.
+        failure = "Plugin 'nosuchplugin' could not be loaded"
+        diag = self._diagnostics(plugins_report=self._plugins_report(errors=[failure]))
+        self.assertTrue(diag["plugin_loader_ok"])
+        self.assertIn(failure, diag["plugin_failures"])
+
     def test_replaygain_command_backend_reports_configured(self):
         """ReplayGain configured with backend: command / command: /usr/bin/mp3gain in config.yaml reports state=configured."""
         diag = self._diagnostics(config_text="replaygain:\n  backend: command\n  command: /usr/bin/mp3gain\n")
