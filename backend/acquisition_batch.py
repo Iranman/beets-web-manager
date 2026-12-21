@@ -38,6 +38,16 @@ OUTCOMES = (
 #: to the end. Rows already in the library are never downloaded twice.
 RETRYABLE_OUTCOMES = ("failed", "partial", "cancelled", "interrupted", "transferred")
 RESUMABLE_OUTCOMES = ("cancelled", "interrupted")
+# Pre-start skips whose cause passes (#889 review): retry_failed may try them
+# again; its fresh library check runs first. Every other skip is final.
+TRANSIENT_SKIP_REASONS = ("already_downloading", "library_unavailable")
+
+
+def retry_eligible(outcome: Any, reason_code: Any, mode: str) -> bool:
+    """Whether a row with this outcome is a candidate for a retry ``mode``."""
+    if mode == "resume":
+        return outcome in RESUMABLE_OUTCOMES
+    return outcome in RETRYABLE_OUTCOMES or (outcome == "skipped" and reason_code in TRANSIENT_SKIP_REASONS)
 
 _TRANSFER_FIELDS = ("files_total", "files_done", "bytes_total", "bytes_done", "speed_bps", "eta_seconds")
 

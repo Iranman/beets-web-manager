@@ -3194,6 +3194,15 @@ def _acq_verify_in_library(album_id: int, mbid: str) -> Dict[str, Any]:
     return {"check": "album_only" if present else "missing", "error": error}
 
 
+def _acq_positive_album_id(album: Any) -> int:
+    """The album row's id, or ValueError: a row without a positive integer id
+    cannot rule the album out, so the whole lookup is unusable (#889 review)."""
+    raw = album.get("id") if isinstance(album, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)) or not _s(raw).strip().isdigit() or int(raw) <= 0:
+        raise ValueError("album row without a valid id")
+    return int(raw)
+
+
 def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) -> Dict[str, Any]:
     """The album's state in the library *now*, before a batch row is retried:
     ``{"action": "queue"|"skip", "album_id", "reason", "local", "expected"}``.
@@ -3216,7 +3225,7 @@ def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) ->
         return skip("identity_missing")
     try:
         found = beets_adapter.find_albums_by_releasegroupid_strict(rgid)
-        ids = {int(a.get("id") or 0) for a in found if isinstance(a, dict)} - {0}
+        ids = {_acq_positive_album_id(a) for a in found}
         if recorded_album_id and int(recorded_album_id) not in ids:
             # A stale id: the album is gone, or the id now names another album.
             record = composite_workflows.get_album(int(recorded_album_id))
@@ -3439,8 +3448,8 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                         publish()
                 result = _wait_for_child_job(child_id, log, cancel_event, prefix=f"download {idx}/{len(items)}",
                                              progress=on_child, **ALBUM_DOWNLOAD_WAIT)
-                totals["success"] += 1
                 _acq_classify_result(item, result)
+                totals["success"] += 1  # after classification: a raise counts as failed only (#889 review)
                 if (download_entered_library(result) and item["outcome"] == "imported"
                         and item["library"]["check"] == "verified" and not item["tracks"]["missing"]):
                     done_keys.append(item["key"])  # verified complete; a partial row stays (#889 review)

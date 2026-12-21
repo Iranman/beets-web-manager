@@ -504,6 +504,69 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         self.assertEqual([(i["action"], i["reason"]) for i in body["items"]],
                          [("not_applicable", "outcome_not_retried")])
 
+    def _jobs(self):
+        return {j.job_id for j in self.store.all()}
+
+    def test_an_all_skipped_retry_starts_no_batch_and_reports_every_row(self):
+        """#889 review round 4: when nothing would download, no batch is
+        created; the answer says so and carries each row's reason. The rows
+        stay in this batch, so a transient skip can be retried from it."""
+        cases = (("already_present", dict(side_effect=lambda rg: [{"id": 13}] if rg == self.RG["todo"] else []),
+                  {13: {"check": "verified", "expected": 14, "in_library": 14, "missing": []}}),
+                 ("library_unavailable", dict(side_effect=RuntimeError("beets down")), {}))
+        for reason, find_kw, verify in cases:
+            with self.subTest(reason=reason), \
+                    mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict", **find_kw), \
+                    mock.patch.object(_acq(), "_acq_verify_in_library",
+                                      side_effect=lambda album_id, mbid, v=verify: v[album_id]):
+                before = self._jobs()
+                status, body, run = self._retry(mode="retry_failed", keys=["todo"])
+                self.assertEqual((status, body["code"], body["count"], body["skipped"], body["retry_of"]),
+                                 (400, "nothing_to_retry", 0, 1, self.batch_id))
+                self.assertEqual([(i["key"], i["action"], i["reason"]) for i in body["items"]],
+                                 [("todo", "skipped", reason)])
+                run.assert_not_called()
+                self.assertEqual(self._jobs(), before)
+
+    def _store_batch(self, rows):
+        """A finished batch whose rows end as given: (key, outcome, reason)."""
+        entries = []
+        for n, (key, _o, _r) in enumerate(rows):
+            entry = _entry(key, key, 0, 9)
+            entry["release_group_id"] = f"{n + 1:08d}-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            entries.append(entry)
+        batch = batch_model.new_batch(entries, method="slskd", mode="retry_failed", retry_of=self.batch_id)
+        for item, (_k, outcome, reason) in zip(batch["items"], rows):
+            batch_model.finish(item, outcome, reason_code=reason)
+        batch["status"] = "success"
+        batch_id = "c" * 32
+        record = {"version": 1, "job_id": batch_id, "label": "Acquire Download All: retry", "status": "success",
+                  "created_at": time.time(), "started_at": time.time(), "finished_at": time.time(),
+                  "metadata": {"type": "acquisition-download-all"}, "state": {"batch": batch}, "log_tail": []}
+        (self.dir / f"{batch_id}.json").write_text(json.dumps(record), encoding="utf-8")
+        self.store = base.job_engine.JobStore(self.dir)
+        self.addCleanup(self.store.close)
+        _patch_job_stores(self, self.store)
+        return batch_id
+
+    def test_a_transient_skip_is_retried_once_its_cause_has_cleared(self):
+        """#889 review round 4: already_downloading / library_unavailable rows
+        of a retry batch are retry_failed candidates; final skips are not."""
+        self.batch_id = self._store_batch([("busy", "skipped", "already_downloading"),
+                                           ("down", "skipped", "library_unavailable"),
+                                           ("noid", "skipped", "identity_missing"),
+                                           ("amb", "skipped", "library_ambiguous"),
+                                           ("have", "already_present", "already_present")])
+        self._library_now()  # the other job finished, the library answers: nothing there yet
+        status, body, run = self._retry(mode="retry_failed")
+        self.assertEqual(status, 200, body)
+        self.assertEqual([(i["key"], i["action"]) for i in body["items"]],
+                         [("busy", "queued"), ("down", "queued"), ("noid", "not_applicable"),
+                          ("amb", "not_applicable"), ("have", "not_applicable")])
+        self.assertEqual([e["key"] for e in run.call_args.args[0]], ["busy", "down"])
+        status, body, run = self._retry(mode="resume")
+        self.assertEqual((status, body["code"]), (400, "nothing_to_retry"))  # resume never takes skips
+
     def test_an_unreadable_or_ambiguous_library_never_re_downloads(self):
         cases = ((dict(side_effect=RuntimeError("beets down")), "library_unavailable"),
                  (dict(side_effect=lambda rg: [{"id": 13}, {"id": 14}]), "library_ambiguous"))
@@ -572,6 +635,14 @@ class RetryReadsTheLibraryBeforeEachRowTests(_RunnerCase):
                               completeness={21: _completeness(FOREVER, set(range(1, 10)))})
         self.assertEqual(result["batch"]["items"][0]["tracks"]["local_before"], 0)
 
+    def test_an_id_less_album_row_never_starts_a_download(self):
+        """#889 review round 4: the batch's own pre-start read fails closed too."""
+        with mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[{}]):
+            result, _ = self._run(self._rows(self.RG1), [], mode="retry_failed")  # no child result to hand out
+        row = result["batch"]["items"][0]
+        self.assertEqual((row["outcome"], row["reason_code"], row["child_job_id"]),
+                         ("skipped", "library_unavailable", ""))
+
     def test_a_row_without_a_release_group_is_skipped_not_downloaded(self):
         result, _ = self._run(self._rows(""), [], mode="retry_failed")  # no child result to hand out
         row = result["batch"]["items"][0]
@@ -632,6 +703,18 @@ class RetryLibraryStateIdentityTests(unittest.TestCase):
                 find.assert_not_called()
                 by_mbid.assert_not_called()
 
+    def test_an_album_row_without_a_valid_id_makes_the_library_unavailable(self):
+        """#889 review round 4: ``{"albums": [{}]}`` passes the strict shape
+        check; dropping the id-less row read the library as empty."""
+        for rows in ([{}], [{"id": 0}], [{"id": "x"}], [{"id": None}], [{"id": 13}, {"id": -1}], ["13"]):
+            with self.subTest(rows=rows), \
+                    mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                                      return_value=rows), \
+                    mock.patch.object(_acq(), "_acq_verify_in_library") as verify:
+                now = _acq().acq_retry_library_state(self.MBID, self.RG, 0)
+                self.assertEqual((now["action"], now["reason"]), ("skip", "library_unavailable"))
+                verify.assert_not_called()
+
     def test_a_stale_recorded_id_now_naming_another_album_is_ignored(self):
         now, _ = self._state([], recorded=50, albums={50: {"id": 50, "mb_releasegroupid": self.OTHER_RG}},
                              verify={50: {"check": "verified", "expected": 9, "in_library": 9, "missing": []}})
@@ -677,6 +760,16 @@ class LegacyTotalsReconcileTests(_RunnerCase):
     def test_identity_missing_counts_one_skip(self):
         result, _ = self._run([self._row("a", rg="")], [], mode="retry_failed")
         self.assertEqual((result["total"], result["skipped"]), (1, 1))
+        self._reconciles(result)
+
+    def test_a_classification_error_counts_the_row_once(self):
+        """#889 review round 4: success was counted before classification, so a
+        raise there also counted the row as failed."""
+        row = _entry("a", "A", 0, 9)
+        row["payload"]["existing_album_id"] = "not-a-number"
+        result, _ = self._run([row], [{"imported": True, "import_result": {"album_ids": []}}])
+        self.assertEqual((result["total"], result["success"], result["failed"], result["skipped"]), (1, 0, 1, 0))
+        self.assertEqual(result["batch"]["items"][0]["outcome"], "failed")
         self._reconciles(result)
 
     def test_rows_cancelled_before_start_are_skips(self):
