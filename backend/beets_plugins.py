@@ -1040,8 +1040,8 @@ def _plugin_item_lines(text: str) -> set:
     item_indent: Optional[int] = None
     for number, line in enumerate(text.splitlines(), 1):
         body = line.rstrip()
-        if not body:
-            continue
+        if not body or body.lstrip(" \t").startswith("#"):
+            continue  # blank or comment-only: masked, never ends the list
         indent = len(body) - len(body.lstrip(" "))
         if indent == 0 and not body.startswith("- "):
             allowed = names.get(body[:-1]) if body in ("plugins:", "disabled_plugins:") else None
@@ -1053,9 +1053,15 @@ def _plugin_item_lines(text: str) -> set:
         name = item[2:] if item.startswith("- ") else ""
         if item_indent is None:
             item_indent = indent
+        if indent == item_indent and name:
+            value = _YAML_COMMENT.split(name, 1)[0].strip()
+            if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            if value != name and value in allowed:
+                continue  # a commented or quoted listed name: masked, the list goes on (#892 QA N-a)
         if (indent != item_indent or not name or name not in allowed
                 or not all(c.isalnum() or c in "_-" for c in name)):
-            allowed = None  # anything but a listed name at the item indent ends the list
+            allowed = None  # anything else at or under the list ends it
             continue
         found.add(number)
     return found

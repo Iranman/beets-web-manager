@@ -270,7 +270,7 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertIn("musicbrainz", preview_recommended_plugins(self._make_config(flow), ["musicbrainz"])["diff"])
         # disabled_plugins items too; a secret and a comment in the same diff stay masked.
         old = "plugins:\n- web\ndisabled_plugins:\n- hook\nlastfm:\n  apikey: SECRETXYZ\n  extra:\n  - SECRETITEM\n"
-        new = ("plugins:\n- web\n- musicbrainz\ndisabled_plugins:\n- hook\n- replaygain\n- convert  # SECRETCOMMENT\n"
+        new = ("plugins:\n- web\n- musicbrainz\ndisabled_plugins:\n- hook\n- convert  # SECRETCOMMENT\n- replaygain\n"
                "lastfm:\n  apikey: SECRETNEW\n  extra:\n  - SECRETITEM\n  - SECRETITEM2\n")
         diff = _preview_diff(old, new)
         self.assertIn("+- musicbrainz\n", diff)
@@ -287,11 +287,53 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         # A deeper line (YAML folds it into the item: "musicbrainz - SECRETDEEP") stays masked.
         self.assertNotIn("SECRETDEEP", _preview_diff("plugins:\n  - web\n",
                                                      "plugins:\n  - web\n  - musicbrainz\n    - SECRETDEEP\n"))
-        # Items after a line that is not `- name` are not shown, even if they look like names.
-        diff = _preview_diff("plugins:\n  - web\n", "plugins:\n  - web\n  - 'quoted'\n  - fetchart\n")
+        # Items after a line that is not a listed item are not shown, even if they look like names.
+        diff = _preview_diff("plugins:\n  - web\n", "plugins:\n  - web\n  extra: 1\n  - fetchart\n")
         self.assertNotIn("fetchart", diff)
+        # Duplicate keys (YAML keeps the last) and a second hunk stay masked.
+        self.assertNotIn("SECRETDUP", _preview_diff(
+            "plugins:\n  - web\nplugins:\n  - SECRETDUP\n",
+            "plugins:\n  - web\n  - SECRETDUP2\nplugins:\n  - SECRETDUP\n"))
+        diff = _preview_diff("plugins:\n  - web\nx: 1\ndisabled_plugins:\n  - hook\n",
+                             "plugins:\n  - web\n  - fetchart\nx: 2\ndisabled_plugins:\n  - hook\n  - SECRETMH\n")
+        self.assertIn("+  - fetchart\n", diff)
+        self.assertIn("+  - SECRETMH\n", diff)  # a real disabled_plugins name, in the second hunk
         # A name YAML does not read as a string (`yes` is a bool) stays masked.
         self.assertNotIn("yes", _preview_diff("plugins:\n  - web\n", "plugins:\n  - web\n  - yes\n"))
+
+    def test_preview_diff_shows_musicbrainz_added_to_the_starter_config(self):
+        # #892 QA (N1 regression): the v0.17.0 starter has `- chroma  # ...`; a
+        # commented item must not end the list, so the appended name is shown.
+        from backend import beets_embedded
+        from backend.beets_plugins import preview_recommended_plugins
+        template = "".join(line for line in beets_embedded._STARTER_CONFIG_TEMPLATE.splitlines(keepends=True)
+                           if not line.lstrip().startswith("- musicbrainz"))
+        text = template.format(directory_line="directory: /music", library_line="library: /config/l.blb")
+        self.assertIn("- chroma        # AcoustID", text)
+        diff = preview_recommended_plugins(self._make_config(text), ["musicbrainz"])["diff"]
+        self.assertIn("+  - musicbrainz\n", diff)
+
+    def test_preview_diff_comments_and_quoted_items_keep_the_list_going(self):
+        # Mid-list commented item, own-line comment (any indent) and a quoted
+        # listed name stay masked but do not end the list (#892 QA N-a).
+        from backend.beets_plugins import _preview_diff
+        old = "plugins:\n  - web\n"
+        for middle in ("  - web2  # SECRETC1\n", "  # SECRETC2\n", "# SECRETC3\n", "      # SECRETC4\n",
+                       "  - 'web2'\n", '  - "web2"  # SECRETC5\n'):
+            with self.subTest(middle=middle):
+                new = "plugins:\n  - web\n" + middle + "  - musicbrainz\nlastfm:\n  apikey: SECRETK\n"
+                diff = _preview_diff(old, new)
+                self.assertIn("+  - musicbrainz\n", diff)
+                for leaked in ("SECRETC", "SECRETK", "web2"):
+                    self.assertNotIn(leaked, diff)
+        # A quoted item stays masked; the real names after it are still shown.
+        diff = _preview_diff(old, "plugins:\n  - web\n  - 'SECRETQ'\n  - fetchart\n")
+        self.assertNotIn("SECRETQ", diff)
+        self.assertIn("+  - fetchart\n", diff)
+        # A quoted value whose raw text is not a listed name (an escape) ends the list.
+        diff = _preview_diff(old, 'plugins:\n  - web\n  - "SECRET\\x51"\n  - fetchart\n')
+        self.assertNotIn("SECRET", diff)
+        self.assertNotIn("fetchart", diff)
 
     def test_preview_diff_hides_comments_on_changed_lines(self):
         # #892 review 7 (was N8): a comment is free text and may hold a secret;
