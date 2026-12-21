@@ -244,7 +244,7 @@ describe('Find Music batch card (WB-01)', () => {
     expect(within(list).getByText(/Queued for review/)).toBeTruthy();
   });
 
-  it('rows a retry settled before start show plain skip reasons, count in the total, and are not offered for retry (#889 round 3)', async () => {
+  it('rows a retry settled before start show plain skip reasons, count in the total, and only transient skips are offered for retry (#889 rounds 3-4)', async () => {
     // The retry route's skips are rows of the new batch: outcome skipped (or already_present), no child job.
     const retried = batch('batch-r', {
       status: 'success', job_status: 'success', finished_at: 3, retry_of: 'batch-a', mode: 'retry_failed',
@@ -260,10 +260,11 @@ describe('Find Music batch card (WB-01)', () => {
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(retried, 'success') as never);
     renderPanel();
     expect(await screen.findByText(/5 of 5 albums finished/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Retry 1 failed' })).toBeTruthy();
+    // Busy (already_downloading) is a transient skip, so it counts with the failed row.
+    expect(screen.getByRole('button', { name: 'Retry 2 failed' })).toBeTruthy();
     fireEvent.click(screen.getByText('Details'));
     const list = screen.getByRole('list', { name: 'Albums in this batch' });
-    expect(within(list).getByText(/A – Busy/).closest('li')?.textContent).toMatch(/retry it once that download finishes/i);
+    expect(within(list).getByText(/A – Busy/).closest('li')?.textContent).toMatch(/retry it from this batch once that download finishes/i);
     expect(within(list).getByText(/A – NoId/).closest('li')?.textContent).toMatch(/no MusicBrainz release-group ID/i);
     expect(within(list).getByText(/A – Twice/).closest('li')?.textContent).toMatch(/more than one library album matches/i);
     expect(within(list).queryByText(/could not be checked safely/)).toBeNull();
@@ -284,6 +285,28 @@ describe('Find Music batch card (WB-01)', () => {
     await tick();
     // The server keeps the row (not verified complete); the page shows what the server lists.
     expect(screen.getAllByText(/Artist 1 - Album 1/).length).toBeGreaterThan(0);
+  });
+
+  it('Retry N failed counts failed-type rows and transient skips; Resume counts only cancelled/interrupted (#889 round 4 rule)', async () => {
+    const mixed = batch('batch-a', {
+      status: 'success', job_status: 'success', finished_at: 2,
+      items: [
+        item({ index: 0, key: 'k0', outcome: 'failed', stage: 'finished' }),
+        item({ index: 1, key: 'k1', outcome: 'skipped', stage: 'finished', reason_code: 'already_downloading' }),
+        item({ index: 2, key: 'k2', outcome: 'skipped', stage: 'finished', reason_code: 'library_unavailable' }),
+        item({ index: 3, key: 'k3', outcome: 'skipped', stage: 'finished', reason_code: 'library_ambiguous' }),
+        item({ index: 4, key: 'k4', outcome: 'skipped', stage: 'finished', reason_code: 'identity_missing' }),
+        item({ index: 5, key: 'k5', outcome: 'already_present', stage: 'verified_in_library', reason_code: 'already_present' }),
+        item({ index: 6, key: 'k6', outcome: 'imported', stage: 'finished' }),
+        item({ index: 7, key: 'k7', outcome: 'interrupted', stage: 'transferring' }),
+        item({ index: 8, key: 'k8', outcome: 'review', stage: 'awaiting_review' }),
+      ],
+      summary: { ...batch('x').summary, albums: albums({ total: 9, failed: 1, skipped: 4, already_present: 1, imported: 1, interrupted: 1, review: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(mixed, 'success') as never);
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Retry 4 failed' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Resume 1 unfinished' })).toBeTruthy();
   });
 
   it('Retry failed and Resume use the batch retry endpoint after confirmation, then follow the new batch', async () => {
@@ -346,20 +369,22 @@ describe('Find Music batch card (WB-01)', () => {
     expect(within(notice).getByText(/A – Twice/).closest("li")?.textContent).toMatch(/more than one library album/);
     expect(within(notice).getByText(/A – Unchecked/).closest("li")?.textContent).toMatch(/tracks could not be checked/);
     expect(within(notice).getByText(/A – NoId/).closest("li")?.textContent).toMatch(/no MusicBrainz release-group ID/);
-    expect(within(notice).getByText(/A – Busy/).closest("li")?.textContent).toMatch(/retry it once that download finishes/);
+    expect(within(notice).getByText(/A – Busy/).closest("li")?.textContent).toMatch(/retry it from this batch once that download finishes/);
     expect(within(notice).queryByText(/A – Queued/)).toBeNull();
     expect(screen.getByText(/6 albums were not retried/)).toBeTruthy();
   });
 
-  it('a refused retry (nothing_to_retry) still says why each album was skipped', async () => {
+  it('a retry that starts nothing (nothing_to_retry) shows the per-album skip notice, not a bare error', async () => {
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(fiveFailed(), 'success') as never);
     mocked.retryAcquisitionDownloadBatch.mockRejectedValue(Object.assign(new Error('No rows of this batch can be retried'), {
-      body: { code: 'nothing_to_retry', items: SKIPS.slice(1) },
+      body: { ok: false, code: 'nothing_to_retry', error: 'No rows of this batch can be retried', retry_of: 'batch-a', mode: 'retry_failed', count: 0, skipped: 6, items: SKIPS.slice(1) },
     }));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: 'Retry 7 failed' }));
-    expect(await screen.findByText(/Nothing was retried/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing was retried: 6 albums were skipped/)).toBeTruthy();
+    expect(screen.queryByText(/no album in this batch can be retried now/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     const notice = screen.getByRole('list', { name: 'Albums not retried' });
     expect(within(notice).getByText(/A – Twice/).closest("li")?.textContent).toMatch(/more than one library album/);
   });

@@ -35,9 +35,18 @@ const OUTCOME_LABEL: Record<DownloadBatchOutcome, string> = {
   interrupted: 'Interrupted',
 };
 
-/** Outcomes the retry endpoint takes, per mode (acquisition_batch.RETRYABLE/RESUMABLE_OUTCOMES). */
-export const RETRYABLE: DownloadBatchOutcome[] = ['failed', 'partial', 'cancelled', 'interrupted', 'transferred'];
-export const RESUMABLE: DownloadBatchOutcome[] = ['cancelled', 'interrupted'];
+/** Rows the retry endpoint takes, per mode (mirrors acquisition_batch's rule, #889 round 4):
+ * retry_failed takes these outcomes plus skips for a transient reason; resume never takes skips.
+ * The server still re-checks each row, so an eligible row can come back skipped. */
+const RETRYABLE: DownloadBatchOutcome[] = ['failed', 'partial', 'cancelled', 'interrupted', 'transferred'];
+const RETRYABLE_SKIP_REASONS = ['already_downloading', 'library_unavailable'];
+const RESUMABLE: DownloadBatchOutcome[] = ['cancelled', 'interrupted'];
+
+function retryEligible(row: DownloadBatchItem, mode: 'retry_failed' | 'resume') {
+  if (!row.outcome) return false;
+  if (mode === 'resume') return RESUMABLE.includes(row.outcome);
+  return RETRYABLE.includes(row.outcome) || (row.outcome === 'skipped' && RETRYABLE_SKIP_REASONS.includes(row.reason_code));
+}
 
 const OUTCOME_ORDER: DownloadBatchOutcome[] = ['imported', 'partial', 'already_present', 'review', 'transferred', 'failed', 'cancelled', 'interrupted', 'skipped'];
 
@@ -98,8 +107,8 @@ function currentItem(batch: DownloadBatch) {
 
 export function retryCounts(batch: DownloadBatch) {
   return {
-    retry: batch.items.filter((row) => row.outcome && RETRYABLE.includes(row.outcome)).length,
-    resume: batch.items.filter((row) => row.outcome && RESUMABLE.includes(row.outcome)).length,
+    retry: batch.items.filter((row) => retryEligible(row, 'retry_failed')).length,
+    resume: batch.items.filter((row) => retryEligible(row, 'resume')).length,
   };
 }
 
@@ -216,7 +225,7 @@ const SKIP_REASON: Record<string, string> = {
   library_unavailable: 'the library could not be read to check this album; retry once the library is reachable again',
   library_ambiguous: 'more than one library album matches this release; resolve the duplicate in the Library before retrying',
   library_album_only: 'the album is in the library but its tracks could not be checked against the release, so it is not downloaded again; check it in the Library',
-  already_downloading: 'it is downloading in another job right now; retry it once that download finishes',
+  already_downloading: 'it is downloading in another job right now; retry it from this batch once that download finishes',
   identity_missing: 'it has no MusicBrainz release-group ID, so it cannot be checked against the library safely; match it in the Library first',
 };
 
@@ -227,12 +236,14 @@ export function skipReasonText(reason?: string) {
 export type RetrySkip = { key: string; name: string; reason?: string };
 
 /** The albums a retry or resume left out, one line each with its reason. */
-export function RetrySkips({ skips, onDismiss }: { skips: RetrySkip[]; onDismiss: () => void }) {
+export function RetrySkips({ skips, nothingStarted = false, onDismiss }: { skips: RetrySkip[]; nothingStarted?: boolean; onDismiss: () => void }) {
   if (!skips.length) return null;
   return (
     <div className="rounded border border-amber-700/50 bg-amber-950/20 p-3 text-sm text-zinc-200">
       <div className="flex items-start justify-between gap-2">
-        <p>{`${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} not retried:`}</p>
+        <p>{nothingStarted
+          ? `Nothing was retried: ${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} skipped:`
+          : `${plural(skips.length, 'album')} ${skips.length === 1 ? 'was' : 'were'} not retried:`}</p>
         <Button size="small" variant="text" onClick={onDismiss}>Dismiss</Button>
       </div>
       <ul aria-label="Albums not retried" className="mt-1 space-y-1 text-xs">

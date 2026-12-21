@@ -40,7 +40,7 @@ import {
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
 import { formatJobStatus, interruptedJobText } from '../../lib/jobFeed';
-import { DownloadBatchCard, RESUMABLE, RETRYABLE, RetrySkips, jobLink, retryCounts, type RetrySkip } from './DownloadBatchCard';
+import { DownloadBatchCard, RetrySkips, jobLink, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
 type QueueAction = DownloadMethod | 'lidarr';
@@ -411,6 +411,8 @@ export function AcquisitionPanel({
   const [batchError, setBatchError] = useState('');
   /** Albums the last retry/resume left out, with the server's reason. */
   const [retrySkips, setRetrySkips] = useState<RetrySkip[]>([]);
+  /** The skips shown are from a retry that started nothing (nothing_to_retry). */
+  const [retryNothingStarted, setRetryNothingStarted] = useState(false);
   const [batchLimit, setBatchLimit] = useState('25');
   const [batchMethod, setBatchMethod] = useState<BatchMethod>('slskd');
   const [batchMissingFirst, setBatchMissingFirst] = useState(true);
@@ -666,11 +668,9 @@ export function AcquisitionPanel({
     setBatchBusy(true);
     setBatchError('');
     const batchItems = shownBatch.items;
-    const eligible: readonly string[] = mode === 'resume' ? RESUMABLE : RETRYABLE;
-    // Only real skips: the server marks rows the mode never takes (imported, review…) not_applicable;
-    // the outcome check is a second guard against a server that does not.
+    // Only real skips: rows the mode never takes come back as not_applicable.
     const skipsOf = (rows?: Array<{ key: string; outcome?: string; action?: string; reason?: string }>) => (rows ?? [])
-      .filter((row) => row.action === 'skipped' && eligible.includes(row.outcome ?? ''))
+      .filter((row) => row.action === 'skipped')
       .map((row) => {
         const found = batchItems.find((entry) => entry.key === row.key);
         return { key: row.key, name: found ? [found.artist, found.album].filter(Boolean).join(' – ') || row.key : row.key, reason: row.reason };
@@ -679,12 +679,18 @@ export function AcquisitionPanel({
       if (!(await batchIsFree())) return;
       const started = await retryAcquisitionDownloadBatch(shownBatch.batch_id, mode);
       setRetrySkips(skipsOf(started.items));
+      setRetryNothingStarted(false);
       followBatch(started.job_id);
     } catch (err) {
       // A refusal that itemises its skips replaces the notice; any other failure keeps the last one.
       const skips = skipsOf((err as { body?: { items?: Array<{ key: string; outcome?: string; action?: string; reason?: string }> } } | null)?.body?.items);
-      if (skips.length) setRetrySkips(skips);
-      setBatchError(retryErrorText(err, shownBatch.batch_id));
+      const nothingToRetry = errorCode(err) === 'nothing_to_retry';
+      if (skips.length) {
+        setRetrySkips(skips);
+        setRetryNothingStarted(nothingToRetry);
+      }
+      // When nothing started, the per-album notice says why; a bare error would only repeat it.
+      if (!(nothingToRetry && skips.length)) setBatchError(retryErrorText(err, shownBatch.batch_id));
     } finally {
       setBatchBusy(false);
     }
@@ -884,7 +890,7 @@ export function AcquisitionPanel({
       {error ? <Alert severity="error">{error}</Alert> : null}
       {refreshError ? <Alert severity="error" onClose={() => setRefreshError('')}>{refreshError}</Alert> : null}
       {batchError && !batchRunning ? <Alert severity="error" onClose={() => setBatchError('')}>{batchError}</Alert> : null}
-      <RetrySkips skips={retrySkips} onDismiss={() => setRetrySkips([])} />
+      <RetrySkips nothingStarted={retryNothingStarted} skips={retrySkips} onDismiss={() => setRetrySkips([])} />
       {sources && !sources.slskd_configured && batchMethod === 'slskd' ? (
         <Alert severity="warning">
           SLSKD downloads cannot start: {sources.slskd_error || 'slskd is not configured'}. Set it in the container environment and recreate the container, or use a direct source button on a row.
