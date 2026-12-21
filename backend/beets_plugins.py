@@ -1014,17 +1014,59 @@ def _mask_secret_config_line(body: str) -> Tuple[Optional[str], bool]:
 _YAML_COMMENT = re.compile(r"(?:^|(?<=[ \t]))#")
 
 
-def _mask_config_diff(lines: Iterable[str]) -> str:
+def _plugin_item_lines(text: str) -> set:
+    """1-based numbers of the lines that are a bare plugin name in a top-level
+    block `plugins:` / `disabled_plugins:` list (#892 QA R5): plugin names are
+    not secrets, so the preview shows them. A line with a comment, a quote or
+    anything but a name is not listed, and stays masked."""
+    found = set()
+    in_list = False
+    for number, line in enumerate(text.splitlines(), 1):
+        body = line.rstrip()
+        if not body:
+            continue
+        if not line[:1].isspace() and not body.startswith("-"):
+            in_list = body in ("plugins:", "disabled_plugins:")
+            continue
+        item = body.lstrip(" \t")
+        name = item[1:].strip() if item.startswith("- ") else ""
+        if in_list and name and all(c.isalnum() or c in "_-" for c in name):
+            found.add(number)
+    return found
+
+
+def _mask_config_diff(lines: Iterable[str], shown_old: Iterable[int] = (), shown_new: Iterable[int] = ()) -> str:
+    """``shown_old`` / ``shown_new``: line numbers (old / new file) that are
+    shown unmasked (plugin names, _plugin_item_lines)."""
+    shown_old, shown_new = set(shown_old), set(shown_new)
     out: List[str] = []
     block_indent: Optional[int] = None
+    old_no = new_no = 0
     for index, line in enumerate(lines):
         # Only the first two lines are file headers; a removed "--- x" or
         # added "+++ x" content line further down is masked like any other.
         if (index < 2 and line.startswith(("---", "+++"))) or line.startswith("@@") or not line:
+            if line.startswith("@@"):
+                # "@@ -a[,b] +c[,d] @@": the next "-" line is old line a, "+" line new line c.
+                try:
+                    old_part, new_part = line.split(" ")[1:3]
+                    old_no = int(old_part[1:].split(",")[0])
+                    new_no = int(new_part[1:].split(",")[0])
+                except ValueError:  # not difflib's header: show nothing unmasked
+                    old_no = new_no = 0
             block_indent = None
             out.append(line)
             continue
         sign, rest = line[0], line[1:]
+        number = old_no if sign == "-" else new_no
+        if sign == "-":
+            old_no += 1
+        else:
+            new_no += 1
+        if number in (shown_old if sign == "-" else shown_new):
+            block_indent = None
+            out.append(line)
+            continue
         body = rest.rstrip("\r\n")
         ending = rest[len(body):]
         # #892 review 7: a comment is free text the value masker cannot judge;
@@ -1079,7 +1121,9 @@ def _preview_diff(text: str, new_text: str) -> str:
             fromfile="config.yaml",
             tofile="config.yaml (proposed)",
             n=0,
-        )
+        ),
+        _plugin_item_lines(text),
+        _plugin_item_lines(new_text),
     )
     # SEC-237-6: the line masker cannot see a secret read through an anchor
     # alias, a URL query secret, or a folded continuation; mask every secret

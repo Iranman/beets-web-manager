@@ -261,6 +261,23 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertNotIn("SECRETVALUE", diff)
         self.assertEqual(path.read_text(encoding="utf-8"), text)
 
+    def test_preview_diff_shows_plugin_names(self):
+        # #892 QA R5: plugin names are not secrets; a block-list item showed as `+  - ********`.
+        from backend.beets_plugins import _preview_diff, preview_recommended_plugins
+        block = "plugins:\n  - web\n  - webmanager\nlastfm:\n  apikey: SECRETXYZ\n"
+        self.assertIn("+  - musicbrainz\n", preview_recommended_plugins(self._make_config(block), ["musicbrainz"])["diff"])
+        flow = "plugins: [web, webmanager]\n"
+        self.assertIn("musicbrainz", preview_recommended_plugins(self._make_config(flow), ["musicbrainz"])["diff"])
+        # disabled_plugins items too; a secret and a comment in the same diff stay masked.
+        old = "plugins:\n- web\ndisabled_plugins:\n- hook\nlastfm:\n  apikey: SECRETXYZ\n  extra:\n  - SECRETITEM\n"
+        new = ("plugins:\n- web\n- musicbrainz\ndisabled_plugins:\n- hook\n- convert  # SECRETCOMMENT\n- replaygain\n"
+               "lastfm:\n  apikey: SECRETNEW\n  extra:\n  - SECRETITEM\n  - SECRETITEM2\n")
+        diff = _preview_diff(old, new)
+        self.assertIn("+- musicbrainz\n", diff)
+        self.assertIn("+- replaygain\n", diff)
+        for leaked in ("SECRETNEW", "SECRETXYZ", "SECRETITEM2", "SECRETCOMMENT", "convert"):
+            self.assertNotIn(leaked, diff)
+
     def test_preview_diff_hides_comments_on_changed_lines(self):
         # #892 review 7 (was N8): a comment is free text and may hold a secret;
         # the value masker cannot see it, so comments on changed lines are hidden.
