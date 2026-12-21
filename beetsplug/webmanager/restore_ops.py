@@ -423,7 +423,11 @@ def run_import_rollback():
     move_files = bool(data.get("move_files", True))
     # dry_run: validate and report exactly what would be quarantined and
     # pruned, changing nothing and recording no operation (F5).
-    dry_run = data.get("dry_run") is True
+    # Strictly a bool (N1): a truthy string must never fall through to a real
+    # rollback. Refused before any lookup, operation record or file access.
+    dry_run = data.get("dry_run", False)
+    if not isinstance(dry_run, bool):
+        return _error("dry_run must be true or false", "INVALID_DRY_RUN")
 
     # Precheck before the album/item lookups: a retry after a successful
     # rollback must replay the original result instead of ALBUM_NOT_FOUND (H5).

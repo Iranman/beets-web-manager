@@ -469,6 +469,18 @@ class ImportRollbackResidueTests(RealRestoreBase):
                 self.assertEqual(body["pruned_dirs"], [os.path.dirname(paths[0])])
                 self.assertTrue(os.path.isdir(downloads), "an empty import/allowed root was removed")
 
+    def test_n1_a_dry_run_flag_that_is_not_a_bool_is_refused_and_changes_nothing(self):
+        album, paths, art = self._album_with_art(folder="DryRun/Album", count=1)
+        for value in ("true", 1, "yes", None, []):
+            with self.subTest(value=value):
+                res = self._post("/webmanager/import/rollback",
+                                 {"album_id": album.id, "item_ids": [i.id for i in album.items()],
+                                  "move_files": True, "dry_run": value})
+                self.assertEqual((res.status_code, res.get_json().get("error_code")), (400, "INVALID_DRY_RUN"))
+                self.assertTrue(os.path.isfile(paths[0]) and os.path.isfile(art))
+                self.assertIsNotNone(self.lib.get_album(album.id))
+        self.assertFalse(os.path.isdir(self.quarantine) and os.listdir(self.quarantine))
+
     def test_f2_undo_restores_a_cover_moved_just_before_a_crash(self):
         album, _paths, art = self._album_with_art(folder="Crash/Album", count=1)
         art_sha = _sha(art)
