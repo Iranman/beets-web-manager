@@ -1,9 +1,10 @@
 import { errorMessage, panelError } from '../lib/errors';
 import { useEngineOffline } from '../components/EngineOfflineBanner';
 import { WarningIcon } from '../components/WarningIcon';
+import { EnableMusicBrainz } from '../components/EnableMusicBrainz';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { RecordRing } from '../components/RecordRing';
 import {
@@ -378,10 +379,18 @@ export default function System() {
                     </h3>
                     <ul className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
                       {pluginsReport.categories.required.map((plugin) => (
-                        <Row key={plugin.name} name={plugin.display_name || plugin.name} tone={plugin.healthy ? 'ok' : 'warn'} state={plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Issue</>}>
+                        <Fragment key={plugin.name}>
+                        <Row name={plugin.display_name || plugin.name} tone={plugin.healthy ? 'ok' : 'warn'} state={plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Issue</>}>
                           {/* An unhealthy plugin's note names the cause and the fix (#892). */}
                           {!plugin.healthy && plugin.note ? plugin.note : plugin.description}
+                          {plugin.cause === 'listed_not_loaded' && ' Restart needed: Beets loads plugins only when Web Manager starts.'}
                         </Row>
+                        {plugin.name === 'musicbrainz' && (
+                          <li className="list-none px-3 pb-2 empty:hidden">
+                            <EnableMusicBrainz cause={plugin.cause} onApplied={() => void loadStatus()} />
+                          </li>
+                        )}
+                        </Fragment>
                       ))}
                     </ul>
                   </div>

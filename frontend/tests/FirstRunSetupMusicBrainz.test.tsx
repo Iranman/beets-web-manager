@@ -29,6 +29,21 @@ describe('required plugin card', () => {
     expect(screen.getByText(/Action required/)).toBeTruthy();
   });
 
+  it('offers Enable MusicBrainz only for the not_listed cause', () => {
+    render(<RequiredPluginCard plugin={plugin({ cause: 'not_listed' })} />);
+    expect(screen.getByRole('button', { name: 'Enable MusicBrainz' })).toBeTruthy();
+    cleanup();
+    render(<RequiredPluginCard plugin={plugin({ cause: 'disabled_plugins' })} />);
+    expect(screen.queryByRole('button', { name: 'Enable MusicBrainz' })).toBeNull();
+    expect(screen.getByText(NOTE)).toBeTruthy();
+  });
+
+  it('adds a restart hint when musicbrainz is listed but not loaded', () => {
+    render(<RequiredPluginCard plugin={plugin({ cause: 'listed_not_loaded' })} />);
+    expect(screen.getByText(/Restart needed/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enable MusicBrainz' })).toBeNull();
+  });
+
   it('does not repeat the note for a healthy plugin', () => {
     render(<RequiredPluginCard plugin={plugin({ healthy: true, loaded: true, enabled: true, note: 'Ready' })} />);
     expect(screen.queryByText('Ready', { selector: 'p' })).toBeNull();

@@ -106,6 +106,8 @@ import type {
   SetupStatusResponse,
   SetupTestBeetsResponse,
   BeetsPluginsReport,
+  RecommendedPluginsApplyResponse,
+  RecommendedPluginsPreview,
   AuthMeResponse,
   LoginRequest,
   LoginResponse,
@@ -465,6 +467,16 @@ export function getPluginsStatus(): Promise<BeetsPluginsReport> {
   return apiJson<BeetsPluginsReport>('/api/plugins/status');
 }
 
+
+/** Read-only preview of adding exactly these plugins to config.yaml (an unknown name is a 400). */
+export function previewRecommendedPlugins(plugins: string[]): Promise<RecommendedPluginsPreview> {
+  return apiJson<RecommendedPluginsPreview>(`/api/setup/plugins/recommended?${new URLSearchParams({ plugins: plugins.join(',') })}`);
+}
+
+/** Adds the plugins to config.yaml (the backend takes a backup first); Beets loads them after a restart. */
+export function applyRecommendedPlugins(plugins: string[]): Promise<RecommendedPluginsApplyResponse> {
+  return apiJson<RecommendedPluginsApplyResponse>('/api/setup/plugins/recommended/apply', jsonRequest('POST', { plugins }));
+}
 
 export function verifyPlugins(): Promise<BeetsPluginsReport> {
   return apiJson<BeetsPluginsReport>('/api/plugins/verify', jsonRequest('POST'));

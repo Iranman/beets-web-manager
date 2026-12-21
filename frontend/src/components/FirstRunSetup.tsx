@@ -1,6 +1,7 @@
 import { errorMessage } from '../lib/errors';
 import { DEFAULT_AI_BASE_URL, aiSetupEnv, effectiveAiBaseUrl } from '../lib/aiSetup';
 import { useEffect, useState } from 'react';
+import { EnableMusicBrainz } from './EnableMusicBrainz';
 import { RecordMark } from './RecordMark';
 import { WarningIcon } from './WarningIcon';
 import {
@@ -33,7 +34,7 @@ const INFO_PANEL = 'rounded-lg border border-graphite-700 bg-graphite-950';
 
 /** One required-plugin card. An unhealthy plugin shows the backend's note, which names the
  * cause and the fix (for musicbrainz: not listed, disabled_plugins, `enabled: no`, or a restart). */
-export function RequiredPluginCard({ plugin }: { plugin: PluginHealthStatus }) {
+export function RequiredPluginCard({ plugin, onApplied = () => {} }: { plugin: PluginHealthStatus; onApplied?: () => void }) {
   return (
     <div className={`${INFO_PANEL} p-2.5 text-xs`}>
       <div className="flex items-center justify-between">
@@ -50,6 +51,10 @@ export function RequiredPluginCard({ plugin }: { plugin: PluginHealthStatus }) {
         </span>
       </div>
       {!plugin.healthy && plugin.note && <p className="mt-2 text-amber-200">{plugin.note}</p>}
+      {plugin.cause === 'listed_not_loaded' && (
+        <p className="mt-1 text-zinc-300">Restart needed: Beets loads plugins only when Web Manager starts.</p>
+      )}
+      {plugin.name === 'musicbrainz' && <EnableMusicBrainz cause={plugin.cause} onApplied={onApplied} />}
     </div>
   );
 }
@@ -232,6 +237,12 @@ export default function FirstRunSetup() {
       void fetchPlugins();
     }
   }, [currentStep, pluginsReport]);
+
+  // After a config.yaml plugin edit: reload the plugin report and setup status (MusicBrainz state).
+  const refreshPluginState = () => {
+    getPluginsStatus().then(setPluginsReport).catch(() => {});
+    getSetupStatus().then(setSetupStatus).catch(() => {});
+  };
 
   const handleVerifyPlugins = async () => {
     setPluginsLoading(true);
@@ -950,7 +961,7 @@ export default function FirstRunSetup() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(pluginsReport?.categories?.required || []).map((plugin) => (
-                    <RequiredPluginCard key={plugin.name} plugin={plugin} />
+                    <RequiredPluginCard key={plugin.name} plugin={plugin} onApplied={refreshPluginState} />
                   ))}
                 </div>
               </div>

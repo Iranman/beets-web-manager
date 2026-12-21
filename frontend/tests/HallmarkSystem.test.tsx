@@ -113,6 +113,15 @@ describe('System diagnostics page', () => {
     expect(await screen.findByText(note)).toBeTruthy();
   });
 
+  it('offers Enable MusicBrainz on the musicbrainz row only when the cause is not_listed', async () => {
+    const mb = { name: 'musicbrainz', display_name: 'MusicBrainz Autotagger (Core)', category: 'REQUIRED', plugin_type: 'builtin', description: 'Core MusicBrainz album matching.', installed: true, enabled: false, loaded: false, healthy: false, note: 'Add `musicbrainz` to `plugins:`.', cause: 'not_listed' };
+    mocked.getSetupStatus.mockResolvedValue(status({
+      plugins: { ok: false, all_required_healthy: false, required_count: 1, required_healthy_count: 0, categories: { required: [mb], optional: [], integration: [] } } as never,
+    }));
+    renderSystem();
+    expect(await screen.findByRole('button', { name: 'Enable MusicBrainz' })).toBeTruthy();
+  });
+
   it('counts the backend blocking reasons and lists them word for word', async () => {
     mocked.getSetupStatus.mockResolvedValue(status({ status: 'warning', blocking_reasons: ['Cannot write to config directory /config'] }));
     renderSystem();
