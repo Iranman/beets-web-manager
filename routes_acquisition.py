@@ -9,7 +9,7 @@ from flask import jsonify, request
 import backend.job_contract as job_contract
 import backend.provider_boundary as provider_boundary
 from backend.audio_preferences import load_replacement_statuses as _load_music_format_replacement_statuses
-from backend.acquisition_service import ACQ_BATCH_JOB_TYPE, _ACQ_QUEUE_SOURCES, _DOWNLOAD_METHODS, _acq_item_mbid, _download_sources_status, _load_acq_download_all_last, acq_batch_entry, acquisition_lidarr_status, acquisition_queue_page, retry_lidarr_wanted, acquisition_queue_snapshot, present_download_batch, run_download_batch, ensure_acquisition_queue_fresh, refresh_acquisition_queue, start_acquisition_queue_build, _qbit_hardlink_missing_impl, _qbit_status_payload, start_album_download
+from backend.acquisition_service import ACQ_BATCH_JOB_TYPE, acq_retry_library_state, _ACQ_QUEUE_SOURCES, _DOWNLOAD_METHODS, _acq_item_mbid, _download_sources_status, _load_acq_download_all_last, acq_batch_entry, acquisition_lidarr_status, acquisition_queue_page, retry_lidarr_wanted, acquisition_queue_snapshot, present_download_batch, run_download_batch, ensure_acquisition_queue_fresh, refresh_acquisition_queue, start_acquisition_queue_build, _qbit_hardlink_missing_impl, _qbit_status_payload, start_album_download
 from backend.app_runtime import QBIT_CATEGORY, QBIT_FILTER, QBIT_URL, YTDLP_ALLOW_BROWSER_COOKIES, _app_logger, _s, _ytdlp_ready, jobs
 import backend.acquisition_batch as acquisition_batch
 from backend.recover_service import (
@@ -511,7 +511,18 @@ def acquisition_download_all_retry(batch_id):
         if mbid and mbid in downloading:
             report.append(dict(line, action="skipped", reason="already_downloading", job_id=downloading[mbid]))
             continue
-        album_id = int((shown.get("library") or {}).get("album_id") or 0)
+        # Read the library now: the album may have been imported since this row ended.
+        recorded = int((shown.get("library") or {}).get("album_id") or 0)
+        try:
+            recorded = recorded or int(child_payload.get("existing_album_id") or 0)
+        except (TypeError, ValueError):
+            pass
+        now = acq_retry_library_state(shown.get("mbid") or mbid, shown.get("release_group_id"), recorded)
+        if now["action"] != "queue":
+            report.append(dict(line, action="skipped", reason=now["reason"], existing_album_id=now["album_id"]))
+            continue
+        album_id = now["album_id"]
+        child_payload.pop("existing_album_id", None)
         if album_id:
             child_payload["existing_album_id"] = album_id  # fetch only what the album still lacks
         child_payload.pop("parent_job_id", None)

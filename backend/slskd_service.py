@@ -409,6 +409,25 @@ def _slskd_transfer_complete(rec: Dict[str, Any]) -> bool:
                  or (size > 0 and transferred >= size)))
 
 
+def _slskd_user_transfer_ids(result: Any, username: str) -> Dict[str, set]:
+    """``{remote filename: {transfer id, ...}}`` for ``username`` from a
+    transfers listing. One filename can hold several records (another
+    owner's, or an earlier failed attempt)."""
+    users = result if isinstance(result, list) else [result] if isinstance(result, dict) else []
+    ids: Dict[str, set] = {}
+    for user_obj in users:
+        if not isinstance(user_obj, dict):
+            continue
+        if _s(user_obj.get("username") or username).lower() != _s(username).lower():
+            continue
+        for d in user_obj.get("directories") or []:
+            for f in (d.get("files") if isinstance(d, dict) else None) or []:
+                if (isinstance(f, dict) and f.get("id") and f.get("filename")
+                        and _s(f["id"]) not in ('.', '..')):
+                    ids.setdefault(_s(f["filename"]), set()).add(_s(f["id"]))
+    return ids
+
+
 def _slskd_user_transfer_records(result: Any, username: str) -> Dict[str, Dict[str, Any]]:
     """``{remote filename: record}`` for ``username`` from a transfers
     listing (a dict or a list of users). Malformed entries are skipped; of
@@ -456,7 +475,7 @@ def slskd_transfer_state(remote: str, rec: Optional[Dict[str, Any]], *,
         # which is about the peer's file ("File not shared."), never ours.
         # Redacted: it is persisted into job state and shown in the UI.
         reason = (_redact_security_text(_s(rec.get("exception")).strip())[:200]
-                  or _s(rec.get("state")).strip()[:80] or "failed")
+                  or _redact_security_text(_s(rec.get("state")).strip())[:80] or "failed")
     elif cls == "transferring" or transferred > 0:
         state = "stalled" if stalled else "transferring"
         avg = rec.get("averageSpeed")
@@ -809,11 +828,18 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
     # Duplicate guard: a file slskd already holds from this peer (queued,
     # transferring or completed -- a retry, or a second job for the same
     # album) is followed, not queued again. A failed record is re-queued.
+    user_path = f"transfers/downloads/{_up.quote(username, safe='')}"
+    # The listing before the enqueue is also the ownership baseline: a
+    # transfer id that appears only after it is the one this job queued.
+    before_ids: Optional[Dict[str, set]] = None
     try:
-        existing = _slskd_user_transfer_records(
-            _slskd_req("GET", f"transfers/downloads/{_up.quote(username, safe='')}"), username)
-    except Exception:  # 404: nothing from this peer yet; an outage shows at the POST
+        listing = _slskd_req("GET", user_path)
+        existing = _slskd_user_transfer_records(listing, username)
+        before_ids = _slskd_user_transfer_ids(listing, username)
+    except Exception as ex:  # 404: nothing from this peer yet; an outage shows at the POST
         existing = {}
+        if "HTTP 404" in str(ex):
+            before_ids = {}
     reused = 0
     for f in queue_afiles:
         remote_name = _slskd_file_remote_name(f, best_resp)
@@ -836,6 +862,7 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
             log.append(f"  [slskd] WARN: queue failed for {remote_name or '?'}: {ex}")
     if not queued:
         raise RuntimeError("Failed to queue any downloads from slskd")
+    _slskd_prove_transfer_ids(username, user_path, [q for q in queued if not q.reused], before_ids, log)
     if reused:
         log.append(f"  [slskd] {reused} file(s) already in slskd's transfer list; not queued again")
     log.append(f"  [slskd] Queued {len(queued)} file(s)")
@@ -844,6 +871,32 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
     # DOWNLOADS_ROOT / <remote folder name>; the finder searches both.
     expected_dir = str(_slskd_peer_download_dir(DOWNLOADS_ROOT, username, best_dir_remote))
     return username, queued, expected_dir, best_dir_remote
+
+
+def _slskd_prove_transfer_ids(username: str, user_path: str, mine: list,
+                              before_ids: Optional[Dict[str, set]], log: list) -> None:
+    """Record on each file this job queued the slskd transfer id it owns: the
+    one id for that filename that is new since ``before_ids``. None new, or
+    several (another owner queued the same name meanwhile), or no baseline
+    proves nothing, and an unproven file is never cancelled."""
+    if not mine:
+        return
+    after_ids: Dict[str, set] = {}
+    if before_ids is not None:
+        try:
+            after_ids = _slskd_user_transfer_ids(_slskd_req("GET", user_path), username)
+        except Exception:
+            after_ids = {}
+    unproven = 0
+    for remote in mine:
+        new = after_ids.get(_s(remote), set()) - (before_ids or {}).get(_s(remote), set())
+        if len(new) == 1:
+            remote.transfer_ids = tuple(new)
+        else:
+            unproven += 1
+    if unproven:
+        log.append(f"  [slskd] {unproven} queued file(s) have no provable transfer id; "
+                   "they will not be cancelled if this candidate fails.")
 
 
 def _slskd_download_candidate_roots(username: str, remote_files: list) -> List[Path]:
@@ -866,27 +919,17 @@ def _slskd_cancel_queued_downloads(username: str, remote_files: list, log: list)
         if "HTTP 404" not in str(ex):  # 404: slskd holds no transfers from this user
             log.append(f"  [slskd] WARN: could not list transfers to cancel: {ex}; continuing cleanup.")
         return
-    users = result if isinstance(result, list) else [result] if isinstance(result, dict) else []
-    # One filename can hold several records (an earlier attempt from the same
-    # peer): cancel every one, not whichever the listing happened to put last.
-    ids: Dict[str, List[str]] = {}
-    for user_obj in users:
-        if not isinstance(user_obj, dict):
-            continue
-        if _s(user_obj.get("username") or username).lower() != username.lower():
-            continue
-        for d in user_obj.get("directories") or []:
-            for f in (d or {}).get("files") or []:
-                if (isinstance(f, dict) and f.get("id") and f.get("filename")
-                        and _s(f["id"]) not in ('.', '..')):
-                    ids.setdefault(_s(f["filename"]), []).append(_s(f["id"]))
+    # One filename can hold several records (another owner's, or an earlier
+    # failed attempt): only the ids this candidate proved it queued are its own.
+    ids = _slskd_user_transfer_ids(result, username)
     cancelled = 0
     failed = 0
     for remote in remote_files:
         if getattr(remote, "reused", False):
             continue  # followed, not queued by this candidate: never cancel it
+        owned = set(getattr(remote, "transfer_ids", ()) or ())
         # slskd no longer holding it means nothing to cancel.
-        for transfer_id in ids.get(_s(remote), []):
+        for transfer_id in sorted(ids.get(_s(remote), set()) & owned):
             try:
                 _slskd_req("DELETE", f"{user_path}/{_up.quote(transfer_id, safe='')}?remove=true")
                 cancelled += 1
@@ -1305,7 +1348,8 @@ def _slskd_wait_downloads(username: str, remote_files: list, log: list,
             exception = _redact_security_text(_s(rec.get("exception", "")).strip())[:200]
             if (_slskd_state_class(rec.get("state")) == "failed"
                     or "file not shared" in exception.lower()):
-                rejected[fname] = exception or _s(rec.get("stateDescription") or rec.get("state")) or "Rejected"
+                rejected[fname] = (exception or _redact_security_text(
+                    _s(rec.get("stateDescription") or rec.get("state")).strip())[:200] or "Rejected")
                 continue
             size = _slskd_num(rec.get("size"))
             transferred = _slskd_num(rec.get("bytesTransferred"))
