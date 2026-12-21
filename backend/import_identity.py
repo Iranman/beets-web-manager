@@ -125,50 +125,70 @@ def _aggregate_edition_keys(rows: List[Dict[str, str]]) -> Dict[str, Any]:
     }
 
 
-def _audio_counts(folder: str) -> Optional[Tuple[int, Dict[str, int]]]:
-    """``(top-level audio count, {subfolder name: recursive audio count})``,
-    or None when ``folder`` cannot be listed. Hidden entries are skipped; a
-    link (file or folder) is never followed but counts as top-level content,
-    so the folder stays one unit that Stage 1 refuses as ``symlinked_audio``."""
-    try:
-        entries = list(os.scandir(folder))
-    except OSError:
-        return None
-    root_audio = 0
-    subfolders: Dict[str, int] = {}
-    for entry in entries:
-        if entry.name.startswith("."):
-            continue
-        if entry.is_symlink() or os.path.isjunction(entry.path):
-            if entry.is_dir() or Path(entry.name).suffix.lower() in AUDIO_EXT:
-                root_audio += 1
-            continue
-        if entry.is_file() and Path(entry.name).suffix.lower() in AUDIO_EXT:
-            root_audio += 1
-        elif entry.is_dir():
-            count = 0
-            for _dirpath, dirnames, filenames in os.walk(entry.path):
-                dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-                count += sum(1 for f in filenames if Path(f).suffix.lower() in AUDIO_EXT)
-            subfolders[entry.name] = count
-    return root_audio, subfolders
+def is_hidden_entry(name: str) -> bool:
+    """F4: the one hidden-entry policy of every layout count (discovery, the
+    qBittorrent source, Stage 1, the preview): a dot-name is skipped, as
+    Beets' default ``ignore: [".*", ...]`` skips it on import."""
+    return str(name).startswith(".")
+
+
+def audio_tree(base: Any, on_error: Any = None, prune: Any = None,
+               linked: Optional[List[Path]] = None) -> Dict[Path, Tuple[int, List[str]]]:
+    """F4: ``{folder: (audio files directly in it, [subfolder names])}`` for
+    ``base`` and every folder below it, the one walk every layout count uses.
+    Hidden entries (``is_hidden_entry``) are skipped. A link (file or folder)
+    is never followed: a linked folder or linked audio file counts as one
+    audio file of its folder, so that folder stays one unit Stage 1 refuses
+    as ``symlinked_audio``; each is appended to ``linked``. ``prune(path)``
+    True drops a subfolder (app-managed downloads). ``on_error`` is
+    ``os.walk``'s; a folder that cannot be listed is not in the result."""
+    tree: Dict[Path, Tuple[int, List[str]]] = {}
+    for dirpath, dirnames, filenames in os.walk(base, onerror=on_error):
+        here = Path(dirpath)
+        kept = [d for d in sorted(dirnames) if not is_hidden_entry(d) and not (prune and prune(here / d))]
+        link_dirs = [here / d for d in kept if (here / d).is_symlink() or os.path.isjunction(here / d)]
+        audio = [f for f in filenames if not is_hidden_entry(f) and Path(f).suffix.lower() in AUDIO_EXT]
+        if linked is not None:
+            linked.extend(link_dirs + [here / f for f in audio if (here / f).is_symlink()])
+        dirnames[:] = [d for d in kept if here / d not in link_dirs]
+        tree[here] = (len(audio) + len(link_dirs), list(dirnames))
+    return tree
+
+
+def tree_layout(tree: Dict[Path, Tuple[int, List[str]]], folder: Path,
+                totals: Optional[Dict[Path, int]] = None) -> Dict[str, Any]:
+    """``classify_unit`` for ``folder`` from an ``audio_tree``."""
+    totals = totals if totals is not None else tree_totals(tree)
+    loose, kids = tree[folder]
+    inner = {k: (tree[folder / k][0], {g: totals.get(folder / k / g, 0) for g in tree[folder / k][1]})
+             for k in kids if folder / k in tree}
+    return classify_unit(loose, {k: totals.get(folder / k, 0) for k in kids}, inner)
+
+
+def tree_totals(tree: Dict[Path, Tuple[int, List[str]]]) -> Dict[Path, int]:
+    """Recursive audio count of every folder of an ``audio_tree``."""
+    totals: Dict[Path, int] = {}
+    for d in sorted(tree, key=lambda p: len(p.parts), reverse=True):
+        loose, kids = tree[d]
+        totals[d] = loose + sum(totals.get(d / k, 0) for k in kids)
+    return totals
 
 
 def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
     """Q1b-D06 / INVARIANT D: the layout of ``folder`` as ONE import unit
-    (``backend.matching.edition_layout.classify_unit``, the rule batch
-    discovery uses) when Stage 1 must refuse it (``mixed_editions`` or
+    (``tree_layout`` over ``audio_tree``, exactly what batch discovery
+    uses) when Stage 1 must refuse it (``mixed_editions`` or
     ``ambiguous_layout``), else None. An unreadable folder reads as None
     (other checks refuse it)."""
-    counts = _audio_counts(folder)
-    if counts is None:
+    base = Path(folder)
+    tree = audio_tree(base)
+    if base not in tree:
         return None
-    inner = {name: (_audio_counts(str(Path(folder) / name)) or (0, {})) for name, n in counts[1].items() if n}
-    layout = classify_unit(counts[0], counts[1], inner)
+    layout = tree_layout(tree, base)
     if not layout["mixed"]:
         return None
     return {**layout, "path": str(folder),
-            "part_paths": [str(Path(folder) / str(p["name"])) for p in layout["parts"]]}
+            "part_paths": [str(base / str(p["name"])) for p in layout["parts"]]}
 
 
 def _recursive_audio(folder: str) -> Tuple[List[str], bool]:

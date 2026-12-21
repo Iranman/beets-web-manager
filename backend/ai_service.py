@@ -23,14 +23,12 @@ from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, _pending
 from backend.playlist_service import _music_format_preferences
 from backend.ai_batch_state_service import _AI_BATCH_FAILED_FOLDER_STATUSES, _AI_BATCH_IMPORTED_FOLDER_STATUSES, _AI_BATCH_MAX_AI_WORKERS, _AI_BATCH_POLICY_WARNING_STATUSES, _AI_BATCH_QUEUED_FOLDER_STATUSES, _AI_BATCH_REPLACEMENT_FOLDER_STATUSES, _AI_BATCH_RETRYABLE_FOLDER_STATUSES, _AI_BATCH_REVIEW_FOLDER_STATUSES, _AI_BATCH_SKIPPED_FOLDER_STATUSES, _AI_BATCH_SOURCE_MISSING_FOLDER_STATUSES, _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_HANDLED_MESSAGE, _ai_batch_active_workers, _ai_batch_commit, _ai_batch_effective_folder_status, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_recalculate_batch_state, _ai_batch_state_lock, _ai_batch_terminal_summary, _ai_batch_worker_lock, _ai_batch_worker_registered, _ai_batch_write_state, _get_ai_batch_store, _is_music_format_policy_handled_error, _music_format_policy_review_note
 from backend.import_reconciliation_service import _ai_batch_reconcile_state
-from backend.ai_evidence_service import _AI_EVIDENCE_DISC_FOLDER_RE
 from backend.app_runtime import _MB_UUID_RE, _extract_mb_uuid, _path_is_under, _redact_security_text, DOWNLOADS_ALLOWED_ROOTS, TORRENT_SOURCE_ROOTS, validated_downloads_root
 from backend.slskd import APP_DOWNLOAD_MARKER, RECOVERY_ORIGINAL_NAMES_SIDECAR, app_download_marker_valid, stage_selected_audio_files as _stage_selected_audio_files_impl
 from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_replacement as _mark_music_format_needs_replacement, validate_audio_tree as _validate_audio_tree_preferences, handle_rejected_download as _handle_rejected_audio_download
 from helpers_mb import _mb_release_search, _fetch_mb_release_candidate, acoustid_api_key
 from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
-from backend.import_identity import _recursive_audio, folder_edition_layout, identify_import_folder
-from backend.matching.edition_layout import classify_unit
+from backend.import_identity import _recursive_audio, audio_tree, folder_edition_layout, identify_import_folder, is_hidden_entry, tree_layout, tree_totals
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
@@ -2144,29 +2142,47 @@ def _ai_batch_discover_units(root: str, log: Optional[List[str]] = None,
     # app's private roots stay out of a user scan even without ownership proof
     # (#566): skipping moves nothing.
     skip_managed = not (_app_managed_download_path(base) or _in_app_private_root(base))
-    tree: Dict[Path, Tuple[int, List[str]]] = {}
-    for dirpath, dirnames, filenames in os.walk(base, onerror=_on_walk_error):
-        here = Path(dirpath)
-        kept = []
-        for d in sorted(d for d in dirnames if not d.startswith(".")):
-            if skip_managed and (_app_managed_download_path(here / d) or _in_app_private_root(here / d)):
-                if log is not None:
-                    log.append(f"app-managed download folder skipped: {here / d}")
-                continue
-            kept.append(d)
-        linked = [here / n for n in kept if (here / n).is_symlink() or os.path.isjunction(here / n)]
-        linked += [here / f for f in filenames if Path(f).suffix.lower() in AUDIO_EXT and (here / f).is_symlink()]
-        for p in linked:
+
+    def prune(path: Path) -> bool:
+        if skip_managed and (_app_managed_download_path(path) or _in_app_private_root(path)):
             if log is not None:
-                log.append(f"symlink not followed, never imported: {p}")
-        dirnames[:] = [d for d in kept if here / d not in linked]
-        loose = len(linked) + sum(1 for f in filenames
-                                  if Path(f).suffix.lower() in AUDIO_EXT and not (here / f).is_symlink())
-        tree[here] = (loose, list(dirnames))
-    totals: Dict[Path, int] = {}
-    for d in sorted(tree, key=lambda p: len(p.parts), reverse=True):
-        loose, kids = tree[d]
-        totals[d] = loose + sum(totals.get(d / k, 0) for k in kids)
+                log.append(f"app-managed download folder skipped: {path}")
+            return True
+        return False
+
+    linked: List[Path] = []
+    tree = audio_tree(base, _on_walk_error, prune, linked)
+    for p in linked:
+        if log is not None:
+            log.append(f"symlink not followed, never imported: {p}")
+    return _ai_batch_units_from_tree(tree, base, log)
+
+
+def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Path,
+                              log: Optional[List[str]] = None,
+                              extra_roots: Any = ()) -> List[Dict[str, Any]]:
+    """INVARIANT D units of an ``import_identity.audio_tree`` below ``base``:
+    the ONE classification every source uses (the local walk, the qBittorrent
+    source over its torrent-owned files, the import preview), so they always
+    agree. Top-down, a folder ``classify_unit`` calls a unit is one (it holds
+    everything below it); otherwise its subfolders are decided on their own.
+
+    Approved roots are discovery boundaries (F2/F3): a folder that is, or
+    holds below it, an approved root (``_import_review_cleanup_roots`` plus
+    ``extra_roots``) is never a unit, and neither is a folder the import
+    checks refuse as a folder. Their loose files are logged and left in
+    place; their subfolders are decided on their own."""
+    boundaries = []
+    for r in list(_import_review_cleanup_roots(allow_music=True)) + list(extra_roots):
+        try:
+            boundaries.append(Path(r).resolve(strict=False))
+        except (OSError, ValueError):
+            continue
+    try:
+        base_resolved = base.resolve(strict=False)
+    except (OSError, ValueError):
+        base_resolved = base
+    totals = tree_totals(tree)
     units: List[Dict[str, Any]] = []
     stack = [base]
     while stack:
@@ -2174,13 +2190,17 @@ def _ai_batch_discover_units(root: str, log: Optional[List[str]] = None,
         if d not in tree:
             continue
         loose, kids = tree[d]
-        inner = {k: (tree[d / k][0], {g: totals.get(d / k / g, 0) for g in tree[d / k][1]})
-                 for k in kids if d / k in tree}
-        layout = classify_unit(loose, {k: totals.get(d / k, 0) for k in kids}, inner)
+        layout = tree_layout(tree, d, totals)
         if layout["action"] == "none":
             continue
         if layout["action"] == "unit":
-            _ok, refused = _resolve_import_review_source_path(str(d), allow_music=True, expected_type="dir")
+            # The walk never follows a link, so a folder's resolved form is the
+            # resolved base plus its relative path (no realpath per folder).
+            here = base_resolved / d.relative_to(base)
+            holds_root = any(here == r or here in r.parents for r in boundaries)
+            refused = "it is or holds an approved root" if holds_root else ""
+            if not refused:
+                _ok, refused = _resolve_import_review_source_path(str(d), allow_music=True, expected_type="dir")
             if not refused:
                 units.append({"path": str(d), "layout": layout})
                 continue
@@ -2294,11 +2314,13 @@ def _ai_batch_qbit_units(inventory, log: List[str], cancel_event=None,
     qBittorrent reports complete and selected, that exist as regular files
     under a torrent/downloads root (no link below the root), are non-empty
     audio, not app-managed, not in the library, and not already taken by an
-    earlier torrent (same device+inode; torrents in hash order) are kept. A
-    Disc N folder folds into its album folder, as in the local walk. Reads
+    earlier torrent (same device+inode; torrents in hash order) are kept. Reads
     only lstat; no directory is listed. ``file_ids``, when given, receives
     each unit's ``{relative name: [st_dev, st_ino, st_size]}`` from that
-    lstat, re-checked when the unit is processed (F2)."""
+    lstat, re-checked when the unit is processed (F2). The units are the
+    INVARIANT D units (``_ai_batch_units_from_tree``) of the tree those files
+    form, the rule of the local walk; dot-named files and folders are left
+    out (``hidden``), as on the local walk."""
     roots = _qbit_source_roots()
     counts: Dict[str, int] = {}
     samples: List[Dict[str, str]] = []
@@ -2322,6 +2344,7 @@ def _ai_batch_qbit_units(inventory, log: List[str], cancel_event=None,
 
     seen: set = set()
     found: Dict[str, List[str]] = {}
+    owned: Dict[str, list] = {}
     for torrent, files in inventory:
         if cancel_event and cancel_event.is_set():
             raise RuntimeError("cancelled")
@@ -2395,13 +2418,30 @@ def _ai_batch_qbit_units(inventory, log: List[str], cancel_event=None,
                 exclude("duplicate", path, tname)
                 continue
             seen.add(key)
-            unit = os.path.dirname(path)
-            if unit != root and _AI_EVIDENCE_DISC_FOLDER_RE.match(os.path.basename(unit)):
-                unit = os.path.dirname(unit)
-            if unit in roots:
-                exclude("protected_location", path, tname)  # loose file in a downloads root
+            if any(is_hidden_entry(part) for part in Path(path).relative_to(root).parts):
+                exclude("hidden", path, tname)  # F4: Beets skips dot-entries too
                 continue
-            found.setdefault(unit, []).append((path, [st.st_dev, st.st_ino, st.st_size]))
+            owned.setdefault(root, []).append((path, [st.st_dev, st.st_ino, st.st_size], tname))
+    # F1 / INVARIANT D: the units come from the SAME classification as the
+    # local walk, over the tree of torrent-owned files only.
+    for root, files in owned.items():
+        tree: Dict[Path, Tuple[int, List[str]]] = {}
+        for path, _ident, _t in files:
+            folder = Path(path).parent
+            chain = [folder] + [a for a in folder.parents if a == Path(root) or Path(root) in a.parents]
+            for child, parent in zip(chain, chain[1:]):
+                kids = tree.setdefault(parent, (0, []))[1]
+                if child.name not in kids:
+                    kids.append(child.name)
+            loose, kids = tree.setdefault(folder, (0, []))
+            tree[folder] = (loose + 1, kids)
+        unit_paths = {Path(u["path"]) for u in _ai_batch_units_from_tree(tree, Path(root), log, roots)}
+        for path, ident, tname in files:
+            unit = next((u for u in Path(path).parents if u in unit_paths), None)
+            if unit is None:
+                exclude("protected_location", path, tname)  # loose in a root, or in a folder holding one
+                continue
+            found.setdefault(str(unit), []).append((path, ident))
     units: Dict[str, List[str]] = {}
     for unit in sorted(found):
         entries = found.pop(unit)
@@ -3023,6 +3063,8 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
 
     def failed(err: Any) -> None:
         outcome = _ai_batch_import_failure_outcome(err)
+        if isinstance(err, AudioInspectionIncomplete):
+            log.append(f"  Audio inspection: {_redact_security_text(_s(err))[:500]}")
         log.append(f"  Import outcome: {outcome['reason']}")
         mark(status=outcome["status"], current_step=outcome["current_step"], failure_reason=outcome["reason"])
 
@@ -3447,14 +3489,21 @@ def _ai_batch_run_folders(state: Dict[str, Any], log: list, cancel_event=None, u
     return "done"
 
 
+AUDIO_INSPECTION_INCOMPLETE_REASON = (
+    "Audio inspection did not finish (ffprobe could not read every file, often because storage or the "
+    "host was busy). Nothing was imported and the files were kept in place; retry this folder later.")
+
+
 def _ai_batch_import_failure_outcome(error: Any) -> Dict[str, str]:
     err = _s(error)
     if isinstance(error, AudioInspectionIncomplete):
         # Not a verdict on the audio: the folder stays retryable (import_failed).
+        # The exception can carry raw job/ffprobe text; the stored reason is
+        # plain (#894 N4) and the raw text stays in the redacted log.
         return {
             "status": "import_failed",
             "current_step": "audio inspection incomplete; retry",
-            "reason": err,
+            "reason": AUDIO_INSPECTION_INCOMPLETE_REASON,
         }
     if _is_music_format_policy_handled_error(err):
         return {

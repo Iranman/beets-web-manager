@@ -162,10 +162,14 @@ def _resolve_import_review_source_path(
     if error:
         return None, error
     candidate = Path(_s(raw))
+    roots = _import_review_cleanup_roots(allow_music=allow_music)
+    # #894 F2: an approved root nested under another one (TORRENT_SOURCE_ROOTS
+    # inside Downloads) is still an approved root. Refuse a candidate equal to
+    # ANY root before picking the containing one (and, below, once resolved).
+    if any(candidate == root for root in roots):
+        return None, "Refusing to operate on an approved root."
     matched_root: Optional[Path] = None
-    for root in _import_review_cleanup_roots(allow_music=allow_music):
-        if candidate == root:
-            return None, "Refusing to operate on an approved root."
+    for root in roots:
         if _path_lexically_under(candidate, root):
             matched_root = root
             break
@@ -194,7 +198,7 @@ def _resolve_import_review_source_path(
         return None, "Invalid source path."
     except Exception:
         return None, "Invalid source path."
-    if resolved == root_resolved:
+    if resolved == root_resolved or any(resolved == root for root in roots):  # roots are resolved
         return None, "Refusing to operate on an approved root."
     if not _path_is_under(resolved, root_resolved):
         return None, "Source path is outside the allowed roots."

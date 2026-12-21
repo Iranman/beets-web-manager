@@ -35,6 +35,38 @@ _MEDIUM_NAME_RE = re.compile(
     r"(?P<kind>vinyl|lp|side|sacd|dvd|blu-?ray|cassette|tape|cd|disc|disk)"
     rf"\s*[-_.]?\s*(?:\d{{1,2}}|[a-d])(?:\s*[-_.]?\s*[\[(]?{_FORMAT}[\])]?)?$", re.I)
 _VINYL_KINDS = frozenset({"vinyl", "lp", "side"})
+# Beets 2.14 ``beets.importer.tasks._MULTIDISC_MARKERS`` / ``MULTIDISC_PATTERNS``
+# (N2/N3): a folder name is the first of a multi-disc set when it matches one
+# of these; its siblings join the set only when they start with the SAME
+# prefix followed by a digit (case-insensitive).
+_BEETS_MULTIDISC_PATTERNS = [re.compile(rf"^(.*{m}[\W_]*)\d", re.I)
+                             for m in (r"dis[ck]", r"cd", r"cassette", r"digital\s+media", r"vinyl")]
+
+
+def beets_merge_groups(names) -> List[List[str]]:
+    """How Beets' ``albums_in_dir`` groups sibling folders: ``names`` (every
+    non-hidden subfolder of one folder) in Beets' order (case-insensitive
+    sort), split into runs Beets imports as ONE album each. A run starts at a
+    name matching a multi-disc marker and continues while the next sibling
+    starts with that name's prefix plus a digit, so ``CD1`` + ``CD2`` and
+    ``Disc 1 of 2`` + ``Disc 2 of 2`` are one run, while ``cd1`` + ``DISC 2``
+    or ``CD1`` + ``Disc 2`` are two. Every other folder is a run of its own.
+    (Beets also keeps a run going through a disc folder's own subfolders;
+    ``classify_unit`` refuses any audio nested there.)"""
+    groups: List[List[str]] = []
+    pat = None
+    for name in sorted(names, key=str.lower):
+        if pat is not None and pat.match(name):
+            groups[-1].append(name)
+            continue
+        pat = None
+        for marker in _BEETS_MULTIDISC_PATTERNS:
+            m = marker.match(name)
+            if m:
+                pat = re.compile(rf"^{re.escape(m[1])}\d", re.I)
+                break
+        groups.append([name])
+    return groups
 
 
 def is_format_folder(name: str) -> bool:
@@ -95,8 +127,10 @@ def classify_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Dic
       subfolders next to other subfolders (``CD 1`` + ``CD 2`` + ``Bonus``),
       or several plain album subfolders handed over as one unit.
 
-    Only ``Disc N`` / ``CD N`` subfolders (two or more, nothing at the top)
-    are a plain multi-disc album: Beets merges them."""
+    A plain multi-disc album is two or more disc folders, nothing at the
+    top, that Beets itself merges into one album (``beets_merge_groups``:
+    ``CD 1`` + ``CD 2``, ``Disc 1 of 2`` + ``Disc 2 of 2``). Disc folders
+    Beets would split (``CD1`` + ``Disc 2``) are ``ambiguous_layout``."""
     loose = int(root_audio_files or 0)
     parts: List[Dict[str, object]] = [
         {"name": name, "kind": part_kind(name), "audio_files": int(count)}
@@ -105,16 +139,23 @@ def classify_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Dic
     grouped = [p for p in parts if p["kind"] != "folder"]
     plain = [p for p in parts if p["kind"] == "folder"]
     kinds = sorted({str(p["kind"]) for p in parts})
+    part_names = {str(p["name"]) for p in parts}
+    # Beets imports these audio folders as ONE album (N2/N3).
+    beets_one = len(parts) > 1 and any(part_names <= set(g) for g in beets_merge_groups(subfolders))
     action, conflict = "unit", ""
+    beets_split = False
     if not parts:
         action = "unit" if loose else "none"
+    elif not loose and beets_one and set(kinds) <= {"disc", "folder"}:
+        pass  # a plain multi-disc album ("CD1" + "CD2", "Disc 1 of 2" + "Disc 2 of 2")
     elif not loose and (len(parts) == 1 or not grouped):
         action = "descend"
         if len(parts) > 1:
             conflict = "ambiguous_layout"  # several albums: only as a unit is it refused
     elif grouped and not plain and not loose:
-        if kinds != ["disc"]:
-            conflict = "mixed_editions"
+        # Disc folders Beets would import as separate albums ("CD1" + "Disc 2").
+        beets_split = kinds == ["disc"]
+        conflict = "ambiguous_layout" if beets_split else "mixed_editions"
     elif grouped and not plain:
         conflict = "mixed_editions"
     else:
@@ -128,6 +169,9 @@ def classify_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Dic
                       "Beets would import each part as its own album, which can create duplicate or "
                       "incomplete albums. Choose the edition to import, move the other parts out of "
                       "this folder, then import it again.")
+        elif beets_split:
+            reason = (f"These disc folders are not named alike ({names}), so Beets would import each one "
+                      "as its own album. Rename them to one pattern (CD 1, CD 2, ...), then import it again.")
         else:
             reason = (f"This folder holds audio in more than one place ({names}{extra}), so it is not "
                       "clear which files form one album. Beets could merge different albums or split "

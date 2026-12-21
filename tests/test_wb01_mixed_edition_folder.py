@@ -5,7 +5,10 @@ Real-media layout (112 "Part III", 33 audio files): 2 loose files at the top,
 The import preview showed it as "5 new folders eligible for Import All" and the
 batch would have handed Beets each vinyl folder (and the rest) as its own
 album. Synthetic placeholder files only; nothing is imported."""
+import importlib.util
+import json
 import os
+import subprocess
 import shutil
 import sys
 import tempfile
@@ -229,7 +232,14 @@ LAYOUTS = {
     "slaughter_tape": ({"21 Savage - The Slaughter Tape (2015)": 14},
                        {"21 Savage - The Slaughter Tape (2015)": ""}),
     "forever": ({"112 - Forever (2000)": 15}, {"112 - Forever (2000)": ""}),
-    "cd1_cd2": ({"Double/CD1": 10, "Double/CD 2": 9}, {"Double": ""}),
+    # N2/N3: Beets sorts "CD 2" before "CD1" and merges only names with the
+    # first one's prefix ("CD ") plus a digit, so these are two albums.
+    "cd1_cd_space2": ({"Double/CD1": 10, "Double/CD 2": 9}, {"Double": "ambiguous_layout"}),
+    "cd1_cd2": ({"Double/CD1": 10, "Double/CD2": 9}, {"Double": ""}),
+    "lower_cd1_upper_disc2": ({"Mixed/cd1": 5, "Mixed/DISC 2": 5}, {"Mixed": "ambiguous_layout"}),
+    "cd1_disc2": ({"Mixed/CD1": 5, "Mixed/Disc 2": 5}, {"Mixed": "ambiguous_layout"}),
+    "disc_n_of_m": ({"Set/Disc 1 of 2": 5, "Set/Disc 2 of 2": 5}, {"Set": ""}),
+    "cd01_flac": ({"Rip/CD 01 [FLAC]": 5, "Rip/CD 02 [FLAC]": 5}, {"Rip": ""}),
     "cd1_cd2_bonus": ({"WithBonus/CD 1": 10, "WithBonus/CD 2": 9, "WithBonus/Bonus": 3},
                       {"WithBonus": "ambiguous_layout"}),
     "flac_mp3": ({"Editions/FLAC": 10, "Editions/MP3": 10}, {"Editions": "mixed_editions"}),
@@ -288,11 +298,109 @@ class InvariantDTests(_PartIII):
                 self.dl.mkdir()
                 self.check(name, files, expected)
 
+    @unittest.skipUnless(importlib.util.find_spec("beets"), "needs beets==2.14.1")
+    def test_every_layout_against_real_beets_grouping(self):
+        """N2/N3: for every unit of every matrix layout, real Beets
+        (``albums_in_dir``) makes exactly ONE album from a unit Web Manager
+        imports normally, and Beets really splits every disc-folder unit Web
+        Manager refuses as ``ambiguous_layout``."""
+        for name, (files, expected) in LAYOUTS.items():
+            with self.subTest(layout=name):
+                shutil.rmtree(self.dl)
+                self.dl.mkdir()
+                self.build(files)
+                # What the code decides, not the matrix's expectation.
+                units = {u: ((ai._ai_batch_preimport_check(u)[1] or {}).get("conflict", ""))
+                         for u in ai._ai_batch_find_audio_dirs(str(self.dl), [])}
+                proc = subprocess.run([sys.executable, str(ROOT / "tests" / "fixtures" / "embedded_layout" / "groups.py"),
+                                       json.dumps(sorted(units))], capture_output=True, text=True, timeout=300)
+                self.assertEqual(proc.returncode, 0, proc.stderr[-3000:])
+                beets = json.loads(proc.stdout.strip().splitlines()[-1])
+                for path, conflict in units.items():
+                    if not conflict:
+                        self.assertEqual(len(beets[path]), 1, (name, path, beets[path]))
+                    elif conflict == "ambiguous_layout" and name.startswith(("cd1_", "lower_cd1")):
+                        self.assertGreater(len(beets[path]), 1, (name, path, beets[path]))
+
     def test_part_iii_and_slaughter_tape_in_one_scan(self):
         found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
         self.assertEqual(found, [str(self.part3), str(self.single)])
         self.assertEqual(ai._ai_batch_preimport_check(str(self.part3))[1]["conflict"], "mixed_editions")
         self.assertIsNone(ai._ai_batch_preimport_check(str(self.single))[1])
+
+
+class ApprovedRootBoundaryTests(_PartIII):
+    """#894 F2/F3/F4: approved roots are discovery boundaries; hidden files
+    are never counted."""
+
+    def nest_root(self, rel):
+        inner = self.dl / rel
+        inner.mkdir(parents=True, exist_ok=True)
+        p = patch_app_family(APP, "TORRENT_SOURCE_ROOTS", [self.dl, inner])
+        p.start()
+        self.addCleanup(p.stop)
+        return inner
+
+    def found(self, log=None):
+        return [f for f in ai._ai_batch_find_audio_dirs(str(self.dl), log if log is not None else [])
+                if Path(f) not in (self.part3, self.single)]
+
+    def test_nested_approved_root_is_refused_as_a_source(self):  # F2
+        from backend.serializers import _resolve_import_review_source_path
+        inner = self.nest_root("Torrents")
+        self.assertEqual(_resolve_import_review_source_path(str(inner), expected_type="dir"),
+                         (None, "Refusing to operate on an approved root."))
+        album = _make(inner, "Album", 3)
+        _make(inner, "", 1)  # a stray file in the nested root
+        self.assertEqual(self.found(), [str(album)])
+
+    def test_folder_holding_an_approved_root_is_never_a_unit(self):  # F3
+        inner = self.nest_root("Box/Inbox")
+        _make(self.dl, "Box", 2)  # loose audio next to the nested root
+        album = _make(inner, "Album", 3)
+        log = []
+        self.assertEqual(self.found(log), [str(album)])
+        self.assertTrue(any("holds an approved root" in line for line in log), log)
+
+    def test_hidden_files_are_not_counted(self):  # F4
+        mac = self.dl / "Mac"
+        _make(mac, "CD1", 3)
+        _make(mac, "CD2", 3)
+        (mac / "._01 Song.flac").write_bytes(b"x")  # macOS resource fork
+        _make(mac, ".AppleDouble", 2)
+        self.assertEqual(self.found(), [str(mac)])
+        unit = next(u for u in ai._ai_batch_discover_units(str(self.dl)) if u["path"] == str(mac))
+        # Was mixed_editions in discovery (the dot-file counted as loose audio)
+        # while Stage 1 skipped it: the two disagreed.
+        self.assertEqual((unit["layout"]["conflict"], unit["layout"]["root_audio_files"]), ("", 0))
+        _audio, refused = ai._ai_batch_preimport_check(str(mac))
+        self.assertIsNone(refused)
+        self.assertIsNone(ii.folder_edition_layout(str(mac)))
+
+
+class ReviewImportLayoutGuardTests(_PartIII):
+    """#894 N6: the Review import (Import with ID) applies the same layout
+    rule as the batch, before any job starts."""
+    RG = "3129a4a4-2c01-4376-ad01-8b10036a8663"
+
+    def start(self, path, **extra):
+        import backend.import_service as isvc
+        with mock.patch.object(isvc, "_folder_import_in_slot", side_effect=AssertionError("job started")):
+            return isvc.start_folder_import_with_id({"path": str(path), "mb_releasegroupid": self.RG, **extra})
+
+    def test_whole_mixed_folder_is_refused_with_a_plain_reason(self):
+        body, status = self.start(self.part3)
+        self.assertEqual(status, 409, body)
+        self.assertEqual(body["conflict"], "mixed_editions")
+        self.assertIn("several editions or media", body["error"])
+        self.assertIn("import its own folder", body["error"])
+        self.assertEqual(len(body["edition_parts"]), 4)
+
+    def test_ambiguous_disc_names_are_refused(self):
+        _make(self.dl, "Mixed/CD1", 3)
+        _make(self.dl, "Mixed/Disc 2", 3)
+        body, status = self.start(self.dl / "Mixed")
+        self.assertEqual((status, body.get("conflict")), (409, "ambiguous_layout"), body)
 
 
 class MediumNamedRootTests(_PartIII):
@@ -320,11 +428,17 @@ class PreviewTests(_PartIII):
         group = body["edition_groups"][0]
         self.assertEqual(group["path"], str(self.part3))
         self.assertEqual(group["root_audio_files"], 2)
-        # The five Part III rows are one Review decision, not Import All folders.
-        self.assertEqual(body["edition_review_folders"], 5)
-        marked = [r for r in body["folders"] if r.get("edition_group")]
-        self.assertEqual(len(marked), 5)
-        self.assertFalse(any(r.get("edition_group") for r in body["folders"] if r["path"] == str(self.single)))
+        # N1: one row per import unit. Part III is ONE row and ONE Review
+        # decision (was five rows, counted as five folders).
+        self.assertEqual(body["audio_folders"], 2)
+        self.assertEqual(body["edition_review_folders"], 1)
+        rows = {r["path"]: r for r in body["folders"]}
+        self.assertEqual(sorted(rows), [str(self.part3), str(self.single)])
+        self.assertEqual((rows[str(self.part3)]["audio_files"], rows[str(self.part3)]["conflict"]), (33, "mixed_editions"))
+        self.assertEqual(len(rows[str(self.part3)]["parts"]), 4)
+        self.assertEqual(rows[str(self.single)]["audio_files"], 14)
+        self.assertNotIn("edition_group", rows[str(self.single)])
+        self.assertEqual(body["audio_files_left_in_place"], 0)
 
     def preview(self):
         client = APP.app.test_client()
@@ -353,8 +467,22 @@ class PreviewTests(_PartIII):
         _make(self.dl, "Nested/12'' Vinyl 01/FLAC", 6)
         body = self.preview()
         self.assertEqual([g["path"] for g in body["edition_groups"]], [str(self.dl / "Nested")])
-        self.assertEqual(body["edition_review_folders"], 2)
-        self.assertTrue(all(r.get("edition_group") == str(self.dl / "Nested") for r in body["folders"]))
+        self.assertEqual(body["edition_review_folders"], 1)
+        self.assertEqual([(r["path"], r["audio_files"], r["edition_group"]) for r in body["folders"]],
+                         [(str(self.dl / "Nested"), 16, str(self.dl / "Nested"))])
+
+    def test_preview_counts_skip_hidden_files_and_report_left_in_place_audio(self):  # F4 / N1
+        shutil.rmtree(self.dl)
+        self.dl.mkdir()
+        _make(self.dl, "Mac/CD1", 3)
+        _make(self.dl, "Mac/CD2", 3)
+        (self.dl / "Mac" / "._01 Song.flac").write_bytes(b"x")
+        _make(self.dl, ".Trash/Old", 4)
+        _make(self.dl, "", 2)  # loose in the approved root: never imported
+        body = self.preview()
+        self.assertEqual([(r["path"], r["audio_files"]) for r in body["folders"]], [(str(self.dl / "Mac"), 6)])
+        self.assertEqual((body["audio_files"], body["audio_folders"], body["audio_files_left_in_place"]), (6, 1, 2))
+        self.assertEqual(body["edition_review_folders"], 0)
 
 
 class ReviewSuggestionTests(_PartIII):

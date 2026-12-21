@@ -179,9 +179,14 @@ class ReviewQueueRowTests(unittest.TestCase):
         self.assertEqual(row["mb_releasegroupid"], RG)
 
     def test_disagreeing_tags_fall_back_to_the_folder_guess(self):
-        self.assertEqual(ls._tag_consensus(["112", "Blackstreet"], 2), "")
-        self.assertEqual(ls._tag_consensus(["112", "112"], 6), "")  # too few files tagged
-        self.assertEqual(ls._tag_consensus(["112", "112"], 3), "112")
+        self.assertEqual(ls._tag_consensus(["112", "Blackstreet"], 2), "")  # a tie is no majority
+        self.assertEqual(ls._tag_consensus([], 3), "")
+
+    def test_tag_majority_wins_over_the_folder_name(self):  # #894 N5
+        # One featured-artist file no longer hides the album's artist.
+        self.assertEqual(ls._tag_consensus(["112", "112", "112 feat. Mase"], 3), "112")
+        self.assertEqual(ls._tag_consensus(["112", "112"], 6), "112")  # untagged files do not vote
+        self.assertEqual(ls._tag_consensus(["Part III", "part iii", "Part III"], 3), "Part III")
 
 
 class MetadataSourceTests(unittest.TestCase):

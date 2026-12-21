@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, TORRENT_SOURCE_ROOTS, _DEFAULT_ALBUM_PATH_TEMPLATE, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _YEAR_SFXRE, _env_int, _extract_mb_uuid, _s
 from backend.ai_service import NO_METADATA_SOURCE_REASON, beets_metadata_source_loaded
+from backend.import_identity import folder_edition_layout
 from backend.ai_service import _record_recent_import_for_album, _ai_match_evidence_packet, _ai_suggestion_names_import, _auto_merge_case_duplicate_artist_folder, _music_format_inspection_incomplete_error, _music_format_policy_rejection_error, _record_ai_match, _validate_import_source_audio, _has_hardlinked_file
 from backend.library_service import _app_managed_download_path, _build_folder_evidence, _delete_source_if_proven_in_library, _preserve_torrent_source_path, _resolve_album_release_for_import, _source_audio_missing_track_scan, _strip_year_from_album_name, _target_preview_artist_folder, _target_preview_year
 from backend.ai_evidence_service import _track_ai_similarity
@@ -4100,6 +4101,15 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     if selection_refusal:
         return selection_refusal
     selected_subset_import = bool(selected_source_files)
+    # #894 N6 / INVARIANT D: the same layout rule as the batch. A whole-folder
+    # import of a unit with several editions/media or an ambiguous layout is
+    # refused before any job starts (Beets would split or merge it); importing
+    # one part folder, or selected files (staged on their own), still works.
+    layout_conflict = None if selected_subset_import else folder_edition_layout(folder_path)
+    if layout_conflict:
+        return {"ok": False, "error": layout_conflict["reason"] + " To import one part now, import its own "
+                "folder or select its files.", "conflict": layout_conflict["conflict"],
+                "edition_parts": layout_conflict["parts"]}, 409
     # The explicit, human-driven Confirm/Import-with-ID path: a person picked
     # this exact Release after Web Manager verified it. NOT an auto-import
     # replay (auto_import) and NOT an unattended recovery auto-insert

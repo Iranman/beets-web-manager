@@ -14,6 +14,7 @@ import backend.composite_workflows as composite_workflows
 import backend.import_reconciliation as _import_reconciliation
 import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
+from backend.import_identity import is_hidden_entry
 from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _ai_batch_discover_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
 from backend.artwork_service import _ART_EXTS, _album_art_status
@@ -1805,34 +1806,45 @@ def import_preflight():
         return jsonify({"ok": False, "error": f"Path not found: {scan_path}"})
 
     root_res = scan_path
-    folder_rows: List[Dict[str, Any]] = []
     total_audio = 0
     unsupported = 0
     empty_dirs = 0
 
+    # Informational counts only; the folder rows come from the import units
+    # below. Hidden entries are skipped, as discovery and Beets skip them (F4).
     try:
         for dirpath, dirnames, filenames in os.walk(scan_path):
-            audio_here = sum(
-                1 for f in filenames
-                if Path(f).suffix.lower() in AUDIO_EXT
-            )
-            unsupported += sum(
-                1 for f in filenames
-                if f and not f.startswith(".") and Path(f).suffix.lower() not in AUDIO_EXT
-            )
-            if not filenames and not dirnames:
+            dirnames[:] = [d for d in dirnames if not is_hidden_entry(d)]
+            visible = [f for f in filenames if f and not is_hidden_entry(f)]
+            total_audio += sum(1 for f in visible if Path(f).suffix.lower() in AUDIO_EXT)
+            unsupported += sum(1 for f in visible if Path(f).suffix.lower() not in AUDIO_EXT)
+            if not visible and not dirnames:
                 empty_dirs += 1
-            if audio_here:
-                p = Path(dirpath)
-                total_audio += audio_here
-                folder_rows.append({
-                    "path": str(p),
-                    "name": p.name,
-                    "audio_files": audio_here,
-                })
     except Exception as ex:
         _app_logger.warning("Could not scan path: %s", type(ex).__name__)
         return jsonify({"ok": False, "error": "Could not scan path."})
+
+    # Q1b-D06 / INVARIANT D (N1): one row per import unit, from the batch's
+    # own discovery (ai_service._ai_batch_discover_units), so the preview and
+    # Import All always agree on what is a folder and how many files it has.
+    # A unit with a layout conflict (several editions or media, or an
+    # ambiguous layout) is one Review decision, never several "new folders".
+    try:
+        units = _ai_batch_discover_units(str(scan_path))
+    except Exception as ex:  # refused or unreadable root: the batch refuses it too
+        _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
+        units = []
+    folder_rows: List[Dict[str, Any]] = []
+    for unit in units:
+        layout = unit["layout"]
+        row = {"path": unit["path"], "name": Path(unit["path"]).name,
+               "audio_files": int(layout["root_audio_files"]) + sum(int(x["audio_files"]) for x in layout["parts"])}
+        if layout.get("conflict"):
+            row.update({"edition_group": unit["path"], "conflict": layout["conflict"],
+                        "reason": layout["reason"], "parts": layout["parts"],
+                        "root_audio_files": layout["root_audio_files"]})
+        folder_rows.append(row)
+    unit_audio = sum(r["audio_files"] for r in folder_rows)
 
     tracked_dirs: set = set()
     try:
@@ -1885,31 +1897,9 @@ def import_preflight():
     except Exception:
         artist_groups = []
 
-    # Q1b-D06 / INVARIANT D: the import units come from the batch's own
-    # discovery (ai_service._ai_batch_discover_units), so the preview and
-    # Import All always agree. A unit with a layout conflict (several editions
-    # or media, or an ambiguous layout) is one Review decision, never several
-    # "new folders" for Import All; Stage 1 refuses it the same way.
-    edition_groups: List[Dict[str, Any]] = []
-    try:
-        units = _ai_batch_discover_units(str(scan_path))
-    except Exception as ex:  # refused or unreadable root: the batch refuses it too
-        _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
-        units = []
-    for unit in units:
-        layout = unit["layout"]
-        if layout.get("conflict"):
-            edition_groups.append({"path": unit["path"], "name": Path(unit["path"]).name,
-                                   "conflict": layout["conflict"], "reason": layout["reason"],
-                                   "root_audio_files": layout["root_audio_files"], "parts": layout["parts"]})
-    edition_review_folders = 0
-    for row in folder_rows:
-        group = next((g["path"] for g in edition_groups
-                      if row["path"] == g["path"] or Path(g["path"]) in Path(row["path"]).parents), "")
-        if group:
-            row["edition_group"] = group
-            if not row.get("already_in_library"):
-                edition_review_folders += 1
+    edition_groups = [{k: r[k] for k in ("path", "name", "conflict", "reason", "root_audio_files", "parts")}
+                      for r in folder_rows if r.get("conflict")]
+    edition_review_folders = sum(1 for r in folder_rows if r.get("conflict") and not r.get("already_in_library"))
 
     folder_rows = sorted(
         folder_rows,
@@ -1918,15 +1908,18 @@ def import_preflight():
     return jsonify({
         "ok": True,
         "path": str(scan_path),
-        "audio_files": total_audio,
+        "audio_files": unit_audio,
         "audio_folders": len(folder_rows),
+        # Audio the import leaves where it is: loose in an approved root or in
+        # a folder holding one (INVARIANT D boundaries).
+        "audio_files_left_in_place": max(0, total_audio - unit_audio),
         "already_in_library_folders": already,
         "pending_review": pending,
         "unsupported_files": unsupported,
         "empty_dirs": empty_dirs,
         "artist_folder_groups": len(artist_groups),
-        # Q1b-D06: folders that Import All sends to Review as one mixed-edition
-        # decision each (counted in audio_folders, not importable as is).
+        # Q1b-D06 / N1: import units Import All sends to Review as one decision
+        # each (counted in audio_folders, not importable as is).
         "edition_groups": edition_groups,
         "edition_review_folders": edition_review_folders,
         "folders": folder_rows[:100],

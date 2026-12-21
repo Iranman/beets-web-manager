@@ -997,11 +997,17 @@ _AI_EVIDENCE_ROOT_DIRS = frozenset({
 
 
 def _tag_consensus(values: List[str], sampled: int) -> str:
-    """The one value every tagged file agrees on (case-insensitive), when at
-    least half of ``sampled`` files carry it; else ""."""
-    if not values or len(values) * 2 < max(1, sampled):
+    """The tag majority (#894 N5): the value (case-insensitive) more than half
+    of the tagged files carry, in its most common spelling; else "". A row's
+    own metadata prefers it to a folder-name guess. ``sampled`` is kept for
+    callers; files without the tag do not vote."""
+    from collections import Counter
+    if not values:
         return ""
-    return values[0] if len({v.casefold() for v in values}) == 1 else ""
+    key, n = Counter(v.casefold() for v in values).most_common(1)[0]
+    if n * 2 <= len(values):
+        return ""
+    return Counter(v for v in values if v.casefold() == key).most_common(1)[0][0]
 
 
 def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
