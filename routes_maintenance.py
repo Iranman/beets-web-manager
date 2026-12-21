@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import functools, os, time
+import functools, os, time, uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, Optional
@@ -1004,55 +1004,84 @@ def _item_file_replacement_response(fn, transaction_id, *, rollback_family=None)
     return jsonify(res), status_code
 
 
-def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:
-    """Roll back a confirmed import, then drop its Recently Imported row
-    (Q1b-D13) and put its source folder back in Review when that restores the
-    pre-import state (``review_requeue``).
+#: A follow-up claim older than this is from a request that died; the next
+#: request takes it over (R3).
+_FOLLOWUP_LEASE_SECONDS = 120.0
 
-    The follow-up runs once per transaction and is recorded on it
-    (``metadata.rollback_followup``). A crash after the rollback was recorded
-    but before that mark leaves it undone, so the next request or replay runs
-    it then (QA-N4); a replay after the mark changes nothing."""
-    def _tx() -> Dict[str, Any]:
+
+def _run_rollback_followup(transaction_id: str) -> Optional[Dict[str, Any]]:
+    """Drop a rolled-back import's Recently Imported row and put its source
+    back in Review, once (QA-N4).
+
+    Runs only while the rollback's own record says the follow-up is pending
+    (``metadata.rollback_followup.pending``, written with the rollback), so
+    a rollback from before that mark is never taken for an interrupted one
+    (N11). The claim is a compare-and-set under the store lock, so two
+    requests never both run it (R3). Each step's outcome is kept; ``done``
+    only when both are final, so a transient failure is retried (R4).
+    Returns the requeue result, or None when this request ran nothing."""
+    token, now = uuid.uuid4().hex, time.time()
+
+    def claim(tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        followup = (tx.get("metadata") or {}).get("rollback_followup")
+        if not isinstance(followup, dict) or not followup.get("pending"):
+            return None
+        if followup.get("claim") and now - float(followup.get("claimed_at") or 0) < _FOLLOWUP_LEASE_SECONDS:
+            return None
+        return {"metadata": {"rollback_followup": {**followup, "claim": token, "claimed_at": now}}}
+
+    try:
+        claimed = transactions.mutate(transaction_id, claim)
+    except KeyError:
+        return None
+    if claimed is None:
+        return None
+    meta = claimed.get("metadata") or {}
+    followup = dict(meta["rollback_followup"])
+    if followup.get("history") not in ("done", "not_applicable"):
+        # A legacy row (no transaction id) is matched by release and folder,
+        # but only for a transaction recorded before rows were keyed.
+        legacy = {} if meta.get("history_keyed") else composite_workflows._recent_import_key(
+            meta, (meta.get("rollback_result") or {}).get("removed"))
         try:
-            return transactions.get(transaction_id)
-        except KeyError:
-            return {}
+            removed = _forget_recent_import(transaction_id, legacy.get("mb_albumid") or "",
+                                            legacy.get("aldir") or "")
+            followup["history"] = "done" if removed else "not_applicable"
+        except Exception as ex:  # history only: never fails the rollback
+            followup["history"] = "failed"
+            _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
+    requeue = followup.get("requeue")
+    if not isinstance(requeue, dict) or requeue.get("reason") == "requeue_failed":
+        requeue = _requeue_rolled_back_import(transaction_id, meta)
+        followup["requeue"] = requeue
+    done = followup["history"] in ("done", "not_applicable") and requeue.get("reason") != "requeue_failed"
+    followup.update(pending=not done, done=done)
+    followup.pop("claim", None)
+    followup.pop("claimed_at", None)
 
-    meta = _tx().get("metadata") or {}
+    def release(tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        current = (tx.get("metadata") or {}).get("rollback_followup") or {}
+        return {"metadata": {"rollback_followup": followup}} if current.get("claim") == token else None
+
+    transactions.mutate(transaction_id, release)
+    return requeue
+
+
+def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:
+    """Roll back a confirmed import, then run its follow-up: drop its
+    Recently Imported row (Q1b-D13) and put its source folder back in Review
+    when that restores the pre-import state (``review_requeue``).
+
+    A repeated rollback is refused and changes nothing in the library; if a
+    crash stopped the follow-up after the rollback was recorded, that request
+    still finishes it (see ``_run_rollback_followup``)."""
     res = composite_workflows.rollback_import_folder(transaction_id)
-    recent = res.pop("recent_import", None) if isinstance(res, dict) else None
-    after = _tx()
-    after_meta = after.get("metadata") or {}
-    followup = after_meta.get("rollback_followup")
-    done = isinstance(followup, dict) and bool(followup.get("done"))
-    ran_now = bool(res.get("ok")) and isinstance(recent, dict)
-    # Run the follow-up when the rollback ran now, or when it was recorded
-    # earlier and a crash stopped the follow-up (a repeated request is then
-    # refused as not eligible, but the follow-up still finishes once).
-    pending = not done and (ran_now or after.get("status") in ("Rolled Back", "Partially Rolled Back"))
-    if not pending:
+    requeue = _run_rollback_followup(transaction_id)
+    if requeue is None:
         if not res.get("ok"):
             res["returned_to_review"] = False  # the frontend contract (#895): always present
             return res
         requeue = _review_requeue_result("not_requeued", "already_rolled_back", "")
-    else:
-        if not isinstance(recent, dict):
-            recent = composite_workflows._recent_import_key(
-                after_meta, (after_meta.get("rollback_result") or {}).get("removed"))
-        try:
-            history_removed = _forget_recent_import(transaction_id, recent.get("mb_albumid") or "",
-                                                    recent.get("aldir") or "")
-        except Exception as ex:  # history only: never fails the rollback
-            history_removed = False
-            _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
-        requeue = _requeue_rolled_back_import(transaction_id, meta)
-        try:
-            transactions.update(transaction_id, metadata={"rollback_followup": {
-                "done": True, "history_row_removed": bool(history_removed),
-                "review_requeue": requeue["reason"]}})
-        except KeyError:
-            pass
     res["review_requeue"] = requeue
     # The frontend contract (#895): a boolean, plus the additive reason code.
     res["returned_to_review"] = requeue["status"] == "requeued"

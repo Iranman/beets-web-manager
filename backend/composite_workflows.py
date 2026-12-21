@@ -5513,7 +5513,10 @@ def apply_confirmed_import(
             st.transition(operation_id, "Running", "Completed",
                           append_logs=relax_logs, changes=audit["changes"], counts=audit["counts"],
                           rollback=audit["rollback"],
-                          metadata={"engine_result": {"album_id": album_id, "item_ids": item_ids,
+                          # Every confirmed-import caller writes its History
+                          # row with this transaction id (QA-N4/N11).
+                          metadata={"history_keyed": True,
+                                    "engine_result": {"album_id": album_id, "item_ids": item_ids,
                                                       "mb_releasegroupid": got_rg,
                                                       "move_files": move_files,
                                                       "in_place": in_place,
@@ -5630,9 +5633,10 @@ def preview_import_rollback(
 
 
 def _recent_import_key(meta: Dict[str, Any], removed: Any) -> Dict[str, str]:
-    """Which Recently Imported row a rolled-back import created (Q1b-D13):
-    the release and the folder of its first removed file. The row also
-    carries the transaction id, which the cleanup prefers (QA-N4)."""
+    """The legacy key of the Recently Imported row a rolled-back import
+    created (Q1b-D13): the release and the folder of its first removed file.
+    Only for a transaction recorded before rows carried the transaction id
+    (no ``history_keyed``; QA-N4/N11)."""
     paths = [_s(r.get("original_path")) for r in (removed if isinstance(removed, list) else [])
              if isinstance(r, dict)]
     return {"mb_albumid": _s(meta.get("mb_albumid")), "aldir": os.path.dirname(paths[0]) if paths else ""}
@@ -5742,7 +5746,11 @@ def rollback_import_folder(
                         "their pre-import state.")
         out = finish_rollback_guard(
             st, operation_id, restored=1, failed=0, status=final,
-            metadata={"rollback_result": result, "file_tags_restored": not tags_remain},
+            # Recorded with the rollback: the History cleanup and Review
+            # requeue still have to run (QA-N4/N11). Only this mark makes a
+            # later request finish them.
+            metadata={"rollback_result": result, "file_tags_restored": not tags_remain,
+                      "rollback_followup": {"pending": True}},
             logs=logs,
         )
         if not out.get("recorded"):
@@ -5752,9 +5760,7 @@ def rollback_import_folder(
             "album_id": album_id, "quarantine_id": _s(result.get("quarantine_id")),
             "quarantine_dir": quarantine_dir, "files_quarantined": len(removed_paths) if move_files else 0,
             "art_quarantined": bool(art), "pruned_dirs": pruned,
-            "file_tags_restored": not tags_remain,
-            # Q1b-D13: which Recently Imported row this rollback undid.
-            "recent_import": _recent_import_key(meta, removed)}
+            "file_tags_restored": not tags_remain}
 
 
 def _album_count(ad: BeetsAdapter) -> Optional[int]:

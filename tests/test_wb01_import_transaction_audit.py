@@ -480,12 +480,16 @@ class ImportRollbackResidueTests(RealRestoreBase):
         self.assertTrue(res["ok"], res)
         self.assertTrue(res["quarantine_dir"].startswith(os.path.abspath(self.quarantine)))
         self.assertEqual((res["files_quarantined"], res["art_quarantined"]), (2, True))
-        self.assertEqual(res["recent_import"]["mb_albumid"], REL)
-        self.assertEqual(os.path.normcase(res["recent_import"]["aldir"]), os.path.normcase(os.path.dirname(art)))
+        stored = self.store.get(tx["id"])["metadata"]
+        # Recorded with the rollback: its follow-up is still to run (N11).
+        self.assertEqual(stored["rollback_followup"], {"pending": True})
+        key = cw._recent_import_key(stored, stored["rollback_result"]["removed"])
+        self.assertEqual(key["mb_albumid"], REL)
+        self.assertEqual(os.path.normcase(key["aldir"]), os.path.normcase(os.path.dirname(art)))
         logs = "\n".join(self.store.get(tx["id"])["logs"])
         self.assertIn(res["quarantine_dir"], logs)
         replay = cw.rollback_import_folder(tx["id"], adapter=self.adapter, store=self.store)
-        self.assertNotIn("recent_import", replay)
+        self.assertEqual(replay["status"], "Rolled Back")
 
     # --- security review of #893 (F1-F3, F5) ---------------------------------
 
@@ -723,44 +727,150 @@ class RecentImportRollbackTests(unittest.TestCase):
         self.assertFalse(self.ai._forget_recent_import("txn_3_cccccccccccc", REL, "/music/A/B"))
         self.assertEqual(len(self._entries()), 1)
 
-    def test_qa_n4_a_crash_before_the_history_cleanup_heals_on_replay(self):
-        import routes_maintenance as rm
+    def _store(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        store = TransactionStore(tmp.name)
-        # The rollback was recorded, then the process died before the History
-        # row was cleaned: Rolled Back, rollback_result kept, no follow-up mark.
-        tx = store.create(operation_type="Import", status="Rolled Back", metadata={
-            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "mb_albumid": REL,
-            "engine_result": {"album_id": 9, "item_ids": [31], "move_files": True},
-            "rollback_result": {"removed": [{"item_id": 31, "original_path": "/music/A/B/01.flac"}]}})
-        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tx["id"])
+        return TransactionStore(tmp.name)
+
+    def _rolled_back(self, store, followup=None, keyed=True):
+        """A transaction whose rollback is recorded; ``followup`` is the mark
+        the rollback wrote with it (None: a rollback from before #893)."""
+        meta = {"mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "mb_albumid": REL,
+                "engine_result": {"album_id": 9, "item_ids": [31], "move_files": True},
+                "rollback_result": {"removed": [{"item_id": 31, "original_path": "/music/A/B/01.flac"}]}}
+        if keyed:
+            meta["history_keyed"] = True
+        if followup is not None:
+            meta["rollback_followup"] = followup
+        return store.create(operation_type="Import", status="Rolled Back", metadata=meta)["id"]
+
+    def _route(self, store, tid):
+        import routes_maintenance as rm
         real = cw.rollback_import_folder
         with mock.patch.object(rm, "transactions", store), \
-                mock.patch.object(cw, "rollback_import_folder", side_effect=lambda tid: real(tid, store=store)):
-            first = rm._rollback_import_and_history(tx["id"])
-            # A repeated rollback is refused and changes nothing in the
-            # library, but the interrupted follow-up finishes.
-            self.assertEqual(first["code"], "rollback_not_eligible")
-            self.assertEqual(self._entries(), [])
-            self.assertTrue(store.get(tx["id"])["metadata"]["rollback_followup"]["done"])
-            again = rm._rollback_import_and_history(tx["id"])
-        # Once the follow-up is marked done, a repeat is a plain refusal.
+                mock.patch.object(cw, "rollback_import_folder", side_effect=lambda op: real(op, store=store)):
+            return rm._rollback_import_and_history(tid)
+
+    def test_qa_n4_a_crash_before_the_history_cleanup_heals_on_replay(self):
+        store = self._store()
+        # The rollback was recorded with its follow-up pending, then the
+        # process died before the History row was cleaned.
+        tid = self._rolled_back(store, followup={"pending": True})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
+        first = self._route(store, tid)
+        # A repeated rollback is refused and changes nothing in the library,
+        # but the interrupted follow-up finishes.
+        self.assertEqual(first["code"], "rollback_not_eligible")
+        self.assertEqual(self._entries(), [])
+        followup = store.get(tid)["metadata"]["rollback_followup"]
+        self.assertTrue(followup["done"])
+        self.assertEqual(followup["history"], "done")
+        again = self._route(store, tid)
         self.assertEqual(again["code"], "rollback_not_eligible")
         self.assertIs(again["returned_to_review"], False)
         self.assertNotIn("review_requeue", again)
 
-    def test_route_rollback_drops_the_row_once(self):
+    def test_n11_a_rollback_from_before_the_mark_is_not_an_interrupted_followup(self):
+        # RR06 was rolled back by the old code (its own row already gone);
+        # RR07 re-imported the same release into the same folder.
+        store = self._store()
+        tid = self._rolled_back(store, followup=None, keyed=False)
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B")
+        res = self._route(store, tid)
+        self.assertEqual(res["code"], "rollback_not_eligible")
+        self.assertEqual(len(self._entries()), 1, "a later import's row was removed")
+        self.assertNotIn("rollback_followup", store.get(tid)["metadata"])
+
+    def test_n11_a_keyed_transaction_never_uses_the_legacy_key(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B")  # someone else's legacy row
+        self._route(store, tid)
+        self.assertEqual(len(self._entries()), 1)
+        followup = store.get(tid)["metadata"]["rollback_followup"]
+        self.assertEqual((followup["history"], followup["done"]), ("not_applicable", True))
+
+    def test_n11_a_legacy_transaction_falls_back_to_release_and_folder(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True}, keyed=False)
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B")
+        self._route(store, tid)
+        self.assertEqual(self._entries(), [])
+
+    def test_r3_a_followup_another_request_holds_is_not_run_twice(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True, "claim": "other", "claimed_at": time.time()})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
+        self._route(store, tid)
+        self.assertEqual(len(self._entries()), 1)
+        self.assertEqual(store.get(tid)["metadata"]["rollback_followup"]["claim"], "other")
+
+    def test_r3_a_stale_claim_from_a_crash_is_taken_over(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True, "claim": "dead", "claimed_at": time.time() - 3600})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
+        self._route(store, tid)
+        self.assertEqual(self._entries(), [])
+
+    def test_r3_concurrent_requests_run_the_followup_once(self):
         import routes_maintenance as rm
-        self.file.write_text(json.dumps([{"album": "B", "mb_albumid": REL, "aldir": "/music/A/B"}] * 2))
-        ran = {"ok": True, "status": "Rolled Back", "recent_import": {"mb_albumid": REL, "aldir": "/music/A/B"}}
-        with mock.patch.object(cw, "rollback_import_folder", return_value=dict(ran)):
-            res = rm._rollback_import_and_history("txn_1_abcdefabcdef")
-        self.assertNotIn("recent_import", res)
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True})
+        calls, gate = [], threading.Barrier(2)
+        real_forget = rm._forget_recent_import
+
+        def slow_forget(*args):
+            calls.append(args)
+            time.sleep(0.2)
+            return real_forget(*args)
+
+        def worker():
+            gate.wait()
+            rm._rollback_import_and_history(tid)
+
+        real = cw.rollback_import_folder
+        with mock.patch.object(rm, "_forget_recent_import", side_effect=slow_forget), \
+                mock.patch.object(rm, "transactions", store), \
+                mock.patch.object(cw, "rollback_import_folder", side_effect=lambda op: real(op, store=store)):
+            threads = [threading.Thread(target=worker) for _ in range(2)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(10)
+        self.assertEqual(len(calls), 1)
+
+    def test_r4_a_transient_history_failure_stays_retryable(self):
+        import routes_maintenance as rm
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": True})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
+        with mock.patch.object(rm, "_forget_recent_import", side_effect=OSError("disk busy")):
+            self._route(store, tid)
+        followup = store.get(tid)["metadata"]["rollback_followup"]
+        self.assertEqual((followup["history"], followup.get("done"), followup["pending"]), ("failed", False, True))
         self.assertEqual(len(self._entries()), 1)
-        with mock.patch.object(cw, "rollback_import_folder", return_value={"ok": True, "status": "Rolled Back"}):
-            rm._rollback_import_and_history("txn_1_abcdefabcdef")  # a replay
-        self.assertEqual(len(self._entries()), 1)
+        self._route(store, tid)
+        followup = store.get(tid)["metadata"]["rollback_followup"]
+        self.assertEqual((followup["history"], followup["done"]), ("done", True))
+        self.assertEqual(self._entries(), [])
+
+    def test_route_rollback_runs_the_followup_once(self):
+        import routes_maintenance as rm
+        store = self._store()
+        tx = store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "history_keyed": True})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tx["id"])
+
+        def ran(op):  # what a real rollback records
+            store.update(op, status="Rolled Back", metadata={"rollback_followup": {"pending": True}})
+            return {"ok": True, "operation_id": op, "status": "Rolled Back"}
+
+        with mock.patch.object(rm, "transactions", store), \
+                mock.patch.object(cw, "rollback_import_folder", side_effect=ran):
+            rm._rollback_import_and_history(tx["id"])
+            rm._rollback_import_and_history(tx["id"])
+        self.assertEqual(self._entries(), [])
+        self.assertTrue(store.get(tx["id"])["metadata"]["rollback_followup"]["done"])
         self.assertIs(rm._ENGINE_FAMILIES[cw.CONFIRMED_IMPORT_FAMILY][1], rm._rollback_import_and_history)
 
 
@@ -768,8 +878,6 @@ class ReviewRequeueTests(unittest.TestCase):
     """Orchestrator decision (option a): an import rollback puts its source
     folder back in Review only when the import copied, the folder still exists
     under an allowed downloads root, and Review has no row for it yet."""
-
-    RAN = {"ok": True, "status": "Rolled Back", "recent_import": {"mb_albumid": REL, "aldir": "/music/A/B"}}
 
     def setUp(self):
         import backend.pending_review_store as prs
@@ -795,8 +903,12 @@ class ReviewRequeueTests(unittest.TestCase):
     def _rollback(self, ran=True, **meta):
         tx = self.store.create(operation_type="Import", status="Completed", metadata={
             "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "source_folder": str(self.source), **meta})
-        result = dict(self.RAN) if ran else {"ok": True, "status": "Rolled Back"}
-        with mock.patch.object(cw, "rollback_import_folder", return_value=result):
+        def rollback(op):  # what a real rollback records (ran) or a replay returns
+            if ran:
+                self.store.update(op, status="Rolled Back", metadata={"rollback_followup": {"pending": True}})
+            return {"ok": True, "operation_id": op, "status": "Rolled Back"}
+
+        with mock.patch.object(cw, "rollback_import_folder", side_effect=rollback):
             res = self.rm._rollback_import_and_history(tx["id"])
         # The frontend contract (#895): returned_to_review mirrors the requeue outcome.
         self.assertIs(res["returned_to_review"], res["review_requeue"]["status"] == "requeued")

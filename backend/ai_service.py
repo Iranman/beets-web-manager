@@ -3677,7 +3677,7 @@ def _forget_recent_import(transaction_id: str, mb_albumid: str = "", aldir: str 
     with _recent_imports_lock:
         try:
             existing = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
-        except Exception:
+        except ValueError:  # unreadable JSON holds no row to remove; an OSError is raised for a retry (R4)
             return False
         if not isinstance(existing, list):
             return False

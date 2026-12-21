@@ -898,6 +898,15 @@ class TransactionStore:
                 return None
             return self.update(transaction_id, status=new_status, **updates)
 
+    def mutate(self, transaction_id: str,
+               change: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
+        """Compare-and-set on any field: ``change`` sees the current record
+        under the store lock and returns the ``update`` keyword arguments, or
+        None to change nothing (then this returns None too)."""
+        with self._lock:
+            updates = change(self._read(transaction_id))
+            return None if updates is None else self.update(transaction_id, **updates)
+
     def attach_job(self, transaction_id: str, job_id: str) -> Dict[str, Any]:
         return self.update(transaction_id, originating_job=job_id, metadata={"job_id": job_id})
 
