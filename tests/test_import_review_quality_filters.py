@@ -180,7 +180,8 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
         self.assertIn('_is_music_format_policy_handled_error(last)', app_source)
         self.assertIn('markPolicyHandled', review_source)
         self.assertIn('if (rec.handled)', review_source)
-        self.assertIn('if (rec?.handled)', review_source)
+        # A policy answer counts only when it is about this job (PR #891 C1).
+        self.assertIn('if (rec?.handled && !reconcileUnproven(rec, requestKind, currentJobId))', review_source)
         # Only answers that prove the job ended return the item; others stay unknown (PR #891 N4).
         self.assertIn("['returned_to_review', 'not_found', 'import_job_missing', 'cancelled'].includes(rec.status)", review_source)
         self.assertIn("Connection lost — retrying ${consecutiveErrors}/3", review_source)

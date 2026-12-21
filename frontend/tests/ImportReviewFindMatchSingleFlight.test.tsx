@@ -52,6 +52,8 @@ async function settle() {
 }
 
 async function moveTo(album: string) {
+  // Let the queue settle first: a key pressed before the page is ready is missed.
+  await settle();
   fireEvent.keyDown(window, { key: ']' });
   await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: new RegExp(album) })).toBeTruthy());
 }
@@ -106,6 +108,7 @@ describe('Import Review Find Match', () => {
     // Shown in plain words with a next step, not the raw error text.
     await screen.findByText(/Find Match could not reach the server/);
     await moveTo('Second Album');
+    await settle();
     fireEvent.keyDown(window, { key: '[' });
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /First Album/ })).toBeTruthy());
     await settle();

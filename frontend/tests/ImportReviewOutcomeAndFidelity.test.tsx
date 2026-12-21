@@ -740,3 +740,172 @@ describe('N-A: the Add MBIDs dialog speaks plainly', () => {
     expectNoRawText();
   });
 });
+
+// Round 8 (QA of ae5595d6): C1 an answer about another job is not proof for a
+// non-folder request; C3 Add MBIDs offers no second Apply while waiting;
+// N-H suggestion releases are labelled Releases; N-I stale auto-validation
+// answers are dropped; N-J Match album waits for validation.
+describe('C1: a reconciliation answer about another job is not proof', () => {
+  it('unknown-start reimport: an earlier Import job found by folder (success) leaves the item protected', async () => {
+    const repair = { ...FIRST, existing_album_id: 3, mb_releasegroupid: RG } as unknown as ReviewItem;
+    mocked.getReviewQueue.mockResolvedValue(queue([repair]));
+    mocked.reimportDisk.mockRejectedValue(NETWORK_DOWN());
+    mocked.reconcileImportJob.mockResolvedValue({
+      ok: true, job_id: 'import-folder-old', status: 'success', step: 'job_store', reconciled: true, note: 'Import job success.',
+    } as never);
+    mocked.deletePendingReview.mockResolvedValue({ ok: true } as never);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Repair with ID' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(mocked.reconcileImportJob).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(screen.getByText(/can't confirm this automatically/)).toBeTruthy();
+    expect(screen.queryByText(/complete\.|Completed/)).toBeNull();
+    expect(mocked.deletePendingReview).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await settle();
+    expect(screen.queryByRole('heading', { level: 2, name: /First Album/ })).toBeNull();
+  });
+
+  it('a stored non-folder job: an answer for a different job id or a path-only answer is not proof', async () => {
+    seedJob(libraryAlbum(), { jobId: 'job-match-1', status: 'status_unknown', requestKind: 'match_album' });
+    // The Missing IDs page keeps its own job list.
+    localStorage.setItem('libraryMissingIds_backgroundJobs', localStorage.getItem('importReview_backgroundJobs') || '{}');
+    libraryQueue([libraryAlbum()]);
+    mocked.reconcileImportJob
+      .mockResolvedValueOnce({ ok: true, job_id: 'job-other', status: 'failed', step: 'job_store', reconciled: true } as never)
+      .mockResolvedValueOnce({ ok: true, job_id: 'job-match-1', status: 'returned_to_review', reconciled: true } as never)
+      .mockResolvedValueOnce({ ok: true, job_id: 'job-match-1', status: 'success', step: 'job_store', reconciled: true } as never);
+    renderPage('missing_ids');
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry status' }));
+    await waitFor(() => expect(mocked.reconcileImportJob).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(screen.getByText(/can't confirm this automatically/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
+    await waitFor(() => expect(mocked.reconcileImportJob).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(screen.getByText(/can't confirm this automatically/)).toBeTruthy();
+    // Its own job, found by id: that is proof.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
+    await waitFor(() => expect(mocked.reconcileImportJob).toHaveBeenCalledTimes(3));
+    await settle();
+    expect(screen.queryByText(/can't confirm this automatically/)).toBeNull();
+  });
+});
+
+describe('C3: Add MBIDs never offers a second Apply while the outcome is open', () => {
+  async function fillAndApply() {
+    libraryQueue([bareAlbum()]);
+    renderPage('missing_ids');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add MBIDs' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Album Artist MBID/), { target: { value: ITS_RG } });
+    fireEvent.change(within(dialog).getByLabelText(/Release Group MBID/), { target: { value: RG } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply MBIDs' }));
+    return dialog;
+  }
+  function applyEnabled(dialog: HTMLElement) {
+    const apply = within(dialog).queryByRole('button', { name: 'Apply MBIDs' }) as HTMLButtonElement | null;
+    return Boolean(apply && !apply.disabled);
+  }
+
+  it('after the wait times out: no enabled Apply, only Open job and Close', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocked.albumAddMbids.mockResolvedValue({ ok: true, job_id: 'job-m3' } as never);
+    mocked.getJob.mockResolvedValue({ job_id: 'job-m3', status: 'running', log: [] } as never);
+    const dialog = await fillAndApply();
+    await act(async () => { await vi.advanceTimersByTimeAsync(61000); });
+    await waitFor(() => expect(within(dialog).getByText(/Still running/)).toBeTruthy());
+    expect(applyEnabled(dialog)).toBe(false);
+    expect(within(dialog).getByRole('link', { name: 'Open job' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(mocked.albumAddMbids).toHaveBeenCalledTimes(1);
+  }, 20000);
+
+  it('a start request with no answer: waiting, Open Jobs, no second Apply', async () => {
+    mocked.albumAddMbids.mockRejectedValue(NETWORK_DOWN());
+    const dialog = await fillAndApply();
+    await waitFor(() => expect(within(dialog).getByText(/may have started/)).toBeTruthy());
+    expect(applyEnabled(dialog)).toBe(false);
+    expect(within(dialog).getByRole('link', { name: 'Open Jobs' }).getAttribute('href')).toBe('/jobs');
+    expectNoRawText();
+  });
+});
+
+describe('N-H, N-I, N-J: typed IDs and validation timing', () => {
+  it('N-H: a typed Find Match release that is not the selected match is validated and labelled a Release', async () => {
+    libraryQueue([bareAlbum()]);
+    mocked.validateManualMusicBrainzId.mockResolvedValue({
+      ok: true, entity_type: 'release', release_group_id: ITS_RG, representative_release_id: TYPED_REL,
+      selected_match: match({ release_group_id: ITS_RG, representative_release_id: TYPED_REL }),
+    } as never);
+    // The selected match is a different candidate; the suggestion still names TYPED_REL.
+    mocked.suggestAlbum.mockResolvedValue({
+      ok: true, selected_match: match(),
+      suggestion: { mb_valid: true, mb_albumid: TYPED_REL, mb_releasegroupid: ITS_RG, confidence: 'high', reason: 'x' },
+    } as never);
+    renderPage('missing_ids');
+    await screen.findAllByText(/Slaughter/);
+    fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
+    await waitFor(() => expect(mocked.suggestAlbum).toHaveBeenCalledTimes(1));
+    await settle();
+    fireEvent.change(screen.getByLabelText(/MusicBrainz Release or Release Group ID\/URL/), { target: { value: TYPED_REL } });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Match album' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(mocked.validateManualMusicBrainzId).toHaveBeenCalledTimes(1);
+    expect(shownEntity(dialog, TYPED_REL)).toEqual(['release']);
+    expect(shownEntity(dialog, ITS_RG)).toEqual(['release-group']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(mocked.matchAlbum).toHaveBeenCalledTimes(1));
+    expect(mocked.matchAlbum.mock.calls[0][1]).toBe(TYPED_REL);
+  });
+
+  it('N-I: an answer for an ID the user has since edited opens nothing and changes nothing', async () => {
+    libraryQueue([bareAlbum()]);
+    const answer = deferred();
+    mocked.validateManualMusicBrainzId.mockReturnValue(answer.promise as never);
+    await typeAndMatch(TYPED_REL);
+    expect(mocked.validateManualMusicBrainzId).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText(/MusicBrainz Release or Release Group ID\/URL/), { target: { value: TYPED_RG } });
+    await settle();
+    await act(async () => {
+      answer.resolve({
+        ok: true, entity_type: 'release', release_group_id: ITS_RG, representative_release_id: TYPED_REL,
+        selected_match: match({ release_group_id: ITS_RG, representative_release_id: TYPED_REL }),
+      });
+    });
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((screen.getByLabelText(/MusicBrainz Release or Release Group ID\/URL/) as HTMLInputElement).value).toBe(TYPED_RG);
+    expect(mocked.matchAlbum).not.toHaveBeenCalled();
+  });
+
+  it('N-I: an answer that lands after the user moved to another item opens nothing', async () => {
+    libraryQueue([bareAlbum(), { ...libraryAlbum(), id: 'library:9', album_id: 9, album: 'Other Album', title: 'Other Album' } as unknown as ReviewItem]);
+    const answer = deferred();
+    mocked.validateManualMusicBrainzId.mockReturnValue(answer.promise as never);
+    await typeAndMatch(TYPED_REL);
+    fireEvent.keyDown(window, { key: ']' });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /Other Album/ })).toBeTruthy());
+    await act(async () => {
+      answer.resolve({
+        ok: true, entity_type: 'release', release_group_id: ITS_RG, representative_release_id: TYPED_REL,
+        selected_match: match({ release_group_id: ITS_RG, representative_release_id: TYPED_REL }),
+      });
+    });
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocked.matchAlbum).not.toHaveBeenCalled();
+  });
+
+  it('N-J: Match album is disabled while the typed ID is being validated', async () => {
+    libraryQueue([bareAlbum()]);
+    const answer = deferred();
+    mocked.validateManualMusicBrainzId.mockReturnValue(answer.promise as never);
+    await typeAndMatch(TYPED_REL);
+    expect((screen.getByRole('button', { name: 'Match album' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Match album' }));
+    expect(mocked.validateManualMusicBrainzId).toHaveBeenCalledTimes(1);
+  });
+});

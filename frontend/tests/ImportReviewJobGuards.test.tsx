@@ -135,7 +135,7 @@ async function validateId(value: string) {
 
 function seedUnknownJob(item: ReviewItem, jobId: string) {
   localStorage.setItem('importReview_backgroundJobs', JSON.stringify({
-    [item.id]: { jobId, status: 'status_unknown', label: 'Import', message: 'Status unknown — reconciliation needed.', item, retryCount: 3 },
+    [item.id]: { jobId, status: 'status_unknown', label: 'Import', requestKind: 'import', message: 'Status unknown — reconciliation needed.', item, retryCount: 3 },
   }));
   localStorage.setItem('importReview_submittedIds', JSON.stringify([item.id]));
 }
