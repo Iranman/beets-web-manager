@@ -893,6 +893,18 @@ class RollbackPreviewRouteTests(_RouteEnvBase):
         self.assertIs(body["returned_to_review"], False)
         self.assertEqual(body["review_return_reason"], "already_rolled_back")
 
+    def test_n9_preview_reports_the_refusal_when_the_album_is_gone(self):
+        tx = self.store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY,
+            "engine_result": {"album_id": 9, "item_ids": [31], "move_files": True}})
+        ad = mock.MagicMock()
+        ad.get_album.return_value = None
+        preview = cw.preview_import_rollback(tx["id"], adapter=ad, store=self.store)
+        self.assertFalse(preview["album_present"])
+        self.assertEqual(preview["refusal_code"], "ALBUM_NOT_FOUND")
+        self.assertIn("changes nothing", preview["refusal_message"])
+        ad.preview_rollback_import.assert_not_called()
+
     def test_n10_a_refused_rollback_answers_409(self):
         tx = self.store.create(operation_type="Import", status="Completed", metadata={
             "mutation_family": cw.CONFIRMED_IMPORT_FAMILY,

@@ -5597,9 +5597,12 @@ def preview_import_rollback(
     # (#893 security review F5). Without it nothing is claimed.
     plan: Dict[str, Any] = {}
     refusal: Optional[Dict[str, str]] = None
-    if album is not None and not membership:
-        refusal = {"refusal_code": "ALBUM_MEMBERSHIP_CHANGED", "refusal_message":
-                   f"{_IMPORT_ROLLBACK_REFUSALS['ALBUM_MEMBERSHIP_CHANGED']} The rollback refuses and changes nothing."}
+    # The rollback refuses these too, so preview and apply agree (QA-N9).
+    gone_or_changed = "ALBUM_NOT_FOUND" if album_id and album is None else (
+        "ALBUM_MEMBERSHIP_CHANGED" if album is not None and not membership else "")
+    if gone_or_changed:
+        refusal = {"refusal_code": gone_or_changed, "refusal_message":
+                   f"{_IMPORT_ROLLBACK_REFUSALS[gone_or_changed]} The rollback refuses and changes nothing."}
     if move_files and membership and item_ids:
         try:
             plan = ad.preview_rollback_import(album_id, item_ids, move_files=True) or {}
