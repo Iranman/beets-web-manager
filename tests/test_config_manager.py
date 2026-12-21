@@ -209,13 +209,27 @@ class TestEmbeddedCodeExecutionEditGuard(unittest.TestCase):
             revert_config(expected_revision=compute_revision(self.BASE), config_path=self.path)
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.BASE)
 
-    def test_apply_recommended_plugins_cannot_add_pluginpath(self):
+    def test_apply_recommended_plugins_is_guarded(self):
+        # The opt-in edit goes through the same guard: replaygain runs
+        # commands, so adding it (and its settings block) is refused.
         from backend.beets_plugins import apply_recommended_plugins
         self.path.write_text(self.BASE, encoding="utf-8")
         with self.assertRaises(ConfigCodeExecutionEditRefused) as ctx:
-            apply_recommended_plugins(self.path, ["fetchart"])
-        self.assertIn("pluginpath", str(ctx.exception))
+            apply_recommended_plugins(self.path, ["replaygain"])
+        self.assertIn("replaygain", str(ctx.exception))
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.BASE)
+
+    def test_apply_recommended_plugins_adds_no_pluginpath(self):
+        # WB-01 (c): it used to add `pluginpath:`, so the guard refused
+        # every apply on a config without one.
+        import yaml
+        from backend.beets_plugins import apply_recommended_plugins
+        self.path.write_text(self.BASE, encoding="utf-8")
+        result = apply_recommended_plugins(self.path, ["fetchart"])
+        self.assertEqual(result["added"], ["fetchart"])
+        doc = yaml.safe_load(self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("pluginpath", doc)
+        self.assertIn("fetchart", doc["plugins"])
 
     def test_route_returns_403_with_reason(self):
         import json
