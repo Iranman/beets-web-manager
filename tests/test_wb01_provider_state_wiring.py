@@ -141,6 +141,23 @@ class LidarrStatusTests(_CacheCase):
         self.assertEqual(len(self.fetch_calls), 2)
 
 
+    def test_retry_lidarr_with_a_cold_cache_reads_the_library(self):
+        """#889 review: with nothing cached, retry-lidarr walks the library
+        (the manifest marks it accesses_files)."""
+        self.wanted = [_wanted(1)]
+        with mock.patch.object(_acq().library_cache, "snapshot", return_value=(None, 0.0)):
+            res = self.client.post("/api/acquisition/queue/retry-lidarr", json={})
+            self.assertEqual(res.status_code, 202)
+            job = self.store.get(res.get_json()["job_id"])
+            job._thread.join(10)
+        self.assertEqual(job.status, "success", job.log)
+        self.assertEqual(len(self.library_calls), 1)
+        manifest = json.loads(Path("security/endpoint_review_manifest.json").read_text(encoding="utf-8"))
+        rows = manifest if isinstance(manifest, list) else next(v for v in manifest.values() if isinstance(v, list))
+        entry = next(r for r in rows if r.get("endpoint") == "acquisition_queue_retry_lidarr")
+        self.assertTrue(entry["accesses_files"])
+
+
 class AiBatchStatusEmptyTests(_CacheCase):
     """Q1-D13: no batch asked for and none ever ran is an empty state, not a
     404 (it logged a console error on every Workbench load)."""

@@ -151,9 +151,14 @@ class CancelQueuedDownloadsUsesTransferIds(unittest.TestCase):
             return self.TRANSFERS if method == "GET" else {}
 
         log = []
+        remotes = []
+        for name, tid in (("Music\\Album\\01.flac", "aaaa-1"), ("Music\\Album\\02.flac", "bbbb-2"),
+                          ("Music\\Album\\03.flac", "cccc-3")):
+            remote = slskd._SlskdQueuedRemote(name, 1, 1.0)
+            remote.transfer_ids = (tid,)  # proven at enqueue (#889 review)
+            remotes.append(remote)
         with mock.patch.object(slskd, "_slskd_req", side_effect=req):
-            slskd._slskd_cancel_queued_downloads(
-                "peer", ["Music\\Album\\01.flac", "Music\\Album\\02.flac", "Music\\Album\\03.flac"], log)
+            slskd._slskd_cancel_queued_downloads("peer", remotes, log)
         self.assertEqual(calls, [
             ("GET", "transfers/downloads/peer"),
             ("DELETE", "transfers/downloads/peer/aaaa-1?remove=true"),

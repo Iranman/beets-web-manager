@@ -5265,7 +5265,7 @@
    "purpose": "Start (or join) a Find Music list build that fetches the Lidarr wanted list again and re-merges it against the cached library payload (WB-01 T1.2). No request input.",
    "required_role_or_privilege": "owner/admin shared application secret",
    "handles_secrets": false,
-   "accesses_files": false,
+   "accesses_files": true,
    "creates_background_job": true,
    "invokes_external_services_or_subprocesses": true,
    "destructive_or_high_impact": false,

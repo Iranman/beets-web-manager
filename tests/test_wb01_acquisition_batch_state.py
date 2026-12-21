@@ -5,6 +5,7 @@ batch's "3/24 downloaded, 21 need attention", an unrelated import's step
 counter and a list refresh were all shown as if they described one job.
 Library, Lidarr, MusicBrainz and slskd are faked; nothing touches Beets.
 """
+import contextlib
 import json
 import tempfile
 import threading
@@ -219,6 +220,13 @@ class ImportedMeansVerifiedTests(_RunnerCase):
         item = result["batch"]["items"][0]
         self.assertEqual((item["outcome"], item["reason_code"]), ("failed", "child_outcome_unknown"))
 
+    def test_a_child_error_is_redacted_before_it_reaches_batch_state(self):
+        exc = RuntimeError("SLSKD rejected 1/1: 01.flac: Rejected: api_key=hunter2")
+        result, states = self._run([_entry("s", "S", 0, 9)], [exc])
+        self.assertEqual(result["batch"]["items"][0]["outcome"], "failed")
+        self.assertNotIn("hunter2", json.dumps(result, default=str))
+        self.assertNotIn("hunter2", json.dumps(states, default=str))
+
     def test_review_lookup_matches_this_album_only(self):
         item = batch_model.new_item(1, _entry("r", "Room 112", 0, 14, album_id=40))
         rows = [
@@ -375,15 +383,33 @@ class CurrentBatchIsNeverLabelledByHistoryTests(_CacheCase):
 
 
 class InterruptedBatchAndRetryTests(_CacheCase):
+    RG = {'done': '11111111-1111-4111-8111-111111111111', 'mid': '22222222-2222-4222-8222-222222222222', 'todo': '33333333-3333-4333-8333-333333333333', 'busy': '44444444-4444-4444-8444-444444444444'}
+
+    def _library_now(self, albums_by_rg=None, verify=None):
+        """The library as the retry reads it now: release group -> album ids,
+        album id -> read-back (``_acq_verify_in_library``'s shape)."""
+        albums_by_rg = albums_by_rg or {}
+        verify = verify or {}
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.object(
+            _acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+            side_effect=lambda rg: [{"id": i} for i in albums_by_rg.get(rg, [])]))
+        stack.enter_context(mock.patch.object(
+            _acq(), "_acq_verify_in_library",
+            side_effect=lambda album_id, mbid: verify.get(album_id, {"check": "missing", "error": ""})))
+        return stack
+
     def setUp(self):
         super().setUp()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        batch = batch_model.new_batch([_entry("done", "Forever", 7, 9, album_id=11),
-                                       _entry("mid", "Part III", 2, 24, album_id=12),
-                                       _entry("todo", "Room 112", 0, 14),
-                                       _entry("busy", "Hot & Wet", 0, 4)], method="slskd")
+        entries = [_entry("done", "Forever", 7, 9, album_id=11), _entry("mid", "Part III", 2, 24, album_id=12),
+                   _entry("todo", "Room 112", 0, 14), _entry("busy", "Hot & Wet", 0, 4)]
+        for entry in entries:
+            entry["release_group_id"] = self.RG[entry["key"]]
+        batch = batch_model.new_batch(entries, method="slskd")
         batch_model.finish(batch["items"][0], "imported", stage="verified_in_library")
         batch["items"][0]["library"]["album_id"] = 11
         batch_model.set_stage(batch["items"][1], "transferring")
@@ -408,6 +434,8 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         busy = self.store.start_python(lambda log, c: release.wait(20), label="busy",
                                        metadata={"type": "download-import", "mb_albumid": "mbid-busy"})
         run = mock.Mock(return_value={})
+        self._library_now({self.RG["mid"]: [12]},
+                          {12: {"check": "verified", "expected": 24, "in_library": 2, "missing": [{}] * 22}})
         with mock.patch.object(_routes(), "run_download_batch", run):
             res = self.client.post(f"/api/acquisition/download-all/{self.batch_id}/retry", json={"mode": "resume"})
             body = res.get_json()
@@ -425,6 +453,44 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         self.assertEqual(run.call_args.kwargs["retry_of"], self.batch_id)
         release.set()
         busy._thread.join(5)
+
+    def _retry(self, **body):
+        run = mock.Mock(return_value={})
+        with mock.patch.object(_routes(), "run_download_batch", run):
+            res = self.client.post(f"/api/acquisition/download-all/{self.batch_id}/retry", json=body)
+            out = res.get_json()
+            if res.status_code == 200:
+                self.store.get(out["job_id"])._thread.join(10)
+        return res.status_code, out, run
+
+    def test_an_album_imported_since_the_row_ended_is_not_downloaded_again(self):
+        """#889 review: the row was interrupted, then the album was imported
+        (another job, or by hand). The retry reads the library now and skips it."""
+        self._library_now({self.RG["todo"]: [13]},
+                          {13: {"check": "verified", "expected": 14, "in_library": 14, "missing": []}})
+        status, body, run = self._retry(mode="resume", keys=["todo"])
+        self.assertEqual((status, body["code"]), (400, "nothing_to_retry"))
+        self.assertEqual([(i["action"], i["reason"], i["existing_album_id"]) for i in body["items"]],
+                         [("skipped", "already_present", 13)])
+        run.assert_not_called()
+
+    def test_an_album_now_partly_in_the_library_is_retried_against_it(self):
+        self._library_now({self.RG["todo"]: [13]},
+                          {13: {"check": "verified", "expected": 14, "in_library": 9, "missing": [{}] * 5}})
+        status, body, run = self._retry(mode="resume", keys=["todo"])
+        self.assertEqual(status, 200, body)
+        self.assertEqual(run.call_args.args[0][0]["payload"]["existing_album_id"], 13)
+
+    def test_an_unreadable_or_ambiguous_library_never_re_downloads(self):
+        cases = ((dict(side_effect=RuntimeError("beets down")), "library_unavailable"),
+                 (dict(side_effect=lambda rg: [{"id": 13}, {"id": 14}]), "library_ambiguous"))
+        for patch_kw, reason in cases:
+            with self.subTest(reason=reason), \
+                    mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict", **patch_kw):
+                status, body, run = self._retry(mode="resume", keys=["todo"])
+                self.assertEqual(status, 400)
+                self.assertEqual(body["items"][0]["reason"], reason)
+                run.assert_not_called()
 
     def test_retry_refusals(self):
         self.assertEqual(self.client.post(f"/api/acquisition/download-all/{'e' * 32}/retry",

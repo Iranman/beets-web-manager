@@ -389,6 +389,9 @@ class QueuedRemote(str):
     # A transfer slskd already held (another job's or the user's) that this
     # job only follows: never cancelled or cleaned up as this job's own.
     reused: bool = False
+    # slskd transfer ids this candidate proved it queued (new in the listing
+    # after its enqueue, one per file). Only these are ever cancelled.
+    transfer_ids: tuple = ()
 
     def __new__(cls, name, size=0, queued_at=0.0):
         obj = super().__new__(cls, _s(name))

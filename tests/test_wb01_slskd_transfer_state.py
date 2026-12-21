@@ -3,6 +3,7 @@ state and bounds stalls, late completions, partial files, duplicates,
 cancellation and rate limiting. slskd is faked; no network, no credentials."""
 
 import io
+import json
 import tempfile
 import unittest
 import urllib.error
@@ -213,6 +214,17 @@ class FailedAtPeerTests(_WaitCase):
         f = self.states[-1]["files"][0]
         self.assertEqual((f["state"], f["reason"]), ("failed", "Transfer error"))
 
+    def test_a_failure_text_with_no_exception_is_redacted_everywhere(self):
+        """#889 review: an empty exception fell back to slskd's raw
+        stateDescription in the raised error (child and batch state)."""
+        rec = _rec("Completed, Rejected", 0, exception="", stateDescription="Rejected: api_key=hunter2")
+        with self.assertRaises(RuntimeError) as raised:
+            self._wait(lambda n: _listing(rec))
+        self.assertIn("SLSKD rejected 1/1", str(raised.exception))
+        self.assertNotIn("hunter2", str(raised.exception))
+        self.assertNotIn("hunter2", json.dumps(self.states))
+        self.assertNotIn("hunter2", " ".join(self.log))
+
     def test_an_old_cancelled_record_does_not_hide_the_live_one(self):
         old = _rec("Completed, Cancelled", 0)
         live = _rec("Completed, Succeeded", SIZE)
@@ -276,6 +288,7 @@ class SearchAndQueueTests(unittest.TestCase):
         self.posts = []
         self.states = []
         self.held = []
+        self.also_on_post = {}
         for patcher in (module_time(slskd, sleep=mock.Mock()),
                         mock.patch.object(slskd, "SLSKD_API_KEY", "k")):
             patcher.start()
@@ -292,8 +305,24 @@ class SearchAndQueueTests(unittest.TestCase):
             return _listing(*self.held)
         if method == "POST" and path == "transfers/downloads/peer":
             self.posts.append(body[0]["filename"])
+            # slskd lists the new transfer under a fresh id.
+            self.held.append(_rec("Queued, Locally", name=body[0]["filename"], id=f"posted-{len(self.posts)}"))
+            self.held.extend(self.also_on_post.pop(body[0]["filename"], []))
             return {}
         raise AssertionError((method, path))
+
+    def _cancel_against_held(self, username, queued):
+        deletes = []
+
+        def req(method, path, body=None):
+            if method == "DELETE":
+                deletes.append(path.rsplit("/", 1)[1].split("?")[0])
+                return {}
+            return _listing(*self.held)
+
+        with mock.patch.object(slskd, "_slskd_req", side_effect=req):
+            slskd._slskd_cancel_queued_downloads(username, queued, [])
+        return sorted(deletes)
 
     def _run(self):
         with mock.patch.object(slskd, "_slskd_req", side_effect=self._fake):
@@ -323,18 +352,7 @@ class SearchAndQueueTests(unittest.TestCase):
         username, queued, _expected, _dir = self._run()
         self.assertEqual(self.posts, [mine])
 
-        deletes = []
-
-        def listing(method, path, body=None):
-            if method == "DELETE":
-                deletes.append(path)
-                return {}
-            return _listing(_rec("Completed, Succeeded", name=theirs, transferred=SIZE, id="t-theirs"),
-                            _rec("InProgress", name=mine, id="t-mine"))
-
-        with mock.patch.object(slskd, "_slskd_req", side_effect=listing):
-            slskd._slskd_cancel_queued_downloads(username, queued, [])
-        self.assertEqual(deletes, ["transfers/downloads/peer/t-mine?remove=true"])
+        self.assertEqual(self._cancel_against_held(username, queued), ["posted-1"])
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -350,6 +368,41 @@ class SearchAndQueueTests(unittest.TestCase):
         self.assertTrue(followed.reused)
         self.assertEqual(followed.queued_at, 0.0)  # no queue time: never proof of ownership
         self.assertGreater(next(q for q in queued if q == mine).queued_at, 0)
+
+    def test_a_same_name_transfer_another_owner_queues_meanwhile_is_never_cancelled(self):
+        """#889 review: another owner queues the same file between this job's
+        listing and its enqueue. Two new ids for one name prove nothing, so
+        a failed candidate cancels neither."""
+        one = "Music\\Artist - Album\\01 - Song 1.flac"
+        self.also_on_post[one] = [_rec("Queued, Locally", name=one, id="theirs")]
+        username, queued, _expected, _dir = self._run()
+        self.assertEqual(next(q for q in queued if q == one).transfer_ids, ())
+        self.assertEqual(self._cancel_against_held(username, queued), ["posted-2"])  # song 2 only
+
+    def test_a_requeued_failed_file_cancels_only_the_new_transfer(self):
+        """#889 review: the failed record left from an earlier attempt shares
+        the name with the requeued transfer; only the new one is this job's."""
+        one = "Music\\Artist - Album\\01 - Song 1.flac"
+        self.held = [_rec("Completed, Errored", name=one, id="old-failed")]
+        username, queued, _expected, _dir = self._run()
+        self.assertEqual(len(self.posts), 2)
+        self.assertEqual(next(q for q in queued if q == one).transfer_ids, ("posted-1",))
+        self.assertEqual(self._cancel_against_held(username, queued), ["posted-1", "posted-2"])
+
+    def test_no_baseline_listing_proves_nothing_and_cancels_nothing(self):
+        real = self._fake
+        first = []
+
+        def outage_first(method, path, body=None):
+            if method == "GET" and path == "transfers/downloads/peer" and not first:
+                first.append(1)
+                raise RuntimeError("slskd GET → HTTP 503")
+            return real(method, path, body)
+
+        with mock.patch.object(slskd, "_slskd_req", side_effect=outage_first):
+            username, queued, _e, _d = slskd._slskd_search_and_queue("Artist", "Album", "", [])
+        self.assertTrue(all(q.transfer_ids == () for q in queued))
+        self.assertEqual(self._cancel_against_held(username, queued), [])
 
     def test_rate_limited_search_start_is_retried_with_a_next_retry_time(self):
         """The real request path: slskd's 429 body is never echoed, so the

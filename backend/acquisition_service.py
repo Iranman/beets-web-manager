@@ -19,6 +19,7 @@ from backend.library_service import _album_folder_for_album_id, _library_payload
 from backend.pending_review_store import _load_pending_reviews, _queue_folder_for_manual_review
 import backend.recovery_carrier as recovery_carrier
 import backend.acquisition_batch as acquisition_batch
+from backend.beets_adapter import beets_adapter
 from backend.library_cache import library_cache
 from backend.lidarr_service import lidarr_wanted_status
 import backend.recovery_service as recovery_service
@@ -3177,6 +3178,40 @@ def _acq_verify_in_library(album_id: int, mbid: str) -> Dict[str, Any]:
     except Exception as ex:
         return {"check": "unavailable", "error": f"{error}; {_redact_security_text(str(ex))[:200]}"}
     return {"check": "album_only" if present else "missing", "error": error}
+
+
+def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) -> Dict[str, Any]:
+    """The album's state in the library *now*, before a batch row is retried:
+    ``{"action": "queue"|"skip", "album_id", "reason"}``. A row recorded as
+    failed or interrupted may have been imported since; downloading it again
+    would import a duplicate. The album is found by its release group (the
+    canonical identity), else by its release id, and read back with the same
+    check the batch uses. Anything uncertain is skipped, never re-downloaded."""
+    mbid, rgid = _s(mbid).strip().lower(), _s(rgid).strip().lower()
+    try:
+        if _MB_UUID_RE.match(rgid):
+            found = beets_adapter.find_albums_by_releasegroupid_strict(rgid)
+        elif _MB_UUID_RE.match(mbid):
+            found = composite_workflows.find_all_albums_by_mb_albumid(mbid)
+        else:
+            found = []
+        ids = sorted({int(a.get("id") or 0) for a in found if isinstance(a, dict)} - {0})
+    except Exception:
+        return {"action": "skip", "album_id": 0, "reason": "library_unavailable"}
+    if recorded_album_id and recorded_album_id not in ids:
+        ids.append(int(recorded_album_id))  # still checked: it may hold another edition
+    if not ids:
+        return {"action": "queue", "album_id": 0, "reason": ""}
+    if len(ids) > 1:
+        return {"action": "skip", "album_id": 0, "reason": "library_ambiguous"}
+    check = _acq_verify_in_library(ids[0], mbid)
+    if check["check"] == "missing":
+        return {"action": "queue", "album_id": 0, "reason": ""}
+    if check["check"] != "verified":
+        return {"action": "skip", "album_id": ids[0], "reason": f"library_{check['check']}"}
+    if not check["missing"]:
+        return {"action": "skip", "album_id": ids[0], "reason": "already_present"}
+    return {"action": "queue", "album_id": ids[0], "reason": ""}
 
 
 def _acq_pending_review_for(item: Dict[str, Any], since: float) -> Optional[Dict[str, Any]]:
