@@ -44,6 +44,12 @@ export function versionLabel(version: string, revision?: string | null): string 
   return `Version ${version}${short ? ` (${short})` : ''}`;
 }
 
+/** A connection test may only add a problem: `ready` never overrides a backend state that says the
+ * service cannot work (musicbrainz not loaded in Beets), #892 review 8. */
+function shownTest(integration: IntegrationStatus, test: SetupIntegrationTestResponse | undefined) {
+  return test?.status === 'ready' && integration.state === 'installed_but_disabled' ? undefined : test;
+}
+
 function integrationBadge(
   integration: IntegrationStatus,
   test: SetupIntegrationTestResponse | undefined,
@@ -51,6 +57,7 @@ function integrationBadge(
 ): { icon: ReactNode; label: string; tone: 'ok' | 'warn' | 'neutral' } {
   if (testing) return { icon: '…', label: 'testing', tone: 'neutral' };
   if (test) {
+    if (test.status === 'plugin_disabled') return { icon: '○', label: 'Installed but disabled', tone: integration.required ? 'warn' : 'neutral' };
     if (test.status === 'ready') return { icon: '✓', label: 'Connected', tone: 'ok' };
     if (test.status === 'not_configured') return { icon: '✗', label: 'Not configured', tone: integration.required ? 'warn' : 'neutral' };
     if (test.reason === 'outbound_not_allowlisted') return { icon: <WarningIcon />, label: 'Blocked by outbound policy', tone: 'warn' };
@@ -94,7 +101,7 @@ export function healthProblems(
     // Beets-plugin integrations are summarised by the aggregate plugin line below; counting them
     // here too would show the same failure twice and inflate the "N problems" badge.
     if (integration.category === 'beets_plugin') continue;
-    const badge = integrationBadge(integration, tests[name as IntegrationKey], false);
+    const badge = integrationBadge(integration, shownTest(integration, tests[name as IntegrationKey]), false);
     if (badge.tone === 'warn') problems.push(`${SERVICE_NAMES[name] ?? name}: ${badge.label}.`);
   }
   if (plugins && !plugins.all_required_healthy) {
@@ -305,7 +312,7 @@ export default function System() {
             <ul className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
               {services.map(([name, integration]) => {
                 const key = name as IntegrationKey;
-                const test = integrationTests[key];
+                const test = shownTest(integration, integrationTests[key]);
                 const badge = integrationBadge(integration, test, Boolean(integrationTesting[key]));
                 const reason = test?.error || (!test && (integration.detail || integration.note)) || (integration.required ? 'Required' : '');
                 return (

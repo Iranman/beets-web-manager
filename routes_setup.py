@@ -3740,6 +3740,13 @@ def setup_test_musicbrainz():
     if csrf_failure is not None:
         return csrf_failure
 
+    # #892 review 8: reaching musicbrainz.org proves nothing when Beets has not
+    # loaded the musicbrainz plugin (no metadata source); say so, as acoustid does.
+    diagnostics = _beets_plugin_diagnostics(_checked_beets_config_path()[0])
+    if diagnostics.get("remote_reachable") and "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
+        return jsonify({"ok": False, "status": "plugin_disabled", "cause": diagnostics.get("musicbrainz_cause"),
+                        "error": diagnostics.get("musicbrainz_note") or _MUSICBRAINZ_NOT_LOADED})
+
     try:
         req = urllib.request.Request(
             "https://musicbrainz.org/ws/2/release/?query=release:test&limit=1&fmt=json",

@@ -893,5 +893,29 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
             self.assertFalse(app_module._check_password_value(env_pwd))
 
 
+class MusicBrainzConnectionTestTests(unittest.TestCase):
+    """#892 review 8: "Test connections" must not report MusicBrainz ready
+    while Beets has not loaded the musicbrainz plugin."""
+
+    def _call(self, diagnostics):
+        headers = {"Origin": "http://localhost", "X-Beets-CSRF": "1"}
+        with app_module.app.test_request_context("/api/setup/test/musicbrainz", method="POST", headers=headers), \
+             mock.patch.object(routes_setup, "_beets_plugin_diagnostics", return_value=diagnostics), \
+             mock.patch("urllib.request.urlopen") as urlopen:
+            response = routes_setup.setup_test_musicbrainz()
+        data = response.get_json() if hasattr(response, "get_json") else response[0].get_json()
+        return data, urlopen
+
+    def test_plugin_not_loaded_is_plugin_disabled_without_a_network_call(self):
+        note = "Not loaded, so Beets has no metadata source. Add `musicbrainz` to `plugins:`."
+        data, urlopen = self._call({"remote_reachable": True, "loaded_plugins": ["web", "webmanager"],
+                                    "musicbrainz_cause": "not_listed", "musicbrainz_note": note})
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["status"], "plugin_disabled")
+        self.assertEqual(data["cause"], "not_listed")
+        self.assertIn(note, data["error"])
+        urlopen.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

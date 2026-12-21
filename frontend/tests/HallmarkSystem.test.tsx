@@ -122,6 +122,35 @@ describe('System diagnostics page', () => {
     expect(await screen.findByRole('button', { name: 'Enable MusicBrainz' })).toBeTruthy();
   });
 
+  it('a passing connection test never hides an unloaded musicbrainz plugin (#892 review 8)', async () => {
+    const note = 'The musicbrainz plugin is not loaded, so imports cannot find matches.';
+    mocked.getSetupStatus.mockResolvedValue(status({
+      integrations: { musicbrainz: { configured: false, required: true, state: 'installed_but_disabled', category: 'service', note } },
+    }));
+    // An older backend (or a reachable musicbrainz.org) can still answer `ready`.
+    mocked.testSetupMusicBrainz.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    mocked.testSetupAcoustid.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    mocked.testSetupAi.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    mocked.testSetupPlex.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    renderSystem();
+    const integrations = await screen.findByRole('region', { name: 'Integrations' });
+    fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+    await waitFor(() => expect(mocked.testSetupMusicBrainz).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText('Testing…')).toBeNull());
+    expect(within(integrations).getByText('Installed but disabled')).toBeTruthy();
+    expect(within(integrations).queryByText('Connected')).toBeNull();
+    expect(within(integrations).getByText(note)).toBeTruthy();
+  });
+
+  it('a plugin_disabled test result reads as installed but disabled, with its reason', async () => {
+    mocked.testSetupMusicBrainz.mockResolvedValue({ ok: false, status: 'plugin_disabled', error: 'Add `musicbrainz` to `plugins:`.' } as never);
+    renderSystem();
+    const integrations = await screen.findByRole('region', { name: 'Integrations' });
+    fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+    expect(await within(integrations).findByText('Add `musicbrainz` to `plugins:`.')).toBeTruthy();
+    expect(within(integrations).getByText('Installed but disabled')).toBeTruthy();
+  });
+
   it('counts the backend blocking reasons and lists them word for word', async () => {
     mocked.getSetupStatus.mockResolvedValue(status({ status: 'warning', blocking_reasons: ['Cannot write to config directory /config'] }));
     renderSystem();
