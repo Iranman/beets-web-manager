@@ -659,6 +659,17 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         self.assertIn(f"taken over from job {ghost}", " ".join(logs.output))
         self.assertFalse(_routes()._acq_download_all_lock.locked())  # the new holder gave it back
 
+    def test_a_terminal_holder_whose_body_never_ran_is_taken_over_at_once(self):
+        import job_engine
+        with mock.patch.object(job_engine.PythonJob, "_run", lambda self: None):
+            ghost = self._start("a")
+        self.store.get(ghost)._terminal = "failed"  # finished without running the body
+        with mock.patch.object(_routes(), "run_download_batch", return_value={}):
+            fresh = self._start("b")  # no grace wait needed
+            self.assertTrue(fresh)
+            self.store.get(fresh)._thread.join(10)
+        self.assertFalse(_routes()._acq_download_all_lock.locked())
+
     def test_a_live_running_holder_still_blocks_after_the_grace(self):
         release = threading.Event()
         self.addCleanup(release.set)

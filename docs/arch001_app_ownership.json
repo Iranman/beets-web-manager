@@ -43245,10 +43245,10 @@
    "module": "routes_acquisition.py",
    "lines": [
     298,
-    306
+    309
    ],
-   "size": 9,
-   "body_lines": 5,
+   "size": 12,
+   "body_lines": 8,
    "route": null,
    "mutation_capable": false,
    "domain": "ACQUISITION",
@@ -43265,8 +43265,8 @@
    "name": "_acq_batch_slot_busy",
    "module": "routes_acquisition.py",
    "lines": [
-    309,
-    313
+    312,
+    316
    ],
    "size": 5,
    "body_lines": 2,
@@ -43288,8 +43288,8 @@
    "name": "_acq_reserve_batch_slot",
    "module": "routes_acquisition.py",
    "lines": [
-    316,
-    330
+    319,
+    333
    ],
    "size": 15,
    "body_lines": 10,
@@ -43310,8 +43310,8 @@
    "name": "_acq_batch_slot_update",
    "module": "routes_acquisition.py",
    "lines": [
-    333,
-    339
+    336,
+    342
    ],
    "size": 7,
    "body_lines": 5,
@@ -43330,8 +43330,8 @@
    "name": "_acq_release_batch_slot",
    "module": "routes_acquisition.py",
    "lines": [
-    342,
-    348
+    345,
+    351
    ],
    "size": 7,
    "body_lines": 4,
@@ -43350,8 +43350,8 @@
    "name": "acquisition_download_all",
    "module": "routes_acquisition.py",
    "lines": [
-    352,
-    441
+    355,
+    444
    ],
    "size": 90,
    "body_lines": 89,
@@ -43380,8 +43380,8 @@
    "name": "_start_download_batch",
    "module": "routes_acquisition.py",
    "lines": [
-    444,
-    495
+    447,
+    498
    ],
    "size": 52,
    "body_lines": 50,
@@ -43406,8 +43406,8 @@
    "name": "_batch_jobs",
    "module": "routes_acquisition.py",
    "lines": [
-    498,
-    499
+    501,
+    502
    ],
    "size": 2,
    "body_lines": 1,
@@ -43426,8 +43426,8 @@
    "name": "acquisition_download_all_active",
    "module": "routes_acquisition.py",
    "lines": [
-    512,
-    535
+    515,
+    538
    ],
    "size": 24,
    "body_lines": 20,
@@ -43452,8 +43452,8 @@
    "name": "acquisition_download_all_retry",
    "module": "routes_acquisition.py",
    "lines": [
-    542,
-    639
+    545,
+    642
    ],
    "size": 98,
    "body_lines": 92,
@@ -43480,8 +43480,8 @@
    "name": "qbit_status",
    "module": "routes_acquisition.py",
    "lines": [
-    643,
-    644
+    646,
+    647
    ],
    "size": 2,
    "body_lines": 1,
@@ -43503,8 +43503,8 @@
    "name": "qbit_hardlink_missing",
    "module": "routes_acquisition.py",
    "lines": [
-    648,
-    726
+    651,
+    729
    ],
    "size": 79,
    "body_lines": 78,
@@ -43528,8 +43528,8 @@
    "name": "music_format_replacement_statuses",
    "module": "routes_acquisition.py",
    "lines": [
-    730,
-    734
+    733,
+    737
    ],
    "size": 5,
    "body_lines": 4,
@@ -43549,8 +43549,8 @@
    "name": "start_music_format_library_scan",
    "module": "routes_acquisition.py",
    "lines": [
-    738,
-    750
+    741,
+    753
    ],
    "size": 13,
    "body_lines": 12,
@@ -43572,8 +43572,8 @@
    "name": "start_music_format_replacement_retry",
    "module": "routes_acquisition.py",
    "lines": [
-    754,
-    775
+    757,
+    778
    ],
    "size": 22,
    "body_lines": 21,
@@ -43596,8 +43596,8 @@
    "name": "api_recover_cookie_state",
    "module": "routes_acquisition.py",
    "lines": [
-    782,
-    785
+    785,
+    788
    ],
    "size": 4,
    "body_lines": 1,
@@ -43619,8 +43619,8 @@
    "name": "api_recover_probe",
    "module": "routes_acquisition.py",
    "lines": [
-    789,
-    797
+    792,
+    800
    ],
    "size": 9,
    "body_lines": 6,
@@ -43643,8 +43643,8 @@
    "name": "api_recover_enumerate",
    "module": "routes_acquisition.py",
    "lines": [
-    801,
-    811
+    804,
+    814
    ],
    "size": 11,
    "body_lines": 9,
@@ -43667,8 +43667,8 @@
    "name": "api_recover_fetch",
    "module": "routes_acquisition.py",
    "lines": [
-    815,
-    823
+    818,
+    826
    ],
    "size": 9,
    "body_lines": 2,
@@ -43690,8 +43690,8 @@
    "name": "api_recover_runs",
    "module": "routes_acquisition.py",
    "lines": [
-    827,
-    839
+    830,
+    842
    ],
    "size": 13,
    "body_lines": 11,
@@ -43714,8 +43714,8 @@
    "name": "api_recover_retry",
    "module": "routes_acquisition.py",
    "lines": [
-    843,
-    847
+    846,
+    850
    ],
    "size": 5,
    "body_lines": 2,
@@ -43737,8 +43737,8 @@
    "name": "api_recover_import",
    "module": "routes_acquisition.py",
    "lines": [
-    851,
-    858
+    854,
+    861
    ],
    "size": 8,
    "body_lines": 2,
@@ -43760,8 +43760,8 @@
    "name": "api_recover_diagnostics",
    "module": "routes_acquisition.py",
    "lines": [
-    862,
-    868
+    865,
+    871
    ],
    "size": 7,
    "body_lines": 3,

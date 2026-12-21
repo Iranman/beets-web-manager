@@ -300,10 +300,13 @@ def _acq_batch_holder_is_dead() -> bool:
     longer give it back: its job is missing or terminal, or its body never
     started within the grace."""
     holder = _acq_batch_holder
-    if not holder["body_started"]:
-        return time.time() - float(holder["reserved_at"] or 0.0) >= _ACQ_BATCH_START_GRACE
-    job = jobs.get(holder["job_id"]) if holder["job_id"] else None
-    return job is None or job.status != "running"
+    if holder["job_id"]:
+        job = jobs.get(holder["job_id"])
+        if job is None or job.status != "running":
+            return True
+    if holder["body_started"]:
+        return False
+    return time.time() - float(holder["reserved_at"] or 0.0) >= _ACQ_BATCH_START_GRACE
 
 
 def _acq_batch_slot_busy() -> bool:
