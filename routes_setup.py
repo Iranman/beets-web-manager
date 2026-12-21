@@ -3749,6 +3749,11 @@ def setup_test_musicbrainz():
         return jsonify({"ok": False, "status": "plugin_unknown",
                         "error": "Couldn't confirm the MusicBrainz plugin is loaded: the Beets engine "
                                  "is unreachable or its plugin loader failed. See Beets plugins below."})
+    if diagnostics.get("plugin_loader_ok") is False:
+        # #892 QA X1: musicbrainz loaded, but other plugins did not; never "connection successful".
+        return jsonify({"ok": False, "status": "plugin_unknown",
+                        "error": "The MusicBrainz plugin is loaded, but the Beets plugin loader reported a "
+                                 "problem, so imports may not work. See Beets plugins below."})
     if not mb_loaded:
         return jsonify({"ok": False, "status": "plugin_disabled", "cause": diagnostics.get("musicbrainz_cause"),
                         "error": diagnostics.get("musicbrainz_note") or _MUSICBRAINZ_NOT_LOADED})

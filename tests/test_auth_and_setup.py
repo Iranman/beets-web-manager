@@ -942,8 +942,17 @@ class MusicBrainzConnectionTestTests(unittest.TestCase):
                 self.assertIn("Couldn't confirm the MusicBrainz plugin is loaded", data["error"])
                 urlopen.assert_not_called()
 
-    def test_loaded_plugin_still_reaches_musicbrainz(self):
+    def test_loader_failure_is_never_ready_even_with_musicbrainz_loaded(self):
+        # #892 QA X1: the wizard must not say "connection successful" while plugin loading is broken.
         data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": False,
+                                    "loaded_plugins": ["musicbrainz"]})
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["status"], "plugin_unknown")
+        self.assertIn("plugin loader reported a problem", data["error"])
+        urlopen.assert_not_called()
+
+    def test_loaded_plugin_with_a_healthy_loader_reaches_musicbrainz(self):
+        data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": True,
                                     "loaded_plugins": ["musicbrainz"]})
         urlopen.assert_called_once()
 
