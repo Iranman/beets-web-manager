@@ -5,6 +5,7 @@ import { RecordMark } from './RecordMark';
 import { WarningIcon } from './WarningIcon';
 import {
   completeSetup,
+  getAuthMe,
   getPluginsStatus,
   getSetupStatus,
   saveSetupEnv,
@@ -196,13 +197,22 @@ export default function FirstRunSetup() {
     }).catch(() => {
       // Ignore
     });
+    // #892 QA R1: after a reload or restart the Finish progress is gone. Signed in with first-run
+    // no longer required means the admin account already exists: resume from there.
+    getAuthMe().then((me) => {
+      if (me.authenticated && me.first_run_required === false) {
+        finishProgress.current.adminCreated = true;
+        setAdminCreated(true);
+      }
+    }).catch(() => {});
   }, []);
 
   // Password requirements calculation
   const minLength = 16;
   const hasLength = password.length >= minLength;
   const passwordsMatch = password !== '' && password === confirmPassword;
-  const adminFormValid = username.trim() !== '' && passwordsMatch && hasLength;
+  // The account already exists (locked fields): nothing left to validate here.
+  const adminFormValid = adminCreated || (username.trim() !== '' && passwordsMatch && hasLength);
 
   // Actions
   const handleTestBeets = async () => {

@@ -173,6 +173,18 @@ class AuthAndSetupTests(unittest.TestCase):
         self.assertNotIn("Settings › config.yaml", message)
         self.assertIn("restart Web Manager", message)
 
+    def test_second_first_run_says_the_admin_already_exists(self):
+        # #892 QA R1: before /api/setup/complete, "Setup already completed" was
+        # false; the admin exists but setup does not.
+        headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
+        body = {"username": "admin", "password": "correct horse battery staple"}
+        self.assertEqual(self.client.post("/api/setup/first-run", json=body, headers=headers).status_code, 200)
+        resp = self.client.post("/api/setup/first-run", json=body, headers=headers)
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.get_json()["code"], "admin_already_created")
+        self.assertIn("administrator account was already created", resp.get_json()["error"])
+        self.assertNotIn("Setup already completed", resp.get_json()["error"])
+
     def _complete_against_files(self, config_file, **patches):
         headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
         self.client.post("/api/setup/first-run", json={"username": "admin", "password": "correct horse battery staple"},

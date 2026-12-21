@@ -4127,7 +4127,12 @@ def setup_first_run():
 
     with _FIRST_RUN_LOCK:
         if not _first_run_setup_required():
-            return jsonify({"ok": False, "error": "Setup already completed"}), 409
+            if _SETUP_COMPLETE_MARKER.exists():
+                return jsonify({"ok": False, "error": "Setup already completed"}), 409
+            # #892 QA R1: the admin exists but setup is not finished yet.
+            return jsonify({"ok": False, "code": "admin_already_created",
+                            "error": "The administrator account was already created. Sign in with it "
+                                     "and press Finish again to complete setup."}), 409
 
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
