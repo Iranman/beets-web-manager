@@ -710,7 +710,8 @@ class _AlbumDownloadRun:
     def _existing_album_gate(self, existing: int, group: str) -> None:
         """Invariant I for a recovery or replacement of album ``existing``:
         raise (nothing downloads) unless the album is still there, still in
-        ``group``, and the only album of that group."""
+        ``group`` (its own valid group id says so, or the strict group lookup
+        returns it; round 10), and the only album of that group."""
         try:
             album = beets_adapter.get_album_strict(existing)
             ids = {_acq_positive_album_id(a) for a in beets_adapter.find_albums_by_releasegroupid_strict(group)}
@@ -722,6 +723,9 @@ class _AlbumDownloadRun:
         album_group = _s(album.get("mb_releasegroupid")).strip().lower()
         if _MB_UUID_RE.match(album_group) and album_group != group:
             raise RuntimeError(f"Album {existing} now belongs to release group {album_group}, not {group}; "
+                               "nothing was downloaded.")
+        if album_group != group and existing not in ids:
+            raise RuntimeError(f"Album {existing} cannot be confirmed as part of release group {group}; "
                                "nothing was downloaded.")
         others = sorted(ids - {existing})
         if others:
@@ -2950,19 +2954,26 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
         # completion (a track deleted since): a row leaves only when the
         # library, read again now, shows it complete (#889 review round 8).
         # The last check that finds nothing unchecked and the publish are one
-        # critical section, so a marker cannot slip in between (round 9).
+        # critical section, so a marker cannot slip in between (round 9). A
+        # read covers only the markers seen before it; a row with a newer
+        # marker is read again (round 10).
+        covered: Dict[str, frozenset] = {}
         checked: Dict[str, bool] = {}
         while True:
             with _acq_queue_lock:
                 done = [d for d in _acq_queue["done"] if d[0] >= started]
-                unchecked = [row for row in payload["items"] if row["key"] not in checked
-                             and any(_acq_done_matches(row, d) for d in done)]
-                if not unchecked:
+                stale = []
+                for row in payload["items"]:
+                    marks = frozenset(d for d in done if _acq_done_matches(row, d))
+                    if marks and not marks <= covered.get(row["key"], frozenset()):
+                        stale.append((row, marks))
+                if not stale:
                     snapshot = _acq_publish_build(payload, done, checked, wanted_error, include_unmonitored,
                                                   started)
                     break
-            for row in unchecked:  # library reads, outside the lock
+            for row, marks in stale:  # library reads, outside the lock
                 checked[row["key"]] = _acq_row_complete_now(row)
+                covered[row["key"]] = marks
         _acq_queue_persist()
         degraded = bool(wanted_error and wanted_error != _LIDARR_NOT_CONFIGURED)
         suffix = " (Lidarr wanted list unavailable)" if degraded else ""

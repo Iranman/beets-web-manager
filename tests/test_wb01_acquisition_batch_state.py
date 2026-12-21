@@ -859,6 +859,28 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                     self.assertEqual((job.status, provider), ("failed", []))
                     self.assertIn(text, self._log(job))
 
+    def test_an_album_with_an_unproven_group_downloads_nothing(self):
+        """#889 review round 10: a blank or malformed album group id, and a
+        group lookup that does not return the album, is no proof the album
+        belongs to the locked group: fail closed, no provider call."""
+        for recovery in (True, False):
+            for value in ("", "not-a-uuid"):
+                with self.subTest(recovery=recovery, value=value):
+                    job, provider = self._existing_album_download(
+                        recovery=recovery, album={"id": 13, "mb_releasegroupid": value}, group_albums=(),
+                        tracks=self.MISSING_3)
+                    self.assertEqual((job.status, provider), ("failed", []))
+                    self.assertIn("cannot be confirmed as part of release group", self._log(job))
+
+    def test_an_album_proven_by_its_own_group_or_by_the_lookup_still_downloads(self):
+        """Controls: either proof is enough."""
+        for album, group_albums in (({"id": 13, "mb_releasegroupid": self.RG["todo"]}, ()),
+                                    ({"id": 13, "mb_releasegroupid": ""}, (13,))):
+            with self.subTest(album=album, group_albums=group_albums):
+                job, provider = self._existing_album_download(recovery=True, album=album,
+                                                              group_albums=group_albums, tracks=self.MISSING_3)
+                self.assertEqual(provider, [13], self._log(job))
+
     def test_a_readable_recovery_and_a_replacement_of_a_complete_album_still_download(self):
         """Controls: a recovery whose track is still missing downloads; a
         format replacement re-downloads present tracks by design, so a

@@ -162,7 +162,8 @@ SCENARIOS = {
     "replace_existing_keeps_tracks": {
         "payload": dict(RECOVERY, replace_existing=True, replace_existing_item_ids=[5])},
     "replace_existing_ids_imply_mode": {"payload": dict(RECOVERY, replace_existing_item_ids=[5])},
-    "existing_album_without_tracks": {"payload": dict(BASE, existing_album_id=42, mb_albumid=RELEASE, method="ytdlp")},
+    "existing_album_without_tracks": {"payload": dict(BASE, existing_album_id=42, mb_albumid=RELEASE, method="ytdlp"),
+                                      "album_row": {"id": 42}},
     "already_complete_queues_review": {"payload": RECOVERY, "not_in_album": [[]],
                                        "completeness": {"missing": [T3]}},
     "already_complete_completeness_error": {"payload": RECOVERY, "not_in_album": [[]], "completeness": "boom"},
@@ -569,9 +570,12 @@ class World:
         # review round 8): the album is not in the library unless a scenario says so.
         started += [mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict",
                                       spy("library_by_rg", lambda rg: self.cfg.get("library_by_rg", []))),
-                    # A recovery or replacement re-reads its album row (round 9): still there.
+                    # A recovery or replacement re-reads its album row (rounds 9-10): still
+                    # there, and in the release group its release resolved to.
                     mock.patch.object(acq.beets_adapter, "get_album_strict",
-                                      spy("album_row", lambda aid: {"id": aid}))]
+                                      spy("album_row", lambda aid: self.cfg.get("album_row") or {
+                                          "id": aid, "mb_releasegroupid":
+                                          self.tracklist(self.cfg.get("resolve", RELEASE), []).get("release_group")}))]
         started += [mock.patch.object(acq.job_contract, "guarded", self.guarded),
                     mock.patch("helpers_mb._fetch_mb_release_group_strict", self.rg_strict)]
         return started

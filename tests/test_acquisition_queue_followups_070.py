@@ -155,6 +155,27 @@ class DownloadPatchTests(_CacheCase):
         self.store.get(job_id)._thread.join(10)
         self.assertNotIn(row["key"], [r["key"] for r in _acq().acquisition_queue_snapshot()[0]["items"]])
 
+    def test_a_second_completion_after_an_incomplete_read_is_read_again(self):
+        """#889 review round 10: the build reads a marked row while the album
+        is still incomplete; a second verified completion arrives before the
+        publish. The row must be read again, and leaves the list."""
+        row = self.rows[2]
+        job_id, release = self._build_paused_before_its_library_read()
+        _acq().acquisition_queue_mark_done(mbid=row["mbid"])        # first completion marker
+        reads = []
+
+        def read(r):
+            reads.append(r["key"])
+            if len(reads) == 1:                                      # incomplete at this read...
+                _acq().acquisition_queue_mark_done(keys=[row["key"]])  # ...then completed and verified
+                return False
+            return True
+        with mock.patch.object(_acq(), "_acq_row_complete_now", side_effect=read):
+            release.set()
+            self.store.get(job_id)._thread.join(10)
+        self.assertEqual(reads, [row["key"], row["key"]])
+        self.assertNotIn(row["key"], [r["key"] for r in _acq().acquisition_queue_snapshot()[0]["items"]])
+
     def test_a_marker_at_the_publish_boundary_is_never_lost(self):
         """#889 review round 9: a completion marker that arrives right after
         the build's last "nothing left to check" pass must not slip past the
