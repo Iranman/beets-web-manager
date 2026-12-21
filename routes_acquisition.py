@@ -498,6 +498,7 @@ def acquisition_download_all_retry(batch_id):
                    if j.status == "running" and (j.metadata or {}).get("type") == "download-import"}
     allowed = _BATCH_RETRY_MODES[mode]
     entries: List[Dict[str, Any]] = []
+    pre_skipped: List[Dict[str, Any]] = []  # real skips: rows of the new batch, finished without a child
     report: List[Dict[str, Any]] = []
     for shown, row in zip(view["items"], raw.get("items") or []):
         line = {"key": shown["key"], "index": shown["index"], "outcome": shown["outcome"]}
@@ -509,8 +510,12 @@ def acquisition_download_all_retry(batch_id):
             # Never a candidate for this mode: not a skip (#889 review), so the UI can leave it out.
             report.append(dict(line, action="not_applicable", reason="outcome_not_retried"))
             continue
+        pre_skip_entry = {"key": shown["key"], "artist": shown["artist"], "album": shown["album"],
+                          "year": shown["year"], "mbid": shown["mbid"],
+                          "release_group_id": shown["release_group_id"], "payload": dict(child_payload)}
         if mbid and mbid in downloading:
             report.append(dict(line, action="skipped", reason="already_downloading", job_id=downloading[mbid]))
+            pre_skipped.append(dict(pre_skip_entry, pre_skip={"reason": "already_downloading", "album_id": 0}))
             continue
         # Read the library now: the album may have been imported since this row ended.
         recorded = int((shown.get("library") or {}).get("album_id") or 0)
@@ -521,6 +526,7 @@ def acquisition_download_all_retry(batch_id):
         now = acq_retry_library_state(shown.get("mbid") or mbid, shown.get("release_group_id"), recorded)
         if now["action"] != "queue":
             report.append(dict(line, action="skipped", reason=now["reason"], existing_album_id=now["album_id"]))
+            pre_skipped.append(dict(pre_skip_entry, pre_skip=now))
             continue
         album_id = now["album_id"]
         child_payload.pop("existing_album_id", None)
@@ -540,11 +546,13 @@ def acquisition_download_all_retry(batch_id):
         return jsonify({"ok": False, "code": "nothing_to_retry", "error": "No rows of this batch can be retried",
                         "items": report}), 400
     method = _s(raw.get("method") or "slskd")
-    job_id = _start_download_batch(entries, method=method, skipped=0,
+    order = {item["key"]: n for n, item in enumerate(view["items"])}
+    batch_rows = sorted(entries + pre_skipped, key=lambda e: order.get(e["key"], 0))
+    job_id = _start_download_batch(batch_rows, method=method, skipped=len(pre_skipped),
                                    try_source_fallback=bool(entries[0]["payload"].get("try_source_fallback")),
                                    retry_of=job.job_id, mode=mode)
     return jsonify({"ok": True, "job_id": job_id, "retry_of": job.job_id, "mode": mode,
-                    "count": len(entries), "items": report})
+                    "count": len(entries), "skipped": len(pre_skipped), "items": report})
 
 
 @app.get("/api/qbittorrent/status")

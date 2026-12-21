@@ -2953,10 +2953,24 @@ def _mark_queue_done_after(fn: Callable[..., Any], *, mbid: str, album_id: int) 
     Find Music row is done (F2)."""
     def _job(log, cancel_event=None, update_state=None):
         result = _call_job_fn(fn, log, cancel_event, update_state)
-        if download_entered_library(result):
+        if _download_completed_album(result, mbid):
             acquisition_queue_mark_done(mbid=mbid, album_id=album_id)
         return result
     return _job
+
+
+def _download_completed_album(result: Any, mbid: str) -> bool:
+    """True only when the download put an album into the library AND reading
+    it back shows every track of the release (#889 review round 3): a partial
+    import keeps its Find Music row, it still needs tracks."""
+    if not download_entered_library(result):
+        return False
+    inner = result["import_result"]
+    ids = [int(a) for a in inner.get("album_ids") or [] if _s(a).isdigit()]
+    if not ids:
+        return False
+    check = _acq_verify_in_library(ids[0], _s(inner.get("mb_albumid") or mbid))
+    return check["check"] == "verified" and not check["missing"]
 
 
 def refresh_acquisition_queue(*, include_unmonitored: bool = False,
@@ -3226,6 +3240,30 @@ def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) ->
             "local": check["in_library"], "expected": check["expected"]}
 
 
+_PRE_START_SKIP_ERRORS = {
+    "already_downloading": "Another download job is fetching this album right now.",
+    "identity_missing": "The row has no release-group id to check the library with; it was not downloaded again.",
+}
+
+
+def _acq_finish_pre_start_skip(item: Dict[str, Any], now: Dict[str, Any], log: List[str]) -> None:
+    """Finish a row that a pre-start check kept from downloading (the retry
+    route's read, or the batch's own read right before the row): no child job
+    is started. ``now`` is acq_retry_library_state's answer (or its shape)."""
+    reason = _s(now.get("reason"))
+    item["library"]["album_id"] = int(now.get("album_id") or 0)
+    if now.get("local") is not None:
+        item["tracks"].update(local_before=now["local"], local_after=now["local"],
+                              expected=now.get("expected"), verified=True)
+    if reason == "already_present":
+        acquisition_batch.finish(item, "already_present", reason_code="already_present",
+                                 stage="verified_in_library")
+    else:
+        acquisition_batch.finish(item, "skipped", reason_code=reason, error=_PRE_START_SKIP_ERRORS.get(
+            reason, "The library could not be checked safely; the row was not downloaded again."))
+    log.append(f"  SKIPPED before download ({reason}): {item['artist']} - {item['album']}")
+
+
 def _acq_recheck_retry_row(item: Dict[str, Any], log: List[str]) -> bool:
     """Read the library again immediately before a retried row's child job
     starts (#889 review): an earlier row of this batch, another job or the
@@ -3240,16 +3278,7 @@ def _acq_recheck_retry_row(item: Dict[str, Any], log: List[str]) -> bool:
                                   item.get("release_group_id"), recorded)
     item["library"]["album_id"] = now["album_id"]
     if now["action"] != "queue":
-        if now["local"] is not None:
-            item["tracks"].update(local_before=now["local"], local_after=now["local"],
-                                  expected=now["expected"], verified=True)
-        if now["reason"] == "already_present":
-            acquisition_batch.finish(item, "already_present", reason_code="already_present",
-                                     stage="verified_in_library")
-        else:
-            acquisition_batch.finish(item, "skipped", reason_code=now["reason"],
-                                     error="The library could not be checked safely; the row was not downloaded again.")
-        log.append(f"  SKIPPED before download ({now['reason']}): {item['artist']} - {item['album']}")
+        _acq_finish_pre_start_skip(item, now, log)
         return False
     payload.pop("existing_album_id", None)
     if now["album_id"]:
@@ -3346,9 +3375,18 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
     returns the legacy totals plus that batch."""
     batch = acquisition_batch.new_batch(entries, method=method, skipped=skipped, retry_of=retry_of, mode=mode)
     items = batch["items"]
+    # Rows a pre-start check already settled (the retry route's library read)
+    # are rows of this batch, finished without a child job.
+    pre_skips = [(item, entry["pre_skip"]) for item, entry in zip(items, entries)
+                 if isinstance(entry.get("pre_skip"), dict)]
     # Legacy counters, kept for old clients: ``success`` counts child jobs that
     # succeeded (NOT albums imported -- see batch.summary.albums.imported).
-    totals: Dict[str, Any] = {"total": len(items), "success": 0, "failed": 0, "skipped": skipped,
+    # Every selected row is counted once: total == success + failed + skipped,
+    # where ``skipped`` is every row that never started a child job (#889
+    # review round 3). ``skipped`` (the argument) counts the selected rows
+    # skipped before the batch; those in ``pre_skips`` are also items.
+    totals: Dict[str, Any] = {"total": len(items) + max(0, int(skipped or 0) - len(pre_skips)),
+                              "success": 0, "failed": 0, "skipped": int(skipped or 0),
                               "ytdlp_fallback_disabled": False, "failures": []}
     done_keys: List[str] = []
     lock = threading.Lock()
@@ -3370,9 +3408,14 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
         progress=lambda: dict(batch["summary"]["albums"]))
     try:
         log.append(f"Acquire Download All starting: {len(items)} item(s), method={method}")
+        for item, now in pre_skips:
+            log.append(f"[{item['index']}/{len(items)}] {item['artist']} - {item['album']} {item['year']}".strip())
+            _acq_finish_pre_start_skip(item, now, log)
         publish()
         for item in items:
             idx = item["index"]
+            if item["outcome"]:
+                continue  # settled before the batch started
             if cancel_event is not None and cancel_event.is_set():
                 break
             log.append(f"[{idx}/{len(items)}] {item['artist']} - {item['album']} {item['year']}".strip())
@@ -3380,6 +3423,7 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
             item["started_at"] = time.time()
             child_id = ""
             if mode != "start" and not _acq_recheck_retry_row(item, log):
+                totals["skipped"] += 1
                 publish()
                 continue
             acquisition_batch.set_stage(item, "searching")
@@ -3397,8 +3441,9 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                                              progress=on_child, **ALBUM_DOWNLOAD_WAIT)
                 totals["success"] += 1
                 _acq_classify_result(item, result)
-                if download_entered_library(result):
-                    done_keys.append(item["key"])
+                if (download_entered_library(result) and item["outcome"] == "imported"
+                        and item["library"]["check"] == "verified" and not item["tracks"]["missing"]):
+                    done_keys.append(item["key"])  # verified complete; a partial row stays (#889 review)
                 log.append(f"  {item['outcome'].upper()}: {item['artist']} - {item['album']}")
             except Exception as exc:
                 totals["failed"] += 1
@@ -3430,6 +3475,7 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
             if not item["outcome"]:
                 item["library_effect"] = "none"
                 acquisition_batch.finish(item, "cancelled", reason_code="batch_cancelled_before_start")
+                totals["skipped"] += 1  # never started a child job
         batch["current_index"] = None
         batch["status"] = "cancelled" if cancelled else "success"
         batch["finished_at"] = time.time()
