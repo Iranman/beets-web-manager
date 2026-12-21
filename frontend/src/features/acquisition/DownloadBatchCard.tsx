@@ -58,9 +58,14 @@ function megabytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Plain words for a finished row's reason_code, whatever its outcome. */
+const ROW_REASON: Record<string, string> = {
+  tracks_unverified: 'imported, but its tracks could not be read back to confirm the album is complete; retry or check it in the Library',
+};
+
 function reasonText(row: DownloadBatchItem) {
   // A row settled before start (the retry route's skips) gets the same plain words as the retry notice.
-  const skip = row.outcome === 'skipped' ? SKIP_REASON[row.reason_code] : '';
+  const skip = ROW_REASON[row.reason_code] ?? (row.outcome === 'skipped' ? SKIP_REASON[row.reason_code] : '');
   if (skip) return skip.charAt(0).toUpperCase() + skip.slice(1);
   if (row.error) return row.error;
   if (!row.reason_code) return '';

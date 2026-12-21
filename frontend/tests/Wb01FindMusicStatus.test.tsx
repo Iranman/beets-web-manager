@@ -620,6 +620,57 @@ describe('Find Music batch card (WB-01)', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Retry notice' })).toBeNull());
   });
 
+  it('a partial import whose tracks could not be read back says so in plain words and is retryable (#889 tracks_unverified)', async () => {
+    const done = batch('batch-a', { status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ key: 'k1', artist: 'A', album: 'Unread', outcome: 'partial', stage: 'finished', reason_code: 'tracks_unverified', error: 'read-back failed' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, partial: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Retry 1 failed' })).toBeTruthy();
+    fireEvent.click(screen.getByText('Details'));
+    const list = screen.getByRole('list', { name: 'Albums in this batch' });
+    expect(within(list).getByText(/A – Unread/).closest('li')?.textContent).toMatch(/Imported, but its tracks could not be read back to confirm the album is complete; retry or check it in the Library/);
+  });
+
+  it('a start refused with 409 (batch slot held) says another batch is running and shows it (#889)', async () => {
+    renderPanel();
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(BATCH_A, 'success') as never);
+    mocked.startAcquisitionDownloadAll.mockRejectedValue(Object.assign(new Error('An Acquire Download All job is already running'), {
+      httpStatus: 409, body: { ok: false, error: 'An Acquire Download All job is already running' } }));
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-z', { items: [item({ stage: 'searching' })] })) as never);
+    fireEvent.click(start);
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    expect(screen.queryByText(/could not be started/)).toBeNull();
+  });
+
+  it('a start refused with 409 before the running batch is visible says another batch is running (#889)', async () => {
+    renderPanel();
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocked.startAcquisitionDownloadAll.mockRejectedValue(Object.assign(new Error('An Acquire Download All job is already running'), {
+      httpStatus: 409, body: { ok: false, error: 'An Acquire Download All job is already running' } }));
+    fireEvent.click(start);
+    expect(await screen.findByText(/Nothing was started: another Download All batch is running/)).toBeTruthy();
+    expect(screen.queryByText(/could not be started/)).toBeNull();
+  });
+
+  it('a retry refused with 409 batch_running re-reads and shows the running batch (#889)', async () => {
+    const done = batch('batch-a', { status: 'success', job_status: 'success', finished_at: 2, items: [item({ outcome: 'failed', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    const retry = await screen.findByRole('button', { name: 'Retry 1 failed' });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(done, 'success') as never);
+    mocked.retryAcquisitionDownloadBatch.mockRejectedValue(Object.assign(new Error('A Download All batch is still running'), {
+      httpStatus: 409, body: { ok: false, code: 'batch_running', error: 'A Download All batch is still running' } }));
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-z', { items: [item({ stage: 'searching' })] })) as never);
+    fireEvent.click(retry);
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+  });
+
   it('a newly started batch shows no numbers from the batch before it', async () => {
     renderPanel();
     expect(await screen.findByText(/3 imported/)).toBeTruthy();

@@ -75,6 +75,13 @@ const SORT_OPTIONS: Array<{ value: AcquisitionQueueSort; label: string }> = [
 ];
 
 
+/** Start/retry refused because another batch holds the server's slot (#889): `batch_running`,
+ * or a 409 without a code (the start route's). Other 409s (e.g. queue_not_ready) are their own case. */
+function batchSlotHeld(err: unknown) {
+  const code = errorCode(err);
+  return code === 'batch_running' || (!code && (err as { httpStatus?: number } | null)?.httpStatus === 409);
+}
+
 function errorCode(err: unknown) {
   return (err as { body?: { code?: string; error_code?: string } } | null)?.body?.code
     || (err as { body?: { error_code?: string } } | null)?.body?.error_code
@@ -140,7 +147,7 @@ function retryErrorText(err: unknown, batchId: string) {
     case 'nothing_to_retry':
       return 'Nothing was retried: no album in this batch can be retried now. Albums already in the library or downloading now are skipped.';
     case 'batch_running':
-      return 'Nothing was retried: a Download All batch is still running. Cancel it or wait for it to finish, then retry.';
+      return 'Nothing was retried: another Download All batch is running. Cancel it or wait for it to finish, then retry.';
     case 'batch_has_no_state':
       return 'Nothing was retried: this batch was recorded before per-album state existed. Start a new download from the list instead.';
     case 'batch_not_found':
@@ -689,6 +696,7 @@ export function AcquisitionPanel({
       if (skips.length) setRefusedSkips(skips);
       // When nothing started, the per-album notice says why; a bare error would only repeat it.
       if (!(nothingToRetry && skips.length)) setBatchError(retryErrorText(err, shownBatch.batch_id));
+      if (batchSlotHeld(err)) void loadBatch(); // show the batch that holds the slot
     } finally {
       setBatchBusy(false);
     }
@@ -754,7 +762,10 @@ export function AcquisitionPanel({
       setRefusedSkips([]);
       followBatch(started.job_id);
     } catch (err) {
-      if (errorCode(err) === 'queue_not_ready') {
+      if (batchSlotHeld(err)) {
+        setBatchError('Nothing was started: another Download All batch is running. Cancel it or wait for it to finish, then start again.');
+        void loadBatch(); // show the batch that holds the slot
+      } else if (errorCode(err) === 'queue_not_ready') {
         setBatchError('Nothing was started: the Find Music list is still building. Wait until the list status above says it is ready, then start the download again.');
         void load();
       } else {
