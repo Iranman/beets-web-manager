@@ -1144,6 +1144,7 @@ def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
         "audio_files":        [str(p) for p in audio_files],
         "folder_track_count": len(audio_files),
         "nested_audio_count": nested_audio_count,
+        "total_audio_count": len(all_audio),
         "guessed_artist":     guessed_artist,
         "guessed_artist_mbid": guessed_artist_mbid,
         "guessed_album":      guessed_album,

@@ -61,8 +61,13 @@ class LayoutRuleTests(unittest.TestCase):
         self.assertTrue(classify_layout(0, {"Side A": 5, "Side B": 5})["mixed"])
 
     def test_artist_folder_with_album_subfolders_is_not_mixed(self):
-        # Loose singles next to normal album folders: not media of one release.
-        self.assertFalse(classify_layout(3, {"Forever (1999)": 9, "Part III (2001)": 21})["mixed"])
+        # Album folders only: each album is decided on its own.
+        artist = classify_layout(0, {"Forever (1999)": 9, "Part III (2001)": 21})
+        self.assertEqual(artist["action"], "descend")
+        # Loose singles next to album folders: which files form an album is
+        # ambiguous (INVARIANT D), so it is one unit that goes to Review.
+        self.assertEqual(classify_layout(3, {"Forever (1999)": 9, "Part III (2001)": 21})["conflict"],
+                         "ambiguous_layout")
         self.assertFalse(classify_layout(0, {"Scans": 0, "CD 1": 0})["mixed"])
 
     def test_medium_names(self):
@@ -78,10 +83,12 @@ class LayoutRuleTests(unittest.TestCase):
 
 
 class _PartIII(unittest.TestCase):
+    DL_NAME = "downloads"  # the approved downloads root's folder name
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="bwm_wb01_edition_", dir=os.getcwd())).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.dl = self.tmp / "downloads"
+        self.dl = self.tmp / self.DL_NAME
         self.music = self.tmp / "music"
         self.dl.mkdir()
         self.music.mkdir()
@@ -156,9 +163,12 @@ class MediumFalsePositiveTests(_PartIII):
             self.assertIn(str(folder), found)
             self.assertNotIn(str(folder.parent), found)
 
-    def test_a_lone_medium_like_subfolder_does_not_make_the_parent_mixed(self):
-        self.assertFalse(classify_layout(4, {"LP1": 9})["mixed"])
-        self.assertFalse(classify_layout(4, {"Tape 2": 9})["mixed"])
+    def test_a_lone_medium_like_subfolder_alone_is_not_a_grouping(self):
+        # Nothing beside it: the subfolder is its own album (discovery descends).
+        self.assertEqual(classify_layout(0, {"LP1": 9})["action"], "descend")
+        self.assertFalse(classify_layout(0, {"Tape 2": 9})["mixed"])
+        # Next to loose audio it is ambiguous (INVARIANT D, #894 item 3): Review.
+        self.assertEqual(classify_layout(4, {"LP1": 9})["conflict"], "mixed_editions")
 
     def test_a_medium_folder_in_the_downloads_root_is_never_folded_into_it(self):
         vinyl = self.make("Vinyl 01")
@@ -167,15 +177,18 @@ class MediumFalsePositiveTests(_PartIII):
         self.assertIn(str(vinyl), found)
         self.assertFalse(any("left in place" in line for line in log), log)
 
-    def test_an_empty_medium_sibling_does_not_fold_a_lone_tape(self):
-        # N2: an empty "Tape 2" must not pull "Tape 1" into a parent with its
-        # own loose files (one unit, no mixed conflict, two albums as one).
+    def test_an_empty_medium_sibling_counts_for_nothing(self):
+        # N2 / INVARIANT D: the empty "Tape 2" is ignored; loose files beside
+        # "Tape 1" are one ambiguous unit (never two overlapping units, never
+        # one unit that passes Stage 1).
         parent = self.make("EmptySib", 2)
-        tape1 = self.make("EmptySib/Tape 1")
+        self.make("EmptySib/Tape 1")
         (parent / "Tape 2").mkdir()
-        found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
-        self.assertIn(str(tape1), found)
-        self.assertIn(str(parent), found)
+        found = [f for f in ai._ai_batch_find_audio_dirs(str(self.dl), []) if f.startswith(str(parent))]
+        self.assertEqual(found, [str(parent)])
+        _audio, conflict = ai._ai_batch_preimport_check(str(parent))
+        self.assertEqual(conflict["conflict"], "mixed_editions")
+        self.assertEqual([Path(p).name for p in conflict["paths"]], ["Tape 1"])
 
     def test_cd_folders_with_a_format_suffix_are_a_plain_multi_disc_album(self):
         # N4: "CD 01 [FLAC]" is a disc Beets merges, not another medium kind.
@@ -200,6 +213,94 @@ class MediumFalsePositiveTests(_PartIII):
         self.assertFalse([f for f in found if f.startswith(str(nested) + os.sep)], found)
 
 
+def _make(base, rel, count=3):
+    folder = base / rel
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(count):
+        (folder / f"{i + 1:02d} Song.flac").write_bytes(b"x")
+    return folder
+
+
+# INVARIANT D layout matrix (#894 review). Each entry: the files to create
+# (folder -> audio count, 0 = empty folder) and the expected import units
+# with the Stage 1 conflict each one gets ("" = imported normally). Paths are
+# relative to the approved downloads root.
+LAYOUTS = {
+    "slaughter_tape": ({"21 Savage - The Slaughter Tape (2015)": 14},
+                       {"21 Savage - The Slaughter Tape (2015)": ""}),
+    "forever": ({"112 - Forever (2000)": 15}, {"112 - Forever (2000)": ""}),
+    "cd1_cd2": ({"Double/CD1": 10, "Double/CD 2": 9}, {"Double": ""}),
+    "cd1_cd2_bonus": ({"WithBonus/CD 1": 10, "WithBonus/CD 2": 9, "WithBonus/Bonus": 3},
+                      {"WithBonus": "ambiguous_layout"}),
+    "flac_mp3": ({"Editions/FLAC": 10, "Editions/MP3": 10}, {"Editions": "mixed_editions"}),
+    "lp1_flac_mp3": ({"FKA/LP1/FLAC": 10, "FKA/LP1/MP3": 10}, {"FKA/LP1": "mixed_editions"}),
+    "lone_cd1": ({"Artist A/CD 1": 9}, {"Artist A/CD 1": ""}),
+    "lone_cd1_plus_loose": ({"LoneCD": 2, "LoneCD/CD 1": 9}, {"LoneCD": "mixed_editions"}),
+    "lone_tape2": ({"Artist B/Tape 2": 12}, {"Artist B/Tape 2": ""}),
+    "tapes_plus_singles": ({"Mixtapes": 2, "Mixtapes/Tape 1": 8, "Mixtapes/Tape 2": 8},
+                           {"Mixtapes": "mixed_editions"}),
+    "root_level_vinyl": ({"Vinyl 01": 6}, {"Vinyl 01": ""}),
+    "root_level_cds": ({"CD1": 6, "CD2": 5}, {"CD1": "", "CD2": ""}),
+    "nested_medium_format": ({"Nested/CD 01/FLAC": 10, "Nested/12'' Vinyl 01/FLAC": 6},
+                             {"Nested": "mixed_editions"}),
+    "empty_medium_sibling": ({"EmptySib": 2, "EmptySib/Tape 1": 3, "EmptySib/Tape 2": 0},
+                             {"EmptySib": "mixed_editions"}),
+    "artist_with_albums": ({"Artist C/Album One": 9, "Artist C/Album Two": 11},
+                           {"Artist C/Album One": "", "Artist C/Album Two": ""}),
+    "artist_singles_plus_albums": ({"Artist D": 3, "Artist D/Album One": 9},
+                                   {"Artist D": "ambiguous_layout"}),
+    "format_suffix_discs": ({"TwoDisc/CD 01 [FLAC]": 7, "TwoDisc/CD 02 [FLAC]": 6}, {"TwoDisc": ""}),
+}
+
+
+class InvariantDTests(_PartIII):
+    """One discovery rule; units never overlap; ambiguous groupings are ONE
+    unit that Stage 1 refuses before Beets."""
+
+    def build(self, files):
+        for rel, count in files.items():
+            _make(self.dl, rel, count)
+
+    def check(self, name, files, expected):
+        self.build(files)
+        found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
+        mine = {str(Path(f).relative_to(self.dl)).replace(os.sep, "/"): f for f in found}
+        self.assertEqual(sorted(mine), sorted(expected), name)
+        for rel, conflict in expected.items():
+            audio, refused = ai._ai_batch_preimport_check(mine[rel])
+            self.assertEqual((refused or {}).get("conflict", ""), conflict, f"{name}: {rel} {refused}")
+            if not conflict:
+                self.assertTrue(audio, rel)
+        for a in found:  # INVARIANT D: no unit holds another unit's files
+            for b in found:
+                self.assertFalse(a != b and Path(a) in Path(b).parents, (a, b))
+
+    def test_layout_matrix(self):
+        for name, (files, expected) in LAYOUTS.items():
+            with self.subTest(layout=name):
+                shutil.rmtree(self.dl)
+                self.dl.mkdir()
+                self.check(name, files, expected)
+
+    def test_part_iii_and_slaughter_tape_in_one_scan(self):
+        found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
+        self.assertEqual(found, [str(self.part3), str(self.single)])
+        self.assertEqual(ai._ai_batch_preimport_check(str(self.part3))[1]["conflict"], "mixed_editions")
+        self.assertIsNone(ai._ai_batch_preimport_check(str(self.single))[1])
+
+
+class MediumNamedRootTests(_PartIII):
+    DL_NAME = "Tape 1"
+
+    def test_a_medium_named_approved_root_is_never_a_unit(self):
+        flac = _make(self.dl, "FLAC", 8)
+        log = []
+        found = [f for f in ai._ai_batch_find_audio_dirs(str(self.dl), log)
+                 if Path(f) not in (self.part3, self.single)]
+        self.assertEqual(found, [str(flac)])
+        self.assertIsNone(ai._ai_batch_preimport_check(str(flac))[1])
+
+
 class PreviewTests(_PartIII):
     def test_preview_groups_the_editions(self):
         client = APP.app.test_client()
@@ -218,6 +319,60 @@ class PreviewTests(_PartIII):
         marked = [r for r in body["folders"] if r.get("edition_group")]
         self.assertEqual(len(marked), 5)
         self.assertFalse(any(r.get("edition_group") for r in body["folders"] if r["path"] == str(self.single)))
+
+    def preview(self):
+        client = APP.app.test_client()
+        with mock.patch("routes_import.composite_workflows.list_distinct_item_paths", return_value=[]), \
+                mock.patch("routes_import._load_pending_reviews", return_value=[]):
+            body = client.post("/api/import/preflight", json={"path": str(self.dl)}).get_json()
+        self.assertTrue(body.get("ok"), body)
+        return body
+
+    def test_preview_agrees_with_the_batch_for_every_layout(self):
+        # #894 item 5: the preview uses the batch's own discovery.
+        for name, (files, expected) in LAYOUTS.items():
+            with self.subTest(layout=name):
+                shutil.rmtree(self.dl)
+                self.dl.mkdir()
+                for rel, count in files.items():
+                    _make(self.dl, rel, count)
+                groups = {str(Path(g["path"]).relative_to(self.dl)).replace(os.sep, "/"): g["conflict"]
+                          for g in self.preview()["edition_groups"]}
+                self.assertEqual(groups, {k: v for k, v in expected.items() if v})
+
+    def test_preview_marks_nested_medium_format_rows(self):
+        shutil.rmtree(self.dl)
+        self.dl.mkdir()
+        _make(self.dl, "Nested/CD 01/FLAC", 10)
+        _make(self.dl, "Nested/12'' Vinyl 01/FLAC", 6)
+        body = self.preview()
+        self.assertEqual([g["path"] for g in body["edition_groups"]], [str(self.dl / "Nested")])
+        self.assertEqual(body["edition_review_folders"], 2)
+        self.assertTrue(all(r.get("edition_group") == str(self.dl / "Nested") for r in body["folders"]))
+
+
+class ReviewSuggestionTests(_PartIII):
+    def test_track_count_of_a_subfolder_only_release(self):
+        # #894 item 8: was 2N (folder_track_count + nested_audio_count).
+        sides = self.dl / "Sides"
+        _make(self.dl, "Sides/Side A", 5)
+        _make(self.dl, "Sides/Side B", 5)
+        self.assertEqual(ai._ai_batch_review_suggestion(str(sides), "no_candidates", {})["track_count"], 10)
+        self.assertEqual(ai._ai_batch_review_suggestion(str(self.part3), "no_candidates", {})["track_count"], 33)
+
+    def test_row_keeps_the_folder_metadata_when_the_candidate_disagrees(self):
+        # #894 item 6: the candidate's names are shown beside the folder's own.
+        identity = {"auto_import": {"eligible": False, "reasons": ["no_release_group_verified"]},
+                    "candidates": [{"release_group_id": "rg-1", "representative_release_id": "rel-1",
+                                    "evidence": {"preflight": {"release_artist": "Someone Else",
+                                                               "release_title": "Other Album"}}}]}
+        with mock.patch.object(ai, "_build_folder_evidence", return_value={
+                "guessed_artist": "112", "guessed_album": "Part III", "guessed_year": "2001",
+                "total_audio_count": 33}):
+            s = ai._ai_batch_review_suggestion(str(self.part3), "no_candidates", identity)
+        self.assertEqual((s["artist"], s["albumartist"], s["album"]), ("112", "112", "Part III"))
+        self.assertEqual((s["candidate_artist"], s["candidate_album"]), ("Someone Else", "Other Album"))
+        self.assertEqual(s["mb_releasegroupid"], "rg-1")
 
 
 if __name__ == "__main__":

@@ -14,8 +14,7 @@ import backend.composite_workflows as composite_workflows
 import backend.import_reconciliation as _import_reconciliation
 import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
-from backend.import_identity import folder_edition_layout
-from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
+from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _ai_batch_discover_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
 from backend.artwork_service import _ART_EXTS, _album_art_status
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
@@ -1883,23 +1882,27 @@ def import_preflight():
     except Exception:
         artist_groups = []
 
-    # Q1b-D06: a release folder holding several editions or media side by
-    # side (CD 01, CD 02, 12'' Vinyl 01 ...) is one Review decision, never
-    # several "new folders" for Import All. Same rule the batch applies
-    # (ai_service._ai_batch_preimport_check -> mixed_editions).
+    # Q1b-D06 / INVARIANT D: the import units come from the batch's own
+    # discovery (ai_service._ai_batch_discover_units), so the preview and
+    # Import All always agree. A unit with a layout conflict (several editions
+    # or media, or an ambiguous layout) is one Review decision, never several
+    # "new folders" for Import All; Stage 1 refuses it the same way.
     edition_groups: List[Dict[str, Any]] = []
-    for candidate in sorted({str(Path(r["path"]).parent) for r in folder_rows} | {r["path"] for r in folder_rows}):
-        cpath = Path(candidate)
-        if cpath != root_res and root_res not in cpath.parents:
-            continue
-        layout = folder_edition_layout(candidate)
-        if layout:
-            edition_groups.append({"path": candidate, "name": cpath.name, "reason": layout["reason"],
+    try:
+        units = _ai_batch_discover_units(str(scan_path))
+    except Exception as ex:  # refused or unreadable root: the batch refuses it too
+        _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
+        units = []
+    for unit in units:
+        layout = unit["layout"]
+        if layout.get("conflict"):
+            edition_groups.append({"path": unit["path"], "name": Path(unit["path"]).name,
+                                   "conflict": layout["conflict"], "reason": layout["reason"],
                                    "root_audio_files": layout["root_audio_files"], "parts": layout["parts"]})
     edition_review_folders = 0
     for row in folder_rows:
         group = next((g["path"] for g in edition_groups
-                      if row["path"] == g["path"] or Path(row["path"]).parent == Path(g["path"])), "")
+                      if row["path"] == g["path"] or Path(g["path"]) in Path(row["path"]).parents), "")
         if group:
             row["edition_group"] = group
             if not row.get("already_in_library"):

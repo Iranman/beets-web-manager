@@ -465,7 +465,7 @@ class Stage2bTests(_Batch):
         _, folders = self.run_batch()
         a = folders[self.folders[0]]
         self.assertEqual(a["status"], "review_created")
-        self.assertIn("no confident match", self.evidence(self.queued.call_args)["stage2b_error"])
+        self.assertIn("did not confirm the proven release", self.evidence(self.queued.call_args)["stage2b_error"])
         self.assertEqual(self.history.call_count, 1)  # folder B only
 
     def test_failed_pinned_import_stores_auto_import_not_eligible(self):
@@ -476,8 +476,26 @@ class Stage2bTests(_Batch):
         auto = self.evidence(self.queued.call_args)["deterministic_decision"]["auto_import"]
         self.assertIs(auto["eligible"], False)
         self.assertIn("automatic_import_failed", auto["reasons"])
-        self.assertIn("no confident match", auto["error"])
+        self.assertIn("did not confirm the proven release", auto["error"])
         self.assertIs(folders[self.folders[0]]["auto_import"]["eligible"], False)
+
+    def test_failed_pinned_import_keeps_raw_error_text_out_of_the_row(self):
+        # #894 item 7: provider/Beets response text goes to the redacted log
+        # only; the row, the stored decision and the folder state get a plain
+        # message.
+        raw = 'HTTP 503 from upstream: {"error": "backend overloaded", "trace": "/srv/app/x.py:12"}'
+        self.apply_result = {"ok": False, "code": "not_imported", "error": raw}
+        _, folders = self.run_batch()
+        suggestion = self.queued.call_args.args[1]
+        evidence = self.evidence(self.queued.call_args)
+        stored = [suggestion["reason"], evidence["stage2b_error"],
+                  evidence["deterministic_decision"]["auto_import"]["error"],
+                  folders[self.folders[0]].get("failure_reason", "")]
+        for text in stored:
+            self.assertNotIn("backend overloaded", text)
+            self.assertNotIn("/srv/app", text)
+        self.assertIn("Beets did not confirm the proven release", evidence["stage2b_error"])
+        self.assertTrue(any("backend overloaded" in line for line in self.log), self.log)
 
     def test_release_group_post_condition_failure_keeps_rows_for_review(self):
         self.album_rg[9] = OTHER_RG

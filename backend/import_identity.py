@@ -25,7 +25,7 @@ from backend.library_service import _build_folder_evidence
 from backend.matching.folder_identity import (
     HARD_CONFLICTS, confirmed_recording, decide_auto_import, file_conflicts, rank_folder_candidates,
 )
-from backend.matching.edition_layout import medium_kind, mixed_layout
+from backend.matching.edition_layout import mixed_layout
 from backend.matching.normalize import lookup_title, normalize_artist, normalize_title
 from backend.matching.track_alignment import _hit_recording_id
 from backend.matching_service import _compact_preflight, _folder_release_preflight
@@ -125,11 +125,12 @@ def _aggregate_edition_keys(rows: List[Dict[str, str]]) -> Dict[str, Any]:
     }
 
 
-def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
-    """Q1b-D06: the mixed-edition layout of ``folder`` (see
-    ``backend.matching.edition_layout``) or None. Counts audio files at the top
-    and in each direct medium-named subfolder; links are not followed and an
-    unreadable folder reads as not mixed (other checks refuse it)."""
+def folder_layout_counts(folder: str) -> Optional[Tuple[int, Dict[str, int]]]:
+    """``(top-level audio count, {subfolder name: recursive audio count})``
+    for ``classify_layout`` (INVARIANT D), or None when ``folder`` cannot be
+    listed. Hidden entries are skipped; a link (file or folder) is never
+    followed but counts as top-level content, so the folder stays one unit
+    that Stage 1 refuses as ``symlinked_audio``."""
     try:
         entries = list(os.scandir(folder))
     except OSError:
@@ -137,17 +138,32 @@ def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
     root_audio = 0
     subfolders: Dict[str, int] = {}
     for entry in entries:
-        if entry.name.startswith(".") or entry.is_symlink():
+        if entry.name.startswith("."):
+            continue
+        if entry.is_symlink() or os.path.isjunction(entry.path):
+            if entry.is_dir() or Path(entry.name).suffix.lower() in AUDIO_EXT:
+                root_audio += 1
             continue
         if entry.is_file() and Path(entry.name).suffix.lower() in AUDIO_EXT:
             root_audio += 1
-        elif entry.is_dir() and medium_kind(entry.name):
+        elif entry.is_dir():
             count = 0
             for _dirpath, dirnames, filenames in os.walk(entry.path):
                 dirnames[:] = [d for d in dirnames if not d.startswith(".")]
                 count += sum(1 for f in filenames if Path(f).suffix.lower() in AUDIO_EXT)
             subfolders[entry.name] = count
-    layout = mixed_layout(root_audio, subfolders)
+    return root_audio, subfolders
+
+
+def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
+    """Q1b-D06 / INVARIANT D: the layout of ``folder`` as ONE import unit
+    (``backend.matching.edition_layout.classify_layout``) when Stage 1 must
+    refuse it (``mixed_editions`` or ``ambiguous_layout``), else None. An
+    unreadable folder reads as None (other checks refuse it)."""
+    counts = folder_layout_counts(folder)
+    if counts is None:
+        return None
+    layout = mixed_layout(*counts)
     if layout is not None:
         layout = {**layout, "path": str(folder),
                   "part_paths": [str(Path(folder) / str(p["name"])) for p in layout["parts"]]}

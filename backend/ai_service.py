@@ -30,7 +30,7 @@ from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_repl
 from helpers_mb import _mb_release_search, _fetch_mb_release_candidate, acoustid_api_key
 from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
 from backend.import_identity import _recursive_audio, folder_edition_layout, identify_import_folder
-from backend.matching.edition_layout import is_format_folder, medium_kind
+from backend.matching.edition_layout import classify_layout
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
@@ -2100,17 +2100,32 @@ def _ai_batch_initial_state(batch_job_id: str, source_path: str, job_id: str = "
     }
 
 
-def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
-                              unreadable: Optional[List[str]] = None) -> List[str]:
-    """Album folders under a validated scan root (F1): every folder that holds
-    audio, with a Disc N / CD N subfolder folded into its album folder. A
-    local walk: Web Manager mounts the downloads root. Symlinks and hidden
-    folders are not followed; a folder holding a linked audio file or a linked
-    subfolder is still returned (Stage 1 refuses it as ``symlinked_audio``)
-    and each link is logged by name. A folder the per-folder import checks refuse
-    (an approved root itself, e.g. loose files directly in Downloads) is
-    logged and left in place, never imported. A folder the walk cannot read
-    is logged and appended to ``unreadable``. An app-managed download folder
+def _ai_batch_discover_units(root: str, log: Optional[List[str]] = None,
+                             unreadable: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """INVARIANT D: the import units under a validated scan root, as
+    ``[{"path", "layout"}]`` sorted by path. Shared by the batch
+    (``_ai_batch_find_audio_dirs``) and the import preview, so both always
+    agree. ``layout`` is ``backend.matching.edition_layout.classify_layout``
+    for the unit; a non-empty ``layout["conflict"]`` is what Stage 1 refuses
+    it as (``mixed_editions`` / ``ambiguous_layout``) and sends to Review.
+
+    - Units never overlap: a unit holds every file below it, and no folder
+      below a unit is another unit.
+    - A folder where more than one grouping is plausible (medium or format
+      subfolders, those next to other subfolders, loose audio next to
+      subfolders) is ONE unit, never split and never dropped.
+    - A lone ``CD 1`` / ``Tape 2`` / ``FLAC`` subfolder with nothing else
+      beside it is its own unit; an artist folder (only plain album
+      subfolders) is not a unit, each album is.
+    - A folder the import checks refuse as a folder (an approved root such as
+      Downloads) is never a unit: its loose files are logged and left in
+      place, and its subfolders are decided on their own.
+
+    A local walk: Web Manager mounts the downloads root. Hidden folders and
+    links are never followed; a linked file or folder counts as content of its
+    folder, so that folder is a unit Stage 1 refuses as ``symlinked_audio``,
+    and each link is logged by name (QA-N4). A folder the walk cannot read is
+    logged and appended to ``unreadable``. An app-managed download folder
     (playlist/acquisition output) nested under the scan root is logged and
     skipped: its own workflow imports it."""
     base, err = _resolve_import_scan_root(root)  # callers check too; stored state is untrusted
@@ -2129,7 +2144,7 @@ def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
     # app's private roots stay out of a user scan even without ownership proof
     # (#566): skipping moves nothing.
     skip_managed = not (_app_managed_download_path(base) or _in_app_private_root(base))
-    found = set()
+    tree: Dict[Path, Tuple[int, List[str]]] = {}
     for dirpath, dirnames, filenames in os.walk(base, onerror=_on_walk_error):
         here = Path(dirpath)
         kept = []
@@ -2139,63 +2154,48 @@ def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
                     log.append(f"app-managed download folder skipped: {here / d}")
                 continue
             kept.append(d)
-        dirnames[:] = kept
-        # Linked audio and linked subfolders are never followed or imported,
-        # but their folder is queued so Stage 1 refuses it as symlinked_audio
-        # with a review row, and each link is logged by name (QA-N4).
         linked = [here / n for n in kept if (here / n).is_symlink() or os.path.isjunction(here / n)]
         linked += [here / f for f in filenames if Path(f).suffix.lower() in AUDIO_EXT and (here / f).is_symlink()]
         for p in linked:
             if log is not None:
                 log.append(f"symlink not followed, never imported: {p}")
-        if not linked and not any(Path(f).suffix.lower() in AUDIO_EXT for f in filenames):
+        dirnames[:] = [d for d in kept if here / d not in linked]
+        loose = len(linked) + sum(1 for f in filenames
+                                  if Path(f).suffix.lower() in AUDIO_EXT and not (here / f).is_symlink())
+        tree[here] = (loose, list(dirnames))
+    totals: Dict[Path, int] = {}
+    for d in sorted(tree, key=lambda p: len(p.parts), reverse=True):
+        loose, kids = tree[d]
+        totals[d] = loose + sum(totals.get(d / k, 0) for k in kids)
+    units: List[Dict[str, Any]] = []
+    stack = [base]
+    while stack:
+        d = stack.pop()
+        if d not in tree:
             continue
-        # A Disc N / CD N folder is part of its album (Beets merges it). Any
-        # other medium folder (12'' Vinyl 01, Side A, SACD) is folded into its
-        # release folder too, so Stage 1 sees the whole layout and sends a
-        # mixed-edition folder to Review (Q1b-D06) instead of queueing each
-        # part as its own album. F5: a non-disc medium-like name ("Tape 2",
-        # "LP1") folds only next to another medium folder, a format folder
-        # ("CD 01/FLAC") belongs to its medium, and nothing folds into an
-        # approved import root (it would be refused and silently skipped).
-        if here != base and is_format_folder(here.name) and medium_kind(here.parent.name):
-            here = here.parent
-        if here != base and _ai_batch_fold_into_parent(here):
-            here = here.parent
-        found.add(str(here))
-    return [folder for folder in sorted(found) if not _ai_batch_unit_refusal(folder, log)]
+        loose, kids = tree[d]
+        layout = classify_layout(loose, {k: totals.get(d / k, 0) for k in kids})
+        if layout["action"] == "none":
+            continue
+        if layout["action"] == "unit":
+            _ok, refused = _resolve_import_review_source_path(str(d), allow_music=True, expected_type="dir")
+            if not refused:
+                units.append({"path": str(d), "layout": layout})
+                continue
+            if loose and log is not None:
+                log.append(f"folder left in place (not importable as a folder: {refused}): {d}")
+        stack.extend(d / k for k in kids if totals.get(d / k, 0))
+    return sorted(units, key=lambda u: u["path"])
 
 
-def _ai_batch_has_audio(folder: Path) -> bool:
-    """True when ``folder`` holds an audio file at any depth (hidden folders
-    and links not followed)."""
-    for _dirpath, dirnames, filenames in os.walk(folder):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        if any(Path(f).suffix.lower() in AUDIO_EXT for f in filenames):
-            return True
-    return False
-
-
-def _ai_batch_fold_into_parent(folder: Path) -> bool:
-    """True when ``folder`` is one medium of the release in its parent (see
-    ``_ai_batch_find_audio_dirs``): a ``Disc N`` / ``CD N`` folder, or a
-    medium-like folder with at least one medium-like sibling that holds
-    audio (an empty one proves nothing, N2; same count as
-    ``folder_edition_layout``), and the parent is not an approved import
-    root."""
-    kind = medium_kind(folder.name)
-    if not kind:
-        return False
-    if kind != "disc":
-        try:
-            siblings = [e.name for e in os.scandir(folder.parent)
-                        if e.name != folder.name and not e.name.startswith(".") and e.is_dir(follow_symlinks=False)]
-        except OSError:
-            return False
-        if not any(medium_kind(n) and _ai_batch_has_audio(folder.parent / n) for n in siblings):
-            return False
-    _ok, err = _resolve_import_review_source_path(str(folder.parent), allow_music=True, expected_type="dir")
-    return not err
+def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
+                              unreadable: Optional[List[str]] = None) -> List[str]:
+    """The batch's album folders (F1): the INVARIANT D units of
+    ``_ai_batch_discover_units``, minus the ones the per-folder checks skip
+    (``_ai_batch_unit_refusal``, logged). A unit with a layout conflict is
+    kept: Stage 1 refuses it and sends it to Review."""
+    return [u["path"] for u in _ai_batch_discover_units(root, log, unreadable)
+            if not _ai_batch_unit_refusal(u["path"], log)]
 
 
 def _ai_batch_unit_refusal(folder: str, log: Optional[List[str]] = None) -> str:
@@ -2841,6 +2841,15 @@ def _ai_batch_albums_missing_release_group(album_ids: List[Any]) -> List[int]:
     return missing
 
 
+def _stage2b_failure_message(kept_album: bool) -> str:
+    """The plain, user-facing reason a Stage 2b pinned import failed."""
+    if kept_album:
+        return ("Beets imported the album, but not with the Release Group the files were proven to "
+                "match. The imported album was kept so you can check it.")
+    return ("Beets did not confirm the proven release, so nothing was imported. "
+            "The job log has the details.")
+
+
 def _ai_batch_review_suggestion(folder: str, reason: str, identity: Dict[str, Any]) -> Dict[str, Any]:
     """The review row's suggestion: the best deterministic candidate (never
     an AI pick). The full FolderIdentity goes in the evidence.
@@ -2870,10 +2879,8 @@ def _ai_batch_review_suggestion(folder: str, reason: str, identity: Dict[str, An
     detected = {
         "year": _s(ev.get("guessed_year")),
         "track_count": int((identity.get("evidence_capabilities") or {}).get("audio_files")
-                           or (int(ev.get("folder_track_count") or 0) + int(ev.get("nested_audio_count") or 0))),
+                           or ev.get("total_audio_count") or 0),
     }
-    artist = _s(pf.get("release_artist")) or own_artist
-    album = _s(pf.get("release_title")) or own_album
     why = ", ".join(reasons) or "not eligible"
     if any(_s(r).startswith("release_lookup_failed") for r in reasons):
         # The surviving sibling must not pose as the answer in ANY field. Its
@@ -2887,8 +2894,12 @@ def _ai_batch_review_suggestion(folder: str, reason: str, identity: Dict[str, An
             "reason": f"Beets skipped this folder ({reason or 'not matched'}). "
                       f"The best MusicBrainz candidate could not be evaluated ({why}); sent to review.",
         }
+    # The row's artist/album are the folder's own (source tags); the
+    # candidate's names are shown beside them, never instead of them: a
+    # disagreeing candidate must not relabel the files (#894 review).
     return {
-        "artist": artist, "albumartist": artist, "album": album, **detected,
+        "artist": own_artist, "albumartist": own_artist, "album": own_album, **detected,
+        "candidate_artist": _s(pf.get("release_artist")), "candidate_album": _s(pf.get("release_title")),
         "mb_albumid": _s(top.get("representative_release_id")),
         "mb_releasegroupid": _s(top.get("release_group_id")),
         "confidence": "low",
@@ -2909,9 +2920,11 @@ def _ai_batch_preimport_check(folder: str):
       root are the operator's own mount and are allowed (as in #399).
     - ``unverifiable_folder``: not an absolute path, outside every configured root, a part of it
       cannot be read (F4), or no audio Web Manager can read was found.
-    - ``mixed_editions`` (Q1b-D06): several editions or media of one release
-      side by side (``backend.matching.edition_layout``); Beets would split it
-      into several albums, so a person picks the edition in Review."""
+    - ``mixed_editions`` (Q1b-D06) / ``ambiguous_layout`` (INVARIANT D):
+      several editions or media of one release side by side, or more than one
+      plausible grouping of the files (``backend.matching.edition_layout.
+      classify_layout``, the rule discovery also uses); Beets would split or
+      merge albums, so a person decides in Review."""
     def conflict(kind: str, why: str, paths: List[str]):
         return [], {"conflict": kind, "reason": f"{kind}: {why}; import refused", "paths": paths}
 
@@ -2945,7 +2958,8 @@ def _ai_batch_preimport_check(folder: str):
         return conflict("unverifiable_folder", "no audio file Web Manager can read was found", [])
     layout = folder_edition_layout(folder)
     if layout:
-        return [], {"conflict": "mixed_editions", "reason": f"mixed_editions: {layout['reason']} Import refused.",
+        kind = str(layout["conflict"])
+        return [], {"conflict": kind, "reason": f"{kind}: {layout['reason']} Import refused.",
                     "paths": list(layout["part_paths"]), "edition_layout": layout}
     return audio_files, None
 
@@ -3193,7 +3207,8 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
                    {"origin_step": "pre_import", "conflict": conflict["conflict"],
                     # symlinked_paths: the links; edition_parts: the medium
                     # subfolders; unreadable_paths: folders it could not list.
-                    {"symlinked_audio": "symlinked_paths", "mixed_editions": "edition_parts"}.get(
+                    {"symlinked_audio": "symlinked_paths", "mixed_editions": "edition_parts",
+                     "ambiguous_layout": "edition_parts"}.get(
                         conflict["conflict"], "unreadable_paths"): conflict["paths"],
                     **({"edition_layout": conflict["edition_layout"]} if conflict.get("edition_layout") else {}),
                     "ai_rank": None, "batch_job_id": batch_id},
@@ -3340,16 +3355,20 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
             # Policy-handled (terminal) or not inspected (retryable): no Review row.
             failed(ex)
             return
-        log.append(f"  Automatic import did not complete: {ex}")
-        suggestion["reason"] = f"Automatic import did not complete: {ex} " + suggestion["reason"]
         kept = getattr(ex, "kept_album_ids", None)
+        # Raw exception text (provider/Beets responses) stays in the redacted
+        # log; the row, the stored decision and the folder state get a plain
+        # message (#894 review).
+        log.append(f"  Automatic import did not complete: {_redact_security_text(_s(ex))[:500]}")
+        plain = _stage2b_failure_message(bool(kept))
+        suggestion["reason"] = f"Automatic import did not complete: {plain} " + suggestion["reason"]
         if kept:
             suggestion["kept_album_ids"] = kept
-        evidence["stage2b_error"] = _s(ex)
+        evidence["stage2b_error"] = plain
         # F2 (D04): the stored decision says what happened, not what was planned.
         reasons = [*found["auto_import"]["reasons"], "automatic_import_failed"]
-        identity["auto_import"] = {**auto, "eligible": False, "reasons": reasons, "error": _s(ex)}
-        review(suggestion, evidence, failure_reason=_s(ex), stage="done",
+        identity["auto_import"] = {**auto, "eligible": False, "reasons": reasons, "error": plain}
+        review(suggestion, evidence, failure_reason=plain, stage="done",
                auto_import={"eligible": False, "reasons": reasons})
         return
     if source_changed_during_import([aid]):

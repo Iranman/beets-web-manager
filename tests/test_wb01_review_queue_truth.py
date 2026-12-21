@@ -40,7 +40,7 @@ REL = "10000000-0000-0000-0000-000000000112"
 class ReviewSuggestionFieldsTests(unittest.TestCase):
     def test_no_candidate_row_uses_the_folders_own_tags(self):
         ev = {"guessed_artist": "21 Savage", "guessed_album": "The Slaughter Tape", "guessed_year": "2015",
-              "folder_track_count": 14, "nested_audio_count": 0}
+              "folder_track_count": 14, "nested_audio_count": 0, "total_audio_count": 14}
         with mock.patch.object(ai, "_build_folder_evidence", return_value=ev):
             s = ai._ai_batch_review_suggestion("/downloads/21 Savage - The Slaughter Tape (2015)", "", {})
         # Was: artist = album = the full folder name, no year, no track count.

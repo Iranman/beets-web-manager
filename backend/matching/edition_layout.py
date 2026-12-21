@@ -61,41 +61,82 @@ def medium_kind(name: str) -> str:
     return "vinyl" if (m.group("size") or m.group("kind").lower() in _VINYL_KINDS) else "other"
 
 
+def part_kind(name: str) -> str:
+    """The kind of one audio-bearing subfolder: a medium kind
+    (``medium_kind``), ``format`` (``FLAC``, ``MP3``) or ``folder``."""
+    return medium_kind(name) or ("format" if is_format_folder(name) else "folder")
+
+
 def classify_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Dict[str, object]:
-    """``subfolders`` maps each direct subfolder name to its audio file count
-    (recursive). Returns ``{"mixed", "parts", "root_audio_files", "kinds",
-    "reason"}``; ``mixed`` is True when importing the folder as Beets would
-    (one album per subfolder, loose files as another) could split one release
-    into several albums:
+    """INVARIANT D, the one rule batch discovery, Stage 1 and the import
+    preview share. ``root_audio_files`` counts the folder's own audio (and
+    links) at the top; ``subfolders`` maps each direct subfolder name to its
+    recursive audio count. Returns ``{"action", "conflict", "mixed", "parts",
+    "root_audio_files", "kinds", "reason"}``.
 
-    - medium subfolders next to loose audio files at the top, or
-    - medium subfolders of two or more kinds (CD and vinyl), or
-    - any medium subfolder Beets does not merge (vinyl, side, other media).
+    ``action`` is what discovery does with the folder:
 
-    Plain ``CD 1`` / ``CD 2`` folders with nothing at the top stay a normal
-    multi-disc album (Beets merges them). A lone non-disc medium-like name
-    (``Tape 2``, ``LP1``) is an album title, not a part (F5)."""
+    - ``none``: no audio.
+    - ``unit``: the folder is ONE import unit holding everything below it.
+      Either it has no audio subfolder (a plain album), or the grouping is a
+      release of several media: two or more medium/format subfolders, or
+      any medium/format subfolder next to loose audio or other subfolders.
+    - ``descend``: no loose audio and either one audio subfolder (a lone
+      ``CD 1`` or ``Tape 2`` is its own album) or only plain subfolders (an
+      artist folder): each subfolder is decided on its own.
+
+    ``conflict`` is why Stage 1 refuses the folder as a unit (``mixed`` is
+    True), so Beets never splits it into several albums or merges two:
+
+    - ``mixed_editions``: medium/format subfolders that are not one plain
+      multi-disc set (vinyl, sides, FLAC + MP3, two kinds), or loose audio
+      next to them (112 "Part III").
+    - ``ambiguous_layout``: loose audio next to other subfolders, medium
+      subfolders next to other subfolders (``CD 1`` + ``CD 2`` + ``Bonus``),
+      or several plain album subfolders handed over as one unit.
+
+    Only ``Disc N`` / ``CD N`` subfolders (two or more, nothing at the top)
+    are a plain multi-disc album: Beets merges them."""
+    loose = int(root_audio_files or 0)
     parts: List[Dict[str, object]] = [
-        {"name": name, "kind": medium_kind(name), "audio_files": int(count)}
-        for name, count in sorted(subfolders.items()) if int(count or 0) > 0 and medium_kind(name)
+        {"name": name, "kind": part_kind(name), "audio_files": int(count)}
+        for name, count in sorted(subfolders.items()) if int(count or 0) > 0
     ]
-    if len(parts) < 2:
-        parts = [p for p in parts if p["kind"] == "disc"]
+    grouped = [p for p in parts if p["kind"] != "folder"]
+    plain = [p for p in parts if p["kind"] == "folder"]
     kinds = sorted({str(p["kind"]) for p in parts})
-    mixed = bool(parts) and (root_audio_files > 0 or len(kinds) > 1 or any(k != "disc" for k in kinds))
+    action, conflict = "unit", ""
+    if not parts:
+        action = "unit" if loose else "none"
+    elif not loose and (len(parts) == 1 or not grouped):
+        action = "descend"
+        if len(parts) > 1:
+            conflict = "ambiguous_layout"  # several albums: only as a unit is it refused
+    elif grouped and not plain and not loose:
+        if kinds != ["disc"]:
+            conflict = "mixed_editions"
+    elif grouped and not plain:
+        conflict = "mixed_editions"
+    else:
+        conflict = "ambiguous_layout"
     reason = ""
-    if mixed:
+    if conflict:
         names = ", ".join(str(p["name"]) for p in parts)
-        loose = f", plus {root_audio_files} audio file(s) at the top level" if root_audio_files else ""
-        reason = (f"This folder holds several editions or media of one release ({names}{loose}). "
-                  "Beets would import each part as its own album, which can create duplicate or "
-                  "incomplete albums. Choose the edition to import, move the other parts out of "
-                  "this folder, then import it again.")
-    return {"mixed": mixed, "parts": parts, "root_audio_files": int(root_audio_files), "kinds": kinds,
-            "reason": reason}
+        extra = f", plus {loose} audio file(s) at the top level" if loose else ""
+        if conflict == "mixed_editions":
+            reason = (f"This folder holds several editions or media of one release ({names}{extra}). "
+                      "Beets would import each part as its own album, which can create duplicate or "
+                      "incomplete albums. Choose the edition to import, move the other parts out of "
+                      "this folder, then import it again.")
+        else:
+            reason = (f"This folder holds audio in more than one place ({names}{extra}), so it is not "
+                      "clear which files form one album. Beets could merge different albums or split "
+                      "one album. Sort it into one folder per album, then import it again.")
+    return {"action": action, "conflict": conflict, "mixed": bool(conflict), "parts": parts,
+            "root_audio_files": loose, "kinds": kinds, "reason": reason}
 
 
 def mixed_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Optional[Dict[str, object]]:
-    """``classify_layout`` when the folder is mixed, else None."""
+    """``classify_layout`` when Stage 1 must refuse the folder, else None."""
     layout = classify_layout(root_audio_files, subfolders)
     return layout if layout["mixed"] else None
