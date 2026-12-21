@@ -643,7 +643,8 @@ export function AcquisitionPanel({
     setRetrySkips([]);
     const batchItems = shownBatch.items;
     const eligible: readonly string[] = mode === 'resume' ? RESUMABLE : RETRYABLE;
-    // Only albums this mode would have retried; rows it never takes (imported, review…) are not skips.
+    // Only real skips: the server marks rows the mode never takes (imported, review…) not_applicable;
+    // the outcome check is a second guard against a server that does not.
     const skipsOf = (rows?: Array<{ key: string; outcome?: string; action?: string; reason?: string }>) => (rows ?? [])
       .filter((row) => row.action === 'skipped' && eligible.includes(row.outcome ?? ''))
       .map((row) => {

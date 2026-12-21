@@ -214,6 +214,7 @@ const SKIP_REASON: Record<string, string> = {
   library_ambiguous: 'more than one library album matches this release; resolve the duplicate in the Library before retrying',
   library_album_only: 'the album is in the library but its tracks could not be checked against the release, so it is not downloaded again; check it in the Library',
   already_downloading: 'it is downloading in another job right now',
+  identity_missing: 'it has no MusicBrainz release-group ID, so it cannot be checked against the library safely; match it in the Library first',
 };
 
 export function skipReasonText(reason?: string) {

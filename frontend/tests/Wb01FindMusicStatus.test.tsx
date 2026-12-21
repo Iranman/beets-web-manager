@@ -279,8 +279,8 @@ describe('Find Music batch card (WB-01)', () => {
 
   const fiveFailed = () => batch('batch-a', {
     status: 'success', job_status: 'success', finished_at: 2,
-    items: ['Queued', 'Present', 'Offline', 'Twice', 'Unchecked'].map((album, index) => item({ index, key: `k${index}`, artist: 'A', album, outcome: 'failed', stage: 'finished' })),
-    summary: { ...batch('x').summary, albums: albums({ total: 5, failed: 5 }) as DownloadBatch['summary']['albums'] },
+    items: ['Queued', 'Present', 'Offline', 'Twice', 'Unchecked', 'NoId'].map((album, index) => item({ index, key: `k${index}`, artist: 'A', album, outcome: 'failed', stage: 'finished' })),
+    summary: { ...batch('x').summary, albums: albums({ total: 6, failed: 6 }) as DownloadBatch['summary']['albums'] },
   });
   const SKIPS = [
     { key: 'k0', index: 0, outcome: 'failed', action: 'queued' },
@@ -288,6 +288,7 @@ describe('Find Music batch card (WB-01)', () => {
     { key: 'k2', index: 2, outcome: 'failed', action: 'skipped', reason: 'library_unavailable' },
     { key: 'k3', index: 3, outcome: 'failed', action: 'skipped', reason: 'library_ambiguous' },
     { key: 'k4', index: 4, outcome: 'failed', action: 'skipped', reason: 'library_album_only' },
+    { key: 'k5', index: 5, outcome: 'failed', action: 'skipped', reason: 'identity_missing' },
   ];
 
   it('explains every album a retry skipped, by reason', async () => {
@@ -295,14 +296,15 @@ describe('Find Music batch card (WB-01)', () => {
     mocked.retryAcquisitionDownloadBatch.mockResolvedValue({ ok: true, job_id: 'batch-r', retry_of: 'batch-a', mode: 'retry_failed', count: 1, items: SKIPS } as never);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 5 failed' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 6 failed' }));
     const notice = await screen.findByRole('list', { name: 'Albums not retried' });
     expect(within(notice).getByText(/A – Present/).closest("li")?.textContent).toMatch(/already in the library with every track/);
     expect(within(notice).getByText(/A – Offline/).closest("li")?.textContent).toMatch(/library could not be read/);
     expect(within(notice).getByText(/A – Twice/).closest("li")?.textContent).toMatch(/more than one library album/);
     expect(within(notice).getByText(/A – Unchecked/).closest("li")?.textContent).toMatch(/tracks could not be checked/);
+    expect(within(notice).getByText(/A – NoId/).closest("li")?.textContent).toMatch(/no MusicBrainz release-group ID/);
     expect(within(notice).queryByText(/A – Queued/)).toBeNull();
-    expect(screen.getByText(/4 albums were not retried/)).toBeTruthy();
+    expect(screen.getByText(/5 albums were not retried/)).toBeTruthy();
   });
 
   it('a refused retry (nothing_to_retry) still says why each album was skipped', async () => {
@@ -312,7 +314,7 @@ describe('Find Music batch card (WB-01)', () => {
     }));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 5 failed' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 6 failed' }));
     expect(await screen.findByText(/Nothing was retried/)).toBeTruthy();
     const notice = screen.getByRole('list', { name: 'Albums not retried' });
     expect(within(notice).getByText(/A – Twice/).closest("li")?.textContent).toMatch(/more than one library album/);
@@ -389,9 +391,9 @@ describe('Find Music batch card (WB-01)', () => {
     });
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(mixed, 'success') as never);
     mocked.retryAcquisitionDownloadBatch.mockResolvedValue({ ok: true, job_id: 'batch-r', retry_of: 'batch-a', mode: 'retry_failed', count: 1, items: [
-      { key: 'k0', index: 0, outcome: 'imported', action: 'skipped', reason: 'outcome imported is not retried in retry failed' },
-      { key: 'k1', index: 1, outcome: 'imported', action: 'skipped', reason: 'outcome imported is not retried in retry failed' },
-      { key: 'k2', index: 2, outcome: 'review', action: 'skipped', reason: 'outcome review is not retried in retry failed' },
+      { key: 'k0', index: 0, outcome: 'imported', action: 'not_applicable', reason: 'outcome_not_retried' },
+      { key: 'k1', index: 1, outcome: 'imported', action: 'not_applicable', reason: 'outcome_not_retried' },
+      { key: 'k2', index: 2, outcome: 'review', action: 'not_applicable', reason: 'outcome_not_retried' },
       { key: 'k3', index: 3, outcome: 'failed', action: 'skipped', reason: 'already_present' },
       { key: 'k4', index: 4, outcome: 'failed', action: 'queued' },
     ] } as never);
@@ -402,8 +404,7 @@ describe('Find Music batch card (WB-01)', () => {
     const notice = screen.getByRole('list', { name: 'Albums not retried' });
     expect(within(notice).getAllByRole('listitem')).toHaveLength(1);
     expect(within(notice).getByText(/A – Present/).closest('li')?.textContent).toMatch(/already in the library with every track/);
-    expect(screen.queryByText(/outcome imported/)).toBeNull();
-    expect(screen.queryByText(/outcome review/)).toBeNull();
+    expect(screen.queryByText(/outcome/)).toBeNull();
     // The server reports the new batch: the old retry notice no longer sits above it.
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-r', { items: [item({ stage: 'searching' })] })) as never);
     await tick();
