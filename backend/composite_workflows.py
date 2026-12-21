@@ -5626,6 +5626,15 @@ def preview_import_rollback(
     }
 
 
+def _recent_import_key(meta: Dict[str, Any], removed: Any) -> Dict[str, str]:
+    """Which Recently Imported row a rolled-back import created (Q1b-D13):
+    the release and the folder of its first removed file. The row also
+    carries the transaction id, which the cleanup prefers (QA-N4)."""
+    paths = [_s(r.get("original_path")) for r in (removed if isinstance(removed, list) else [])
+             if isinstance(r, dict)]
+    return {"mb_albumid": _s(meta.get("mb_albumid")), "aldir": os.path.dirname(paths[0]) if paths else ""}
+
+
 def rollback_import_folder(
     operation_id: str,
     adapter: Optional[BeetsAdapter] = None,
@@ -5742,8 +5751,7 @@ def rollback_import_folder(
             "art_quarantined": bool(art), "pruned_dirs": pruned,
             "file_tags_restored": not tags_remain,
             # Q1b-D13: which Recently Imported row this rollback undid.
-            "recent_import": {"mb_albumid": _s(meta.get("mb_albumid")),
-                              "aldir": os.path.dirname(removed_paths[0]) if removed_paths else ""}}
+            "recent_import": _recent_import_key(meta, removed)}
 
 
 def _album_count(ad: BeetsAdapter) -> Optional[int]:

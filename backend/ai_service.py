@@ -3643,8 +3643,10 @@ _recent_imports_lock = threading.Lock()
 
 
 def _record_recent_import(artist: str, album: str, year: int,
-                          track_count: int, mb_albumid: str, aldir: str):
-    """Append an album-level entry to the recent imports log."""
+                          track_count: int, mb_albumid: str, aldir: str, *, transaction_id: str = ""):
+    """Append an album-level entry to the recent imports log. ``transaction_id``
+    is the confirmed import that created it, so a rollback removes exactly
+    this row (QA-N4)."""
     entry = {
         "artist": artist,
         "album": album,
@@ -3654,6 +3656,8 @@ def _record_recent_import(artist: str, album: str, year: int,
         "aldir": aldir,
         "imported_at": int(time.time()),
     }
+    if transaction_id:
+        entry["transaction_id"] = transaction_id
     with _recent_imports_lock:
         try:
             existing = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
@@ -3663,26 +3667,35 @@ def _record_recent_import(artist: str, album: str, year: int,
         _RECENT_IMPORTS_FILE.write_text(json.dumps(existing[:100], indent=2))
 
 
-def _forget_recent_import(mb_albumid: str, aldir: str) -> bool:
-    """Drop the newest History row for this release at this folder: its import
-    was rolled back (Q1b-D13). Both keys must match; nothing else changes."""
-    if not mb_albumid or not aldir:
-        return False
+def _forget_recent_import(transaction_id: str, mb_albumid: str = "", aldir: str = "") -> bool:
+    """Drop the History row of an import that was rolled back (Q1b-D13).
+
+    The row recorded with ``transaction_id`` goes (QA-N4). A legacy row
+    written before rows carried the id is matched by release and folder
+    instead (the newest such row); a row that names a different transaction
+    is never touched. True when a row was removed. Re-running it is harmless."""
     with _recent_imports_lock:
         try:
             existing = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
         except Exception:
             return False
-        for index, entry in enumerate(existing):
-            if isinstance(entry, dict) and entry.get("mb_albumid") == mb_albumid \
-                    and os.path.normpath(str(entry.get("aldir") or "")) == os.path.normpath(aldir):
-                del existing[index]
-                _RECENT_IMPORTS_FILE.write_text(json.dumps(existing, indent=2))
-                return True
-    return False
+        if not isinstance(existing, list):
+            return False
+        index = next((i for i, e in enumerate(existing) if transaction_id and isinstance(e, dict)
+                      and e.get("transaction_id") == transaction_id), None)
+        if index is None and mb_albumid and aldir:
+            index = next((i for i, e in enumerate(existing) if isinstance(e, dict)
+                          and not e.get("transaction_id") and e.get("mb_albumid") == mb_albumid
+                          and os.path.normpath(str(e.get("aldir") or "")) == os.path.normpath(aldir)), None)
+        if index is None:
+            return False
+        del existing[index]
+        _RECENT_IMPORTS_FILE.write_text(json.dumps(existing, indent=2))
+        return True
 
 
-def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid: str = "", aldir: str = "") -> None:
+def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid: str = "", aldir: str = "",
+                                    transaction_id: str = "") -> None:
     """One History row for an album an import just added. Reads the album
     back from Beets for artist/album/year/tracks; a failed read still records
     the folder. Never fails the import."""
@@ -3702,7 +3715,7 @@ def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid
                 album = _s(row.get("album")) or album or Path(aldir).name
                 year = int(row.get("year") or 0)
                 mb_albumid = mb_albumid or _s(row.get("mb_albumid"))
-        _record_recent_import(artist, album, year, tracks, mb_albumid, aldir)
+        _record_recent_import(artist, album, year, tracks, mb_albumid, aldir, transaction_id=transaction_id)
     except Exception as ex:
         log.append(f"  [recent] Warning: {ex}")
 
@@ -3822,7 +3835,8 @@ def _ai_import_folder(folder_path: str, mb_albumid: str, suggestion: dict,
         except Exception:
             pass
 
-    _record_recent_import_for_album(aid, log, mb_albumid=mb_albumid)
+    _record_recent_import_for_album(aid, log, mb_albumid=mb_albumid,
+                                    transaction_id=_s(atomic_res.get("operation_id")))
     _remove_pending_review_for_path(folder_path, log)
     try:
         imported_album = lib.get_album(int(aid))

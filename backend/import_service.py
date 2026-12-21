@@ -2127,7 +2127,8 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         _reimport_embed_art(log, album_ids)
 
         _record_recent_import_for_album(album_ids[0] if album_ids else None, log,
-                                        mb_albumid=mb_albumid, aldir=aldir)
+                                        mb_albumid=mb_albumid, aldir=aldir,
+                                        transaction_id=_s(atomic_res.get("operation_id")))
 
         _remove_pending_review_for_path(aldir, log)
         _invalidate_lib_cache()
@@ -4294,7 +4295,8 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                    f"(Release Group {apply_res.get('mb_releasegroupid') or '?'}, verified).")
         # History (F9). The existing-album handoff above records through
         # start_reimport_disk instead, so each import adds exactly one row.
-        _record_recent_import_for_album(album_ids[0], log, mb_albumid=mb_albumid)
+        _record_recent_import_for_album(album_ids[0], log, mb_albumid=mb_albumid,
+                                        transaction_id=_s(apply_res.get("operation_id")))
 
         partial_remaining_audio: List[Path] = []
         scan_errored = False

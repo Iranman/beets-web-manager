@@ -692,10 +692,46 @@ class RecentImportRollbackTests(unittest.TestCase):
             {"album": "B", "mb_albumid": REL, "aldir": "/music/A/B"},
             {"album": "B", "mb_albumid": REL, "aldir": "/music/A/B"},
             {"album": "C", "mb_albumid": REL, "aldir": "/music/A/C"}]))
-        self.assertTrue(self.ai._forget_recent_import(REL, "/music/A/B"))
+        self.assertTrue(self.ai._forget_recent_import("", REL, "/music/A/B"))
         self.assertEqual(len(self._entries()), 2)
-        self.assertFalse(self.ai._forget_recent_import(REL, "/music/A/X"))
-        self.assertFalse(self.ai._forget_recent_import("", "/music/A/B"))
+        self.assertFalse(self.ai._forget_recent_import("", REL, "/music/A/X"))
+        self.assertFalse(self.ai._forget_recent_import("", "", "/music/A/B"))
+
+    def test_qa_n4_the_rolled_back_transactions_own_row_goes_not_the_newest(self):
+        self.ai._record_recent_import("A", "B", 2020, 2, REL, "/music/A/B", transaction_id="txn_1_aaaaaaaaaaaa")
+        self.ai._record_recent_import("A", "B", 2020, 2, REL, "/music/A/B", transaction_id="txn_2_bbbbbbbbbbbb")
+        self.assertTrue(self.ai._forget_recent_import("txn_1_aaaaaaaaaaaa", REL, "/music/A/B"))
+        self.assertEqual([e["transaction_id"] for e in self._entries()], ["txn_2_bbbbbbbbbbbb"])
+        # The legacy key never removes a row that belongs to another transaction.
+        self.assertFalse(self.ai._forget_recent_import("txn_3_cccccccccccc", REL, "/music/A/B"))
+        self.assertEqual(len(self._entries()), 1)
+
+    def test_qa_n4_a_crash_before_the_history_cleanup_heals_on_replay(self):
+        import routes_maintenance as rm
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store = TransactionStore(tmp.name)
+        # The rollback was recorded, then the process died before the History
+        # row was cleaned: Rolled Back, rollback_result kept, no follow-up mark.
+        tx = store.create(operation_type="Import", status="Rolled Back", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "mb_albumid": REL,
+            "engine_result": {"album_id": 9, "item_ids": [31], "move_files": True},
+            "rollback_result": {"removed": [{"item_id": 31, "original_path": "/music/A/B/01.flac"}]}})
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tx["id"])
+        real = cw.rollback_import_folder
+        with mock.patch.object(rm, "transactions", store), \
+                mock.patch.object(cw, "rollback_import_folder", side_effect=lambda tid: real(tid, store=store)):
+            first = rm._rollback_import_and_history(tx["id"])
+            # A repeated rollback is refused and changes nothing in the
+            # library, but the interrupted follow-up finishes.
+            self.assertEqual(first["code"], "rollback_not_eligible")
+            self.assertEqual(self._entries(), [])
+            self.assertTrue(store.get(tx["id"])["metadata"]["rollback_followup"]["done"])
+            again = rm._rollback_import_and_history(tx["id"])
+        # Once the follow-up is marked done, a repeat is a plain refusal.
+        self.assertEqual(again["code"], "rollback_not_eligible")
+        self.assertIs(again["returned_to_review"], False)
+        self.assertNotIn("review_requeue", again)
 
     def test_route_rollback_drops_the_row_once(self):
         import routes_maintenance as rm

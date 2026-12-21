@@ -1007,26 +1007,52 @@ def _item_file_replacement_response(fn, transaction_id, *, rollback_family=None)
 def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:
     """Roll back a confirmed import, then drop its Recently Imported row
     (Q1b-D13) and put its source folder back in Review when that restores the
-    pre-import state (``review_requeue``). Only a rollback that ran now reports
-    ``recent_import``; a replay of an already rolled-back one changes neither,
-    so a later re-import's row stays."""
-    try:
-        meta = transactions.get(transaction_id).get("metadata") or {}
-    except KeyError:
-        meta = {}
+    pre-import state (``review_requeue``).
+
+    The follow-up runs once per transaction and is recorded on it
+    (``metadata.rollback_followup``). A crash after the rollback was recorded
+    but before that mark leaves it undone, so the next request or replay runs
+    it then (QA-N4); a replay after the mark changes nothing."""
+    def _tx() -> Dict[str, Any]:
+        try:
+            return transactions.get(transaction_id)
+        except KeyError:
+            return {}
+
+    meta = _tx().get("metadata") or {}
     res = composite_workflows.rollback_import_folder(transaction_id)
     recent = res.pop("recent_import", None) if isinstance(res, dict) else None
-    if not res.get("ok"):
-        res["returned_to_review"] = False  # the frontend contract (#895): always present
-        return res
-    if not isinstance(recent, dict):
+    after = _tx()
+    after_meta = after.get("metadata") or {}
+    followup = after_meta.get("rollback_followup")
+    done = isinstance(followup, dict) and bool(followup.get("done"))
+    ran_now = bool(res.get("ok")) and isinstance(recent, dict)
+    # Run the follow-up when the rollback ran now, or when it was recorded
+    # earlier and a crash stopped the follow-up (a repeated request is then
+    # refused as not eligible, but the follow-up still finishes once).
+    pending = not done and (ran_now or after.get("status") in ("Rolled Back", "Partially Rolled Back"))
+    if not pending:
+        if not res.get("ok"):
+            res["returned_to_review"] = False  # the frontend contract (#895): always present
+            return res
         requeue = _review_requeue_result("not_requeued", "already_rolled_back", "")
     else:
+        if not isinstance(recent, dict):
+            recent = composite_workflows._recent_import_key(
+                after_meta, (after_meta.get("rollback_result") or {}).get("removed"))
         try:
-            _forget_recent_import(recent.get("mb_albumid") or "", recent.get("aldir") or "")
+            history_removed = _forget_recent_import(transaction_id, recent.get("mb_albumid") or "",
+                                                    recent.get("aldir") or "")
         except Exception as ex:  # history only: never fails the rollback
+            history_removed = False
             _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
         requeue = _requeue_rolled_back_import(transaction_id, meta)
+        try:
+            transactions.update(transaction_id, metadata={"rollback_followup": {
+                "done": True, "history_row_removed": bool(history_removed),
+                "review_requeue": requeue["reason"]}})
+        except KeyError:
+            pass
     res["review_requeue"] = requeue
     # The frontend contract (#895): a boolean, plus the additive reason code.
     res["returned_to_review"] = requeue["status"] == "requeued"
