@@ -95,7 +95,11 @@ class EvidenceThroughAcquisitionPaths(unittest.TestCase):
                 mock.patch.object(acq, "_delete_staged_import_folder"),
                 mock.patch.object(acq, "_resolve_album_release_for_import",
                                   return_value="11111111-1111-1111-1111-111111111111"),
-                mock.patch.object(acq, "_fetch_mb_release_tracklist", return_value={"ok": False}),
+                # The release's group must resolve, or the run fails closed before any
+                # download (#889 review round 7: one download per release group).
+                mock.patch.object(acq, "_fetch_mb_release_tracklist",
+                                  return_value={"ok": True, "tracks": [],
+                                                "release_group": "22222222-2222-4222-8222-222222222222"}),
                 mock.patch.object(acq, "_validate_import_source_audio",
                                   side_effect=RuntimeError("wrong album")),
             ]
