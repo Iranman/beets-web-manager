@@ -458,8 +458,7 @@ def acquisition_download_all_active():
     })
 
 
-_BATCH_RETRY_MODES = {"retry_failed": acquisition_batch.RETRYABLE_OUTCOMES,
-                      "resume": acquisition_batch.RESUMABLE_OUTCOMES}
+_BATCH_RETRY_MODES = ("retry_failed", "resume")
 
 
 @app.post("/api/acquisition/download-all/<batch_id>/retry")
@@ -496,7 +495,6 @@ def acquisition_download_all_retry(batch_id):
                         "error": "This batch predates structured batch state; start a new download instead."}), 409
     downloading = {_s((j.metadata or {}).get("mb_albumid")).strip().lower(): j.job_id for j in jobs.all()
                    if j.status == "running" and (j.metadata or {}).get("type") == "download-import"}
-    allowed = _BATCH_RETRY_MODES[mode]
     entries: List[Dict[str, Any]] = []
     pre_skipped: List[Dict[str, Any]] = []  # real skips: rows of the new batch, finished without a child
     report: List[Dict[str, Any]] = []
@@ -506,7 +504,7 @@ def acquisition_download_all_retry(batch_id):
         mbid = _s(child_payload.get("mb_albumid")).strip().lower()
         if keys and shown["key"] not in keys:
             continue
-        if shown["outcome"] not in allowed:
+        if not acquisition_batch.retry_eligible(shown["outcome"], shown.get("reason_code"), mode):
             # Never a candidate for this mode: not a skip (#889 review), so the UI can leave it out.
             report.append(dict(line, action="not_applicable", reason="outcome_not_retried"))
             continue
@@ -543,7 +541,13 @@ def acquisition_download_all_retry(batch_id):
                         "payload": child_payload})
         report.append(dict(line, action="queued", existing_album_id=album_id))
     if not entries:
+        # No batch is created when nothing would download (#889 review): the
+        # rows stay in this batch, so a transient skip can be retried from it
+        # later, and the answer carries each row's reason.
+        _app_logger.info("Download All retry of %s started nothing: %d row(s) skipped before start",
+                 job.job_id, len(pre_skipped))
         return jsonify({"ok": False, "code": "nothing_to_retry", "error": "No rows of this batch can be retried",
+                        "retry_of": job.job_id, "mode": mode, "count": 0, "skipped": len(pre_skipped),
                         "items": report}), 400
     method = _s(raw.get("method") or "slskd")
     order = {item["key"]: n for n, item in enumerate(view["items"])}
