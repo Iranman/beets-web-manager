@@ -167,6 +167,30 @@ class MediumFalsePositiveTests(_PartIII):
         self.assertIn(str(vinyl), found)
         self.assertFalse(any("left in place" in line for line in log), log)
 
+    def test_an_empty_medium_sibling_does_not_fold_a_lone_tape(self):
+        # N2: an empty "Tape 2" must not pull "Tape 1" into a parent with its
+        # own loose files (one unit, no mixed conflict, two albums as one).
+        parent = self.make("EmptySib", 2)
+        tape1 = self.make("EmptySib/Tape 1")
+        (parent / "Tape 2").mkdir()
+        found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
+        self.assertIn(str(tape1), found)
+        self.assertIn(str(parent), found)
+
+    def test_cd_folders_with_a_format_suffix_are_a_plain_multi_disc_album(self):
+        # N4: "CD 01 [FLAC]" is a disc Beets merges, not another medium kind.
+        self.assertEqual(medium_kind("CD 01 [FLAC]"), "disc")
+        self.assertEqual(medium_kind("Disc 2 FLAC"), "disc")
+        self.assertFalse(classify_layout(0, {"CD 01 [FLAC]": 9, "CD 02 [FLAC]": 8})["mixed"])
+        two = self.dl / "TwoDisc"
+        self.make("TwoDisc/CD 01 [FLAC]")
+        self.make("TwoDisc/CD 02 [FLAC]")
+        self.assertEqual([f for f in ai._ai_batch_find_audio_dirs(str(self.dl), []) if f.startswith(str(two))],
+                         [str(two)])
+        audio, conflict = ai._ai_batch_preimport_check(str(two))
+        self.assertIsNone(conflict)
+        self.assertEqual(len(audio), 6)
+
     def test_nested_format_folders_fold_into_their_release(self):
         nested = self.dl / "Nested"
         self.make("Nested/CD 01/FLAC")

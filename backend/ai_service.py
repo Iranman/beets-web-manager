@@ -2166,11 +2166,23 @@ def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
     return [folder for folder in sorted(found) if not _ai_batch_unit_refusal(folder, log)]
 
 
+def _ai_batch_has_audio(folder: Path) -> bool:
+    """True when ``folder`` holds an audio file at any depth (hidden folders
+    and links not followed)."""
+    for _dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        if any(Path(f).suffix.lower() in AUDIO_EXT for f in filenames):
+            return True
+    return False
+
+
 def _ai_batch_fold_into_parent(folder: Path) -> bool:
     """True when ``folder`` is one medium of the release in its parent (see
     ``_ai_batch_find_audio_dirs``): a ``Disc N`` / ``CD N`` folder, or a
-    medium-like folder with at least one medium-like sibling, and the parent
-    is not an approved import root."""
+    medium-like folder with at least one medium-like sibling that holds
+    audio (an empty one proves nothing, N2; same count as
+    ``folder_edition_layout``), and the parent is not an approved import
+    root."""
     kind = medium_kind(folder.name)
     if not kind:
         return False
@@ -2180,7 +2192,7 @@ def _ai_batch_fold_into_parent(folder: Path) -> bool:
                         if e.name != folder.name and not e.name.startswith(".") and e.is_dir(follow_symlinks=False)]
         except OSError:
             return False
-        if not any(medium_kind(n) for n in siblings):
+        if not any(medium_kind(n) and _ai_batch_has_audio(folder.parent / n) for n in siblings):
             return False
     _ok, err = _resolve_import_review_source_path(str(folder.parent), allow_music=True, expected_type="dir")
     return not err

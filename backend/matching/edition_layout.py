@@ -19,9 +19,11 @@ from typing import Dict, List, Mapping, Optional
 
 # The subfolder names Beets itself folds into their parent album (same rule as
 # backend.ai_evidence_service._AI_EVIDENCE_DISC_FOLDER_RE).
-_DISC_RE = re.compile(r"^(?:disc|cd|disk)\s*0*\d{1,2}$", re.I)
 # An audio-format word a ripper puts on (or under) a medium folder.
 _FORMAT = r"(?:flac|mp3|alac|aac|m4a|ogg|opus|wav|aiff?|ape|wv|dsd|dsf)"
+# ... plus an optional trailing format ("CD 01 [FLAC]"), which Beets still
+# merges as a disc of the album (N4).
+_DISC_RE = re.compile(rf"^(?:disc|cd|disk)\s*0*\d{{1,2}}(?:\s*[-_.]?\s*[\[(]?{_FORMAT}[\])]?)?$", re.I)
 _FORMAT_FOLDER_RE = re.compile(rf"^[\[(]?{_FORMAT}[\])]?$", re.I)
 # A medium folder NAME is exactly: an optional record size, a medium word, its
 # number or side letter, and at most a trailing format word ("12'' Vinyl 01",
