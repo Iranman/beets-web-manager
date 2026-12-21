@@ -60,13 +60,17 @@ def _beet_import_timeout_for_count(count: int, minimum: int = 300, maximum: int 
 
 def _wanted_tracks_not_in_album(existing_album_id: int, mb_albumid: str,
                                 wanted_tracks: List[Dict[str, Any]],
-                                log: list) -> List[Dict[str, Any]]:
-    """Filter a requested track list against the current library state."""
+                                log: list, strict: bool = False) -> List[Dict[str, Any]]:
+    """Filter a requested track list against the current library state.
+    ``strict``: a failed read raises instead of keeping every requested
+    track (a download must not run on an unread library, #889 review)."""
     if not existing_album_id or not mb_albumid:
         return wanted_tracks
     try:
         comp = _album_mb_completeness(existing_album_id, mb_albumid, log)
     except Exception as ex:
+        if strict:
+            raise
         log.append(f"  [import] WARN: could not refresh missing-track list: {ex}")
         return wanted_tracks
 

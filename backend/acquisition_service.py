@@ -671,11 +671,27 @@ class _AlbumDownloadRun:
         just been read and the album is not complete there. An earlier check
         (the retry route's, the batch's) is only an early filter: another
         download may have imported the album before this run got the lock.
-        The run's result when it must not download, else None. A missing-
-        track recovery and a format replacement re-read the library in their
-        own step (_reconcile_existing_album)."""
+        The run's result when it must not download, else None.
+
+        Per path (#889 review round 9), all under the lock, before any
+        provider call:
+        - full album / missing tracks of a known album (no wanted list):
+          complete -> already_complete; unreadable, ambiguous or another
+          album of the group now present -> fail closed.
+        - missing-track recovery and format replacement (existing album +
+          wanted tracks): the album row and the group's albums are read; an
+          unreadable library, the album gone, the album now in another
+          group, or another album of the group present -> fail closed. Then
+          _reconcile_existing_album reads the album's tracks strictly: a
+          recovery whose wanted tracks are all present downloads nothing
+          (already_complete); a replacement re-downloads present tracks by
+          design, so it is not refused for being complete."""
         req, group = self.req, self.locked_release_group
-        if not group or req.replace_existing or req.is_recovery:
+        if not group:
+            return None
+        existing = int(req.existing_album_id or 0)
+        if existing and (req.replace_existing or req.is_recovery):
+            self._existing_album_gate(existing, group)
             return None
         now = acq_retry_library_state(self.resolved_mbid, group, int(req.existing_album_id or 0))
         if now["reason"] == "already_present":
@@ -690,6 +706,27 @@ class _AlbumDownloadRun:
             raise RuntimeError(f"This album is now partly in the library (album {now['album_id']}); start the "
                                "download again so it fetches only the missing tracks. Nothing was downloaded.")
         return None
+
+    def _existing_album_gate(self, existing: int, group: str) -> None:
+        """Invariant I for a recovery or replacement of album ``existing``:
+        raise (nothing downloads) unless the album is still there, still in
+        ``group``, and the only album of that group."""
+        try:
+            album = beets_adapter.get_album_strict(existing)
+            ids = {_acq_positive_album_id(a) for a in beets_adapter.find_albums_by_releasegroupid_strict(group)}
+        except Exception as exc:
+            raise RuntimeError("The library could not be read right before the download; nothing was "
+                               "downloaded.") from exc
+        if album is None:
+            raise RuntimeError(f"Album {existing} is no longer in the library; nothing was downloaded.")
+        album_group = _s(album.get("mb_releasegroupid")).strip().lower()
+        if _MB_UUID_RE.match(album_group) and album_group != group:
+            raise RuntimeError(f"Album {existing} now belongs to release group {album_group}, not {group}; "
+                               "nothing was downloaded.")
+        others = sorted(ids - {existing})
+        if others:
+            raise RuntimeError(f"Another album of this release group is now in the library (album {others[0]}); "
+                               "nothing was downloaded. Check the library before downloading again.")
 
     def _execute_resolved(self) -> Dict[str, Any]:
         present = self._library_gate()
@@ -1029,8 +1066,13 @@ class _AlbumDownloadRun:
                 f"will be downloaded for existing album_id {req.existing_album_id}"
             )
         else:
-            self.job_wanted_tracks = _wanted_tracks_not_in_album(
-                req.existing_album_id, self.resolved_mbid, self.job_wanted_tracks, log)
+            try:
+                # Strict: an unread album must not download (#889 review round 9).
+                self.job_wanted_tracks = _wanted_tracks_not_in_album(
+                    req.existing_album_id, self.resolved_mbid, self.job_wanted_tracks, log, strict=True)
+            except Exception as exc:
+                raise RuntimeError(f"The tracks of album {req.existing_album_id} could not be read right before "
+                                   "the download; nothing was downloaded.") from exc
         if self.job_wanted_tracks:
             log.append(
                 f"[import] Missing-track mode: {len(self.job_wanted_tracks)} track(s) "
@@ -2907,32 +2949,20 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
         # read, so its row may be stale. But the read may also be newer than the
         # completion (a track deleted since): a row leaves only when the
         # library, read again now, shows it complete (#889 review round 8).
+        # The last check that finds nothing unchecked and the publish are one
+        # critical section, so a marker cannot slip in between (round 9).
         checked: Dict[str, bool] = {}
         while True:
             with _acq_queue_lock:
                 done = [d for d in _acq_queue["done"] if d[0] >= started]
-                marked = [row for row in payload["items"] if any(_acq_done_matches(row, d) for d in done)]
-                unchecked = [row for row in marked if row["key"] not in checked]
+                unchecked = [row for row in payload["items"] if row["key"] not in checked
+                             and any(_acq_done_matches(row, d) for d in done)]
                 if not unchecked:
+                    snapshot = _acq_publish_build(payload, done, checked, wanted_error, include_unmonitored,
+                                                  started)
                     break
             for row in unchecked:  # library reads, outside the lock
                 checked[row["key"]] = _acq_row_complete_now(row)
-        with _acq_queue_lock:
-            done = [d for d in _acq_queue["done"] if d[0] >= started]
-            items = [row for row in payload["items"]
-                     if not (checked.get(row["key"]) and any(_acq_done_matches(row, d) for d in done))]
-            snapshot = {
-                **_acq_lidarr_snapshot_fields(payload, _acq_queue["snapshot"]),
-                "items": items,
-                "counts": _acq_queue_counts(items),
-                "library_error": "",
-                "wanted_error": wanted_error,
-                "library_version": payload.get("library_version"),
-                "include_unmonitored": bool(include_unmonitored),
-                "built_at": time.time(),
-                "build_seconds": round(time.time() - started, 1),
-            }
-            _acq_queue.update(snapshot=snapshot, loaded=True, last_error="", last_error_at=0.0, done=done)
         _acq_queue_persist()
         degraded = bool(wanted_error and wanted_error != _LIDARR_NOT_CONFIGURED)
         suffix = " (Lidarr wanted list unavailable)" if degraded else ""
@@ -2941,6 +2971,28 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
         return {"ok": True, "total": len(snapshot["items"]), "build_seconds": snapshot["build_seconds"],
                 "wanted_error": wanted_error, "degraded": degraded}
     return _do
+
+
+def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[str, bool], wanted_error: str,
+                       include_unmonitored: bool, started: float) -> Dict[str, Any]:
+    """Publish a finished build. Caller holds ``_acq_queue_lock`` and has
+    re-read every row a completion marker in ``done`` would remove; only
+    rows the library showed complete leave (#889 review rounds 8-9)."""
+    items = [row for row in payload["items"]
+             if not (checked.get(row["key"]) and any(_acq_done_matches(row, d) for d in done))]
+    snapshot = {
+        **_acq_lidarr_snapshot_fields(payload, _acq_queue["snapshot"]),
+        "items": items,
+        "counts": _acq_queue_counts(items),
+        "library_error": "",
+        "wanted_error": wanted_error,
+        "library_version": payload.get("library_version"),
+        "include_unmonitored": bool(include_unmonitored),
+        "built_at": time.time(),
+        "build_seconds": round(time.time() - started, 1),
+    }
+    _acq_queue.update(snapshot=snapshot, loaded=True, last_error="", last_error_at=0.0, done=done)
+    return snapshot
 
 
 def _acq_lidarr_snapshot_fields(payload: Dict[str, Any], previous: Optional[Dict[str, Any]]) -> Dict[str, Any]:

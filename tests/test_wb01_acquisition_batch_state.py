@@ -768,6 +768,106 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         batch = self.store.get(body["job_id"]).state["batch"]
         self.assertEqual([(i["key"], i["outcome"]) for i in batch["items"]], [("todo", "already_present")])
 
+    def _existing_album_download(self, *, recovery, album="as recorded", album_error=None, group_albums=(13,),
+                                 tracks=None, tracks_error=None):
+        """Run a recovery (missing tracks) or a format replacement of album 13
+        to the point of its first provider call, with the library as given.
+        Returns (job, provider calls)."""
+        group = self.RG["todo"]
+        provider = []
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
+        def resolve(run):
+            run.resolved_mbid, run.resolved_release_group_id = self.RELEASE, group
+
+        def bind(req, data):  # a recovery without the durable carrier store
+            req.is_recovery = bool(req.existing_album_id and req.wanted_tracks and not req.replace_existing)
+
+        def first_provider_call(run, *_a, **_k):
+            provider.append(run.req.existing_album_id)
+            return {}
+        row = {"id": 13, "mb_releasegroupid": group} if album == "as recorded" else album  # None: gone
+        with mock.patch.object(_acq(), "validated_downloads_root", return_value=Path(tmp.name)), \
+                mock.patch.object(_acq(), "slskd_configured", return_value=False), \
+                mock.patch.object(_acq(), "_acq_bind_recovery_identity", side_effect=bind), \
+                mock.patch.object(_acq()._AlbumDownloadRun, "_resolve_release", resolve), \
+                mock.patch.object(_acq()._AlbumDownloadRun, "_recovery_create_carrier"), \
+                mock.patch.object(_acq()._AlbumDownloadRun, "_try_direct_sources_after_slskd",
+                                  first_provider_call), \
+                mock.patch.object(_acq(), "_album_folder_for_album_id", return_value=""), \
+                mock.patch.object(_acq().beets_adapter, "get_album_strict",
+                                  side_effect=album_error, return_value=None if album_error else row), \
+                mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                                  return_value=[{"id": i} for i in group_albums]), \
+                mock.patch("backend.import_service._album_mb_completeness",
+                           side_effect=tracks_error, return_value=tracks):
+            wanted = [{"disc": 1, "track": 3, "title": "Track 3", "mb_trackid": "rec-03"}]
+            payload = {"artist": "112", "album": "Room 112", "method": "slskd", "auto_import": False,
+                       "try_source_fallback": True, "existing_album_id": 13, "mb_albumid": self.RELEASE,
+                       "missing_tracks": wanted}
+            if not recovery:
+                payload["replace_existing"] = True
+            job = self._start_single(**{"mb_albumid": self.RELEASE, **{k: v for k, v in payload.items()
+                                                                        if k != "mb_albumid"}})
+            job._thread.join(10)
+        return job, provider
+
+    MISSING_3 = {"ok": True, "expected_count": 14, "in_library": 13, "extra_count": 0,
+                 "missing": [{"disc": 1, "track": 3, "title": "Track 3", "mb_trackid": "rec-03"}]}
+    COMPLETE = {"ok": True, "expected_count": 14, "in_library": 14, "extra_count": 0, "missing": []}
+
+    def _log(self, job):
+        return " ".join(str(line) for line in job.log)
+
+    def test_a_recovery_whose_tracks_are_all_present_downloads_nothing(self):
+        """#889 review round 9 (invariant I): read under the lock, the wanted
+        track is present now; the recovery reports it and calls no provider."""
+        job, provider = self._existing_album_download(recovery=True, tracks=self.COMPLETE)
+        self.assertEqual((job.status, provider), ("success", []))
+        self.assertTrue(job.result["already_complete"])
+
+    def test_a_recovery_with_unreadable_tracks_downloads_nothing(self):
+        job, provider = self._existing_album_download(recovery=True, tracks_error=RuntimeError("beets down"))
+        self.assertEqual((job.status, provider), ("failed", []))
+        self.assertIn("could not be read right before the download", self._log(job))
+
+    def test_a_recovery_or_replacement_on_an_unreadable_library_downloads_nothing(self):
+        for recovery in (True, False):
+            with self.subTest(recovery=recovery):
+                job, provider = self._existing_album_download(recovery=recovery,
+                                                              album_error=RuntimeError("beets down"))
+                self.assertEqual((job.status, provider), ("failed", []))
+                self.assertIn("library could not be read", self._log(job))
+
+    def test_a_recovery_or_replacement_with_another_album_of_the_group_downloads_nothing(self):
+        """Newly partial in an unexpected way: a second album of the group appeared."""
+        for recovery in (True, False):
+            with self.subTest(recovery=recovery):
+                job, provider = self._existing_album_download(recovery=recovery, group_albums=(13, 14),
+                                                              tracks=self.MISSING_3)
+                self.assertEqual((job.status, provider), ("failed", []))
+                self.assertIn("Another album of this release group", self._log(job))
+
+    def test_a_recovery_or_replacement_of_an_album_gone_or_regrouped_downloads_nothing(self):
+        for recovery in (True, False):
+            for album, text in ((None, "no longer in the library"),
+                                ({"id": 13, "mb_releasegroupid": self.RG["busy"]}, "now belongs to release group")):
+                with self.subTest(recovery=recovery, text=text):
+                    job, provider = self._existing_album_download(
+                        recovery=recovery, album=album, tracks=self.MISSING_3)
+                    self.assertEqual((job.status, provider), ("failed", []))
+                    self.assertIn(text, self._log(job))
+
+    def test_a_readable_recovery_and_a_replacement_of_a_complete_album_still_download(self):
+        """Controls: a recovery whose track is still missing downloads; a
+        format replacement re-downloads present tracks by design, so a
+        complete album does not stop it."""
+        job, provider = self._existing_album_download(recovery=True, tracks=self.MISSING_3)
+        self.assertEqual(provider, [13], self._log(job))
+        job, provider = self._existing_album_download(recovery=False, tracks=self.COMPLETE)
+        self.assertEqual(provider, [13], self._log(job))
+
     def test_a_malformed_album_read_after_a_valid_lookup_never_re_downloads(self):
         """#889 review round 5: the lookup finds album 13, its tracklist cannot
         be read, and Beets answers GET /album/13 with a non-object. That is
