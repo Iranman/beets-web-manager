@@ -431,9 +431,9 @@ def run_import_rollback():
 
     # Precheck before the album/item lookups: a retry after a successful
     # rollback must replay the original result instead of ALBUM_NOT_FOUND (H5).
-    op_id = None
+    op_id = token = None
     if not dry_run:
-        op_id, _fingerprint, early = ops._idempotency_precheck("import_rollback", data)
+        op_id, _fingerprint, early, token = ops._idempotency_precheck("import_rollback", data, with_token=True)
         if early is not None:
             return early
 
@@ -445,8 +445,7 @@ def run_import_rollback():
             if mutated:
                 ops.update_operation(op_id, "failed", error=message, error_code=code)
             else:
-                with ops._operations_lock:
-                    ops._operations.pop(op_id, None)
+                ops.forget_operation(op_id, token)
         return _error(message, code, status)
 
     album = lib.get_album(album_id)

@@ -211,27 +211,50 @@ def register_operation(
     if not op_id:
         op_id = str(uuid.uuid4())
     with _operations_lock:
-        _prune_operations_locked()
-        if op_id in _operations:
-            existing = _operations[op_id]
-            if fingerprint and existing.get("_fingerprint") and existing.get("_fingerprint") != fingerprint:
-                return op_id, "collision"
-            return op_id, "exists"
-        if not create:
-            return op_id, "absent"
+        status, _snapshot, _token = _reserve_locked(op_type, op_id, fingerprint, create)
+        return op_id, status
 
-        _operations[op_id] = {
-            "operation_id": op_id,
-            "type": op_type,
-            "_fingerprint": fingerprint,
-            "status": "running",
-            "created_at": time.time(),
-            "updated_at": time.time(),
-            "result": None,
-            "error": None,
-            "error_code": None,
-        }
-        return op_id, "created"
+
+def _reserve_locked(op_type: str, op_id: str, fingerprint: Optional[str],
+                    create: bool) -> Tuple[str, Optional[Dict[str, Any]], Optional[str]]:
+    """Look up ``op_id`` and reserve it if unknown, in one step (must hold
+    _operations_lock). Returns (status, a copy of the existing record, the
+    new reservation's token). The token lets only this caller forget it
+    (#893 review F2)."""
+    _prune_operations_locked()
+    existing = _operations.get(op_id)
+    if existing is not None:
+        if fingerprint and existing.get("_fingerprint") and existing.get("_fingerprint") != fingerprint:
+            return "collision", None, None
+        return "exists", dict(existing), None
+    if not create:
+        return "absent", None, None
+    token = uuid.uuid4().hex
+    now = time.time()
+    _operations[op_id] = {
+        "operation_id": op_id,
+        "type": op_type,
+        "_fingerprint": fingerprint,
+        "_token": token,
+        "status": "running",
+        "created_at": now,
+        "updated_at": now,
+        "result": None,
+        "error": None,
+        "error_code": None,
+    }
+    return "created", None, token
+
+
+def forget_operation(op_id: str, token: Optional[str]) -> bool:
+    """Drop a reservation that changed nothing, so the same key can run
+    again -- only when ``token`` is this caller's own, still-running one."""
+    with _operations_lock:
+        op = _operations.get(op_id)
+        if not token or op is None or op.get("_token") != token or op.get("status") in _FINAL:
+            return False
+        del _operations[op_id]
+        return True
 
 
 def update_operation(
@@ -1892,7 +1915,8 @@ def run_modify():
         return jsonify({"error": "Modify operation failed", "error_code": "MODIFY_FAILED"}), 500
 
 
-def _idempotency_precheck(op_type: str, data: Dict[str, Any], register: bool = True):
+def _idempotency_precheck(op_type: str, data: Dict[str, Any], register: bool = True, *,
+                          with_token: bool = False):
     """Shared idempotency/collision handling for destructive/long operations.
 
     Returns (op_id, fingerprint, early_response) -- early_response is a
@@ -1900,42 +1924,51 @@ def _idempotency_precheck(op_type: str, data: Dict[str, Any], register: bool = T
     an existing running/succeeded/failed operation), or None if this is a
     genuinely new operation the caller should now execute. With
     ``register=False`` an unknown key is left unregistered.
+
+    The lookup, the reservation and the snapshot of an existing record are
+    one locked step, so a key another request forgets in between can never
+    let this one run unregistered (#893 review F2). ``with_token=True`` adds
+    this request's reservation token (None unless it reserved), for
+    :func:`forget_operation`.
     """
     op_id = request.headers.get("Idempotency-Key") or str(uuid.uuid4())
     fingerprint = compute_fingerprint(data)
-    reg_id, reg_status = register_operation(op_type, op_id, fingerprint=fingerprint, create=register)
+    with _operations_lock:
+        reg_status, existing, token = _reserve_locked(op_type, op_id, fingerprint, register)
+
+    def done(early):
+        return (op_id, fingerprint, early, token) if with_token else (op_id, fingerprint, early)
 
     if reg_status == "collision":
-        return op_id, fingerprint, (
+        return done((
             jsonify({
                 "error": "Operation ID collision: payload does not match existing operation",
                 "error_code": "OPERATION_COLLISION",
             }),
             409,
-        )
+        ))
 
     if reg_status == "exists":
-        existing = get_operation(op_id)
         if existing:
             if existing["status"] == "running":
-                return op_id, fingerprint, (jsonify({"operation_id": op_id, "status": "running"}), 202)
+                return done((jsonify({"operation_id": op_id, "status": "running"}), 202))
             if existing["status"] == "succeeded":
-                return op_id, fingerprint, (
+                return done((
                     jsonify({"operation_id": op_id, "status": "succeeded", "result": existing.get("result")}),
                     200,
-                )
+                ))
             if existing["status"] == "failed":
-                return op_id, fingerprint, (
+                return done((
                     jsonify({
                         "operation_id": op_id,
                         "status": "failed",
                         "error": existing.get("error"),
-                        "error_code": existing.get("error_code", "OPERATION_FAILED"),
+                        "error_code": existing.get("error_code") or "OPERATION_FAILED",
                     }),
                     500,
-                )
+                ))
 
-    return op_id, fingerprint, None
+    return done(None)
 
 
 def _parse_id_list(data: Dict[str, Any], key: str) -> List[int]:
