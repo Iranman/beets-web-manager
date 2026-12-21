@@ -429,6 +429,82 @@ class RecentImportRollbackTests(unittest.TestCase):
         self.assertIs(rm._ENGINE_FAMILIES[cw.CONFIRMED_IMPORT_FAMILY][1], rm._rollback_import_and_history)
 
 
+class ReviewRequeueTests(unittest.TestCase):
+    """Orchestrator decision (option a): an import rollback puts its source
+    folder back in Review only when the import copied, the folder still exists
+    under an allowed downloads root, and Review has no row for it yet."""
+
+    RAN = {"ok": True, "status": "Rolled Back", "recent_import": {"mb_albumid": REL, "aldir": "/music/A/B"}}
+
+    def setUp(self):
+        import backend.pending_review_store as prs
+        import routes_maintenance as rm
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.downloads = self.tmp / "downloads"
+        self.source = self.downloads / "21 Savage - The Slaughter Tape"
+        self.source.mkdir(parents=True)
+        self.queue = self.tmp / "ai_pending_review.json"
+        self.store = TransactionStore(str(self.tmp / "transactions"))
+        for p in (mock.patch.object(prs, "_AI_PENDING_FILE", self.queue),
+                  mock.patch.object(prs, "_library_album_ids_for_folder", return_value=[]),
+                  mock.patch.object(prs, "_record_ai_review_decision"),
+                  mock.patch.object(rm, "DOWNLOADS_ALLOWED_ROOTS", [self.downloads], create=True),
+                  mock.patch.object(rm, "transactions", self.store),
+                  mock.patch.object(rm, "_forget_recent_import", return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.rm = rm
+
+    def _rollback(self, ran=True, **meta):
+        tx = self.store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "source_folder": str(self.source), **meta})
+        result = dict(self.RAN) if ran else {"ok": True, "status": "Rolled Back"}
+        with mock.patch.object(cw, "rollback_import_folder", return_value=result):
+            return self.rm._rollback_import_and_history(tx["id"])["review_requeue"], tx["id"]
+
+    def _rows(self):
+        return json.loads(self.queue.read_text()) if self.queue.exists() else []
+
+    def test_copy_mode_source_present_is_requeued_once(self):
+        requeue, tx_id = self._rollback()
+        self.assertEqual((requeue["status"], requeue["reason"]), ("requeued", "requeued"))
+        rows = self._rows()
+        self.assertEqual([os.path.normcase(r["path"]) for r in rows], [os.path.normcase(str(self.source))])
+        self.assertEqual(rows[0]["evidence"]["requeued_after_rollback"], tx_id)
+        self.assertTrue(any("back in the Review queue" in line for line in self.store.get(tx_id)["logs"]))
+        # Idempotent: a replay of the rollback, or a second run, adds no second row.
+        self.assertEqual(self._rollback(ran=False)[0]["reason"], "already_rolled_back")
+        self.assertEqual(self._rollback()[0]["reason"], "already_in_review")
+        self.assertEqual(len(self._rows()), 1)
+
+    def test_existing_review_row_is_left_alone(self):
+        self.queue.write_text(json.dumps([{"path": str(self.source), "folder_name": self.source.name,
+                                           "suggestion": {"note": "keep me"}, "added_at": 1}]))
+        requeue, _ = self._rollback()
+        self.assertEqual((requeue["status"], requeue["reason"]), ("not_requeued", "already_in_review"))
+        rows = self._rows()  # the queue's own loader may normalize origin fields; the row is kept
+        self.assertEqual((len(rows), rows[0]["suggestion"]["note"]), (1, "keep me"))
+        self.assertNotIn("requeued_after_rollback", rows[0].get("evidence") or {})
+
+    def test_move_and_in_place_imports_are_not_requeued(self):
+        self.assertEqual(self._rollback(use_move=True)[0]["reason"], "move_mode")
+        self.assertEqual(self._rollback(in_place=True)[0]["reason"], "in_place")
+        self.assertEqual(self._rows(), [])
+
+    def test_missing_source_and_outside_downloads_are_not_requeued(self):
+        outside = self.tmp / "elsewhere" / "Album"
+        outside.mkdir(parents=True)
+        self.assertEqual(self._rollback(source_folder=str(outside))[0]["reason"], "outside_downloads")
+        self.assertEqual(self._rollback(source_folder=str(self.downloads))[0]["reason"], "outside_downloads")
+        self.source.rmdir()
+        requeue, _ = self._rollback()
+        self.assertEqual((requeue["status"], requeue["reason"]), ("not_requeued", "source_missing"))
+        self.assertIn("re-run Import Source", requeue["message"])
+        self.assertEqual(self._rows(), [])
+
+
 class RollbackPreviewRouteTests(_RouteEnvBase):
     def test_preview_is_read_only_and_matches_the_verdict(self):
         tx = self.store.create(operation_type="Import", status="Completed", metadata={

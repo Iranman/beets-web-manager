@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-import functools, time
+import functools, os, time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, Optional
 from flask import Response, jsonify, request
@@ -18,6 +19,8 @@ from backend.dedup_service import _maintenance_full_duplicate_scan
 import backend.job_contract as job_contract
 from backend.transaction_engine import RECOVER_IMPORT_FAMILY, validated_settings
 from backend.ai_service import _forget_recent_import
+from backend.app_runtime import DOWNLOADS_ALLOWED_ROOTS, _path_is_under
+from backend.pending_review_store import _add_to_pending, _load_pending_reviews
 from backend.job_service import _running_job_of_type, _wait_for_child_job
 from backend.library_service import _artist_id_alias_groups, _folder_placeholder_summary, _run_item_metadata_restore, _run_item_recording_id_restore, _scan_folder_name_placeholders, start_fetch_missing_art, start_library_fix_genres
 from backend.maintenance_service import _library_health_payload, _maintenance_artist_folder_merge_step, _maintenance_clean_all_counts, _maintenance_extract_child_job_id, _maintenance_final_verification, _maintenance_initial_task_state, _maintenance_load_last_report, _maintenance_release_group_merge, _maintenance_remove_missing_file_rows, _maintenance_resume_from_report, _maintenance_resume_summary, _maintenance_root_folder_repair, _maintenance_running_job, _maintenance_save_last_report, _maintenance_task_result_summary
@@ -1003,16 +1006,84 @@ def _item_file_replacement_response(fn, transaction_id, *, rollback_family=None)
 
 def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:
     """Roll back a confirmed import, then drop its Recently Imported row
-    (Q1b-D13). Only a rollback that ran now reports ``recent_import``; a replay
-    of an already rolled-back one does not, so a later re-import's row stays."""
+    (Q1b-D13) and put its source folder back in Review when that restores the
+    pre-import state (``review_requeue``). Only a rollback that ran now reports
+    ``recent_import``; a replay of an already rolled-back one changes neither,
+    so a later re-import's row stays."""
+    try:
+        meta = transactions.get(transaction_id).get("metadata") or {}
+    except KeyError:
+        meta = {}
     res = composite_workflows.rollback_import_folder(transaction_id)
     recent = res.pop("recent_import", None) if isinstance(res, dict) else None
-    if res.get("ok") and isinstance(recent, dict):
-        try:
-            _forget_recent_import(recent.get("mb_albumid") or "", recent.get("aldir") or "")
-        except Exception as ex:  # history only: never fails the rollback
-            _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
+    if not res.get("ok"):
+        return res
+    if not isinstance(recent, dict):
+        res["review_requeue"] = _review_requeue_result("not_requeued", "already_rolled_back", "")
+        return res
+    try:
+        _forget_recent_import(recent.get("mb_albumid") or "", recent.get("aldir") or "")
+    except Exception as ex:  # history only: never fails the rollback
+        _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
+    res["review_requeue"] = _requeue_rolled_back_import(transaction_id, meta)
     return res
+
+
+#: Why a rolled-back import's source did or did not go back to Review.
+_REQUEUE_MESSAGES = {
+    "requeued": "The source folder is back in the Review queue.",
+    "move_mode": "The import moved the source files into the library, so there is no source folder to review.",
+    "in_place": "The import used files already in the library, so there is no source folder to review.",
+    "source_missing": "The source folder no longer exists.",
+    "outside_downloads": "The source folder is not under an allowed downloads folder.",
+    "already_in_review": "The source folder is already in the Review queue.",
+    "already_rolled_back": "This import was already rolled back; nothing changed.",
+    "requeue_failed": "The source folder could not be added back to the Review queue.",
+}
+
+
+def _review_requeue_result(status: str, reason: str, folder: str) -> Dict[str, Any]:
+    message = _REQUEUE_MESSAGES[reason]
+    if status != "requeued" and reason != "already_rolled_back":
+        message += " To review it again, re-run Import Source on its folder."
+    return {"status": status, "reason": reason, "folder": folder, "message": message}
+
+
+def _requeue_rolled_back_import(transaction_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    """Re-add the Pending Review row a rolled-back confirmed import removed, so
+    the undo restores the pre-import state. Only when the import copied (not
+    moved, not in place), its source folder still exists under an allowed
+    downloads root, and Review has no row for that folder yet. Written through
+    the Review queue's own writer; a replay finds the row and adds none."""
+    source = meta.get("source_folder") or meta.get("paths") or meta.get("path") or ""
+    folder = _s(source[0] if isinstance(source, list) and len(source) == 1 else source)
+    if meta.get("in_place") is True:
+        return _review_requeue_result("not_requeued", "in_place", folder)
+    if meta.get("use_move") is True:
+        return _review_requeue_result("not_requeued", "move_mode", folder)
+    if not folder or not os.path.isdir(folder):
+        return _review_requeue_result("not_requeued", "source_missing", folder)
+    path = Path(folder)
+    if not any(_path_is_under(path, root) and path.resolve(strict=False) != root.resolve(strict=False)
+               for root in DOWNLOADS_ALLOWED_ROOTS):
+        return _review_requeue_result("not_requeued", "outside_downloads", folder)
+    try:
+        wanted = os.path.normcase(os.path.normpath(os.path.abspath(folder)))
+        rows = _load_pending_reviews(prune_resolved=False, strict=True)
+        if any(os.path.normcase(os.path.normpath(os.path.abspath(_s(r.get("path"))))) == wanted
+               for r in rows if isinstance(r, dict)):
+            return _review_requeue_result("not_requeued", "already_in_review", folder)
+        added = _add_to_pending(folder, {}, evidence={"requeued_after_rollback": transaction_id})
+    except Exception as ex:
+        _app_logger.warning("Could not re-queue a rolled-back import for review: %s", type(ex).__name__)
+        added = False
+    if not added:
+        return _review_requeue_result("not_requeued", "requeue_failed", folder)
+    try:
+        transactions.append_log(transaction_id, f"Put the source folder back in the Review queue: {folder}")
+    except KeyError:
+        pass
+    return _review_requeue_result("requeued", "requeued", folder)
 
 #: Engine-backed transaction families: (apply, rollback). Each apply needs an
 #: Approved transaction, holds its durable resource locks, records the engine

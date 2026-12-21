@@ -43258,6 +43258,53 @@
     "_forget_recent_import",
     "recent"
    ]
+  },
+  {
+   "name": "_review_requeue_result",
+   "module": "routes_maintenance.py",
+   "lines": [
+    1045,
+    1049
+   ],
+   "size": 5,
+   "body_lines": 4,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "UNCLASSIFIED",
+   "desired_owner": "UNCLASSIFIED",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "_requeue_rolled_back_import",
+    "_rollback_import_and_history"
+   ],
+   "caller_count": 2,
+   "dependencies": []
+  },
+  {
+   "name": "_requeue_rolled_back_import",
+   "module": "routes_maintenance.py",
+   "lines": [
+    1052,
+    1086
+   ],
+   "size": 35,
+   "body_lines": 29,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "IMPORT",
+   "desired_owner": "backend/import_service.py",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "_rollback_import_and_history"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_add_to_pending",
+    "_load_pending_reviews",
+    "_path_is_under",
+    "_review_requeue_result",
+    "_s"
+   ]
   }
  ],
  "overrides": {
