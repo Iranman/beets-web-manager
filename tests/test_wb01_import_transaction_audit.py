@@ -383,6 +383,20 @@ class _NotFoundBridge(_Bridge):
             raise
 
 
+class _RealErrorsBridge(_Bridge):
+    """Errors raised exactly as the production adapter raises them (status
+    code and the plugin's error_code), through BeetsAdapter._raise_upstream."""
+
+    def _request(self, method, path, params=None, json_data=None, headers=None, timeout=None):
+        try:
+            return super()._request(method, path, params=params, json_data=json_data,
+                                    headers=headers, timeout=timeout)
+        except BeetsAdapterError as exc:
+            status = int(str(exc).split(" ", 1)[0])
+            body = json.dumps({"error_code": exc.error_code}).encode()
+            self._raise_upstream(status, path, body)
+
+
 class ImportRollbackResidueTests(RealRestoreBase):
     def _album_with_art(self, folder="Artist/Album", count=2):
         album, paths = self._add_wav_album(count=count, folder=folder)
@@ -580,6 +594,26 @@ class ImportRollbackResidueTests(RealRestoreBase):
                               "move_files": True})
         self.assertEqual((res.status_code, res.get_json().get("error_code")), (409, "ART_CHANGED"))
         self.assertTrue(os.path.isfile(art) and os.path.isfile(paths[0]))
+        self.assertIsNotNone(self.lib.get_album(album.id))
+
+    def test_qa_n1_a_refused_rollback_is_reported_and_is_not_recovery_required(self):
+        album, paths, _art = self._album_with_art(folder="Gone/Album", count=2)
+        self.adapter = _RealErrorsBridge(self.client)
+        item_ids = sorted(i.id for i in album.items())
+        tx = self.store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "mb_albumid": REL,
+            "engine_result": {"album_id": album.id, "item_ids": item_ids, "move_files": True}})
+        os.remove(paths[0])  # one imported file disappeared
+        preview = cw.preview_import_rollback(tx["id"], adapter=self.adapter, store=self.store)
+        self.assertFalse(preview["plan_exact"])
+        self.assertEqual(preview["refusal_code"], "ITEM_PATH_INVALID")
+        self.assertIn("missing", preview["refusal_message"])
+        res = cw.rollback_import_folder(tx["id"], adapter=self.adapter, store=self.store)
+        self.assertFalse(res["ok"])
+        self.assertEqual((res["code"], res["refusal_code"], res["mutated"]),
+                         ("rollback_refused", "ITEM_PATH_INVALID", False))
+        self.assertEqual(self.store.get(tx["id"])["status"], "Completed")
+        self.assertTrue(os.path.isfile(paths[1]))
         self.assertIsNotNone(self.lib.get_album(album.id))
 
     def test_f3_a_symlinked_cover_is_not_quarantined(self):

@@ -5539,6 +5539,32 @@ def apply_confirmed_import(
             "item_ids": item_ids, "album_id_verified": True, "mb_releasegroupid": got_rg}
 
 
+#: The webmanager plugin's import-rollback refusals (QA-N1). Each is returned
+#: before the plugin moves or removes anything, so the rollback changed
+#: nothing; any other error (a 500, a lost connection) may have.
+_IMPORT_ROLLBACK_REFUSALS = {
+    "ITEM_PATH_INVALID": "An imported file is missing, or is outside the allowed folders.",
+    "ITEM_NOT_FOUND": "An imported track is no longer in the library.",
+    "ALBUM_NOT_FOUND": "The imported album is no longer in the library.",
+    "ITEM_NOT_IN_ALBUM": "The album's tracks changed since the import.",
+    "ALBUM_MEMBERSHIP_CHANGED": "The album's tracks changed since the import.",
+    "ITEM_PATH_CHANGED": "An imported file was moved since the import.",
+    "ITEM_CONTENT_CHANGED": "An imported file changed since the import.",
+    "ART_CHANGED": "The album's cover changed while the rollback was preparing.",
+}
+
+
+def _import_rollback_refusal(exc: Exception) -> Optional[Dict[str, str]]:
+    """``{refusal_code, refusal_message}`` when ``exc`` is one of the plugin's
+    pre-mutation refusals, else None."""
+    code = _s(getattr(exc, "error_code", ""))
+    status = getattr(exc, "status_code", 0) or 0
+    if 400 <= int(status) < 500 and code in _IMPORT_ROLLBACK_REFUSALS:
+        return {"refusal_code": code,
+                "refusal_message": f"{_IMPORT_ROLLBACK_REFUSALS[code]} The rollback refuses and changes nothing."}
+    return None
+
+
 def preview_import_rollback(
     operation_id: str,
     adapter: Optional[BeetsAdapter] = None,
@@ -5570,10 +5596,17 @@ def preview_import_rollback(
     # and the folders listed are exactly what it would quarantine and remove
     # (#893 security review F5). Without it nothing is claimed.
     plan: Dict[str, Any] = {}
+    refusal: Optional[Dict[str, str]] = None
+    if album is not None and not membership:
+        refusal = {"refusal_code": "ALBUM_MEMBERSHIP_CHANGED", "refusal_message":
+                   f"{_IMPORT_ROLLBACK_REFUSALS['ALBUM_MEMBERSHIP_CHANGED']} The rollback refuses and changes nothing."}
     if move_files and membership and item_ids:
         try:
             plan = ad.preview_rollback_import(album_id, item_ids, move_files=True) or {}
         except BeetsError as exc:
+            # A refusal is the answer the user needs (QA-N1); other errors
+            # only mean the exact plan is unknown.
+            refusal = _import_rollback_refusal(exc)
             log.warning("Import rollback dry run failed for %s: %s", operation_id, type(exc).__name__)
     return {
         "ok": True, "operation_id": operation_id, "supported": True,
@@ -5587,6 +5620,8 @@ def preview_import_rollback(
         "quarantine_root": _s(plan.get("quarantine_root")) if move_files else "",
         "folders_removed_if_empty": [_s(p) for p in (plan.get("pruned_dirs") or [])],
         "plan_exact": bool(plan.get("dry_run")),
+        "refusal_code": (refusal or {}).get("refusal_code", ""),
+        "refusal_message": (refusal or {}).get("refusal_message", ""),
         "tags_remain": not move_files and bool(engine.get("write_tags", True)),
     }
 
@@ -5631,7 +5666,18 @@ def rollback_import_folder(
         try:
             res = ad.rollback_import(album_id, item_ids, move_files=move_files,
                                      idempotency_key=f"{operation_id}:rollback")
-        except Exception:
+        except Exception as exc:
+            refusal = _import_rollback_refusal(exc)
+            if refusal:
+                # The plugin refused before changing anything (QA-N1): the
+                # transaction keeps its status and can be rolled back once
+                # the cause is fixed. Only an unknown outcome is Recovery Required.
+                abandon_rollback(st, operation_id, status=claim["source"],
+                                 logs=[f"Rollback of the import was refused ({refusal['refusal_code']}): "
+                                       f"{refusal['refusal_message']}"])
+                return {"ok": False, "code": "rollback_refused", "operation_id": operation_id,
+                        "status": claim["source"], "mutated": False,
+                        "error": refusal["refusal_message"], **refusal}
             abandon_rollback(st, operation_id, status="Recovery Required",
                              logs=["Rollback of the import failed; the outcome is unknown."])
             raise
