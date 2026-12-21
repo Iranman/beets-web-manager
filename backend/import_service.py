@@ -42,7 +42,7 @@ from backend.matching_service import BEETS_SKIP_REASON_CODES, EXISTING_ALBUM_MER
 from backend.app_runtime import jobs
 from backend.job_service import _wait_for_child_job
 from backend.musicbrainz_service import _mb_release_track_count
-from backend.serializers import _review_path_text, _client_review_origin, _client_review_suggestion, _import_review_path_text_error, _json_from_flask_response, _resolve_import_review_source_path
+from backend.serializers import _review_path_text, _client_review_origin, _client_review_suggestion, _import_review_path_text_error, _json_from_flask_response, _resolve_import_review_source_path, _import_review_cleanup_roots
 from backend.pending_review_store import _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_matches, _pending_review_path_key, _terminal_failure_code_for_kept_album
 from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, _pending_review_is_quality_upgrade
 from backend.app_runtime import PLEX_SYNC_AUTO_REFRESH
@@ -4105,7 +4105,14 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     # import of a unit with several editions/media or an ambiguous layout is
     # refused before any job starts (Beets would split or merge it); importing
     # one part folder, or selected files (staged on their own), still works.
-    layout_conflict = None if selected_subset_import else folder_edition_layout(folder_path)
+    layout_conflict = None
+    if not selected_subset_import:
+        # Containment again, in a form static analysis recognises, right
+        # before the walk (the resolver above already checked it).
+        real_folder = os.path.realpath(folder_path)
+        if any(real_folder.startswith(os.path.join(os.path.realpath(str(r)), ""))
+               for r in _import_review_cleanup_roots(allow_music=True)):
+            layout_conflict = folder_edition_layout(real_folder)
     if layout_conflict:
         return {"ok": False, "error": layout_conflict["reason"] + " To import one part now, import its own "
                 "folder or select its files.", "conflict": layout_conflict["conflict"],

@@ -2131,6 +2131,14 @@ def _ai_batch_discover_units(root: str, log: Optional[List[str]] = None,
         raise RuntimeError(f"Import source folder refused: {err}")
     if not base.is_dir():
         raise RuntimeError(f"Import source folder not found: {root}")
+    return _ai_batch_walk_units(base, log, unreadable)
+
+
+def _ai_batch_walk_units(base: Path, log: Optional[List[str]] = None,
+                         unreadable: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Walk an ALREADY VALIDATED folder (``_ai_batch_discover_units`` checks a
+    batch scan root; the import preview checks its own source path, which
+    may be the music library) and classify it into INVARIANT D units."""
     skipped_unreadable = unreadable if unreadable is not None else []
 
     def _on_walk_error(exc: OSError) -> None:

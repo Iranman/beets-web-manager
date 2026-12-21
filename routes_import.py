@@ -15,7 +15,7 @@ import backend.import_reconciliation as _import_reconciliation
 import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
 from backend.import_identity import is_hidden_entry
-from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _ai_batch_discover_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
+from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
 from backend.artwork_service import _ART_EXTS, _album_art_status
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
@@ -1825,12 +1825,13 @@ def import_preflight():
         return jsonify({"ok": False, "error": "Could not scan path."})
 
     # Q1b-D06 / INVARIANT D (N1): one row per import unit, from the batch's
-    # own discovery (ai_service._ai_batch_discover_units), so the preview and
-    # Import All always agree on what is a folder and how many files it has.
+    # own walk and classification (ai_service._ai_batch_walk_units, over the
+    # path validated above), so the preview and Import All always agree on
+    # what is a folder and how many files it has.
     # A unit with a layout conflict (several editions or media, or an
     # ambiguous layout) is one Review decision, never several "new folders".
     try:
-        units = _ai_batch_discover_units(str(scan_path))
+        units = _ai_batch_walk_units(Path(scan_path))
     except Exception as ex:  # refused or unreadable root: the batch refuses it too
         _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
         units = []

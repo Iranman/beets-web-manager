@@ -471,6 +471,21 @@ class PreviewTests(_PartIII):
         self.assertEqual([(r["path"], r["audio_files"], r["edition_group"]) for r in body["folders"]],
                          [(str(self.dl / "Nested"), 16, str(self.dl / "Nested"))])
 
+    def test_preview_of_the_music_root_lists_library_albums_as_in_library(self):  # N1
+        # The preview validates its own path (the library is allowed there);
+        # it must not re-check it as a batch scan root and come back empty.
+        a = _make(self.music, "Artist/Album One", 3)
+        b = _make(self.music, "Artist/Album Two", 2)
+        client = APP.app.test_client()
+        with mock.patch("routes_import.composite_workflows.list_distinct_item_paths",
+                        return_value=[str(a / "01 Song.flac"), str(b / "01 Song.flac")]), \
+                mock.patch("routes_import._load_pending_reviews", return_value=[]):
+            body = client.post("/api/import/preflight", json={"path": str(self.music)}).get_json()
+        self.assertTrue(body.get("ok"), body)
+        self.assertEqual([(r["path"], r["audio_files"], r["already_in_library"]) for r in body["folders"]],
+                         [(str(a), 3, True), (str(b), 2, True)])
+        self.assertEqual((body["audio_folders"], body["already_in_library_folders"]), (2, 2))
+
     def test_preview_counts_skip_hidden_files_and_report_left_in_place_audio(self):  # F4 / N1
         shutil.rmtree(self.dl)
         self.dl.mkdir()
