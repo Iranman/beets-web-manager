@@ -42,7 +42,7 @@ describe('Enable MusicBrainz', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply change' }));
     expect(mocked.applyRecommendedPlugins).toHaveBeenCalledWith(['musicbrainz']);
     expect(await screen.findByText(/\/config\/config\.yaml\.20261221-001500\.bak/)).toBeTruthy();
-    expect(screen.getByText(new RegExp(RESTART.replace(/[()]/g, '\\$&')))).toBeTruthy();
+    expect(screen.getByText(RESTART)).toBeTruthy();
     expect(onApplied).toHaveBeenCalled();
   });
 
