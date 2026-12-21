@@ -333,10 +333,19 @@ class EmbeddedBeets:
                    f"{type(ex).__name__}. Fix the file and restart Web Manager (see the log for detail).")
             self.status = _summary(checks, beets_version=version)
             raise EmbeddedBeetsUnavailable(self.status)
+        from backend.beets_plugins import disabled_plugins_list_advice
+        try:  # `include:` hides the effective plugin list from Settings' check (#892 security F1)
+            has_include = bool(config["include"].exists())
+        except Exception:
+            has_include = True  # unknown: point to the server
         _check(checks, "config_invalid", not disabled_invalid,
                f"`disabled_plugins:` in Beets config {config_path} is not a list of plugin names, so "
-               "only Web Manager's required plugins were loaded. Make it a list (`disabled_plugins: []` "
-               "for none) in Settings › config.yaml or on the server, then restart Web Manager.",
+               "only Web Manager's required plugins were loaded. "
+               + ("Make it a list of plugin names in config.yaml on the server (it has `include:`)"
+                  if has_include else
+                  "Make it a list (" + disabled_plugins_list_advice(configured) + ") in Settings › "
+                  "config.yaml or on the server")
+               + ", then restart Web Manager.",
                severity="warning" if disabled_invalid else "error")
         _check(checks, "config_missing", os.path.isfile(config_path),
                f"No Beets config at {config_path}; Beets defaults are in use, with the library "
@@ -384,7 +393,7 @@ class EmbeddedBeets:
             except Exception:
                 mb_enabled = None
             mb_fix = musicbrainz_fix("musicbrainz" in configured, disabled_raw if disabled_invalid else disabled,
-                                     mb_enabled)
+                                     mb_enabled, listed_plugins=configured, has_include=has_include)
         _check(checks, "musicbrainz_not_loaded", "musicbrainz" in loaded,
                "The musicbrainz plugin is not loaded, so Beets has no metadata source and "
                "imports cannot find matches. " + mb_fix, severity="warning")

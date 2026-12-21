@@ -273,6 +273,31 @@ class BeetsPluginVerificationTests(unittest.TestCase):
             self.assertIn("`disabled_plugins:`", mb["note"])
             self.assertIn("not a list", mb["note"])
 
+    def test_invalid_disabled_plugins_advice_can_be_saved_in_settings(self):
+        # #892 QA R2: the suggested value must pass the web config guard, which
+        # refuses turning on a plugin outside EMBEDDED_SAFE_PLUGINS.
+        import re
+        from backend.config_manager import refuse_code_execution_edits
+        path = self.config_dir / "config.yaml"
+        for plugins in ("[musicbrainz]", "[musicbrainz, replaygain, fetchart]", "[musicbrainz, hook, convert]"):
+            with self.subTest(plugins=plugins):
+                old = f"plugins: {plugins}\ndisabled_plugins: true\n"
+                path.write_text(old, encoding="utf-8")
+                report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins={"web", "webmanager"})
+                note = {p["name"]: p for p in report["plugins"]}["musicbrainz"]["note"]
+                value = re.search(r"`disabled_plugins: (\[[^\]]*\])`", note).group(1)
+                refuse_code_execution_edits(old, f"plugins: {plugins}\ndisabled_plugins: {value}\n")
+                self.assertIn("Settings › config.yaml", note)
+        self.assertIn("`disabled_plugins: [convert, hook]`", note)
+
+    def test_invalid_disabled_plugins_with_include_points_to_the_server(self):
+        path = self.config_dir / "config.yaml"
+        path.write_text("include: [extra.yaml]\nplugins: [musicbrainz]\ndisabled_plugins: true\n", encoding="utf-8")
+        report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins={"web", "webmanager"})
+        note = {p["name"]: p for p in report["plugins"]}["musicbrainz"]["note"]
+        self.assertIn("on the server", note)
+        self.assertNotIn("Settings › config.yaml", note)
+
     def test_config_with_musicbrainz_is_healthy(self):
         path = self._write_config(["musicbrainz", "web", "webmanager"])
         report = verify_all_plugins(self.config_dir, config_file=path,

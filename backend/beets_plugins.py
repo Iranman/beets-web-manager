@@ -398,14 +398,35 @@ def musicbrainz_cause(listed: bool, disabled: Any, enabled_flag: Any) -> str:
     return "listed_not_loaded" if listed else "not_listed"
 
 
-def musicbrainz_fix(listed: bool, disabled: Any, enabled_flag: Any) -> str:
+def disabled_plugins_list_advice(listed_plugins: Iterable[str]) -> str:
+    """How to replace an invalid `disabled_plugins` with a list that
+    Settings › config.yaml accepts (#892 QA R2): the browser may not turn on a
+    plugin outside EMBEDDED_SAFE_PLUGINS, so those stay in the list."""
+    unsafe = sorted(set(listed_plugins) - EMBEDDED_SAFE_PLUGINS)
+    value = f"`disabled_plugins: [{', '.join(unsafe)}]`"
+    if not unsafe:
+        return f"use {value} for none"
+    return (f"use {value}, which keeps {', '.join(unsafe)} off: Settings cannot turn on plugins that "
+            "run commands, so remove names on the server to enable them")
+
+
+def musicbrainz_fix(listed: bool, disabled: Any, enabled_flag: Any,
+                    listed_plugins: Iterable[str] = (), has_include: bool = False) -> str:
     """What to change when Beets did not load musicbrainz: one note naming
-    every step that applies, not only the first cause (QA N2, N6)."""
+    every step that applies, not only the first cause (QA N2, N6).
+    ``listed_plugins``: the `plugins:` names; ``has_include``: config.yaml has
+    `include:`, so an invalid `disabled_plugins` can only be fixed on the server."""
     names = _disabled_names(disabled)
     steps = []
+    where = "in config.yaml (Settings › config.yaml)"
     if names is None:
-        steps.append("make `disabled_plugins:` a list of plugin names (it is not a list, so "
-                     "Beets cannot read it; use `disabled_plugins: []` for none)")
+        if has_include:
+            where = "in config.yaml on the server (it has `include:`, so Settings cannot check this change)"
+            steps.append("make `disabled_plugins:` a list of plugin names (it is not a list, so "
+                         "Beets cannot read it)")
+        else:
+            steps.append("make `disabled_plugins:` a list of plugin names (it is not a list, so "
+                         f"Beets cannot read it; {disabled_plugins_list_advice(listed_plugins)})")
     elif "musicbrainz" in names:
         steps.append("remove `musicbrainz` from `disabled_plugins:`")
     if enabled_flag is False:
@@ -415,7 +436,7 @@ def musicbrainz_fix(listed: bool, disabled: Any, enabled_flag: Any) -> str:
     if not steps:
         return f"It is listed in `plugins:`: {RESTART_TO_APPLY}. If it still does not load, see the log."
     todo = steps[0] if len(steps) == 1 else ", ".join(steps[:-1]) + " and " + steps[-1]
-    return f"{todo[0].upper()}{todo[1:]} in config.yaml (Settings › config.yaml), then {RESTART_TO_APPLY}."
+    return f"{todo[0].upper()}{todo[1:]} {where}, then {RESTART_TO_APPLY}."
 
 # Feature plugins Web Manager recommends but never adds to an existing
 # config.yaml on its own (BI-5). Fresh installs still get them from
@@ -1368,7 +1389,10 @@ def verify_all_plugins(
         doc.get("disabled_plugins"),  # raw: a non-list is the "config_invalid" cause (QA N10)
         mb_section.get("enabled"),
     )
-    mb_fix = musicbrainz_fix(*mb_inputs)
+    raw_plugins = doc.get("plugins") if "plugins" in doc else ["musicbrainz"]
+    listed_names = (raw_plugins.split() if isinstance(raw_plugins, str)
+                    else [str(p) for p in raw_plugins] if isinstance(raw_plugins, list) else [])
+    mb_fix = musicbrainz_fix(*mb_inputs, listed_plugins=listed_names, has_include="include" in doc)
 
     results: List[PluginHealthStatus] = []
     for name, pdef in BEETS_PLUGIN_MANIFEST.items():
