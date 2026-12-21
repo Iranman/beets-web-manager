@@ -768,7 +768,7 @@ class TransactionStore:
                 row.setdefault("rollback", {}).update(rollback_fields(tx))
         return [row for row, _tx in page], total
 
-    _INDEX_NAME = "list_index.v1.json"
+    _INDEX_NAME = ".list-index.v1"  # not *.json: a cache, never mistaken for a record
 
     def _index_entries(self) -> List[Dict[str, Any]]:
         """One light entry per record (id, created_at, status, operation_type,
