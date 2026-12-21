@@ -452,7 +452,10 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         self.assertEqual(actions["busy"], ("skipped", "already_downloading"))
         self.assertEqual(body["retry_of"], self.batch_id)
         entries = run.call_args.args[0]
-        self.assertEqual([e["key"] for e in entries], ["mid", "todo"])
+        # The real skip travels into the new batch as a row settled before start (#889 review round 3).
+        self.assertEqual([(e["key"], (e.get("pre_skip") or {}).get("reason")) for e in entries],
+                         [("mid", None), ("todo", None), ("busy", "already_downloading")])
+        self.assertEqual(run.call_args.kwargs["skipped"], 1)
         self.assertEqual(entries[0]["payload"]["existing_album_id"], 12)
         self.assertEqual(run.call_args.kwargs["retry_of"], self.batch_id)
         release.set()
@@ -644,6 +647,108 @@ class RetryLibraryStateIdentityTests(unittest.TestCase):
     def test_a_recorded_id_still_in_the_release_group_is_checked(self):
         now, _ = self._state([13], recorded=50, albums={50: {"id": 50, "mb_releasegroupid": self.RG.upper()}})
         self.assertEqual((now["action"], now["reason"]), ("skip", "library_ambiguous"))
+
+
+class LegacyTotalsReconcileTests(_RunnerCase):
+    """#889 review round 3: every selected row is counted once in the legacy
+    totals (total == success + failed + skipped), and rows a pre-start check
+    settled are rows of the new batch."""
+
+    RG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+    def _reconciles(self, result):
+        self.assertEqual(result["total"], result["success"] + result["failed"] + result["skipped"], result)
+        self.assertTrue(batch_model.reconciles(result["batch"]))
+
+    def _row(self, key, rg=None):
+        row = _entry(key, key, 0, 9)
+        row["release_group_id"] = self.RG if rg is None else rg
+        return row
+
+    def test_a_one_row_retry_that_is_already_present_counts_one_skip(self):
+        with mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                               return_value=[{"id": 21}]):
+            result, _ = self._run([self._row("a")], [], mode="retry_failed",
+                                  completeness={21: _completeness(FOREVER, set(range(1, 10)))})
+        self.assertEqual((result["total"], result["success"], result["failed"], result["skipped"]), (1, 0, 0, 1))
+        self.assertEqual(result["batch"]["items"][0]["outcome"], "already_present")
+        self._reconciles(result)
+
+    def test_identity_missing_counts_one_skip(self):
+        result, _ = self._run([self._row("a", rg="")], [], mode="retry_failed")
+        self.assertEqual((result["total"], result["skipped"]), (1, 1))
+        self._reconciles(result)
+
+    def test_rows_cancelled_before_start_are_skips(self):
+        cancel = threading.Event()
+
+        def first():
+            cancel.set()
+            return RuntimeError("cancelled")
+        with mock.patch.object(_acq(), "_acq_download_all_record", return_value={}) as record:
+            raised, _ = self._run([_entry("a", "A", 0, 9), _entry("b", "B", 0, 9)], [first], cancel=cancel)
+        self.assertIsInstance(raised, RuntimeError)  # a cancelled batch raises; read the persisted totals
+        result = record.call_args.args[2]
+        self.assertEqual([i["outcome"] for i in result["batch"]["items"]], ["cancelled", "cancelled"])
+        self.assertEqual((result["total"], result["success"], result["failed"], result["skipped"]), (2, 0, 1, 1))
+        self._reconciles(result)
+
+    def test_route_skips_are_rows_of_the_new_batch_and_logged(self):
+        log = []
+        entries = [self._row("a"), dict(self._row("b"), pre_skip={"reason": "already_downloading", "album_id": 0}),
+                   dict(self._row("c"), pre_skip={"action": "skip", "reason": "already_present", "album_id": 31,
+                                                  "local": 9, "expected": 9})]
+        with mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]), \
+                mock.patch.object(_acq(), "_acq_start_download_job", side_effect=lambda p: "1" * 32), \
+                mock.patch.object(_acq(), "_wait_for_child_job",
+                                  return_value={"imported": True, "import_result": {"album_ids": [21]}}), \
+                mock.patch.object(_acq(), "_album_mb_completeness",
+                                  return_value=_completeness(FOREVER, set(range(1, 10)))), \
+                mock.patch.object(_acq(), "_acq_pending_review_for", return_value=None), \
+                mock.patch.object(_acq(), "_invalidate_lib_cache"), \
+                mock.patch.object(_acq(), "_save_acq_download_all_last"), \
+                mock.patch.object(_acq().job_contract, "enter"):
+            result = _acq().run_download_batch(entries, method="slskd", skipped=2, label="t", job_metadata={},
+                                               job_ref={"job_id": "b" * 32}, log=log, mode="retry_failed",
+                                               retry_of="f" * 32)
+        batch = result["batch"]
+        self.assertEqual([(i["key"], i["outcome"], i["reason_code"]) for i in batch["items"]],
+                         [("a", "imported", ""), ("b", "skipped", "already_downloading"),
+                          ("c", "already_present", "already_present")])
+        self.assertEqual(batch["skipped_before_start"], 2)
+        self.assertEqual((result["total"], result["success"], result["failed"], result["skipped"]), (3, 1, 0, 2))
+        self._reconciles(result)
+        self.assertTrue(any("SKIPPED before download (already_downloading)" in line for line in log), log)
+        self.assertTrue(any("SKIPPED before download (already_present)" in line for line in log), log)
+
+
+class PartialImportStaysInFindMusicTests(_RunnerCase):
+    """#889 review round 3: only a verified complete album leaves Find Music."""
+
+    def test_a_partial_import_is_not_marked_done(self):
+        entries = [_entry("full", "Forever", 0, 9), _entry("part", "Part III", 0, 24)]
+        ok = lambda aid: {"imported": True, "import_result": {"album_ids": [aid], "mb_albumid": ""}}
+        with mock.patch.object(_acq(), "acquisition_queue_mark_done") as mark:
+            result, _ = self._run(entries, [ok(11), ok(12)], completeness={
+                11: _completeness(FOREVER, set(range(1, 10))),
+                12: _completeness(PART_III, set(range(1, 11)))})
+        self.assertEqual([i["outcome"] for i in result["batch"]["items"]], ["imported", "partial"])
+        mark.assert_called_once_with(keys=["full"])
+
+    def test_the_child_wrapper_marks_done_only_a_verified_complete_album(self):
+        entered = {"imported": True, "import_result": {"album_ids": [12], "mb_albumid": ""}}
+        cases = ((_completeness(PART_III, set(range(1, 11))), False),       # partial
+                 (RuntimeError("tracklist unavailable"), False),             # album only / unverified
+                 (_completeness(FOREVER, set(range(1, 10))), True))          # complete
+        for value, done in cases:
+            with self.subTest(done=done), \
+                    mock.patch.object(_acq(), "_album_mb_completeness",
+                                      side_effect=value if isinstance(value, Exception) else None,
+                                      return_value=None if isinstance(value, Exception) else value), \
+                    mock.patch.object(_acq().composite_workflows, "get_album", return_value={"id": 12}), \
+                    mock.patch.object(_acq(), "acquisition_queue_mark_done") as mark:
+                _acq()._mark_queue_done_after(lambda log, cancel=None: entered, mbid="m", album_id=0)([])
+                self.assertEqual(mark.called, done)
 
 
 if __name__ == "__main__":

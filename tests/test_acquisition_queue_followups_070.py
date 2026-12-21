@@ -133,7 +133,10 @@ class DownloadPatchTests(_CacheCase):
         entered = {"imported": True, "import_result": {"album_ids": [7], "item_ids": [], "aldir": "/d",
                                                        "mb_albumid": row["mbid"], "existing_album_id": 0}}
         wrapped = _acq()._mark_queue_done_after(lambda log, cancel=None: entered, mbid=row["mbid"], album_id=0)
-        wrapped([])
+        # #889 review round 3: and only once the album reads back complete.
+        with mock.patch.object(_acq(), "_acq_verify_in_library",
+                               return_value={"check": "verified", "expected": 9, "in_library": 9, "missing": []}):
+            wrapped([])
         self.assertEqual(len(_acq().acquisition_queue_snapshot()[0]["items"]), 4)
 
     def test_download_all_marks_its_successes(self):
@@ -158,7 +161,9 @@ class DownloadPatchTests(_CacheCase):
                 mock.patch.object(base.acq, "_wait_for_child_job", side_effect=wait), \
                 mock.patch.object(base.acq, "_invalidate_lib_cache"), \
                 mock.patch.object(base.acq, "_save_acq_download_all_last"), \
-                mock.patch.object(base.acq, "_acq_verify_in_library", return_value={"check": "album_only", "error": ""}), \
+                mock.patch.object(base.acq, "_acq_verify_in_library",
+                                  return_value={"check": "verified", "expected": 9, "in_library": 9,
+                                                "missing": [], "error": ""}), \
                 mock.patch.object(base.acq, "_acq_pending_review_for", return_value=None), \
                 mock.patch.object(base.routes.job_contract, "enter"):
             totals = job_fn([], threading.Event(), lambda **kw: None)
