@@ -173,6 +173,48 @@ class AuthAndSetupTests(unittest.TestCase):
         self.assertNotIn("Settings › config.yaml", message)
         self.assertIn("restart Web Manager", message)
 
+    def _complete_against_files(self, config_file, **patches):
+        headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
+        self.client.post("/api/setup/first-run", json={"username": "admin", "password": "correct horse battery staple"},
+                         headers=headers)
+        app_module.app.config["TESTING"] = False
+        self.addCleanup(app_module.app.config.__setitem__, "TESTING", True)
+        status = {"protocol_version": 1, "loaded_plugins": ["web", "webmanager"]}
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(routes_setup, "_beets_plugin_diagnostics",
+                                                  return_value={"remote_reachable": True}))
+            stack.enter_context(mock.patch.object(routes_setup, "_checked_beets_config_path",
+                                                  return_value=(config_file, "")))
+            stack.enter_context(mock.patch("backend.beets_adapter.beets_adapter.get_plugin_status",
+                                           return_value=status))
+            for target, kw in patches.items():
+                stack.enter_context(mock.patch(target, **kw))
+            return self.client.post("/api/setup/complete", headers=headers)
+
+    def test_completion_checks_the_configured_beets_config_file(self):
+        # #892 review 3: BEETS_CONFIG may name a file other than config.yaml;
+        # completion must check that file, not a stray config.yaml beside it.
+        (self.data_dir / "config.yaml").write_text("plugins: [web]\n", encoding="utf-8")  # not_listed
+        custom = self.data_dir / "beets-custom.yaml"
+        custom.write_text("plugins: [musicbrainz, web]\n", encoding="utf-8")  # listed, not loaded
+        resp = self._complete_against_files(custom)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        message = resp.get_json()["warnings"][0]["message"]
+        self.assertNotIn("Enable MusicBrainz", message)  # the not_listed advice came from config.yaml
+        self.assertIn("listed in `plugins:`", message)
+
+    def test_completion_fails_closed_when_plugin_health_cannot_be_checked(self):
+        # #892 review 6: an error in the check must not complete setup unchecked.
+        custom = self.data_dir / "config.yaml"
+        custom.write_text("plugins: [musicbrainz]\n", encoding="utf-8")
+        resp = self._complete_against_files(
+            custom, **{"backend.beets_plugins.verify_all_plugins": {"side_effect": RuntimeError("boom")}})
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("could not be checked", resp.get_json()["error"])
+        self.assertNotIn("boom", resp.get_json()["error"])
+        self.assertFalse(self.setup_complete_file.exists())
+
     def test_setup_still_blocks_on_other_required_plugins(self):
         resp = self._complete_with_plugin_report(self._report("webmanager", "musicbrainz"))
         self.assertEqual(resp.status_code, 400)

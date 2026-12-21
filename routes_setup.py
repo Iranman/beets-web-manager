@@ -4482,31 +4482,36 @@ def setup_mark_complete():
         # Setup completes with a warning; health keeps `musicbrainz_not_loaded`.
         completion_warnings: List[Dict[str, str]] = []
         if not is_test_env:
+            if config_path_error:  # SEC-237-3
+                return jsonify({"ok": False, "error": config_path_error}), 409
             try:
                 from backend.beets_plugins import verify_all_plugins
-                if config_path_error:  # SEC-237-3
-                    return jsonify({"ok": False, "error": config_path_error}), 409
-                plugins_check = verify_all_plugins(beets_config_path.parent)
-                if not plugins_check.get("all_required_healthy", True):
-                    unhealthy = [
-                        p["name"] for p in plugins_check.get("plugins", [])
-                        if p.get("category") == "REQUIRED" and not p.get("healthy")
-                    ]
-                    if "musicbrainz" in unhealthy:
-                        unhealthy.remove("musicbrainz")
-                        mb = next(p for p in plugins_check.get("plugins", []) if p.get("name") == "musicbrainz")
-                        completion_warnings.append({
-                            "id": "musicbrainz_not_loaded", "severity": "warning",
-                            "message": _musicbrainz_setup_warning(mb.get("cause"), mb.get("note")),
-                        })
-                    if unhealthy:
-                        return jsonify({
-                            "ok": False,
-                            "error": f"Cannot complete setup: required Beets plugins are not yet healthy ({', '.join(unhealthy)}). Fix them as the plugin notes say, then restart Web Manager.",
-                            "unhealthy_plugins": unhealthy,
-                        }), 400
+                # The BEETS_CONFIG file itself, not a config.yaml beside it (#892 review 3).
+                plugins_check = verify_all_plugins(beets_config_path.parent, config_file=beets_config_path)
             except Exception as exc:
-                app.logger.warning("Plugin verification during setup_mark_complete encountered error: %s", exc)
+                # Fail closed (#892 review 6): never complete setup unchecked. The
+                # wizard's Finish resumes here, so a retry is enough.
+                app.logger.warning("Plugin verification during setup_mark_complete failed: %s", type(exc).__name__)
+                return jsonify({"ok": False, "error": "Beets plugin health could not be checked, so setup was "
+                                "not completed; try again. If it keeps failing, see the server log."}), 503
+            if not plugins_check.get("all_required_healthy", True):
+                unhealthy = [
+                    p["name"] for p in plugins_check.get("plugins", [])
+                    if p.get("category") == "REQUIRED" and not p.get("healthy")
+                ]
+                if "musicbrainz" in unhealthy:
+                    unhealthy.remove("musicbrainz")
+                    mb = next((p for p in plugins_check.get("plugins", []) if p.get("name") == "musicbrainz"), {})
+                    completion_warnings.append({
+                        "id": "musicbrainz_not_loaded", "severity": "warning",
+                        "message": _musicbrainz_setup_warning(mb.get("cause"), mb.get("note")),
+                    })
+                if unhealthy:
+                    return jsonify({
+                        "ok": False,
+                        "error": f"Cannot complete setup: required Beets plugins are not yet healthy ({', '.join(unhealthy)}). Fix them as the plugin notes say, then restart Web Manager.",
+                        "unhealthy_plugins": unhealthy,
+                    }), 400
 
         if not _browser_password_is_usable(_security_auth_password()):
             return jsonify({"ok": False, "error": "Cannot complete setup: administrator credentials are not configured."}), 409
