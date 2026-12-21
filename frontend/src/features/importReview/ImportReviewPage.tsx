@@ -906,6 +906,11 @@ function notCheckedReason(response: { musicbrainz_unavailable?: boolean; acousti
   return parts.join(' ');
 }
 
+const FIND_MATCH_NOT_APPLIED: ActionState = {
+  status: 'warning',
+  message: 'Find Match finished while another action on this item was running, so its result was not applied. Run Find Match again once that action is done.',
+};
+
 function notCheckedMessage(notChecked: string): string {
   return `Not checked: ${notChecked} This is not a "no match"; run Find Match again once the service is back.`;
 }
@@ -2270,6 +2275,7 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
 export function CandidateCarousel({
   candidates,
   selectedMbid,
+  selectedLabel = 'Selected',
   folder,
   onUseCandidate,
   onSelectMatch,
@@ -2277,6 +2283,9 @@ export function CandidateCarousel({
 }: {
   candidates: ReviewCandidate[];
   selectedMbid?: string;
+  /** Chip for the candidate that matches selectedMbid: "AI pick" only when
+   * AI ranking actually produced that selection. */
+  selectedLabel?: string;
   folder?: string;
   onUseCandidate: (mbid: string) => void;
   onSelectMatch?: (match: SelectedMatch) => void;
@@ -2379,7 +2388,7 @@ export function CandidateCarousel({
   const mbUrl = current.mb_url || musicBrainzUrl(mbid);
   const score = scoreValue(current);
   const normalizedScore = normalizedScoreValue(score);
-  const isAiPick = sameMbid(mbid, selectedMbid) || sameMbid(rgid, selectedMbid);
+  const isSelected = sameMbid(mbid, selectedMbid) || sameMbid(rgid, selectedMbid);
 
   const matchSummary = trackData
     ? `${trackData.matched_count}${trackData.fuzzy_count ? ` + ${trackData.fuzzy_count} fuzzy` : ''} / ${trackData.mb_track_count} tracks matched`
@@ -2441,7 +2450,7 @@ export function CandidateCarousel({
                   label={visibleMatch.is_partial_import ? 'Partial auto-import ready' : 'Auto-import eligible'}
                 />
               ) : null}
-              {isAiPick ? <Chip size="small" color="primary" label="AI pick" /> : null}
+              {isSelected ? <Chip size="small" color="primary" label={selectedLabel} /> : null}
               {current.is_current ? <Chip size="small" color="success" label="current" /> : null}
               {current.is_vinyl ? <Chip size="small" color="warning" label="vinyl" /> : null}
             </div>
@@ -2607,6 +2616,8 @@ function AiSuggestionPanel({
   const suggestionPreflightOk = suggestion?.preflight?.ok;
   const suggestionPreflightFailed = suggestionPreflightOk === false;
   const hasRgid = Boolean(suggestion?.mb_releasegroupid);
+  // AI produced the pick only when the backend says AI ranking was used.
+  const aiUsed = (suggestion?.ai_available ?? response.ai_available) === true;
 
   return (
     <div className="mt-3 rounded border border-brass-700/50 bg-brass-950/40 p-3">
@@ -2615,7 +2626,7 @@ function AiSuggestionPanel({
           <div className="flex flex-wrap items-center gap-2">
             <span className={`text-xs font-semibold ${confidenceClass(suggestion.confidence)}`}>
               {hasSuggestedRelease
-                ? `${(suggestion.ai_available ?? response.ai_available) === false ? 'Match' : 'AI'} ${suggestion.confidence || 'unknown'}`
+                ? `${aiUsed ? 'AI' : 'Match'} ${suggestion.confidence || 'unknown'}`
                 : 'No MB candidate'}
             </span>
             {hasRgid && suggestion.mb_valid
@@ -2647,6 +2658,7 @@ function AiSuggestionPanel({
           candidates={candidates}
           folder={folder}
           selectedMbid={suggestion?.mb_releasegroupid || suggestion?.mb_albumid}
+          selectedLabel={aiUsed ? 'AI pick' : 'Selected'}
           onUseCandidate={onUseCandidate}
           onSelectMatch={onSelectMatch}
           identityRejection={suggestion}
@@ -2794,6 +2806,7 @@ export function ReviewCard({
   onCleanupFiles,
   importJobActive,
   suggesting,
+  suggestOutcome,
 }: {
   item: ReviewItem;
   mbid: string;
@@ -2818,6 +2831,10 @@ export function ReviewCard({
   importJobActive?: boolean;
   /** A Find Match request for this item is in flight. */
   suggesting?: boolean;
+  /** The last Find Match outcome. Kept apart from actionState, which belongs to
+   * mutations (import, remove, delete), so a Find Match result never changes a
+   * mutation's status. */
+  suggestOutcome?: ActionState;
 }) {
   const selectedConfidence = selectedMatch ? selectedMatch.confidence_level : null;
   const selectedConfidenceScore = selectedMatch?.confidence_score ?? null;
@@ -3309,7 +3326,7 @@ export function ReviewCard({
             {!isRecordingReview ? (
               <AiSuggestionPanel
                 response={suggestion}
-                hideReason={Boolean(actionState?.message)}
+                hideReason={Boolean(suggestOutcome?.message)}
                 folder={item.path}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
@@ -3318,10 +3335,15 @@ export function ReviewCard({
             <TargetPathPreviewPanel state={targetPreviewState} />
             {/* The Find Match outcome below already reports a provider outage
                 with its next step; don't repeat it in a second notice. */}
-            {actionState?.message ? null : (
+            {suggestOutcome?.message ? null : (
               <MusicBrainzUnavailableNotice show={suggestion?.musicbrainz_unavailable} acoustidStatus={suggestion?.acoustid_status} />
             )}
 
+            {suggestOutcome?.message ? (
+              <Alert severity={actionTone(suggestOutcome)} sx={{ mt: 2 }}>
+                {suggestOutcome.message}
+              </Alert>
+            ) : null}
             {actionState?.message ? (
               <Alert severity={actionTone(actionState)} sx={{ mt: 2 }}>
                 {actionState.message}
@@ -3898,6 +3920,10 @@ export function ImportReviewPage({
   // button waits; every other control stays usable.
   const [suggesting, setSuggesting] = useState<Record<string, boolean>>({});
   const suggestingRef = useRef<Set<string>>(new Set());
+  // Find Match outcomes, separate from `actions` (mutation status).
+  const [suggestOutcomes, setSuggestOutcomes] = useState<Record<string, ActionState>>({});
+  const actionsRef = useRef(actions);
+  useEffect(() => { actionsRef.current = actions; }, [actions]);
   const [confirmIntent, setConfirmIntent] = useState<ConfirmIntent | null>(null);
   const [loading, setLoading] = useState(true);
   // False until the first list response arrives: before that every count is
@@ -3946,7 +3972,12 @@ export function ImportReviewPage({
   const [activeJobHiddenCount, setActiveJobHiddenCount] = useState(0);
 
   const setAction = useCallback((itemId: string, state: ActionState) => {
+    actionsRef.current = { ...actionsRef.current, [itemId]: state };
     setActions((current) => ({ ...current, [itemId]: state }));
+  }, []);
+
+  const setSuggestOutcome = useCallback((itemId: string, state: ActionState) => {
+    setSuggestOutcomes((current) => ({ ...current, [itemId]: state }));
   }, []);
 
   const removeLocalItem = useCallback((item: ReviewItem) => {
@@ -4079,6 +4110,11 @@ export function ImportReviewPage({
         return next;
       });
       setActions((current) => {
+        const next = { ...current };
+        for (const id of Object.keys(next)) if (!liveIds.has(id)) delete next[id];
+        return next;
+      });
+      setSuggestOutcomes((current) => {
         const next = { ...current };
         for (const id of Object.keys(next)) if (!liveIds.has(id)) delete next[id];
         return next;
@@ -4633,6 +4669,14 @@ export function ImportReviewPage({
     void loadQueue(true);
   }, [loadQueue, pollJobBackground]);
 
+  // An import, remove or delete started on this item while Find Match ran:
+  // its late result must not replace the identity that mutation is using.
+  const mutationInFlight = useCallback((itemId: string) => (
+    actionsRef.current[itemId]?.status === 'running'
+    || runningJobItemIdsRef.current.has(itemId)
+    || submittedItemIdsRef.current.has(itemId)
+  ), []);
+
   const runSuggest = useCallback(async (item: ReviewItem) => {
     if (item.type === 'library_no_mb' && item.target_kind === 'item' && item.item_id) {
       // Singleton items are identified by recording, not release -- a
@@ -4642,6 +4686,7 @@ export function ImportReviewPage({
       // shared album-shaped path below.
       try {
         const response = await suggestItem(item.item_id);
+        if (mutationInFlight(item.id)) { setSuggestOutcome(item.id, FIND_MATCH_NOT_APPLIED); return; }
         const s = response.suggestions ?? response.suggestion;
         const backendCandidate = backendSelectedRecordingCandidate(response, item);
         const mbTrackId = s?.mb_trackid || backendCandidate?.mb_trackid || '';
@@ -4652,7 +4697,7 @@ export function ImportReviewPage({
         const aiAvailable = s?.ai_available ?? response.ai_available;
         const notChecked = notCheckedReason(response);
         // Truthful status: a 200 with no recording candidate is NOT a success.
-        setAction(item.id, {
+        setSuggestOutcome(item.id, {
           status: notChecked ? 'warning' : !mbTrackId ? 'warning' : aiAvailable === false ? 'warning' : 'success',
           // As for albums, the AI provider reason is shown once, in the AI
           // availability row, so this message only says AI was not used.
@@ -4669,7 +4714,7 @@ export function ImportReviewPage({
       } catch (err) {
         const message = errorMessage(err);
         const warning = findMatchBusyMessage(err) || optionalAiWarning(message);
-        setAction(item.id, { status: warning ? 'warning' : 'error', message: warning || message });
+        setSuggestOutcome(item.id, { status: warning ? 'warning' : 'error', message: warning || message });
       }
       return;
     }
@@ -4677,6 +4722,7 @@ export function ImportReviewPage({
       const response = item.album_id
         ? await suggestAlbum(item.album_id)
         : await suggestFolder(item.path || '');
+      if (mutationInFlight(item.id)) { setSuggestOutcome(item.id, FIND_MATCH_NOT_APPLIED); return; }
       const suggestion = response.suggestion;
       const backendSelectedMatch = response.selected_match as unknown as SelectedMatch | undefined;
       setSuggestions((current) => ({ ...current, [item.id]: response }));
@@ -4702,7 +4748,7 @@ export function ImportReviewPage({
       // not render a green success banner.
       const matched = Boolean(backendSelectedMatch?.release_group_id)
         || Boolean(suggestion?.mb_valid && suggestion.mb_albumid);
-      setAction(item.id, {
+      setSuggestOutcome(item.id, {
         status: notChecked ? 'warning' : !matched ? 'warning' : aiAvailable === false ? 'warning' : 'success',
         // The provider reason is shown once, in the AI availability row of the
         // matching-safety panel, so this message only says AI was not used.
@@ -4719,22 +4765,22 @@ export function ImportReviewPage({
     } catch (err) {
       const message = errorMessage(err);
       const warning = findMatchBusyMessage(err) || optionalAiWarning(message);
-      setAction(item.id, { status: warning ? 'warning' : 'error', message: warning || message });
+      setSuggestOutcome(item.id, { status: warning ? 'warning' : 'error', message: warning || message });
     }
-  }, [setAction]);
+  }, [mutationInFlight, setSuggestOutcome]);
 
   const handleSuggest = useCallback(async (item: ReviewItem) => {
     if (suggestingRef.current.has(item.id)) return;
     suggestingRef.current.add(item.id);
     setSuggesting((current) => ({ ...current, [item.id]: true }));
-    setAction(item.id, { status: 'idle', message: '' });
+    setSuggestOutcome(item.id, { status: 'idle', message: '' });
     try {
       await runSuggest(item);
     } finally {
       suggestingRef.current.delete(item.id);
       setSuggesting((current) => { const next = { ...current }; delete next[item.id]; return next; });
     }
-  }, [runSuggest, setAction]);
+  }, [runSuggest, setSuggestOutcome]);
 
   const startApply = useCallback((item: ReviewItem) => {
     if (isQualityUpgrade(item.evidence)) { setAction(item.id, { status: 'error', message: QUALITY_UPGRADE_IMPORT_REASON }); return; }
@@ -5370,6 +5416,8 @@ export function ImportReviewPage({
             <span role="status" className="text-graphite-200">{loading ? 'Loading counts…' : 'Counts unavailable'}</span>
           ) : null}
           {countsLoaded ? <span className="text-graphite-200">{total} total</span> : null}
+          {countsLoaded && loading ? <span role="status" className="text-muted">Updating…</span> : null}
+          {countsLoaded && !loading && error ? <span className="text-amber-200">Counts may be out of date</span> : null}
           {activeJobHiddenCount ? <span className="text-graphite-200">{activeJobHiddenCount} active job hidden</span> : null}
           {!countsLoaded ? null : missingIdsMode ? (
             <>
@@ -5687,6 +5735,7 @@ export function ImportReviewPage({
               onDeleteFolder={() => void requestDeleteFolder(activeItem)}
               onCleanupFiles={() => requestCleanupFiles(activeItem)}
               suggesting={Boolean(suggesting[activeItem.id])}
+              suggestOutcome={suggestOutcomes[activeItem.id]}
               importJobActive={
                 backgroundJobs[activeItem.id]?.status === 'running' ||
                 backgroundJobs[activeItem.id]?.status === 'still_running'
