@@ -103,7 +103,8 @@ describe('Import Review Find Match', () => {
     renderPage();
     await screen.findAllByText('First Album');
     fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
-    await screen.findByText('Could not reach Beets Web Manager.');
+    // Shown in plain words with a next step, not the raw error text.
+    await screen.findByText(/Find Match could not reach the server/);
     await moveTo('Second Album');
     fireEvent.keyDown(window, { key: '[' });
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /First Album/ })).toBeTruthy());

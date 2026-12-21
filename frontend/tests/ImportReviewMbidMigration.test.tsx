@@ -177,7 +177,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
     // /release-group/{id}, not the dead /release/{rgid}.
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({}), mbid: RG, entity: 'release-group' } as never}
+        intent={{ kind: 'apply', item: applyItem({}), mbid: RG, entity: 'release-group', snapshot: { mbid: RG } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
@@ -197,7 +197,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
     const REL = '22222222-3333-4444-5555-666666666666';
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({}), mbid: REL, entity: 'release' } as never}
+        intent={{ kind: 'apply', item: applyItem({}), mbid: REL, entity: 'release', snapshot: { mbid: REL } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
@@ -213,7 +213,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
   it('shows the invalid-not-linked marker for a malformed apply MBID', () => {
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({}), mbid: 'not-a-real-mbid', entity: 'release-group' } as never}
+        intent={{ kind: 'apply', item: applyItem({}), mbid: 'not-a-real-mbid', entity: 'release-group', snapshot: { mbid: 'not-a-real-mbid' } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
@@ -228,7 +228,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
     const REC = '99999999-8888-7777-6666-555555555555';
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({ target_kind: 'item', item_id: 3 }), mbid: REC, entity: 'recording' } as never}
+        intent={{ kind: 'apply', item: applyItem({ target_kind: 'item', item_id: 3 }), mbid: REC, entity: 'recording', snapshot: { mbid: REC } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,

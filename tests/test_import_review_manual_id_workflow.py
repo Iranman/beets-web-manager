@@ -280,7 +280,9 @@ class ImportReviewMatchingSafetyUiTests(unittest.TestCase):
         self.assertIn("setSelectedMatches((current) => ({ ...current, [item.id]: backendSelectedMatch }))", fn)
         self.assertIn("aiAvailable === false ? 'warning' : 'success'", fn)
         self.assertIn("Matched using MusicBrainz and AcoustID", fn)
-        self.assertIn("optionalAiWarning(message)", fn)
+        self.assertIn("optionalAiWarning(errorMessage(err))", fn)
+        # Raw error text never reaches the page (PR #891 review R4).
+        self.assertIn("findMatchFailureMessage(err)", fn)
         self.assertIn("AI ranking was skipped because no provider is configured.", IMPORT_REVIEW_SOURCE)
 
 class ImportReviewManualIdBehaviorTests(unittest.TestCase):

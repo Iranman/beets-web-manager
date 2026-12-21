@@ -328,8 +328,9 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
         self.assertIn("Reconcile all", review_source)
         self.assertIn("onReconcileAll", review_source)
         self.assertNotIn("Refresh queue", review_source)
-        self.assertIn("const clearable = list.filter((j) => !isActiveBgJob(j)).length", review_source)
-        self.assertIn("if (isActiveBgJob(job)) next[itemId] = job", review_source)
+        # An unknown outcome may still be running: it is not clearable (PR #891).
+        self.assertIn("const clearable = list.filter((j) => !isActiveBgJob(j) && !isUnresolvedBgJob(j)).length", review_source)
+        self.assertIn("if (isActiveBgJob(job) || isUnresolvedBgJob(job)) next[itemId] = job", review_source)
         self.assertIn("else submittedItemIdsRef.current.delete(itemId)", review_source)
         self.assertIn("status: 'status_unknown'", review_source)
         self.assertIn("'import_job_missing'", review_source)
