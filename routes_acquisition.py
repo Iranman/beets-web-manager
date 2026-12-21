@@ -506,7 +506,8 @@ def acquisition_download_all_retry(batch_id):
         if keys and shown["key"] not in keys:
             continue
         if shown["outcome"] not in allowed:
-            report.append(dict(line, action="skipped", reason=f"outcome {shown['outcome']} is not retried in {mode}"))
+            # Never a candidate for this mode: not a skip (#889 review), so the UI can leave it out.
+            report.append(dict(line, action="not_applicable", reason="outcome_not_retried"))
             continue
         if mbid and mbid in downloading:
             report.append(dict(line, action="skipped", reason="already_downloading", job_id=downloading[mbid]))
@@ -526,12 +527,14 @@ def acquisition_download_all_retry(batch_id):
         if album_id:
             child_payload["existing_album_id"] = album_id  # fetch only what the album still lacks
         child_payload.pop("parent_job_id", None)
-        tracks = shown.get("tracks") or {}
+        # Fresh counts from the library read, never the old batch's (#889 review);
+        # the batch reads the library once more right before this row starts.
         entries.append({"key": shown["key"], "artist": shown["artist"], "album": shown["album"],
                         "year": shown["year"], "mbid": shown["mbid"], "release_group_id": shown["release_group_id"],
-                        "local_track_count": tracks.get("local_after") if tracks.get("verified")
-                        else tracks.get("local_before"),
-                        "expected_track_count": tracks.get("expected"), "payload": child_payload})
+                        "local_track_count": now["local"],
+                        "expected_track_count": now["expected"] if now["expected"] is not None
+                        else (shown.get("tracks") or {}).get("expected"),
+                        "payload": child_payload})
         report.append(dict(line, action="queued", existing_album_id=album_id))
     if not entries:
         return jsonify({"ok": False, "code": "nothing_to_retry", "error": "No rows of this batch can be retried",
