@@ -39,7 +39,8 @@ const OUTCOME_LABEL: Record<DownloadBatchOutcome, string> = {
  * retry_failed takes these outcomes plus skips for a transient reason; resume never takes skips.
  * The server still re-checks each row, so an eligible row can come back skipped. */
 const RETRYABLE: DownloadBatchOutcome[] = ['failed', 'partial', 'cancelled', 'interrupted', 'transferred'];
-const RETRYABLE_SKIP_REASONS = ['already_downloading', 'library_unavailable'];
+// Transient skips; already_present, identity_missing, library_ambiguous and legacy library_album_only stay final.
+const RETRYABLE_SKIP_REASONS = ['already_downloading', 'library_unavailable', 'tracks_unreadable'];
 const RESUMABLE: DownloadBatchOutcome[] = ['cancelled', 'interrupted'];
 
 function retryEligible(row: DownloadBatchItem, mode: 'retry_failed' | 'resume') {
@@ -230,6 +231,7 @@ const SKIP_REASON: Record<string, string> = {
   library_unavailable: 'the library could not be read to check this album; retry once the library is reachable again',
   library_ambiguous: 'more than one library album matches this release; resolve the duplicate in the Library before retrying',
   library_album_only: 'the album is in the library but its tracks could not be checked against the release, so it is not downloaded again; check it in the Library',
+  tracks_unreadable: 'it is in the library but its tracklist could not be read; retry it from this batch once it can be',
   already_downloading: 'it is downloading in another job right now; retry it from this batch once that download finishes',
   identity_missing: 'it has no MusicBrainz release-group ID, so it cannot be checked against the library safely; match it in the Library first',
 };

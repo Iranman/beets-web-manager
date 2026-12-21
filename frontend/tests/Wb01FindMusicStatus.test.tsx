@@ -300,13 +300,19 @@ describe('Find Music batch card (WB-01)', () => {
         item({ index: 6, key: 'k6', outcome: 'imported', stage: 'finished' }),
         item({ index: 7, key: 'k7', outcome: 'interrupted', stage: 'transferring' }),
         item({ index: 8, key: 'k8', outcome: 'review', stage: 'awaiting_review' }),
+        item({ index: 9, key: 'k9', artist: 'A', album: 'NoList', outcome: 'skipped', stage: 'finished', reason_code: 'tracks_unreadable' }),
+        item({ index: 10, key: 'k10', outcome: 'skipped', stage: 'finished', reason_code: 'library_album_only' }),
       ],
-      summary: { ...batch('x').summary, albums: albums({ total: 9, failed: 1, skipped: 4, already_present: 1, imported: 1, interrupted: 1, review: 1 }) as DownloadBatch['summary']['albums'] },
+      summary: { ...batch('x').summary, albums: albums({ total: 11, failed: 1, skipped: 6, already_present: 1, imported: 1, interrupted: 1, review: 1 }) as DownloadBatch['summary']['albums'] },
     });
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(mixed, 'success') as never);
     renderPanel();
-    expect(await screen.findByRole('button', { name: 'Retry 4 failed' })).toBeTruthy();
+    // failed + already_downloading + library_unavailable + tracks_unreadable + interrupted; library_album_only stays final.
+    expect(await screen.findByRole('button', { name: 'Retry 5 failed' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Resume 1 unfinished' })).toBeTruthy();
+    fireEvent.click(screen.getByText('Details'));
+    const list = screen.getByRole('list', { name: 'Albums in this batch' });
+    expect(within(list).getByText(/A – NoList/).closest('li')?.textContent).toMatch(/its tracklist could not be read; retry it from this batch once it can be/i);
   });
 
   it('Retry failed and Resume use the batch retry endpoint after confirmation, then follow the new batch', async () => {
