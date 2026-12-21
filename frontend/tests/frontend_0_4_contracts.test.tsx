@@ -153,6 +153,30 @@ describe('a failed job shows its own ERROR line as the reason (#889 fail-closed 
       log: ['[import] Missing-track mode: 2 track(s) will be downloaded', 'Search failed for one source, trying next', `ERROR: ${msg}`] };
     expect(buildJobFeed(job).summary.friendlyReason).toBe(msg);
   });
+
+  const failed = (log: string[], metadata?: Job['metadata']): Job =>
+    ({ job_id: 'j', label: 'Job', status: 'failed', created_at: 1, log, metadata });
+  const plex = { type: 'playlist-pipeline', action: 'sync_plex', name: 'Gym' };
+
+  it('a non-Plex job keeps its own connection error instead of a Plex message', () => {
+    expect(buildJobFeed(failed(['ERROR: Library connection failed'])).summary.friendlyReason).toBe('Library connection failed.');
+  });
+
+  it('a Plex sync job still gets the Plex wording for its connection and no-tracks failures', () => {
+    expect(buildJobFeed(failed(['ERROR: connection refused'], plex)).summary.friendlyReason).toBe('Plex sync failed while connecting to Plex.');
+    expect(buildJobFeed(failed(['ERROR: No Beets library tracks are available to sync to Plex'], plex)).summary.friendlyReason)
+      .toBe('No matching Beets library tracks were available for the Plex playlist sync.');
+  });
+
+  it('a non-playlist job keeps underscores and Plex words in its own reason verbatim', () => {
+    const msg = 'Could not read /music/My_Album (library_unavailable); No Beets library tracks are available to sync to Plex.';
+    expect(buildJobFeed(failed([`ERROR: ${msg}`])).summary.friendlyReason).toBe(msg);
+  });
+
+  it('a playlist job still gets its friendly wording', () => {
+    expect(buildJobFeed(failed(['ERROR: playlist-pipeline step write_m3u failed'], { type: 'playlist-pipeline', action: 'export', name: 'Gym' }))
+      .summary.friendlyReason).toBe('Playlist job step write m3u failed.');
+  });
 });
 
 describe('not checked is never no match (#252 NF-4)', () => {
