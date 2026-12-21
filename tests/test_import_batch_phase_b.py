@@ -468,6 +468,17 @@ class Stage2bTests(_Batch):
         self.assertIn("no confident match", self.evidence(self.queued.call_args)["stage2b_error"])
         self.assertEqual(self.history.call_count, 1)  # folder B only
 
+    def test_failed_pinned_import_stores_auto_import_not_eligible(self):
+        # WB-01 F2 (D04): the stored decision must not still say "eligible"
+        # once the automatic import failed; the review row reads it as is.
+        self.apply_result = {"ok": False, "code": "not_imported", "error": "no confident match"}
+        _, folders = self.run_batch()
+        auto = self.evidence(self.queued.call_args)["deterministic_decision"]["auto_import"]
+        self.assertIs(auto["eligible"], False)
+        self.assertIn("automatic_import_failed", auto["reasons"])
+        self.assertIn("no confident match", auto["error"])
+        self.assertIs(folders[self.folders[0]]["auto_import"]["eligible"], False)
+
     def test_release_group_post_condition_failure_keeps_rows_for_review(self):
         self.album_rg[9] = OTHER_RG
         _, folders = self.run_batch()

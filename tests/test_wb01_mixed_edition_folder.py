@@ -130,6 +130,52 @@ class BatchUnitTests(_PartIII):
         self.assertEqual(len(audio), 14)
 
 
+class MediumFalsePositiveTests(_PartIII):
+    """F5: album titles that start with a medium word are albums, not media."""
+
+    def make(self, rel, count=3):
+        folder = self.dl / rel
+        folder.mkdir(parents=True, exist_ok=True)
+        for i in range(count):
+            (folder / f"{i + 1:02d} Song.flac").write_bytes(b"x")
+        return folder
+
+    def test_album_titles_are_not_medium_names(self):
+        for name in ("Side B Sessions", "Side A Story", "Cd 2 Remixes", "Tape 2 Deluxe", "Vinyl 1 Rarities"):
+            self.assertEqual(medium_kind(name), "", name)
+        for name in ("CD 1", "Disc 02", "Vinyl 01", "12'' Vinyl 1", "Side A", "CD 02 FLAC", "Vinyl 1 [MP3]"):
+            self.assertTrue(medium_kind(name), name)
+
+    def test_a_lone_medium_like_title_stays_its_own_album(self):
+        tape = self.make("Artist/Tape 2")
+        lp1 = self.make("FKA twigs/LP1")
+        sessions = self.make("Artist B/Side B Sessions")
+        remixes = self.make("Artist C/Cd 2 Remixes")
+        found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
+        for folder in (tape, lp1, sessions, remixes):
+            self.assertIn(str(folder), found)
+            self.assertNotIn(str(folder.parent), found)
+
+    def test_a_lone_medium_like_subfolder_does_not_make_the_parent_mixed(self):
+        self.assertFalse(classify_layout(4, {"LP1": 9})["mixed"])
+        self.assertFalse(classify_layout(4, {"Tape 2": 9})["mixed"])
+
+    def test_a_medium_folder_in_the_downloads_root_is_never_folded_into_it(self):
+        vinyl = self.make("Vinyl 01")
+        log = []
+        found = ai._ai_batch_find_audio_dirs(str(self.dl), log)
+        self.assertIn(str(vinyl), found)
+        self.assertFalse(any("left in place" in line for line in log), log)
+
+    def test_nested_format_folders_fold_into_their_release(self):
+        nested = self.dl / "Nested"
+        self.make("Nested/CD 01/FLAC")
+        self.make("Nested/12'' Vinyl 01/FLAC")
+        found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
+        self.assertIn(str(nested), found)
+        self.assertFalse([f for f in found if f.startswith(str(nested) + os.sep)], found)
+
+
 class PreviewTests(_PartIII):
     def test_preview_groups_the_editions(self):
         client = APP.app.test_client()

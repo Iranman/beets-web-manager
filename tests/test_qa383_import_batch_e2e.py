@@ -240,11 +240,13 @@ class ScanRootPathSafety(_Roots):
         _files, conflict = ai._ai_batch_preimport_check(str(self.dl / "Album"))
         self.assertEqual(conflict["conflict"], "symlinked_audio")
 
-    def test_disc_folder_directly_in_root_is_logged_not_dropped(self):
+    def test_disc_folder_directly_in_root_is_its_own_unit_not_dropped(self):
+        # WB-01 F5: a medium folder is never folded into an approved root
+        # (that refused it as protected_location); it is queued on its own.
         self.audio("CD1/01.flac")
         log = []
-        self.assertEqual(ai._ai_batch_find_audio_dirs(str(self.dl), log), [])
-        self.assertTrue(any("left in place" in line for line in log), log)
+        self.assertEqual(ai._ai_batch_find_audio_dirs(str(self.dl), log), [str(self.dl / "CD1")])
+        self.assertFalse(any("left in place" in line for line in log), log)
 
     def test_library_subfolder_scan_walks_only_that_subfolder(self):
         self.audio("Artist/Album/01.flac", base=self.music)

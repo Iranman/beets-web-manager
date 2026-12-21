@@ -110,6 +110,26 @@ class FolderMatchRatioTests(unittest.TestCase):
         self.assertLessEqual(pre["source_match_ratio"], 1.0)
         self.assertEqual(pre["source_match_ratio"], 0.0)
 
+    def test_engine_inspection_path_counts_only_folder_files(self):
+        # F6: no local mount, so the engine inspects the folder (1 unrelated
+        # file); the existing album's 12 matching items must not count.
+        titles = [f"Song {i}" for i in range(1, 13)]
+        mb_tracks = [{"title": t, "track": i + 1, "disc": 1, "recording_id": f"r{i}"} for i, t in enumerate(titles)]
+        album_items = [{"id": i + 1, "title": t, "track": i + 1, "disc": 1, "path": f"/music/112/Part III/{i + 1:02d}.flac",
+                        "mb_trackid": "", "length": 0} for i, t in enumerate(titles)]
+        inspected = {"ok": True, "audio_files": [
+            {"relative_path": "07 Unrelated.flac", "properties": {"title": "Unrelated", "track": 7}}]}
+        with mock.patch.object(ms.composite_workflows, "inspect_import_source", return_value=inspected), \
+                mock.patch.object(ms, "_fetch_mb_release_tracklist", return_value={
+                    "ok": True, "tracks": mb_tracks, "release_title": "Part III", "release_artist": "112",
+                    "release_group": RG_A}), \
+                mock.patch.object(ms, "_acoustid_multi_file", return_value={}), \
+                mock.patch.object(ms.composite_workflows, "find_all_items_by_album_id", return_value=album_items), \
+                mock.patch.object(ms.composite_workflows, "get_album", return_value={"album": "Part III"}):
+            pre = ms._folder_release_preflight("/not/mounted/112 - Part III", REL_A, existing_album_id=7)
+        self.assertEqual(pre["audio_count"], 1)
+        self.assertEqual(pre["source_match_ratio"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

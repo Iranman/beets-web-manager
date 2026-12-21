@@ -30,7 +30,7 @@ from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_repl
 from helpers_mb import _mb_release_search, _fetch_mb_release_candidate, acoustid_api_key
 from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
 from backend.import_identity import _recursive_audio, folder_edition_layout, identify_import_folder
-from backend.matching.edition_layout import medium_kind
+from backend.matching.edition_layout import is_format_folder, medium_kind
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
@@ -2154,11 +2154,36 @@ def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
         # other medium folder (12'' Vinyl 01, Side A, SACD) is folded into its
         # release folder too, so Stage 1 sees the whole layout and sends a
         # mixed-edition folder to Review (Q1b-D06) instead of queueing each
-        # part as its own album.
-        if here != base and (_AI_EVIDENCE_DISC_FOLDER_RE.match(here.name) or medium_kind(here.name)):
+        # part as its own album. F5: a non-disc medium-like name ("Tape 2",
+        # "LP1") folds only next to another medium folder, a format folder
+        # ("CD 01/FLAC") belongs to its medium, and nothing folds into an
+        # approved import root (it would be refused and silently skipped).
+        if here != base and is_format_folder(here.name) and medium_kind(here.parent.name):
+            here = here.parent
+        if here != base and _ai_batch_fold_into_parent(here):
             here = here.parent
         found.add(str(here))
     return [folder for folder in sorted(found) if not _ai_batch_unit_refusal(folder, log)]
+
+
+def _ai_batch_fold_into_parent(folder: Path) -> bool:
+    """True when ``folder`` is one medium of the release in its parent (see
+    ``_ai_batch_find_audio_dirs``): a ``Disc N`` / ``CD N`` folder, or a
+    medium-like folder with at least one medium-like sibling, and the parent
+    is not an approved import root."""
+    kind = medium_kind(folder.name)
+    if not kind:
+        return False
+    if kind != "disc":
+        try:
+            siblings = [e.name for e in os.scandir(folder.parent)
+                        if e.name != folder.name and not e.name.startswith(".") and e.is_dir(follow_symlinks=False)]
+        except OSError:
+            return False
+        if not any(medium_kind(n) for n in siblings):
+            return False
+    _ok, err = _resolve_import_review_source_path(str(folder.parent), allow_music=True, expected_type="dir")
+    return not err
 
 
 def _ai_batch_unit_refusal(folder: str, log: Optional[List[str]] = None) -> str:
@@ -3309,7 +3334,11 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
         if kept:
             suggestion["kept_album_ids"] = kept
         evidence["stage2b_error"] = _s(ex)
-        review(suggestion, evidence, failure_reason=_s(ex), stage="done")
+        # F2 (D04): the stored decision says what happened, not what was planned.
+        reasons = [*found["auto_import"]["reasons"], "automatic_import_failed"]
+        identity["auto_import"] = {**auto, "eligible": False, "reasons": reasons, "error": _s(ex)}
+        review(suggestion, evidence, failure_reason=_s(ex), stage="done",
+               auto_import={"eligible": False, "reasons": reasons})
         return
     if source_changed_during_import([aid]):
         return

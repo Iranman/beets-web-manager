@@ -20,23 +20,34 @@ from typing import Dict, List, Mapping, Optional
 # The subfolder names Beets itself folds into their parent album (same rule as
 # backend.ai_evidence_service._AI_EVIDENCE_DISC_FOLDER_RE).
 _DISC_RE = re.compile(r"^(?:disc|cd|disk)\s*0*\d{1,2}$", re.I)
-# A medium folder NAME: an optional record size, a medium word, then its
-# number or side letter ("12'' Vinyl 01", "Side A", "SACD 1", "CD1 - Bonus").
-# Anchored at the start, so an album title that merely contains a medium word
-# ("21 Savage - The Slaughter Tape (2015)") is never read as a medium.
+# An audio-format word a ripper puts on (or under) a medium folder.
+_FORMAT = r"(?:flac|mp3|alac|aac|m4a|ogg|opus|wav|aiff?|ape|wv|dsd|dsf)"
+_FORMAT_FOLDER_RE = re.compile(rf"^[\[(]?{_FORMAT}[\])]?$", re.I)
+# A medium folder NAME is exactly: an optional record size, a medium word, its
+# number or side letter, and at most a trailing format word ("12'' Vinyl 01",
+# "Side A", "SACD 1", "CD 02 [FLAC]"). Both ends are anchored, so a title
+# that merely starts or ends with a medium word ("Side B Sessions", "Cd 2
+# Remixes", "21 Savage - The Slaughter Tape (2015)") is never a medium.
 _MEDIUM_NAME_RE = re.compile(
     r"""^(?:(?P<size>7|10|12)\s*(?:''|"|”|in(?:ch)?)?\s*)?"""
     r"(?P<kind>vinyl|lp|side|sacd|dvd|blu-?ray|cassette|tape|cd|disc|disk)"
-    r"\s*[-_.]?\s*(?:\d{1,2}|[a-d])(?![0-9a-z])", re.I)
+    rf"\s*[-_.]?\s*(?:\d{{1,2}}|[a-d])(?:\s*[-_.]?\s*[\[(]?{_FORMAT}[\])]?)?$", re.I)
 _VINYL_KINDS = frozenset({"vinyl", "lp", "side"})
+
+
+def is_format_folder(name: str) -> bool:
+    """True for a folder named only by an audio format (``FLAC``, ``[MP3]``),
+    as in ``Album/CD 01/FLAC``: it belongs to the medium folder above it."""
+    return bool(_FORMAT_FOLDER_RE.match((name or "").strip()))
 
 
 def medium_kind(name: str) -> str:
     """``disc`` (a Beets-merged ``CD 1`` / ``Disc 02``), ``vinyl``, ``other``
-    (SACD, DVD, cassette, a CD folder Beets does not merge such as ``CD1 -
-    Bonus``) or ``""`` when ``name`` does not look like one medium of a
-    release. A medium needs a number or a side letter: ``Vinyl Rip`` alone is
-    not one."""
+    (SACD, DVD, cassette, ``CD 1 FLAC``) or ``""`` when ``name`` is not
+    exactly one medium of a release. A medium needs a number or a side
+    letter (``Vinyl Rip`` is not one). A name such as ``Tape 2`` or ``LP1``
+    can also be an album title, so callers only treat it as a medium next
+    to another medium folder (``classify_layout``, the batch folder walk)."""
     text = (name or "").strip()
     if not text:
         return ""
@@ -60,11 +71,14 @@ def classify_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Dic
     - any medium subfolder Beets does not merge (vinyl, side, other media).
 
     Plain ``CD 1`` / ``CD 2`` folders with nothing at the top stay a normal
-    multi-disc album (Beets merges them)."""
+    multi-disc album (Beets merges them). A lone non-disc medium-like name
+    (``Tape 2``, ``LP1``) is an album title, not a part (F5)."""
     parts: List[Dict[str, object]] = [
         {"name": name, "kind": medium_kind(name), "audio_files": int(count)}
         for name, count in sorted(subfolders.items()) if int(count or 0) > 0 and medium_kind(name)
     ]
+    if len(parts) < 2:
+        parts = [p for p in parts if p["kind"] == "disc"]
     kinds = sorted({str(p["kind"]) for p in parts})
     mixed = bool(parts) and (root_audio_files > 0 or len(kinds) > 1 or any(k != "disc" for k in kinds))
     reason = ""

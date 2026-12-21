@@ -1086,6 +1086,9 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
     # one folder file next to a 12-track album read "Folder match 1200%" and
     # the small-folder gate below could pass on the album's matches.
     folder_paths = {str(p) for p in audio_files}
+    if inspect_evidence:  # F6: engine-inspected folder files carry their relative path
+        folder_paths |= {_s(e.get("relative_path")) for e in inspect_evidence.get("audio_files") or []}
+        folder_paths.discard("")
     folder_matched_indices: set = set()
     best_lines: List[str] = []
     for item in candidates:
@@ -1124,7 +1127,7 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
             f"{expected} track(s)"
         )
     match_ratio = matches / max(1, expected)
-    source_match_ratio = (len(folder_matched_indices) / len(audio_files)) if audio_files else (matches / max(1, result["audio_count"]))
+    source_match_ratio = len(folder_matched_indices) / max(1, result["audio_count"])
     source_match_ratio = min(1.0, source_match_ratio)
     # High track-match confidence overrides a failed artist check (handles artist renames, e.g. Kanye → Ye)
     artist_gate = bool(result.get("artist_ok", True)) or match_ratio >= 0.80
