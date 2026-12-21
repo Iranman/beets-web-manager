@@ -829,17 +829,10 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
     # transferring or completed -- a retry, or a second job for the same
     # album) is followed, not queued again. A failed record is re-queued.
     user_path = f"transfers/downloads/{_up.quote(username, safe='')}"
-    # The listing before the enqueue is also the ownership baseline: a
-    # transfer id that appears only after it is the one this job queued.
-    before_ids: Optional[Dict[str, set]] = None
     try:
-        listing = _slskd_req("GET", user_path)
-        existing = _slskd_user_transfer_records(listing, username)
-        before_ids = _slskd_user_transfer_ids(listing, username)
-    except Exception as ex:  # 404: nothing from this peer yet; an outage shows at the POST
+        existing = _slskd_user_transfer_records(_slskd_req("GET", user_path), username)
+    except Exception:  # 404: nothing from this peer yet; an outage shows at the POST
         existing = {}
-        if "HTTP 404" in str(ex):
-            before_ids = {}
     reused = 0
     for f in queue_afiles:
         remote_name = _slskd_file_remote_name(f, best_resp)
@@ -868,8 +861,13 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
             log.append(f"  [slskd] WARN: queue failed for {remote_name or '?'}: {ex}")
     if not queued:
         raise RuntimeError("Failed to queue any downloads from slskd")
-    _slskd_prove_transfer_ids(username, user_path, [q for q in queued if not q.reused and not q.transfer_ids],
-                              before_ids, log)
+    unowned = sum(1 for q in queued if not q.reused and not q.transfer_ids)
+    if unowned:
+        # Only slskd's own enqueue answer proves ownership (#889 review round 3):
+        # a same-named transfer that merely appears in the listing may be
+        # another caller's, so these are never cancelled or cleaned up.
+        log.append(f"  [slskd] {unowned} queued file(s) have no transfer id in slskd's answer; "
+                   "they will not be cancelled or cleaned up if this candidate fails.")
     if reused:
         log.append(f"  [slskd] {reused} file(s) already in slskd's transfer list; not queued again")
     log.append(f"  [slskd] Queued {len(queued)} file(s)")
@@ -920,7 +918,7 @@ def _slskd_enqueue_outcome(resp: Any, remote_name: str) -> Tuple[str, str]:
     {username}`` returns 201 ``{enqueued: [transfer], failed: [(filename,
     message)]}``). Returns ``("enqueued", transfer id)``, ``("failed",
     redacted reason)`` or ``("unknown", "")`` when the body says neither
-    (older slskd, an empty body): the listing diff then proves ownership."""
+    (older slskd, an empty body): the file is then never treated as ours."""
     name = _s(remote_name).lower()
     enqueued = _ci_get(resp, "enqueued")
     failed = _ci_get(resp, "failed")
@@ -937,32 +935,6 @@ def _slskd_enqueue_outcome(resp: Any, remote_name: str) -> Tuple[str, str]:
             # A real answer that does not list this file as enqueued.
             return "failed", "not in slskd's enqueued list"
     return "unknown", ""
-
-
-def _slskd_prove_transfer_ids(username: str, user_path: str, mine: list,
-                              before_ids: Optional[Dict[str, set]], log: list) -> None:
-    """Record on each file this job queued the slskd transfer id it owns: the
-    one id for that filename that is new since ``before_ids``. None new, or
-    several (another owner queued the same name meanwhile), or no baseline
-    proves nothing, and an unproven file is never cancelled."""
-    if not mine:
-        return
-    after_ids: Dict[str, set] = {}
-    if before_ids is not None:
-        try:
-            after_ids = _slskd_user_transfer_ids(_slskd_req("GET", user_path), username)
-        except Exception:
-            after_ids = {}
-    unproven = 0
-    for remote in mine:
-        new = after_ids.get(_s(remote), set()) - (before_ids or {}).get(_s(remote), set())
-        if len(new) == 1:
-            remote.transfer_ids = tuple(new)
-        else:
-            unproven += 1
-    if unproven:
-        log.append(f"  [slskd] {unproven} queued file(s) have no provable transfer id; "
-                   "they will not be cancelled if this candidate fails.")
 
 
 def _slskd_download_candidate_roots(username: str, remote_files: list) -> List[Path]:

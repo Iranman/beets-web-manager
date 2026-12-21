@@ -464,7 +464,7 @@ def cleanup_failed_candidate_files(downloads_root: Path, username: str,
     window (another job's download in a shared folder) is no proof. A file is
     removed only when all of these hold:
     - this candidate owns the slskd transfer (``transfer_ids``, from slskd's
-      enqueue answer or the listing diff; never a ``reused`` transfer);
+      enqueue answer; never a ``reused`` transfer);
     - slskd reported that transfer's local file (``local_path``), and that
       exact path is under ``downloads_root`` and ``allowed_roots`` (#248);
     - the file there passes ``_proven_from_transfer`` (queued size, written

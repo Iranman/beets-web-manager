@@ -6,6 +6,7 @@ import io
 import json
 import tempfile
 import unittest
+from backend.slskd import cleanup_failed_candidate_files
 import urllib.error
 from pathlib import Path
 from unittest import mock
@@ -361,6 +362,7 @@ class SearchAndQueueTests(unittest.TestCase):
         theirs, mine = ("Music\\Artist - Album\\01 - Song 1.flac",
                         "Music\\Artist - Album\\02 - Song 2.flac")
         self.held = [_rec("Completed, Succeeded", name=theirs, transferred=SIZE, id="t-theirs")]
+        self.answer_201 = True  # slskd names the transfer it queued for us
         username, queued, _expected, _dir = self._run()
         self.assertEqual(self.posts, [mine])
 
@@ -389,13 +391,14 @@ class SearchAndQueueTests(unittest.TestCase):
         self.also_on_post[one] = [_rec("Queued, Locally", name=one, id="theirs")]
         username, queued, _expected, _dir = self._run()
         self.assertEqual(next(q for q in queued if q == one).transfer_ids, ())
-        self.assertEqual(self._cancel_against_held(username, queued), ["posted-2"])  # song 2 only
+        self.assertEqual(self._cancel_against_held(username, queued), [])  # an empty answer proves nothing
 
     def test_a_requeued_failed_file_cancels_only_the_new_transfer(self):
         """#889 review: the failed record left from an earlier attempt shares
         the name with the requeued transfer; only the new one is this job's."""
         one = "Music\\Artist - Album\\01 - Song 1.flac"
         self.held = [_rec("Completed, Errored", name=one, id="old-failed")]
+        self.answer_201 = True
         username, queued, _expected, _dir = self._run()
         self.assertEqual(len(self.posts), 2)
         self.assertEqual(next(q for q in queued if q == one).transfer_ids, ("posted-1",))
@@ -443,10 +446,38 @@ class SearchAndQueueTests(unittest.TestCase):
         self.assertEqual(sorted(q.transfer_ids for q in queued), [("posted-1",), ("posted-2",)])
         self.assertEqual(self.listing_reads, 1)  # the baseline only: no listing diff needed
 
-    def test_an_empty_enqueue_body_falls_back_to_the_listing_diff(self):
+    def test_an_empty_enqueue_body_proves_nothing_and_cancels_nothing(self):
+        """#889 review round 3: without slskd's own answer no transfer is ours,
+        even one that is the only new same-named transfer in the listing."""
+        log = []
+        with mock.patch.object(slskd, "_slskd_req", side_effect=self._fake):
+            username, queued, _e, _d = slskd._slskd_search_and_queue("Artist", "Album", "", log)
+        self.assertEqual([q.transfer_ids for q in queued], [(), ()])
+        self.assertEqual(self.listing_reads, 1)  # the duplicate-guard read only
+        self.assertEqual(self._cancel_against_held(username, queued), [])
+        self.assertTrue(any("will not be cancelled or cleaned up" in line for line in log), log)
+
+    def test_a_foreign_transfer_appearing_around_an_empty_answer_is_never_cancelled_or_deleted(self):
+        """#889 review round 3: slskd silently drops our enqueue and answers
+        with an empty body while another caller queues the same file. The one
+        new same-named transfer in the listing is theirs."""
+        one = "Music\\Artist - Album\\01 - Song 1.flac"
+        self.fail_on_post[one] = "dropped"  # ours never appears in the listing
+        self.also_on_post[one] = [_rec("Queued, Locally", name=one, id="theirs")]
         username, queued, _e, _d = self._run()
-        self.assertEqual(sorted(q.transfer_ids for q in queued), [("posted-1",), ("posted-2",)])
-        self.assertEqual(self.listing_reads, 2)  # baseline + the after-read
+        mine = next(q for q in queued if q == one)
+        self.assertEqual(mine.transfer_ids, ())
+        self.assertNotIn("theirs", self._cancel_against_held(username, queued))
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = Path(tmp)
+            theirs = dl / "Artist - Album" / "01 - Song 1.flac"
+            theirs.parent.mkdir(parents=True)
+            theirs.write_bytes(b"x" * SIZE)
+            mine.local_path = str(theirs)  # even if a path were reported
+            with mock.patch("backend.slskd._unlink_proven_under", return_value=True) as unlink:
+                cleanup_failed_candidate_files(dl, username, [mine], [".flac"], [], [dl])
+            unlink.assert_not_called()
+            self.assertTrue(theirs.exists())
 
     def test_with_an_enqueued_id_a_concurrent_same_name_transfer_is_left_alone(self):
         """The known limit of the listing diff: another owner's same-named
