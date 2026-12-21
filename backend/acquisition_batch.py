@@ -175,10 +175,71 @@ def apply_child_state(item: Dict[str, Any], child_state: Dict[str, Any]) -> bool
     return True
 
 
+#: Every reason code the acquisition backend emits (#889 review round 11):
+#: a download job's ``state.error_code``, a Download All row's
+#: ``reason_code``, a Search Lidarr refusal's ``reason_code`` and a retry
+#: report line's ``reason``. Each has one plain sentence for the user: no
+#: path, lock name, exception text or provider body (those stay in the job
+#: log). A row that needs no reason has ``reason_code: ""``.
+REASON_SENTENCES: Dict[str, str] = {
+    "already_downloading": "This album is already being downloaded.",
+    "already_complete": "This album is already complete in the library, so nothing was downloaded.",
+    "partly_present": ("Part of this album is now in the library, so nothing was downloaded. "
+                       "Start the download again to fetch only the missing tracks."),
+    "library_unavailable": "The library could not be read, so nothing was downloaded. Try again shortly.",
+    "album_gone": "The album is no longer in the library, so nothing was downloaded.",
+    "album_regrouped": "The album now belongs to a different MusicBrainz release group, so nothing was downloaded.",
+    "group_conflict": ("More than one album in the library belongs to this release group, so nothing was "
+                       "downloaded. Check the library before downloading again."),
+    "tracks_unreadable": "The album's tracks could not be read, so nothing was downloaded. Try again shortly.",
+    "items_gone": "The tracks chosen for replacement are no longer on this album, so nothing was downloaded.",
+    "identity_unproven": ("The album's MusicBrainz release group could not be confirmed, so nothing was "
+                          "downloaded."),
+    "no_results": "No download source had a usable copy of this album.",
+    "provider_failed": "The download source failed. Try again later.",
+    "verification_failed": "The downloaded files did not match this album, so they were not imported.",
+    "import_failed": "The download finished, but importing it into the library did not.",
+    "download_failed": "The download did not finish. The job log has the details.",
+    "cancelled": "The download was cancelled.",
+    "interrupted": "The download stopped when Web Manager restarted.",
+    "not_imported": "The download finished, but the album did not reach the library.",
+    "not_verified_in_library": "The album could not be read back from the library after the import.",
+    "tracks_unverified": "The album's tracks could not be checked after the import.",
+    "no_tracks_added": "The import added no tracks; the missing tracks are still missing.",
+    # Not failures: why a row ended the way it did.
+    "already_present": "This album is already complete in the library.",
+    "nothing_to_add": "The album was already complete; the download added nothing.",
+    "tracks_missing": "Some tracks were added, but the album is still missing tracks.",
+    "staged_for_slot_gate": "Downloaded; the files wait for track verification before they are imported.",
+    "queued_for_review": "The download is waiting in Review for a decision.",
+    "batch_cancelled_before_start": "The batch was cancelled before this album started.",
+    "child_outcome_unknown": ("The download's job record was lost, so whether it changed the library is "
+                              "unknown. Check the library before retrying."),
+    # Pre-start library checks (acq_retry_library_state reasons).
+    "identity_missing": ("This album has no MusicBrainz release group to check the library with, so it was "
+                         "not downloaded again."),
+    "library_ambiguous": ("More than one album in the library belongs to this release group, so it was not "
+                          "downloaded again. Check the library."),
+    # Retry report only.
+    "outcome_not_retried": "This album's result is not one this retry downloads again.",
+}
+
+#: The canonical list of those codes, for clients (the frontend's REASON map
+#: has a drift test against it) and for the emitters' checks below.
+ACQUISITION_REASON_CODES = tuple(REASON_SENTENCES)
+
+
+def failure_reason(code: str) -> str:
+    """The plain sentence for a failure code (the generic one for an unknown code)."""
+    return REASON_SENTENCES.get(code) or REASON_SENTENCES["download_failed"]
+
+
 def finish(item: Dict[str, Any], outcome: str, *, reason_code: str = "", error: str = "",
            stage: str = "finished") -> None:
     if outcome not in OUTCOMES:
         raise ValueError(f"unknown outcome {outcome!r}")
+    if reason_code and reason_code not in ACQUISITION_REASON_CODES:
+        raise ValueError(f"unknown reason code {reason_code!r}")
     now = time.time()
     item["outcome"] = outcome
     item["reason_code"] = reason_code
@@ -243,7 +304,8 @@ def present(batch: Dict[str, Any], *, job_id: str, job_status: str) -> Dict[str,
         for item in out.get("items") or []:
             if not item.get("outcome"):
                 item["outcome"] = "interrupted"
-                item["reason_code"] = item.get("reason_code") or "batch_stopped"
+                item["reason_code"] = item.get("reason_code") or "interrupted"
+                item["error"] = item.get("error") or failure_reason("interrupted")
         if out.get("status") == "running":
             out["status"] = "interrupted"
         out["current_index"] = None

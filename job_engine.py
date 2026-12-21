@@ -313,7 +313,7 @@ class PythonJob:
             return
         with self._lock:
             self.state.update(payload)
-        self.save(force="checkpoint" in payload)
+        self.save(force="checkpoint" in payload or "nested_workflow_lock" in payload)
 
     def save(self, force: bool = False) -> None:
         """Persist this job (throttled unless ``force``); no-op when the store
@@ -677,13 +677,18 @@ class JobStore:
                            "it is not re-run automatically"),
         }
         job.log.append(f"[{job._terminal}: the Web Manager process restarted while this job ran]")
-        workflow_lock = (rec.get("state") or {}).get("workflow_lock")
-        if workflow_lock:  # NB-1: its durable lock dies with it, not a ttl later
+        rec_state = rec.get("state") or {}
+        held_locks = [lk for lk in (rec_state.get("workflow_lock"), rec_state.get("nested_workflow_lock")) if lk]
+        if held_locks:  # NB-1: its durable locks die with it, not a ttl later
             try:
                 from backend.job_contract import release_interrupted  # stdlib-only; lazy like redact
-                job.recovery["released_locks"] = release_interrupted(workflow_lock)
+                job.recovery["released_locks"] = [key for lk in held_locks for key in release_interrupted(lk)]
             except Exception:
-                pass  # the lock is still reclaimed on heartbeat expiry
+                pass  # the locks are still reclaimed on heartbeat expiry
+        if isinstance(getattr(job, "state", None), dict):
+            # A stable code and a plain sentence the UI shows (#889 review round 11).
+            job.state.setdefault("error_code", "interrupted")
+            job.state.setdefault("error_summary", "This job stopped when Web Manager restarted.")
         self._write(job)
         with self._lock:
             self.recovered.append({"job_id": job.job_id, "status": job._terminal,
@@ -908,6 +913,13 @@ class JobStore:
         except OSError:
             return None
         return Path(path_real)
+
+    def save_now(self, jid: str) -> None:
+        """Persist a running job's record at once instead of at the next
+        throttled save (a workflow's first durable state, #889 review round 11)."""
+        job = self._jobs.get(jid)
+        if job is not None:
+            job.save(force=True)
 
     def get(self, jid) -> Optional["PythonJob"]:
         job = self._jobs.get(jid)

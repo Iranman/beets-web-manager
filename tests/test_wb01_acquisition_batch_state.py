@@ -769,7 +769,8 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         self.assertEqual([(i["key"], i["outcome"]) for i in batch["items"]], [("todo", "already_present")])
 
     def _existing_album_download(self, *, recovery, album="as recorded", album_error=None, group_albums=(13,),
-                                 tracks=None, tracks_error=None):
+                                 tracks=None, tracks_error=None, folder="", release_tracks=None, items=None,
+                                 review=None, **extra):
         """Run a recovery (missing tracks) or a format replacement of album 13
         to the point of its first provider call, with the library as given.
         Returns (job, provider calls)."""
@@ -780,6 +781,14 @@ class InterruptedBatchAndRetryTests(_CacheCase):
 
         def resolve(run):
             run.resolved_mbid, run.resolved_release_group_id = self.RELEASE, group
+            run.release_tracks = list(release_tracks if release_tracks is not None else
+                                      [{"disc": 1, "track": n, "mb_trackid": f"rec-{n:02d}"} for n in range(1, 15)])
+
+        def item(item_id):
+            value = (items or {}).get(item_id)
+            if isinstance(value, Exception):
+                raise value
+            return value
 
         def bind(req, data):  # a recovery without the durable carrier store
             req.is_recovery = bool(req.existing_album_id and req.wanted_tracks and not req.replace_existing)
@@ -795,7 +804,10 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                 mock.patch.object(_acq()._AlbumDownloadRun, "_recovery_create_carrier"), \
                 mock.patch.object(_acq()._AlbumDownloadRun, "_try_direct_sources_after_slskd",
                                   first_provider_call), \
-                mock.patch.object(_acq(), "_album_folder_for_album_id", return_value=""), \
+                mock.patch.object(_acq(), "_album_folder_for_album_id", return_value=folder), \
+                mock.patch.object(_acq()._AlbumDownloadRun, "_queue_requested_tracks_for_review",
+                                  review or mock.Mock()), \
+                mock.patch.object(_acq().beets_adapter, "get_item", side_effect=item), \
                 mock.patch.object(_acq().beets_adapter, "get_album_strict",
                                   side_effect=album_error, return_value=None if album_error else row), \
                 mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
@@ -808,6 +820,7 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                        "missing_tracks": wanted}
             if not recovery:
                 payload["replace_existing"] = True
+            payload.update(extra)
             job = self._start_single(**{"mb_albumid": self.RELEASE, **{k: v for k, v in payload.items()
                                                                         if k != "mb_albumid"}})
             job._thread.join(10)
@@ -858,6 +871,80 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                         recovery=recovery, album=album, tracks=self.MISSING_3)
                     self.assertEqual((job.status, provider), ("failed", []))
                     self.assertIn(text, self._log(job))
+
+    def test_an_album_with_an_unproven_group_downloads_nothing(self):
+        """#889 review round 10: a blank or malformed album group id, and a
+        group lookup that does not return the album, is no proof the album
+        belongs to the locked group: fail closed, no provider call."""
+        for recovery in (True, False):
+            for value in ("", "not-a-uuid"):
+                with self.subTest(recovery=recovery, value=value):
+                    job, provider = self._existing_album_download(
+                        recovery=recovery, album={"id": 13, "mb_releasegroupid": value}, group_albums=(),
+                        tracks=self.MISSING_3)
+                    self.assertEqual((job.status, provider), ("failed", []))
+                    self.assertIn("cannot be confirmed as part of release group", self._log(job))
+
+    def test_an_album_proven_by_its_own_group_or_by_the_lookup_still_downloads(self):
+        """Controls: either proof is enough."""
+        for album, group_albums in (({"id": 13, "mb_releasegroupid": self.RG["todo"]}, ()),
+                                    ({"id": 13, "mb_releasegroupid": ""}, (13,))):
+            with self.subTest(album=album, group_albums=group_albums):
+                job, provider = self._existing_album_download(recovery=True, album=album,
+                                                              group_albums=group_albums, tracks=self.MISSING_3)
+                self.assertEqual(provider, [13], self._log(job))
+
+    def test_a_refused_download_records_a_code_and_a_plain_summary(self):
+        """#889 review round 11: a failed download job carries error_code and
+        a plain error_summary; the detail (album id) stays in the log."""
+        job, provider = self._existing_album_download(recovery=True, album=None, tracks=self.MISSING_3)
+        self.assertEqual((job.status, provider), ("failed", []))
+        self.assertEqual(job.state["error_code"], "album_gone")
+        self.assertEqual(job.state["error_summary"],
+                         "The album is no longer in the library, so nothing was downloaded.")
+        self.assertIn("Album 13 is no longer in the library", self._log(job))
+
+    def test_a_replacement_whose_items_left_the_album_downloads_nothing(self):
+        """QA F4: the items a replacement names are read under the lock."""
+        cases = (({7: {"id": 7, "album_id": 99}}, "items_gone"),
+                 ({7: None}, "items_gone"),
+                 ({7: RuntimeError("beets down")}, "tracks_unreadable"))
+        for items, code in cases:
+            with self.subTest(code=code, items=items):
+                job, provider = self._existing_album_download(recovery=False, tracks=self.COMPLETE, items=items,
+                                                              replace_existing_item_ids=[7])
+                self.assertEqual((job.status, provider, job.state.get("error_code")), ("failed", [], code))
+
+    def test_a_replacement_without_named_items_reads_the_tracks(self):
+        job, provider = self._existing_album_download(recovery=False, tracks_error=RuntimeError("beets down"))
+        self.assertEqual((job.status, provider, job.state.get("error_code")),
+                         ("failed", [], "tracks_unreadable"))
+
+    def test_a_replacement_whose_items_are_still_there_downloads(self):
+        job, provider = self._existing_album_download(recovery=False, tracks=self.COMPLETE,
+                                                      items={7: {"id": 7, "album_id": 13}},
+                                                      replace_existing_item_ids=[7])
+        self.assertEqual(provider, [13], self._log(job))
+
+    def test_a_complete_recovery_queues_no_review(self):
+        """QA F6: the requested track is on the release and present now:
+        already complete, and nothing goes to Review."""
+        review = mock.Mock()
+        job, provider = self._existing_album_download(recovery=True, tracks=self.COMPLETE, folder="/music/112",
+                                                      review=review)
+        self.assertEqual((job.status, provider), ("success", []))
+        self.assertTrue(job.result["already_complete"])
+        review.assert_not_called()
+
+    def test_a_request_for_another_editions_track_still_goes_to_review(self):
+        """Control: a requested track that is not on the resolved release is
+        not proven present; Review checks the edition, as before."""
+        review = mock.Mock()
+        job, provider = self._existing_album_download(recovery=True, tracks=self.COMPLETE, folder="/music/112",
+                                                      review=review, release_tracks=[{"disc": 1, "track": 1,
+                                                                                      "mb_trackid": "rec-01"}])
+        self.assertEqual((job.status, provider), ("success", []))
+        review.assert_called_once()
 
     def test_a_readable_recovery_and_a_replacement_of_a_complete_album_still_download(self):
         """Controls: a recovery whose track is still missing downloads; a
@@ -1152,6 +1239,245 @@ class RetryLibraryStateIdentityTests(unittest.TestCase):
     def test_a_recorded_id_still_in_the_release_group_is_checked(self):
         now, _ = self._state([13], recorded=50, albums={50: {"id": 50, "mb_releasegroupid": self.RG.upper()}})
         self.assertEqual((now["action"], now["reason"]), ("skip", "library_ambiguous"))
+
+
+class DownloadErrorContractTests(_RunnerCase):
+    """#889 review round 11: every failed row has a stable reason_code and a
+    plain error; the raw detail is only in the job log."""
+
+    def _failed_row(self, exc, child_state):
+        own = mock.Mock()
+        child = mock.Mock(state=child_state)
+        with mock.patch.object(_acq().jobs, "get", side_effect=lambda job_id: own if job_id == "b" * 32 else child):
+            result, _ = self._run([_entry("a", "A", 0, 9)], [exc])
+        return result, own
+
+    def test_a_failed_row_carries_the_childs_code_and_a_plain_sentence(self):
+        from backend.job_service import ChildJobFailed
+        exc = ChildJobFailed("download 1/1 job failed: ERROR: Album 13 is no longer in the library at "
+                             "/music/112/Room; nothing was downloaded.")
+        result, _ = self._failed_row(exc, {"error_code": "album_gone"})
+        row = result["batch"]["items"][0]
+        self.assertEqual((row["outcome"], row["reason_code"]), ("failed", "album_gone"))
+        self.assertEqual(row["error"], batch_model.failure_reason("album_gone"))
+        self.assertEqual(result["failures"][0]["error"], row["error"])
+        for raw in ("job failed", "ERROR:", "/music"):
+            self.assertNotIn(raw, row["error"])
+
+    def test_a_row_without_a_child_code_is_classified(self):
+        from backend.job_service import ChildJobFailed
+        exc = ChildJobFailed("download 1/1 job failed: ERROR: SLSKD could not find a usable candidate after 3 "
+                             "attempts: peer refused")
+        result, _ = self._failed_row(exc, {})
+        row = result["batch"]["items"][0]
+        self.assertEqual((row["reason_code"], row["error"]), ("no_results", batch_model.failure_reason("no_results")))
+
+    def test_the_first_publish_is_saved_at_once(self):
+        """QA F7: the rows reach disk before the first child starts."""
+        order = []
+        with mock.patch.object(_acq().jobs, "save_now", side_effect=lambda job_id: order.append(("save", job_id))), \
+                mock.patch.object(_acq(), "_acq_start_download_job",
+                                  side_effect=lambda payload: order.append("child") or "1" * 32), \
+                mock.patch.object(_acq(), "_wait_for_child_job", return_value=None), \
+                mock.patch.object(_acq(), "_invalidate_lib_cache"), \
+                mock.patch.object(_acq(), "_save_acq_download_all_last"), \
+                mock.patch.object(_acq().job_contract, "enter"):
+            _acq().run_download_batch([_entry("a", "A", 0, 9)], method="slskd", skipped=0, label="t",
+                                      job_metadata={}, job_ref={"job_id": "b" * 32}, log=[],
+                                      update_state=lambda **kw: None)
+        self.assertEqual(order[:2], [("save", "b" * 32), "child"])
+
+    def test_save_now_forces_the_jobs_record(self):
+        from job_engine import JobStore
+        store = JobStore(None)
+        job = mock.Mock()
+        store._jobs["j1"] = job
+        store.save_now("j1")
+        store.save_now("missing")
+        job.save.assert_called_once_with(force=True)
+
+    def test_failure_codes(self):
+        acq = _acq()
+        cases = [
+            (acq.DownloadRefused("partly_present", "album 13 /music/x"), False, "partly_present"),
+            (acq.job_contract.WorkflowBusyError("download-import-rg-x is already running (lock workflow:x)"),
+             False, "already_downloading"),
+            (RuntimeError("cancelled"), False, "cancelled"),
+            (RuntimeError("anything"), True, "cancelled"),
+            (RuntimeError("SLSKD could not find a usable candidate after 3 attempts"), False, "no_results"),
+            (RuntimeError("SLSKD failed: HTTP 500; no direct-source fallback is available"), False,
+             "provider_failed"),
+            (RuntimeError("Downloaded audio did not fingerprint-verify as requested track(s)"), False,
+             "verification_failed"),
+            (acq.AudioInspectionIncomplete("x"), False, "import_failed"),
+            (RuntimeError("SLSKD could not find a usable candidate after 2 failed candidate(s): No queued "
+                          "Soulseek files found"), False, "no_results"),
+            (RuntimeError("SLSKD import stopped after one candidate: x"), False, "import_failed"),
+            (KeyError("x"), False, "download_failed"),
+        ]
+        for exc, cancelled, code in cases:
+            with self.subTest(code=code):
+                self.assertEqual(acq.download_failure_code(exc, cancelled), code)
+                self.assertIn(code, batch_model.ACQUISITION_REASON_CODES)
+
+    def test_an_interrupted_row_has_a_plain_reason(self):
+        batch = batch_model.new_batch([_entry("a", "A", 0, 9)], method="slskd")
+        view = batch_model.present(batch, job_id="j1", job_status="recovery_required")
+        row = view["items"][0]
+        self.assertEqual((row["reason_code"], row["error"]), ("interrupted", batch_model.failure_reason("interrupted")))
+
+
+class EveryEmittedReasonCodeIsCanonicalTests(unittest.TestCase):
+    """#889 review round 11: one canonical tuple of every reason/error code
+    the acquisition backend emits, each with a plain sentence; the #890
+    frontend's REASON map has a drift test against the same tuple."""
+
+    def _literals(self):
+        import ast
+        found = set()
+        sources = {"backend/acquisition_service.py": None, "backend/acquisition_batch.py": None,
+                   "routes_acquisition.py": None}
+        for rel in sources:
+            tree = ast.parse((base.REPO_ROOT / rel).read_text(encoding="utf-8")
+                             if hasattr(base, "REPO_ROOT") else Path(rel).read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    name = getattr(node.func, "id", "") or getattr(node.func, "attr", "")
+                    for kw in node.keywords:
+                        if kw.arg in ("reason_code", "error_code") and isinstance(kw.value, ast.Constant):
+                            found.add((rel, kw.value.value))
+                        if (name == "dict" and kw.arg == "reason" and isinstance(kw.value, ast.Constant)):
+                            found.add((rel, kw.value.value))
+                    args = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+                    if name in ("DownloadRefused", "skip", "failure_reason") and args:
+                        found.add((rel, args[0]))
+                    if name == "refuse" and len(args) >= 1:
+                        found.add((rel, args[-1]))
+                if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant) \
+                        and isinstance(node.value.value, str):
+                    found.add((rel, node.value.value))
+                if isinstance(node, ast.Dict):
+                    for k, v in zip(node.keys, node.values):
+                        if isinstance(k, ast.Constant) and k.value in ("reason_code", "reason", "error_code") \
+                                and isinstance(v, ast.Constant) and isinstance(v.value, str):
+                            found.add((rel, v.value))
+        return found
+
+    def test_every_literal_code_is_canonical(self):
+        codes = set(batch_model.ACQUISITION_REASON_CODES) | {""}
+        snake = __import__("re").compile(r"^[a-z]+(?:_[a-z]+)+$")
+        # Only the snake_case returns/arguments are codes (other returns are
+        # labels, paths and such that the scan also sees).
+        unknown = sorted((rel, c) for rel, c in self._literals() if snake.match(c or "x") and c not in codes
+                         and c not in _NOT_REASON_CODES)
+        self.assertEqual(unknown, [])
+
+    def test_dynamic_codes_are_canonical(self):
+        acq = _acq()
+        self.assertTrue(set(acq._LIBRARY_SKIP_CODES.values()) <= set(batch_model.ACQUISITION_REASON_CODES))
+        self.assertTrue(set(acq._LIBRARY_SKIP_CODES) <= set(batch_model.ACQUISITION_REASON_CODES))
+        self.assertTrue(set(batch_model.TRANSIENT_SKIP_REASONS) <= set(batch_model.ACQUISITION_REASON_CODES))
+        self.assertIn(acq.CHILD_OUTCOME_UNKNOWN, batch_model.ACQUISITION_REASON_CODES)
+        for reason in ("identity_missing", "library_unavailable", "library_ambiguous", "tracks_unreadable",
+                       "already_present"):  # every acq_retry_library_state reason
+            self.assertIn(reason, batch_model.ACQUISITION_REASON_CODES)
+
+    def test_every_code_has_a_plain_sentence(self):
+        for code, sentence in batch_model.REASON_SENTENCES.items():
+            self.assertTrue(sentence.endswith("."), code)
+            for raw in ("/", "\\", "workflow:", "Traceback", "ERROR:"):
+                self.assertNotIn(raw, sentence, code)
+
+    def test_emitters_refuse_an_unknown_code(self):
+        with self.assertRaises(ValueError):
+            _acq().DownloadRefused("made_up_code")
+        item = batch_model.new_batch([_entry("a", "A", 0, 9)], method="slskd")["items"][0]
+        with self.assertRaises(ValueError):
+            batch_model.finish(item, "failed", reason_code="made_up_code")
+
+
+#: snake_case literals the scan sees that are not reason codes.
+_NOT_REASON_CODES = {"no_result"}  # _download_identity_deferral: internal fingerprint deferral, never emitted
+
+
+class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
+    """#889 review round 11 (F8): Search Lidarr reads the library under the
+    album's release-group lock before it sends anything to Lidarr."""
+
+    RG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+    def _search(self, state, record=None):
+        acq = _acq()
+        sent, held = [], []
+        key = acq.job_contract.workflow_key(acq.DOWNLOAD_RG_WORKFLOW + self.RG)
+
+        def library(mbid, rgid, recorded=0):
+            held.append(key in [r["key"] for r in acq.job_contract.resource_locks().held()])
+            if isinstance(state, Exception):
+                raise state
+            return state
+        with mock.patch.object(acq, "acq_retry_library_state", side_effect=library):
+            body, status = acq.lidarr_album_search(
+                [5], lambda album_id: record if record is not None else {"foreignAlbumId": self.RG},
+                lambda ids: sent.append(ids) or {"id": 77, "status": "queued"})
+        return body, status, sent, held
+
+    def _state(self, action, reason="", album_id=0):
+        return {"action": action, "reason": reason, "album_id": album_id, "local": None, "expected": None}
+
+    def setUp(self):
+        from backend.resource_locks import ResourceLocks, set_locks
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        set_locks(ResourceLocks(Path(tmp.name) / "locks"))
+        self.addCleanup(set_locks, None)
+
+    def test_a_complete_album_is_not_sent(self):
+        body, status, sent, held = self._search(self._state("skip", "already_present", 21))
+        self.assertEqual((status, body["ok"], sent, held), (200, True, [], [True]))
+        self.assertEqual(body["skipped"][0]["reason_code"], "already_complete")
+
+    def test_an_unreadable_library_is_refused(self):
+        body, status, sent, held = self._search(self._state("skip", "library_unavailable"))
+        self.assertEqual((status, body["ok"], body["reason_code"], sent, held),
+                         (409, False, "library_unavailable", [], [True]))
+        self.assertEqual(body["error"], _acq().acquisition_batch.failure_reason("library_unavailable"))
+
+    def test_a_partly_present_album_is_refused(self):
+        body, status, sent, _ = self._search(self._state("queue", "", 21))
+        self.assertEqual((status, body["reason_code"], sent), (409, "partly_present", []))
+
+    def test_an_album_without_a_release_group_is_refused(self):
+        body, status, sent, held = self._search(self._state("queue"), record={"foreignAlbumId": ""})
+        self.assertEqual((status, body["reason_code"], sent, held), (409, "identity_unproven", [], []))
+
+    def test_an_album_being_downloaded_is_refused(self):
+        acq = _acq()
+        with acq.job_contract.held(acq.DOWNLOAD_RG_WORKFLOW + self.RG):
+            body, status, sent, held = self._search(self._state("queue"))
+        self.assertEqual((status, body["reason_code"], sent, held), (409, "already_downloading", [], []))
+
+    def test_a_missing_album_is_sent_under_the_lock(self):
+        body, status, sent, held = self._search(self._state("queue"))
+        self.assertEqual((status, body["ok"], body["command_id"], sent, held), (200, True, 77, [[5]], [True]))
+
+    def test_the_route_sends_nothing_when_refused(self):
+        import app as app_module
+        import routes_lidarr
+        calls = []
+
+        def lidarr(path, **kw):
+            calls.append((path, kw.get("method", "GET")))
+            return {"foreignAlbumId": self.RG} if path.startswith("/api/v1/album/") else {"id": 1}
+        with mock.patch.object(routes_lidarr, "_lidarr_request_json", side_effect=lidarr), \
+                mock.patch.object(_acq(), "acq_retry_library_state",
+                                  return_value=self._state("skip", "library_unavailable")), \
+                app_module.app.test_request_context("/api/lidarr/command", method="POST",
+                                                    json={"name": "AlbumSearch", "albumIds": [5]}):
+            resp, status = routes_lidarr.lidarr_command()
+        self.assertEqual(status, 409)
+        self.assertEqual(calls, [("/api/v1/album/5", "GET")])
+        self.assertEqual(resp.get_json()["reason_code"], "library_unavailable")
 
 
 class LegacyTotalsReconcileTests(_RunnerCase):
