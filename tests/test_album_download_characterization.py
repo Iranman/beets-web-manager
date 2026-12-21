@@ -565,6 +565,10 @@ class World:
         }
         started = [mock.patch.object(acq, key, value) for key, value in module.items()]
         started += [mock.patch.object(acq.recovery_carrier, key, value) for key, value in carrier.items()]
+        # The run's own library re-check under the release-group lock (#889
+        # review round 8): the album is not in the library unless a scenario says so.
+        started += [mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict",
+                                      spy("library_by_rg", lambda rg: self.cfg.get("library_by_rg", [])))]
         started += [mock.patch.object(acq.job_contract, "guarded", self.guarded),
                     mock.patch("helpers_mb._fetch_mb_release_group_strict", self.rg_strict)]
         return started

@@ -560,6 +560,7 @@ class _AlbumDownloadRun:
         self.job_wanted_tracks = list(req.wanted_tracks)
         self.release_group_requested = False
         self.resolved_release_group_id = ""
+        self.locked_release_group = ""  # the verified group whose lock this run holds
         self.expected_download_count = 0
         self.available_fallbacks: List[str] = []
         self.fallbacks_checked = False
@@ -645,20 +646,55 @@ class _AlbumDownloadRun:
         Fails closed: a request that names a MusicBrainz id whose group could
         not be resolved does not download."""
         group = _s(self.resolved_release_group_id).strip().lower()
-        held_at_start = _s(getattr(self.req, "lock_release_group", "")).strip().lower()
+        supplied = _s(getattr(self.req, "lock_release_group", "")).strip().lower()
         if not _MB_UUID_RE.match(group):
-            if held_at_start or not re.search(_RG_UUID_RE, _s(self.req.mb_albumid), re.I):
-                return contextlib.nullcontext()  # locked at start, or no MusicBrainz id at all
-            raise RuntimeError("The album's MusicBrainz release group could not be resolved, so the "
-                               "one-download-per-album check cannot run; nothing was downloaded.")
+            # Round 8: a group named by the caller is never trusted on its own.
+            if supplied or self.req.auto_import or re.search(_RG_UUID_RE, _s(self.req.mb_albumid), re.I):
+                raise RuntimeError("The album's MusicBrainz release group could not be resolved, so the "
+                                   "one-download-per-album check cannot run; nothing was downloaded.")
+            return contextlib.nullcontext()  # no MusicBrainz identity at all: the text lock only
+        if supplied and supplied != group:
+            # The start lock was taken on the supplied group; the album is another one.
+            raise RuntimeError(f"The request names release group {supplied}, but MusicBrainz places this "
+                               f"release in {group}; nothing was downloaded.")
+        self.locked_release_group = group
         if self.update_state is not None:
             self.update_state(release_group_id=group)  # the retry route's already-downloading check reads it
-        if group == held_at_start:
-            return contextlib.nullcontext()
+        if group == supplied:
+            return contextlib.nullcontext()  # locked at start, now verified
         return job_contract.held(DOWNLOAD_RG_WORKFLOW + group, log=self.log, cancel_event=self.cancel_event,
                                  fail_fast_in_process=True)
 
+    def _library_gate(self) -> Optional[Dict[str, Any]]:
+        """Invariant I (#889 review round 8): nothing downloads unless, while
+        this run holds the verified release group's lock, the library has
+        just been read and the album is not complete there. An earlier check
+        (the retry route's, the batch's) is only an early filter: another
+        download may have imported the album before this run got the lock.
+        The run's result when it must not download, else None. A missing-
+        track recovery and a format replacement re-read the library in their
+        own step (_reconcile_existing_album)."""
+        req, group = self.req, self.locked_release_group
+        if not group or req.replace_existing or req.is_recovery:
+            return None
+        now = acq_retry_library_state(self.resolved_mbid, group, int(req.existing_album_id or 0))
+        if now["reason"] == "already_present":
+            self.log.append(f"[import] The album is already complete in the library (album {now['album_id']}); "
+                            "nothing to download")
+            return {"aldir": "", "method": req.method, "files": 0, "mb_albumid": self.resolved_mbid,
+                    "imported": True, "already_complete": True, "existing_album_id": now["album_id"]}
+        if now["action"] != "queue":
+            raise RuntimeError(f"The library could not be checked safely right before the download "
+                               f"({now['reason']}); nothing was downloaded.")
+        if now["album_id"] and now["album_id"] != int(req.existing_album_id or 0):
+            raise RuntimeError(f"This album is now partly in the library (album {now['album_id']}); start the "
+                               "download again so it fetches only the missing tracks. Nothing was downloaded.")
+        return None
+
     def _execute_resolved(self) -> Dict[str, Any]:
+        present = self._library_gate()
+        if present is not None:
+            return present
         already_complete = self._reconcile_existing_album()
         if already_complete is not None:
             return already_complete
@@ -2867,10 +2903,24 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
         if wanted_error and wanted_error != _LIDARR_NOT_CONFIGURED:
             _app_logger.warning("Find Music built from the library side only: %s", wanted_error)
             log.append(f"Lidarr wanted list unavailable ({wanted_error}); showing the library side only")
+        # A download that finished while this build ran may predate its library
+        # read, so its row may be stale. But the read may also be newer than the
+        # completion (a track deleted since): a row leaves only when the
+        # library, read again now, shows it complete (#889 review round 8).
+        checked: Dict[str, bool] = {}
+        while True:
+            with _acq_queue_lock:
+                done = [d for d in _acq_queue["done"] if d[0] >= started]
+                marked = [row for row in payload["items"] if any(_acq_done_matches(row, d) for d in done)]
+                unchecked = [row for row in marked if row["key"] not in checked]
+                if not unchecked:
+                    break
+            for row in unchecked:  # library reads, outside the lock
+                checked[row["key"]] = _acq_row_complete_now(row)
         with _acq_queue_lock:
-            # A download that finished while this build ran may predate its library read.
             done = [d for d in _acq_queue["done"] if d[0] >= started]
-            items = [row for row in payload["items"] if not any(_acq_done_matches(row, d) for d in done)]
+            items = [row for row in payload["items"]
+                     if not (checked.get(row["key"]) and any(_acq_done_matches(row, d) for d in done))]
             snapshot = {
                 **_acq_lidarr_snapshot_fields(payload, _acq_queue["snapshot"]),
                 "items": items,
@@ -2951,6 +3001,23 @@ def start_acquisition_queue_build(*, force: bool = False, include_unmonitored: b
     with _acq_queue_lock:
         _acq_queue["job_id"] = job_id
     return job_id, running
+
+
+def _acq_row_complete_now(row: Dict[str, Any]) -> bool:
+    """A fresh library read: is this Find Music row's album complete now?
+    Anything uncertain (unreadable library, no identity) is "no", so the row
+    stays listed until a later read shows it complete (#889 review round 8)."""
+    local = row.get("local") or {}
+    try:
+        album_id = int(local.get("album_id") or 0)
+        mbid = _s(local.get("mb_albumid") or row.get("mbid"))
+        if album_id:
+            check = _acq_verify_in_library(album_id, mbid)
+            return check["check"] == "verified" and not check["missing"]
+        rgid = _s(local.get("mb_releasegroupid") or (row.get("wanted") or {}).get("mb_releasegroupid"))
+        return acq_retry_library_state(mbid, rgid)["reason"] == "already_present"
+    except Exception:
+        return False
 
 
 def _acq_done_matches(row: Dict[str, Any], done: Tuple[float, frozenset, str, int]) -> bool:

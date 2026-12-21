@@ -69,12 +69,15 @@ class _AcqHarness(unittest.TestCase):
         patches = [
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acq, "jobs"),
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),  # the run's library re-check: album not there yet (#889 review round 8)
             mock.patch.object(acq, "validated_downloads_root", return_value=downloads),
             mock.patch.object(acq, "slskd_configured", return_value=False),
             mock.patch.object(acq, "_resolve_album_release_for_import", return_value=RELEASE),
+            # MusicBrainz places the release in the group the request names (#889
+            # review round 8: the run verifies the group and refuses a mismatch).
             mock.patch.object(acq, "_fetch_mb_release_tracklist",
-                              return_value={"ok": True, "tracks": [1, 2, 3, 4, 5, 6],
-                                            "release_group": RGID}),
+                              side_effect=lambda *_a, **_k: {"ok": True, "tracks": [1, 2, 3, 4, 5, 6],
+                                                             "release_group": self.mb_release_group}),
             mock.patch.object(acq, "_wanted_tracks_not_in_album",
                               side_effect=lambda aid, mbid, w, log: list(w)),
             mock.patch.object(acq, "_album_folder_for_album_id", return_value="/music/Artist/Album"),
@@ -97,6 +100,7 @@ class _AcqHarness(unittest.TestCase):
         self.jobs.start_python.return_value.job_id = "job-xyz"
 
     def _run(self, payload):
+        self.mb_release_group = acq._acq_request_release_group(payload) or RGID
         body, status = acq.start_album_download(payload)
         self.assertEqual(status, 200, body)
         self.assertTrue(body.get("ok"), body)
