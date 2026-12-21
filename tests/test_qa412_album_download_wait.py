@@ -10,6 +10,7 @@ from unittest import mock
 import tests.test_041_qa_regressions as qa
 import tests.test_041_transaction_followups as tf
 import tests.test_acquisition_queue_followups_070 as dl
+from tests._batch_slot import free_download_all_slot
 
 
 def setUpModule():
@@ -60,6 +61,7 @@ class DownloadAllCallerTests(dl.DownloadPatchTests):
 
     def test_download_all_waits_with_an_idle_timeout(self):
         started = mock.Mock(return_value=mock.Mock(job_id="batch"))
+        self.addCleanup(free_download_all_slot)
         with mock.patch.object(dl.base.routes.jobs, "start_python", started):
             res = self.client.post("/api/acquisition/download-all", json={"keys": [self.rows[0]["key"]]})
         self.assertEqual(res.status_code, 200, res.get_json())

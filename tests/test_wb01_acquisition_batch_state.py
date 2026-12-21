@@ -123,7 +123,7 @@ class ModelTests(unittest.TestCase):
 
 
 class _RunnerCase(_CacheCase):
-    def _run(self, entries, waits, completeness=None, cancel=None, mode="start"):
+    def _run(self, entries, waits, completeness=None, cancel=None, mode="start", album_rows=None):
         """Run the batch body with child jobs faked: ``waits`` yields each
         child's result (or exception); ``completeness`` maps album_id to the
         library read-back."""
@@ -147,7 +147,8 @@ class _RunnerCase(_CacheCase):
         with mock.patch.object(_acq(), "_acq_start_download_job", side_effect=lambda payload: next(children)), \
                 mock.patch.object(_acq(), "_wait_for_child_job", side_effect=wait), \
                 mock.patch.object(_acq(), "_album_mb_completeness", side_effect=complete), \
-                mock.patch.object(_acq().composite_workflows, "get_album", return_value=None), \
+                mock.patch.object(_acq().beets_adapter, "get_album_strict",
+                                  side_effect=lambda aid: (album_rows or {}).get(aid)), \
                 mock.patch.object(_acq(), "_acq_pending_review_for", return_value=None), \
                 mock.patch.object(_acq(), "_invalidate_lib_cache"), \
                 mock.patch.object(_acq(), "_save_acq_download_all_last"), \
@@ -185,6 +186,17 @@ class ImportedMeansVerifiedTests(_RunnerCase):
         self.assertEqual((tracks["expected"], tracks["local_before"], tracks["local_after"], tracks["added"],
                           tracks["missing"]), (33, 9, 19, 10, 14))
         self.assertTrue(batch_model.reconciles(batch))
+
+    def test_an_import_whose_tracks_cannot_be_read_back_is_not_imported(self):
+        """#889 review round 5: the album row exists but its tracklist read
+        failed. It may be partial, so it is not imported and stays retryable."""
+        result, _ = self._run([_entry("x", "X", 0, 9)], [{"imported": True, "import_result": {"album_ids": [11]}}],
+                              completeness={11: RuntimeError("MusicBrainz down")}, album_rows={11: {"id": 11}})
+        row = result["batch"]["items"][0]
+        self.assertEqual((row["outcome"], row["reason_code"]), ("partial", "tracks_unverified"))
+        self.assertNotEqual(row["stage"], "verified_in_library")
+        self.assertEqual(result["batch"]["summary"]["albums"]["imported"], 0)
+        self.assertTrue(batch_model.retry_eligible(row["outcome"], row["reason_code"], "retry_failed"))
 
     def test_a_successful_child_job_is_not_an_import(self):
         entries = [_entry(k, k, 0, 9) for k in ("staged", "complete", "repair", "gone", "nolib")]
@@ -567,6 +579,93 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         status, body, run = self._retry(mode="resume")
         self.assertEqual((status, body["code"]), (400, "nothing_to_retry"))  # resume never takes skips
 
+    def test_a_malformed_album_read_after_a_valid_lookup_never_re_downloads(self):
+        """#889 review round 5: the lookup finds album 13, its tracklist cannot
+        be read, and Beets answers GET /album/13 with a non-object. That is
+        not "missing", so nothing is downloaded."""
+        with mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                               side_effect=lambda rg: [{"id": 13}] if rg == self.RG["todo"] else []), \
+                mock.patch.object(_acq(), "_album_mb_completeness", side_effect=RuntimeError("no tracklist")), \
+                mock.patch.object(_acq().beets_adapter, "_request", return_value=["not", "an", "object"]):
+            status, body, run = self._retry(mode="resume", keys=["todo"])
+        self.assertEqual((status, body["code"]), (400, "nothing_to_retry"))
+        self.assertEqual([(i["action"], i["reason"]) for i in body["items"]], [("skipped", "library_unavailable")])
+        run.assert_not_called()
+
+    def test_only_an_explicit_not_found_reads_as_missing(self):
+        from backend.beets_adapter import BeetsAdapterNotFoundError
+        adapter = _acq().beets_adapter
+        with mock.patch.object(adapter, "_request", side_effect=BeetsAdapterNotFoundError("no album")):
+            self.assertIsNone(adapter.get_album_strict(13))
+        with mock.patch.object(adapter, "_request", return_value={"id": 13, "album": "A"}):
+            self.assertEqual(adapter.get_album_strict(13)["id"], 13)
+        for bad in (None, [], "x", 13):
+            with self.subTest(bad=bad), mock.patch.object(adapter, "_request", return_value=bad), \
+                    self.assertRaises(Exception):
+                adapter.get_album_strict(13)
+
+    def _two_starts_racing(self, post):
+        """Both requests pass every check, then reach the job start together."""
+        barrier = threading.Barrier(2)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real_acquire = _routes()._acq_download_all_lock
+
+        class _SyncedLock:
+            def acquire(self, blocking=True):
+                barrier.wait(5)
+                return real_acquire.acquire(blocking)
+
+            def release(self):
+                real_acquire.release()
+
+            def locked(self):
+                return False  # both requests got past the early check
+
+        results = []
+        with mock.patch.object(_routes(), "_acq_download_all_lock", _SyncedLock()), \
+                mock.patch.object(_routes(), "run_download_batch", side_effect=lambda *a, **k: release.wait(10)):
+            threads = [threading.Thread(target=lambda: results.append(post())) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(10)
+        release.set()
+        for job in self.store.all():
+            if job._thread is not None:
+                job._thread.join(10)
+        self.assertFalse(real_acquire.locked())  # the winner's job gave the slot back
+        return sorted(results)
+
+    def test_two_simultaneous_retries_get_exactly_one_batch(self):
+        """#889 review round 5: the slot is reserved before success is returned."""
+        self._library_now()
+        app = self.client.application
+
+        keys = iter([["todo"], ["mid"]])  # different requests: the job engine's duplicate guard does not apply
+
+        def post(rows=None):
+            rows = next(keys)
+            with app.test_client() as client:
+                return client.post(f"/api/acquisition/download-all/{self.batch_id}/retry",
+                                   json={"mode": "resume", "keys": rows}).status_code
+        self.assertEqual(self._two_starts_racing(post), [200, 409])
+
+    def test_a_held_slot_starts_no_job(self):
+        """Both start routes go through _start_download_batch: with the slot
+        held it starts nothing and says so ("" -> 409 in the routes)."""
+        lock = _routes()._acq_download_all_lock
+        self.assertTrue(lock.acquire(blocking=False))
+        try:
+            before = self._jobs()
+            with mock.patch.object(_routes(), "run_download_batch") as run:
+                self.assertEqual(_routes()._start_download_batch([_entry("a", "A", 0, 9)], method="slskd",
+                                                                 skipped=0, try_source_fallback=False), "")
+            self.assertEqual(self._jobs(), before)
+            run.assert_not_called()
+        finally:
+            lock.release()
+
     def test_an_unreadable_or_ambiguous_library_never_re_downloads(self):
         cases = ((dict(side_effect=RuntimeError("beets down")), "library_unavailable"),
                  (dict(side_effect=lambda rg: [{"id": 13}, {"id": 14}]), "library_ambiguous"))
@@ -688,7 +787,7 @@ class RetryLibraryStateIdentityTests(unittest.TestCase):
         albums = albums or {}
         with mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
                                side_effect=lambda rg: [{"id": i} for i in found]) as find, \
-                mock.patch.object(_acq().composite_workflows, "get_album", side_effect=albums.get), \
+                mock.patch.object(_acq().beets_adapter, "get_album_strict", side_effect=albums.get), \
                 mock.patch.object(_acq(), "_acq_verify_in_library",
                                   side_effect=lambda aid, mbid: (verify or {}).get(aid, {"check": "missing"})):
             return _acq().acq_retry_library_state(self.MBID, self.RG, recorded), find
@@ -838,7 +937,7 @@ class PartialImportStaysInFindMusicTests(_RunnerCase):
                     mock.patch.object(_acq(), "_album_mb_completeness",
                                       side_effect=value if isinstance(value, Exception) else None,
                                       return_value=None if isinstance(value, Exception) else value), \
-                    mock.patch.object(_acq().composite_workflows, "get_album", return_value={"id": 12}), \
+                    mock.patch.object(_acq().beets_adapter, "get_album_strict", return_value={"id": 12}), \
                     mock.patch.object(_acq(), "acquisition_queue_mark_done") as mark:
                 _acq()._mark_queue_done_after(lambda log, cancel=None: entered, mbid="m", album_id=0)([])
                 self.assertEqual(mark.called, done)

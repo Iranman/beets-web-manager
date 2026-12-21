@@ -375,6 +375,8 @@ def acquisition_download_all():
 
     entries = [acq_batch_entry(row, method, try_source_fallback) for row in selected]
     job_id = _start_download_batch(entries, method=method, skipped=skipped, try_source_fallback=try_source_fallback)
+    if not job_id:
+        return jsonify({"ok": False, "error": "An Acquire Download All job is already running"}), 409
     return jsonify({"ok": True, "job_id": job_id, "count": len(selected), "skipped": skipped})
 
 
@@ -396,9 +398,13 @@ def _start_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped
         "mode": mode,
     }
 
+    # Reserve the one batch slot before the job exists, so two simultaneous
+    # requests can never both be told they started (#889 review round 5).
+    # The job gives it back when it ends; "" means another batch holds it.
+    if not _acq_download_all_lock.acquire(blocking=False):
+        return ""
+
     def _do(log, cancel_event=None, update_state=None):
-        if not _acq_download_all_lock.acquire(blocking=False):
-            raise RuntimeError("another Acquire Download All job is already running")
         id_known.wait(10)
         try:
             return run_download_batch(entries, method=method, skipped=skipped, label=label,
@@ -408,11 +414,15 @@ def _start_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped
         finally:
             _acq_download_all_lock.release()
 
-    job = jobs.start_python(
-        _do,
-        label=label,
-        metadata=job_contract.contract_metadata(ACQ_BATCH_JOB_TYPE, job_metadata),
-    )
+    try:
+        job = jobs.start_python(
+            _do,
+            label=label,
+            metadata=job_contract.contract_metadata(ACQ_BATCH_JOB_TYPE, job_metadata),
+        )
+    except BaseException:
+        _acq_download_all_lock.release()  # the job never started, so nothing else will
+        raise
     job_ref["job_id"] = job.job_id
     id_known.set()
     return job.job_id
@@ -555,6 +565,9 @@ def acquisition_download_all_retry(batch_id):
     job_id = _start_download_batch(batch_rows, method=method, skipped=len(pre_skipped),
                                    try_source_fallback=bool(entries[0]["payload"].get("try_source_fallback")),
                                    retry_of=job.job_id, mode=mode)
+    if not job_id:
+        return jsonify({"ok": False, "code": "batch_running",
+                        "error": "A Download All batch is still running; cancel it or wait for it to finish."}), 409
     return jsonify({"ok": True, "job_id": job_id, "retry_of": job.job_id, "mode": mode,
                     "count": len(entries), "skipped": len(pre_skipped), "items": report})
 
