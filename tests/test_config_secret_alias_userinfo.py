@@ -29,6 +29,21 @@ class ConfigSecretAliasUserinfoTests(unittest.TestCase):
         self.assertNotIn("USERXYZ", out)
         self.assertNotIn("PASSXYZ", out)
 
+    def test_mapping_key_under_secret_is_masked_in_viewer(self):
+        out = _redact_config_content("token: [{HIDDNXYZ: value}]\nplugins: HIDDNXYZ\n")
+        self.assertNotIn("HIDDNXYZ", out)
+
+    def test_mapping_key_under_secret_is_masked_in_plugin_preview(self):
+        import tempfile
+        from pathlib import Path
+        from backend.beets_plugins import preview_recommended_plugins
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "config.yaml"
+            path.write_text("token: [{HIDDNXYZ: value}]\nplugins: HIDDNXYZ\n", encoding="utf-8")
+            diff = preview_recommended_plugins(path)["diff"]
+        self.assertIn("fetchart", diff)
+        self.assertNotIn("HIDDNXYZ", diff)
+
     def test_billion_laughs_stays_bounded(self):
         lines = ["a0: &a0 [SECRETXYZ, SECRETXYZ]"]
         for i in range(1, 30):

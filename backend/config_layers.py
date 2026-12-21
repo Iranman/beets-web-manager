@@ -664,6 +664,8 @@ def _walk_config(node, under_secret: bool, out_secret: set, out_all: Optional[li
         for k, v in items:
             if k is not None and out_all is not None and isinstance(k, str):
                 out_all.append(k)
+            if under_secret and isinstance(k, str) and k:
+                out_secret.add(k)  # a key inside a secret value is part of it
             _walk_config(v, under_secret or (k is not None and is_secret_config_key(k)), out_secret, out_all, seen)
         return
     if node is None or isinstance(node, bool):
