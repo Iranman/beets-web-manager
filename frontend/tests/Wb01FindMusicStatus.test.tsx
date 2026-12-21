@@ -27,7 +27,7 @@ vi.mock('../src/api/client', async (importOriginal) => {
 
 import * as client from '../src/api/client';
 import type { AcquisitionQueueResponse, DownloadBatch, DownloadBatchItem } from '../src/api/types';
-import { AcquisitionPanel, BATCH_POLL_MS, PAGE_SIZE } from '../src/features/acquisition/AcquisitionPanel';
+import { AcquisitionPanel, BATCH_IDLE_POLL_MS, BATCH_POLL_MS, PAGE_SIZE } from '../src/features/acquisition/AcquisitionPanel';
 
 const mocked = vi.mocked(client);
 const MBID = '11111111-2222-3333-4444-555555555555';
@@ -444,7 +444,8 @@ describe('Find Music batch card (WB-01)', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
     const retryButton = await screen.findByRole('button', { name: 'Retry 2 failed' });
-    // The read right after the retry already reports the new batch (Gemini's case).
+    // The pre-retry check still reads batch-a; the read right after the retry already reports the new batch (Gemini's case).
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(mixed, 'success') as never);
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-r', { items: [item({ stage: 'searching' })] })) as never);
     fireEvent.click(retryButton);
     expect(await screen.findByText(/1 album was not retried/)).toBeTruthy();
@@ -482,10 +483,71 @@ describe('Find Music batch card (WB-01)', () => {
     expect((start as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('Start re-reads the batch first: a batch another client started is shown, and nothing is started (round 4)', async () => {
+    renderPanel();
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    // A second client starts batch-z; this page last saw batch-a finished and stopped polling.
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-z', { items: [item({ stage: 'searching' })] })) as never);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(start);
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    expect(mocked.startAcquisitionDownloadAll).not.toHaveBeenCalled();
+  });
+
+  it('Retry re-reads the batch first and starts nothing while another batch runs (round 4)', async () => {
+    const done = batch('batch-a', { status: 'success', job_status: 'success', finished_at: 2, items: [item({ outcome: 'failed', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    const retry = await screen.findByRole('button', { name: 'Retry 1 failed' });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-z', { items: [item({ stage: 'searching' })] })) as never);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(retry);
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+    expect(mocked.retryAcquisitionDownloadBatch).not.toHaveBeenCalled();
+  });
+
+  it('a finished batch is re-read slowly, so a batch another client starts shows up without any click (round 4)', async () => {
+    renderPanel();
+    expect(await screen.findByText(/3 imported/)).toBeTruthy();
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-z', { items: [item({ stage: 'searching' })] })) as never);
+    await act(async () => { await vi.advanceTimersByTimeAsync(BATCH_IDLE_POLL_MS + 100); });
+    expect(await screen.findByText('Batch running')).toBeTruthy();
+  });
+
+  it('the retry notice survives a cancelled confirm and a failed start; only a started batch replaces it (round 4)', async () => {
+    const done = batch('batch-a', { status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ key: 'k9', artist: 'A', album: 'Present', outcome: 'failed', stage: 'finished' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    mocked.retryAcquisitionDownloadBatch.mockResolvedValue({ ok: true, job_id: 'batch-r', retry_of: 'batch-a', mode: 'retry_failed', count: 0, skipped: 1,
+      items: [{ key: 'k9', index: 0, outcome: 'failed', action: 'skipped', reason: 'already_present' }] } as never);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    const retry = await screen.findByRole('button', { name: 'Retry 1 failed' });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-r', { status: 'success', job_status: 'success', finished_at: 3 }), 'success') as never);
+    fireEvent.click(retry);
+    expect(await screen.findByText(/1 album was not retried/)).toBeTruthy();
+    const start = await screen.findByRole('button', { name: /Download next 1/ });
+    confirm.mockReturnValue(false);
+    fireEvent.click(start);
+    expect(screen.getByText(/1 album was not retried/)).toBeTruthy();
+    confirm.mockReturnValue(true);
+    mocked.startAcquisitionDownloadAll.mockRejectedValue(new Error('server busy'));
+    fireEvent.click(start);
+    expect(await screen.findByText(/could not be started: server busy/)).toBeTruthy();
+    expect(screen.getByText(/1 album was not retried/)).toBeTruthy();
+    mocked.startAcquisitionDownloadAll.mockResolvedValue({ ok: true, job_id: 'batch-s' } as never);
+    fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
+    await waitFor(() => expect(screen.queryByText(/was not retried/)).toBeNull());
+  });
+
   it('a newly started batch shows no numbers from the batch before it', async () => {
     renderPanel();
     expect(await screen.findByText(/3 imported/)).toBeTruthy();
     vi.spyOn(window, 'confirm').mockReturnValue(true);
+    // The pre-start check reads batch-a (finished); after the start the server has not answered yet.
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce(active(BATCH_A, 'success') as never);
     mocked.getAcquisitionDownloadAllActive.mockReturnValue(new Promise(() => undefined) as never);
     fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
     expect(await screen.findByText(/Starting batch batch-b/)).toBeTruthy();

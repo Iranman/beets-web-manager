@@ -49,6 +49,8 @@ type BatchMethod = DownloadMethod;
 export const PAGE_SIZE = 100;
 /** How often a running (or unreadable) Download All batch is re-read. */
 export const BATCH_POLL_MS = 3000;
+/** A finished or idle batch is still re-read now and then: another client may start one. */
+export const BATCH_IDLE_POLL_MS = 30_000;
 
 function missingFirstOrder(a: AcquisitionQueueItem, b: AcquisitionQueueItem) {
   const aMissing = a.sources.includes('beets') ? 0 : 1;
@@ -504,11 +506,12 @@ export function AcquisitionPanel({
     }
   }, [load, showUnmonitored]);
 
-  const loadBatch = useCallback(async () => {
+  /** Re-reads /active; returns the answer (null when it could not be read). */
+  const loadBatch = useCallback(async (): Promise<AcquisitionDownloadAllActiveResponse | null> => {
     const requestId = ++batchRequestRef.current;
     try {
       const next = await getAcquisitionDownloadAllActive();
-      if (requestId !== batchRequestRef.current) return;
+      if (requestId !== batchRequestRef.current) return next;
       setBatchReadError('');
       setBatchView((current) => {
         const shown = current?.batch;
@@ -518,8 +521,10 @@ export function AcquisitionPanel({
         }
         return next;
       });
+      return next;
     } catch (err) {
       if (requestId === batchRequestRef.current) setBatchReadError(errorMessage(err));
+      return null;
     }
   }, []);
 
@@ -605,11 +610,10 @@ export function AcquisitionPanel({
       !batchHasDownloads
     )
   );
-  // Re-read the batch while it runs, and while its status cannot be read.
+  // Re-read the batch often while it runs or its status cannot be read, and slowly otherwise.
   const pollBatch = batchRunning || batchStatusUnknown;
   useEffect(() => {
-    if (!pollBatch) return;
-    const timer = window.setInterval(() => void loadBatch(), BATCH_POLL_MS);
+    const timer = window.setInterval(() => void loadBatch(), pollBatch ? BATCH_POLL_MS : BATCH_IDLE_POLL_MS);
     return () => window.clearInterval(timer);
   }, [loadBatch, pollBatch]);
 
@@ -631,6 +635,20 @@ export function AcquisitionPanel({
     else if (shownJob.status === 'success' && watchedBatchesRef.current.delete(jobId)) void refreshList(true);
   }, [refreshList, shownJob]);
 
+  /** Right before a start or retry: the shown state may be stale (another client may have started a batch). */
+  async function batchIsFree() {
+    const fresh = await loadBatch();
+    if (!fresh) {
+      setBatchError('Nothing was started: the Download All status could not be read. Try again in a moment.');
+      return false;
+    }
+    if (fresh.job?.status === 'running') {
+      setBatchError(`Nothing was started: batch ${fresh.job.job_id} is running now.`);
+      return false;
+    }
+    return true;
+  }
+
   function followBatch(jobId: string) {
     watchedBatchesRef.current.add(jobId);
     setFollowJobId(jobId);
@@ -647,7 +665,6 @@ export function AcquisitionPanel({
     if (!confirmed) return;
     setBatchBusy(true);
     setBatchError('');
-    setRetrySkips([]);
     const batchItems = shownBatch.items;
     const eligible: readonly string[] = mode === 'resume' ? RESUMABLE : RETRYABLE;
     // Only real skips: the server marks rows the mode never takes (imported, review…) not_applicable;
@@ -659,11 +676,14 @@ export function AcquisitionPanel({
         return { key: row.key, name: found ? [found.artist, found.album].filter(Boolean).join(' – ') || row.key : row.key, reason: row.reason };
       });
     try {
+      if (!(await batchIsFree())) return;
       const started = await retryAcquisitionDownloadBatch(shownBatch.batch_id, mode);
       setRetrySkips(skipsOf(started.items));
       followBatch(started.job_id);
     } catch (err) {
-      setRetrySkips(skipsOf((err as { body?: { items?: Array<{ key: string; outcome?: string; action?: string; reason?: string }> } } | null)?.body?.items));
+      // A refusal that itemises its skips replaces the notice; any other failure keeps the last one.
+      const skips = skipsOf((err as { body?: { items?: Array<{ key: string; outcome?: string; action?: string; reason?: string }> } } | null)?.body?.items);
+      if (skips.length) setRetrySkips(skips);
       setBatchError(retryErrorText(err, shownBatch.batch_id));
     } finally {
       setBatchBusy(false);
@@ -703,7 +723,6 @@ export function AcquisitionPanel({
   }
 
   async function runDownloadAll() {
-    setRetrySkips([]);
     // Exactly the rows shown and confirmed: the server orders its snapshot by sort_key
     // before applying `limit`, so sending more keys could download different albums.
     const selectedKeys = batchItems.map((item) => item.key);
@@ -715,6 +734,7 @@ export function AcquisitionPanel({
     setBatchStarting(true);
     setBatchError('');
     try {
+      if (!(await batchIsFree())) return;
       const useFallback = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
       const started = await startAcquisitionDownloadAll({
         keys: selectedKeys,
@@ -725,6 +745,7 @@ export function AcquisitionPanel({
         prioritize: batchMissingFirst ? 'beets_first' : 'queue',
         limit: parsedBatchLimit,
       });
+      setRetrySkips([]); // the notice belonged to the last retry; a new batch has started
       followBatch(started.job_id);
     } catch (err) {
       if (errorCode(err) === 'queue_not_ready') {
