@@ -3875,9 +3875,14 @@ def _ai_import_folder(folder_path: str, mb_albumid: str, suggestion: dict,
         except Exception:
             pass
 
-    _record_recent_import_for_album(aid, log, mb_albumid=mb_albumid,
-                                    transaction_id=_s(atomic_res.get("operation_id")))
-    _remove_pending_review_for_path(folder_path, log)
+    def _bookkeeping() -> None:
+        _record_recent_import_for_album(aid, log, mb_albumid=mb_albumid,
+                                        transaction_id=_s(atomic_res.get("operation_id")))
+        _remove_pending_review_for_path(folder_path, log)
+
+    # #893 review F7: never after a rollback of this import won the race.
+    if not composite_workflows.while_import_stands(_s(atomic_res.get("operation_id")), _bookkeeping):
+        log.append("  [bookkeeping] The import was rolled back meanwhile; History and Review were left as the rollback set them.")
     try:
         imported_album = lib.get_album(int(aid))
         if imported_album:

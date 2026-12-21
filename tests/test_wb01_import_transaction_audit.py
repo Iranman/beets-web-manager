@@ -974,6 +974,49 @@ class RecentImportRollbackTests(unittest.TestCase):
         self._route(store, tid)
         self.assertEqual(self._entries(), [])
 
+    # --- #893 external review F7: the import's own bookkeeping vs a rollback -
+
+    def test_f7_bookkeeping_after_a_rollback_won_the_race_writes_nothing(self):
+        store = self._store()
+        tid = self._rolled_back(store, followup={"pending": False, "done": True})
+        ran = cw.while_import_stands(
+            tid, lambda: self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid),
+            store=store)
+        self.assertFalse(ran)
+        self.assertFalse(self.file.exists() and self._entries(), "a stale History row was added")
+
+    def test_f7_a_rollback_waits_for_bookkeeping_already_running(self):
+        store = self._store()
+        tid = store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "history_keyed": True})["id"]
+        inside, order = threading.Event(), []
+
+        def bookkeeping():
+            inside.set()
+            time.sleep(0.3)  # the import pauses right after Completed
+            self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id=tid)
+            order.append("bookkeeping")
+
+        worker = threading.Thread(target=cw.while_import_stands, args=(tid, bookkeeping), kwargs={"store": store})
+        worker.start()
+        self.assertTrue(inside.wait(5))
+        claimed = store.transition(tid, "Completed", "Running")  # what a rollback's claim does
+        order.append("rollback claimed")
+        worker.join(5)
+        self.assertIsNotNone(claimed)
+        self.assertEqual(order, ["bookkeeping", "rollback claimed"])
+        self.assertEqual(len(self._entries()), 1)  # the rollback's follow-up now removes it
+
+    def test_f7_every_confirmed_import_caller_fences_its_bookkeeping(self):
+        import inspect
+        import backend.ai_service as ai
+        import backend.import_service as imp
+        # The three confirmed-import callers: each History row that carries
+        # the transaction id, and the Review cleanup after it, is fenced.
+        self.assertGreaterEqual(inspect.getsource(imp).count("composite_workflows.while_import_stands("), 3)
+        self.assertGreaterEqual(inspect.getsource(ai._ai_import_folder).count(
+            "composite_workflows.while_import_stands("), 1)
+
     def test_route_rollback_runs_the_followup_once(self):
         import routes_maintenance as rm
         store = self._store()

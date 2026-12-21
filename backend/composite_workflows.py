@@ -5635,6 +5635,32 @@ def preview_import_rollback(
     }
 
 
+def while_import_stands(operation_id: str, bookkeeping: Callable[[], Any],
+                        store: Optional[TransactionStore] = None) -> bool:
+    """Run a confirmed import's own bookkeeping (its History row, its Review
+    cleanup) only while its transaction is still Completed, under the store
+    lock. A rollback claims the transaction with a compare-and-set under the
+    same lock, so the two never interleave: bookkeeping that ran first is
+    undone by the rollback's follow-up, and bookkeeping that comes after a
+    rollback writes nothing (#893 review F7). False when it was skipped."""
+    if not operation_id:
+        bookkeeping()
+        return True
+    ran: List[bool] = []
+
+    def change(tx: Dict[str, Any]) -> None:
+        if tx.get("status") == "Completed":
+            bookkeeping()
+            ran.append(True)
+        return None
+
+    try:
+        _get_store(store).mutate(operation_id, change)
+    except KeyError:
+        return False
+    return bool(ran)
+
+
 def _recent_import_key(meta: Dict[str, Any], removed: Any) -> Dict[str, str]:
     """The legacy key of the Recently Imported row a rolled-back import
     created (Q1b-D13): the release and the folder of its first removed file.
