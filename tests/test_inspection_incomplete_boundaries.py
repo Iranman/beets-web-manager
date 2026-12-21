@@ -56,7 +56,7 @@ class ChildJobBoundary(unittest.TestCase):
             _direct_source_unavailable_reason=mock.Mock(return_value=""),
             _ytdlp_album_download=mock.Mock(),
             _resolve_album_release_for_import=mock.Mock(return_value="11111111-2222-3333-4444-555555555555"),
-            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False}),
+            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False, "release_group": "17a64abf-6d31-473f-a740-38ffa548f225"}),  # the group verifies (#889 review round 8)
             _slskd_search_and_queue=mock.Mock(
                 return_value=("peer1", ["Music\\p\\01.flac"], str(root / "p"), "Music\\p")),
             _slskd_wait_downloads=mock.Mock(return_value=("", [])),

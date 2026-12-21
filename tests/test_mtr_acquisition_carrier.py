@@ -76,9 +76,11 @@ class AcquisitionCarrierTests(unittest.TestCase):
             mock.patch.object(acq, "validated_downloads_root", return_value=downloads),
             mock.patch.object(acq, "slskd_configured", return_value=False),
             mock.patch.object(acq, "_resolve_album_release_for_import", return_value=RELEASE),
+            # MusicBrainz places the release in the group the request names (#889
+            # review round 8: the run verifies the group and refuses a mismatch).
             mock.patch.object(acq, "_fetch_mb_release_tracklist",
                               return_value={"ok": True, "tracks": [1, 2, 3, 4, 5, 6],
-                                            "release_group": RGID}),
+                                            "release_group": acq._acq_request_release_group(payload) or RGID}),
             mock.patch.object(acq, "_wanted_tracks_not_in_album", return_value=wanted_from_mb),
             mock.patch.object(acq, "_album_folder_for_album_id",
                               return_value="/music/Artist/Album"),

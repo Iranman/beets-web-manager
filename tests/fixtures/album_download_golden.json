@@ -2195,6 +2195,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "ytdlp_album",
     [
      "Artist",
@@ -2287,6 +2294,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "ytdlp_album",
     [
      "Artist",
@@ -2375,6 +2389,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -2534,6 +2555,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -3207,6 +3235,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "ytdlp_album",
     [
      "Artist",
@@ -3362,6 +3397,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -3546,6 +3588,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -3690,6 +3739,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -3882,6 +3938,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -4094,6 +4157,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -4356,6 +4426,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -4529,6 +4606,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -4725,6 +4809,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -8257,6 +8348,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "ytdlp_album",
     [
      "Artist",
@@ -8383,6 +8481,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -8524,209 +8629,6 @@
      "<log>"
     ],
     {}
-   ],
-   [
-    "slskd_search",
-    [
-     "Artist",
-     "Album",
-     "2024",
-     "<log>"
-    ],
-    {
-     "cancel_event": "<cancel>",
-     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
-     "skip_candidates": [],
-     "track_count": 2,
-     "wanted_tracks": []
-    }
-   ],
-   [
-    "slskd_wait",
-    [
-     "short",
-     [
-      "01 Song One.flac"
-     ],
-     "<log>"
-    ],
-    {
-     "cancel_event": "<cancel>",
-     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
-     "timeout": 600
-    }
-   ],
-   [
-    "slskd_find",
-    [
-     "short",
-     [
-      "01 Song One.flac"
-     ],
-     "<TMP>/expected/short",
-     "<log>"
-    ],
-    {
-     "album": "Album",
-     "artist": "Artist",
-     "cancel_event": "<cancel>",
-     "track_count": 2,
-     "transfer_hints": {
-      "hint": 1
-     },
-     "wanted_tracks": []
-    }
-   ],
-   [
-    "slskd_cancel",
-    [
-     "short",
-     [
-      "01 Song One.flac"
-     ],
-     "<log>"
-    ],
-    {}
-   ],
-   [
-    "slskd_cleanup",
-    [
-     "short",
-     [
-      "01 Song One.flac"
-     ],
-     "<log>"
-    ],
-    {}
-   ],
-   [
-    "slskd_search",
-    [
-     "Artist",
-     "Album",
-     "2024",
-     "<log>"
-    ],
-    {
-     "cancel_event": "<cancel>",
-     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
-     "skip_candidates": [
-      [
-       "short",
-       "share/short"
-      ]
-     ],
-     "track_count": 2,
-     "wanted_tracks": []
-    }
-   ],
-   [
-    "slskd_wait",
-    [
-     "peer",
-     [
-      "01 Song One.flac",
-      "02 Song Two.flac"
-     ],
-     "<log>"
-    ],
-    {
-     "cancel_event": "<cancel>",
-     "on_state": "<callable _AlbumDownloadRun.report_transfer>",
-     "timeout": 600
-    }
-   ],
-   [
-    "slskd_find",
-    [
-     "peer",
-     [
-      "01 Song One.flac",
-      "02 Song Two.flac"
-     ],
-     "<TMP>/expected/peer",
-     "<log>"
-    ],
-    {
-     "album": "Album",
-     "artist": "Artist",
-     "cancel_event": "<cancel>",
-     "track_count": 2,
-     "transfer_hints": {
-      "hint": 1
-     },
-     "wanted_tracks": []
-    }
-   ],
-   [
-    "stage",
-    [
-     "<TMP>/slskd/peer",
-     [
-      "<TMP>/slskd/peer/01 Song One.flac",
-      "<TMP>/slskd/peer/02 Song Two.flac"
-     ],
-     "Artist",
-     "Album",
-     "<log>"
-    ],
-    {
-     "stage_prefix": null,
-     "target_tracks": null
-    }
-   ],
-   [
-    "source_audio",
-    [
-     "<TMP>/staged-1",
-     "<log>"
-    ],
-    {
-     "reject_downloads": true
-    }
-   ],
-   [
-    "start_import",
-    [
-     "<TMP>/staged-1",
-     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    ],
-    {
-     "albumartist": "Artist",
-     "existing_album_id": 0,
-     "replace_existing_item_ids": [],
-     "wanted_tracks": []
-    }
-   ],
-   [
-    "wait_import",
-    [
-     "import-1",
-     "<log>",
-     "<cancel>"
-    ],
-    {
-     "prefix": "import",
-     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
-     "timeout": 1200
-    }
-   ],
-   [
-    "completeness",
-    [
-     7,
-     "",
-     null
-    ],
-    {}
-   ],
-   [
-    "queue_mark_done",
-    [],
-    {
-     "album_id": 0,
-     "mbid": "https://musicbrainz.org/release-group/17a64abf-6d31-473f-a740-38ffa548f225"
-    }
    ]
   ],
   "guard": {
@@ -8771,39 +8673,16 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "  MusicBrainz track count: 2",
-   "[import] SLSKD batch mode: album tracks will be queued together",
-   "  [slskd] Candidate failed after queueing; cancelling it before retrying.",
-   "  [slskd] Candidate failed: Downloaded candidate has only 1/2 expected files; refusing incomplete import",
-   "  [slskd] Skipping that peer/folder and continuing automatically.",
-   "  [slskd] Trying another Soulseek candidate (2/12)...",
-   "  [slskd] OK 2 file(s) in <TMP>/slskd/peer",
-   "  [slskd] Download phase complete for this candidate; no additional Soulseek sources will be queued unless import validation fails.",
-   "[import] Starting Beets import/tag/move for <TMP>/staged-1",
-   "[import] Job import-1 started; waiting for completion...",
-   "[import] Complete — files imported, tagged, and moved into the music folder"
+   "  MusicBrainz track count: 2"
   ],
   "outcomes": [
    {
-    "result": {
-     "aldir": "<TMP>/staged-1",
-     "existing_album_id": 0,
-     "files": 2,
-     "import_job_id": "import-1",
-     "import_result": {
-      "album_ids": [
-       7
-      ],
-      "ok": true
-     },
-     "imported": true,
-     "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "slskd",
-     "missing_track_count": 0,
-     "remote_dir": "share/Album",
-     "undelivered_tracks": [],
-     "username": "peer"
-    }
+    "error": [
+     [
+      "RuntimeError",
+      "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded."
+     ]
+    ]
    }
   ]
  },
@@ -8827,6 +8706,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -9134,6 +9020,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "ytdlp_album",
     [
      "Artist",
@@ -9426,6 +9319,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "ytdlp_album",
     [
      "Artist",
@@ -9514,6 +9414,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -13188,31 +13095,7 @@
   ]
  },
  "recovery_without_release_group": {
-  "carriers": {
-   "ffffffffffffffffffffffffffffffff": {
-    "active_import_job_id": "import-1",
-    "carrier_id": "ffffffffffffffffffffffffffffffff",
-    "checkpoint": "STAGED",
-    "folders": [
-     "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4"
-    ],
-    "source": {
-     "per_file": [
-      {
-       "name": "01.flac",
-       "source": "ytdlp"
-      }
-     ],
-     "result": {
-      "mb_release": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      "mb_releasegroupid": "",
-      "provider": "ytdlp",
-      "staged_folder": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4"
-     }
-    },
-    "state": "downloaded"
-   }
-  },
+  "carriers": {},
   "events": [
    [
     "carrier_by_identity",
@@ -13254,186 +13137,6 @@
      "<log>"
     ],
     {}
-   ],
-   [
-    "not_in_album",
-    [
-     42,
-     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     [
-      {
-       "disc": 1,
-       "duration_ms": 1000,
-       "mb_trackid": "rec-1",
-       "title": "Song One",
-       "track": 1
-      }
-     ],
-     "<log>"
-    ],
-    {}
-   ],
-   [
-    "ytdlp_tracks",
-    [
-     "Artist",
-     "Album",
-     "2024",
-     "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4",
-     "<log>",
-     [
-      {
-       "disc": 1,
-       "duration_ms": 1000,
-       "mb_trackid": "rec-1",
-       "title": "Song One",
-       "track": 1
-      }
-     ]
-    ],
-    {
-     "source": "ytdlp"
-    }
-   ],
-   [
-    "carrier_bind",
-    [
-     "ffffffffffffffffffffffffffffffff",
-     "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4"
-    ],
-    {}
-   ],
-   [
-    "carrier_get",
-    [
-     "ffffffffffffffffffffffffffffffff"
-    ],
-    {}
-   ],
-   [
-    "carrier_advance",
-    [
-     "ffffffffffffffffffffffffffffffff",
-     "downloaded"
-    ],
-    {
-     "checkpoint": "DOWNLOADED",
-     "payload_extra": {
-      "source": {
-       "per_file": [
-        {
-         "name": "01.flac",
-         "source": "ytdlp"
-        }
-       ],
-       "result": {
-        "mb_release": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-        "mb_releasegroupid": "",
-        "provider": "ytdlp",
-        "staged_folder": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4"
-       }
-      }
-     }
-    }
-   ],
-   [
-    "validate_identity",
-    [
-     "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4",
-     [
-      {
-       "disc": 1,
-       "duration_ms": 1000,
-       "mb_trackid": "rec-1",
-       "title": "Song One",
-       "track": 1
-      }
-     ],
-     "<log>"
-    ],
-    {
-     "fallback_artist": "Artist"
-    }
-   ],
-   [
-    "source_audio",
-    [
-     "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4",
-     "<log>"
-    ],
-    {
-     "reject_downloads": true
-    }
-   ],
-   [
-    "carrier_advance",
-    [
-     "ffffffffffffffffffffffffffffffff",
-     "downloaded"
-    ],
-    {
-     "checkpoint": "STAGED",
-     "payload_extra": null
-    }
-   ],
-   [
-    "start_import",
-    [
-     "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4",
-     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    ],
-    {
-     "albumartist": "Artist",
-     "existing_album_id": 42,
-     "replace_existing_item_ids": [],
-     "wanted_tracks": [
-      {
-       "disc": 1,
-       "duration_ms": 1000,
-       "mb_trackid": "rec-1",
-       "title": "Song One",
-       "track": 1
-      }
-     ]
-    }
-   ],
-   [
-    "carrier_note_import_job",
-    [
-     "ffffffffffffffffffffffffffffffff",
-     "import-1"
-    ],
-    {}
-   ],
-   [
-    "wait_import",
-    [
-     "import-1",
-     "<log>",
-     "<cancel>"
-    ],
-    {
-     "prefix": "import",
-     "progress": "<callable _AlbumDownloadRun._run_import_job.<locals>._import_progress>",
-     "timeout": 1200
-    }
-   ],
-   [
-    "completeness",
-    [
-     7,
-     "",
-     null
-    ],
-    {}
-   ],
-   [
-    "queue_mark_done",
-    [],
-    {
-     "album_id": 42,
-     "mbid": ""
-    }
    ]
   ],
   "guard": {
@@ -13477,32 +13180,16 @@
   },
   "log": [
    "[import] Resolving MusicBrainz release before download…",
-   "  MusicBrainz track count: 2",
-   "[import] Missing-track mode: 1 track(s) will be downloaded for existing album_id 42",
-   "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4",
-   "[import] Starting Beets import/tag/move for <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4",
-   "[import] Job import-1 started; waiting for completion...",
-   "[import] Complete — files imported, tagged, and moved into the music folder"
+   "  MusicBrainz track count: 2"
   ],
   "outcomes": [
    {
-    "result": {
-     "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4",
-     "existing_album_id": 42,
-     "files": 1,
-     "import_job_id": "import-1",
-     "import_result": {
-      "album_ids": [
-       7
-      ],
-      "ok": true
-     },
-     "imported": true,
-     "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp",
-     "missing_track_count": 1,
-     "undelivered_tracks": []
-    }
+    "error": [
+     [
+      "RuntimeError",
+      "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded."
+     ]
+    ]
    }
   ]
  },
@@ -14261,6 +13948,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -16785,6 +16479,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -20338,6 +20039,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -21404,6 +21112,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -22575,6 +22290,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -22706,6 +22428,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -22845,6 +22574,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -22967,6 +22703,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -23190,6 +22933,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -23536,6 +23286,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -25420,6 +25177,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -27409,6 +27173,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -27780,6 +27551,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -28131,6 +27909,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -28456,6 +28241,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -28676,6 +28468,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -28908,6 +28707,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -29042,6 +28848,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -29132,6 +28945,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -29785,6 +29605,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -30001,6 +29828,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -30228,6 +30062,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -30535,6 +30376,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -30820,6 +30668,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -31001,6 +30856,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -31091,6 +30953,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -31226,6 +31095,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -36505,6 +36381,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "source_check",
     [
      "soundcloud"
@@ -36684,6 +36567,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "source_check",
     [
      "soundcloud"
@@ -36796,6 +36686,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "ytdlp_album",
     [
      "Artist",
@@ -36894,6 +36791,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -37223,6 +37127,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -37539,6 +37450,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -37718,6 +37636,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -38058,6 +37983,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -38225,6 +38157,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -38503,6 +38442,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],
@@ -38823,6 +38769,13 @@
     {}
    ],
    [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
     "slskd_search",
     [
      "Artist",
@@ -39067,6 +39020,13 @@
     [
      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "<log>"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
    ],

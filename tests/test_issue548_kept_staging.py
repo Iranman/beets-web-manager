@@ -135,7 +135,7 @@ class KeptFolderSurvivesSweep(_Env):
             slskd_configured=mock.Mock(return_value=True),
             _slskd_fallback_methods=mock.Mock(return_value=[]),
             _resolve_album_release_for_import=mock.Mock(return_value="11111111-2222-3333-4444-555555555555"),
-            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False}),
+            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False, "release_group": "17a64abf-6d31-473f-a740-38ffa548f225"}),  # the group verifies (#889 review round 8)
             _slskd_search_and_queue=mock.Mock(
                 return_value=("peer1", ["Music\\p\\01.flac"], str(dl_root / "p"), "Music\\p")),
             _slskd_wait_downloads=mock.Mock(return_value=("", [])),

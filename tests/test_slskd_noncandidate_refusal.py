@@ -34,7 +34,7 @@ class NonCandidateRefusalStopsPeerLoop(unittest.TestCase):
             _direct_source_unavailable_reason=mock.Mock(return_value=""),
             _ytdlp_album_download=mock.Mock(side_effect=RuntimeError("fell back")),
             _resolve_album_release_for_import=mock.Mock(return_value=_MBID),
-            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False}),
+            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False, "release_group": "17a64abf-6d31-473f-a740-38ffa548f225"}),  # the group verifies (#889 review round 8)
             _slskd_search_and_queue=mock.Mock(side_effect=search),
             _slskd_wait_downloads=mock.Mock(return_value=("", [])),
             _find_slskd_downloaded_files=mock.Mock(return_value=(str(root), [root / "01.flac"])),

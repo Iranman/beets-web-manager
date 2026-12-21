@@ -112,7 +112,8 @@ class DownloadJobMixedBatch(_Patched):
             with mock.patch.object(acq, "validated_downloads_root", return_value=root), \
                     mock.patch.object(acq, "jobs") as jobs, \
                     mock.patch.object(acq, "_resolve_album_release_for_import", return_value=REL), \
-                    mock.patch.object(acq, "_fetch_mb_release_tracklist", return_value={"ok": False}), \
+                    mock.patch.object(acq, "_fetch_mb_release_tracklist",  # the group verifies (#889 round 8)
+                                      return_value={"ok": False, "release_group": "17a64abf-6d31-473f-a740-38ffa548f225"}), \
                     mock.patch.object(acq, "_ytdlp_missing_tracks_download", side_effect=download), \
                     mock.patch.object(acq, "_validate_import_source_audio"), \
                     mock.patch.object(acq, "_start_reimport_disk_job_internal", return_value="child") as reimport, \

@@ -637,6 +637,7 @@ class InterruptedBatchAndRetryTests(_CacheCase):
             return {"ok": True, "already_complete": True}
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self._library_now()  # the run's own re-check finds nothing yet, unless a test says otherwise
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         for target, attr, value in ((_acq(), "validated_downloads_root", mock.Mock(return_value=Path(tmp.name))),
@@ -646,9 +647,9 @@ class InterruptedBatchAndRetryTests(_CacheCase):
             stack.enter_context(mock.patch.object(target, attr, value))
         return release, runs
 
-    def _start_single(self, mb_albumid, album="Room 112"):
-        body, status = _acq().start_album_download({"artist": "112", "album": album, "method": "slskd",
-                                                    "mb_albumid": mb_albumid, "auto_import": False})
+    def _start_single(self, mb_albumid, album="Room 112", **extra):
+        body, status = _acq().start_album_download(dict({"artist": "112", "album": album, "method": "slskd",
+                                                         "mb_albumid": mb_albumid, "auto_import": False}, **extra))
         self.assertEqual((status, body["ok"]), (200, True), body)
         return self.store.get(body["job_id"])
 
@@ -688,6 +689,84 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         job._thread.join(10)
         self.assertEqual(job.status, "failed")
         self.assertEqual(runs, [])
+
+    RELEASE = "99999999-9999-4999-8999-999999999999"
+
+    def _failed_without_download(self, job, runs, message):
+        job._thread.join(10)
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(runs, [])
+        self.assertIn(message, " ".join(str(line) for line in job.log))
+
+    def test_an_explicit_group_never_stands_in_for_an_unresolved_release(self):
+        """#889 review round 8 (invariant I): a release id plus a supplied
+        mb_releasegroupid, and the release's real group cannot be resolved.
+        The supplied group may be wrong, so nothing downloads."""
+        release, runs = self._fake_download_run({})
+        job = self._start_single(self.RELEASE, mb_releasegroupid=self.RG["todo"])
+        self._failed_without_download(job, runs, "could not be resolved")
+
+    def test_a_supplied_group_that_is_not_the_releases_group_downloads_nothing(self):
+        release, runs = self._fake_download_run({self.RELEASE: self.RG["busy"]})
+        job = self._start_single(self.RELEASE, mb_releasegroupid=self.RG["todo"])
+        self._failed_without_download(job, runs, f"places this release in {self.RG['busy']}")
+
+    def test_a_single_download_of_an_album_already_complete_downloads_nothing(self):
+        """Invariant I on the single path: the run re-reads the library under
+        the group lock; a complete album is reported, not downloaded."""
+        release, runs = self._fake_download_run({self.RELEASE: self.RG["todo"]})
+        self._library_now({self.RG["todo"]: [13]},
+                          {13: {"check": "verified", "expected": 14, "in_library": 14, "missing": []}})
+        job = self._start_single(self.RELEASE)
+        job._thread.join(10)
+        self.assertEqual((job.status, runs), ("success", []))
+        self.assertTrue(job.result["already_complete"])
+
+    def test_an_album_imported_between_the_retry_check_and_the_lock_is_not_downloaded(self):
+        """#889 review round 8 (invariant I, batch path): the retry route and
+        the batch both read the library (album not there) and start the child.
+        Another download imports the album before the child holds the release
+        group's lock. The child re-reads the library under the lock, finds it
+        complete, and starts no transfer; the row ends already_present."""
+        group = self.RG["todo"]
+        library = {"albums": []}
+        reached, other_done = threading.Event(), threading.Event()
+        self.addCleanup(other_done.set)
+        runs = []
+
+        def resolve(run):  # after the route and batch checks, before the lock
+            run.resolved_release_group_id = group
+            reached.set()
+            other_done.wait(10)
+
+        def download(run):
+            runs.append(run.req.mb_albumid)
+            return {"ok": True, "already_complete": True}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        verify = {13: {"check": "verified", "expected": 14, "in_library": 14, "missing": []}}
+        with mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                               side_effect=lambda rg: [{"id": i} for i in library["albums"]] if rg == group else []), \
+                mock.patch.object(_acq(), "_acq_verify_in_library", side_effect=lambda aid, mbid: verify[aid]), \
+                mock.patch.object(_acq(), "validated_downloads_root", return_value=Path(tmp.name)), \
+                mock.patch.object(_acq(), "slskd_configured", return_value=True), \
+                mock.patch.object(_acq(), "_slskd_search_and_queue") as transfer, \
+                mock.patch.object(_acq()._AlbumDownloadRun, "_resolve_release", resolve), \
+                mock.patch.object(_acq()._AlbumDownloadRun, "_reconcile_existing_album", download), \
+                mock.patch.object(_acq(), "_invalidate_lib_cache"), \
+                mock.patch.object(_acq(), "_save_acq_download_all_last"):
+            res = self.client.post(f"/api/acquisition/download-all/{self.batch_id}/retry",
+                                   json={"mode": "resume", "keys": ["todo"]})
+            body = res.get_json()
+            self.assertEqual(res.status_code, 200, body)
+            self.assertTrue(reached.wait(10))
+            library["albums"] = [13]  # the other download imported the complete album
+            other_done.set()
+            self.store.get(body["job_id"])._thread.join(60)
+        self.assertEqual(runs, [])
+        transfer.assert_not_called()
+        batch = self.store.get(body["job_id"]).state["batch"]
+        self.assertEqual([(i["key"], i["outcome"]) for i in batch["items"]], [("todo", "already_present")])
 
     def test_a_malformed_album_read_after_a_valid_lookup_never_re_downloads(self):
         """#889 review round 5: the lookup finds album 13, its tracklist cannot
