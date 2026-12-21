@@ -2204,6 +2204,8 @@ export function plainRequestError(err: unknown, action: string): string {
   return `${action} was rejected by the server (HTTP ${status}). Check the selected match or ID, then try again.`;
 }
 
+const INVALID_MBID_MESSAGE = 'This is not a valid MusicBrainz UUID or URL. Paste a release or release-group UUID, or a MusicBrainz URL, then validate again.';
+
 /** An action error: the optional-AI note when that is all it is, else plain words. */
 function actionError(err: unknown, action: string): ActionState {
   const aiWarning = optionalAiWarning(errorMessage(err));
@@ -5748,7 +5750,7 @@ export function ImportReviewPage({
     // can pass a SyntheticEvent here, so only a string override is honoured.
     const value = ((typeof overrideValue === 'string' ? overrideValue : mbids[item.id]) ?? '').trim();
     if (!value) {
-      setManualValidations((current) => ({ ...current, [item.id]: { status: 'error', message: 'This is not a valid MusicBrainz UUID or URL.' } }));
+      setManualValidations((current) => ({ ...current, [item.id]: { status: 'error', message: INVALID_MBID_MESSAGE } }));
       return;
     }
     setManualValidations((current) => ({
@@ -5819,7 +5821,11 @@ export function ImportReviewPage({
       // The outcome lives in manualValidations only: `actions` belongs to
       // mutations, and writing it here cleared a running mutation's status.
     } catch (err) {
-      const message = plainRequestError(err, 'Validating the MusicBrainz ID');
+      // HTTP 400 is the backend's "not a MusicBrainz ID" answer; its own text
+      // is not shown, the meaning is.
+      const message = (err as { httpStatus?: number } | null)?.httpStatus === 400
+        ? INVALID_MBID_MESSAGE
+        : plainRequestError(err, 'Validating the MusicBrainz ID');
       setManualValidations((current) => ({ ...current, [item.id]: { status: 'error', message } }));
     }
   }, [activeItem, mbids, mutationInFlight]);

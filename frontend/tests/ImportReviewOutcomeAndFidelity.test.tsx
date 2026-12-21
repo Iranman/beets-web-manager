@@ -401,7 +401,7 @@ describe('F-R4: no failure shows raw server text', () => {
     await screen.findAllByText('First Album');
     await validateId(RG);
     expectNoRawText();
-    expect(screen.getByText(/Validating the MusicBrainz ID was rejected by the server \(HTTP 400\)/)).toBeTruthy();
+    expect(screen.getAllByText(/This is not a valid MusicBrainz UUID or URL\. Paste a release/).length).toBeGreaterThan(0);
   });
 
   it('Find Match busy with server text, and an unclassified failure', async () => {
