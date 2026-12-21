@@ -4577,6 +4577,22 @@
       "human_reviewed": true,
       "review_reason": "Writes the starter Beets config.yaml on first setup (issue #603): a non-media config file, written only when absent, never a library mutation.",
       "reviewed_in_pr": 824
+    },
+    {
+      "key": "backend/beets_embedded.py:_write_new_file:cba2256576a3",
+      "file": "backend/beets_embedded.py",
+      "function": "_write_new_file",
+      "line": 114,
+      "kind": "filesystem",
+      "call_text": "os.unlink(target)",
+      "classification": "CONFIG_STATE",
+      "transaction_family": "",
+      "domain": "config",
+      "rule": "starter-beets-config",
+      "machine_classified": false,
+      "human_reviewed": true,
+      "review_reason": "Removes a short starter config.yaml this function just created (O_EXCL fallback) when its write fails, only while dev+ino still match: a non-media config file, never a library mutation (#892 security F4).",
+      "reviewed_in_pr": 892
     }
   ]
 }
