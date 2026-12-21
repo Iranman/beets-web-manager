@@ -406,7 +406,7 @@ class World:
             return special[release]
         return self.cfg.get("tracklist", {"ok": True, "tracks": [1, 2], "release_group": RG})
 
-    def wanted_not_in_album(self, album_id, release, wanted, log):
+    def wanted_not_in_album(self, album_id, release, wanted, log, strict=False):
         return self.not_in_album.pop(0) if self.not_in_album else wanted
 
     def rg_strict(self, value):
@@ -568,7 +568,10 @@ class World:
         # The run's own library re-check under the release-group lock (#889
         # review round 8): the album is not in the library unless a scenario says so.
         started += [mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict",
-                                      spy("library_by_rg", lambda rg: self.cfg.get("library_by_rg", [])))]
+                                      spy("library_by_rg", lambda rg: self.cfg.get("library_by_rg", []))),
+                    # A recovery or replacement re-reads its album row (round 9): still there.
+                    mock.patch.object(acq.beets_adapter, "get_album_strict",
+                                      spy("album_row", lambda aid: {"id": aid}))]
         started += [mock.patch.object(acq.job_contract, "guarded", self.guarded),
                     mock.patch("helpers_mb._fetch_mb_release_group_strict", self.rg_strict)]
         return started

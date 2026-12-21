@@ -73,7 +73,14 @@ class AcquisitionCarrierTests(unittest.TestCase):
         patches = [
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acq, "jobs"),
-            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),  # the run's library re-check: album not there yet (#889 review round 8)
+            # The run's library re-check under the group lock (#889 review rounds 8-9):
+            # the requested album is still there, alone in its release group.
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict",
+                              return_value=[{"id": payload["existing_album_id"]}]
+                              if payload.get("existing_album_id") else []),
+            mock.patch.object(acq.beets_adapter, "get_album_strict",
+                              side_effect=lambda aid: {"id": aid, "mb_releasegroupid":
+                                                       acq._acq_request_release_group(payload) or RGID}),
             mock.patch.object(acq, "validated_downloads_root", return_value=downloads),
             mock.patch.object(acq, "slskd_configured", return_value=False),
             mock.patch.object(acq, "_resolve_album_release_for_import", return_value=RELEASE),
