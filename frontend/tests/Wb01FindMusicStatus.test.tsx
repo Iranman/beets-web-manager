@@ -158,6 +158,17 @@ describe('Find Music batch card (WB-01)', () => {
     await waitFor(() => expect(mocked.retryAcquisitionDownloadBatch).toHaveBeenCalledWith('batch-a', 'retry_failed'));
   });
 
+  it('a legacy last batch (no per-album record) never shows its failures[].error or a raw log; the log is behind Open in Jobs (#889 QA N6)', async () => {
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ ok: true, active: false, job: null, batch: null, previous_batch: null,
+      last_job: { job_id: 'old-1', status: 'failed', finished_at: 5,
+        log: ['Download All: 2 albums', "ERROR: [Errno 13] Permission denied: '/music/A/01 Intro.flac'"],
+        result: { total: 2, failed: 1, failures: [{ key: 'k1', artist: 'A', album: 'B', error: 'SLSKD failed: lock workflow:download-rg:abc' }] } } } as never);
+    renderPanel();
+    expect(await screen.findByText(/no per-album record/)).toBeTruthy();
+    expect(screen.queryByText(/Errno|\/music\/|SLSKD failed|workflow:|Log excerpt/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open in Jobs' }).getAttribute('href')).toContain('old-1');
+  });
+
   it('previous_batch never stands in while a batch job exists', async () => {
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ ok: true, active: true, job: job('batch-b', 'running'), batch: null, previous_batch: BATCH_A, last_job: null } as never);
     renderPanel();
@@ -891,7 +902,7 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(screen.queryByText(/The job log has the details/)).toBeNull();
   });
 
-  it('a failed single download refreshes the Find Music list so a retry uses fresh data (QA F5)', async () => {
+  it('a single download refused as partly_present refreshes the Find Music list so the next click fetches only the missing tracks (QA F5, #889 QA)', async () => {
     const reads = mocked.getAcquisitionQueue.mock.calls.length;
     await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'partly_present' }, log: ['ERROR: x'] })]);
     expect(await screen.findByText('Job failed')).toBeTruthy();
