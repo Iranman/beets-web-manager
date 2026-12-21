@@ -209,6 +209,20 @@ def _resolve_import_review_source_path(
     return resolved, None
 
 
+def _contained_real_dir(path: Any) -> Optional[Path]:
+    """An ALREADY VALIDATED folder, contained again right before a walk in
+    the form ``_resolve_import_scan_root`` uses (realpath + prefix check):
+    the configured root when it is an approved root (the library included),
+    its realpath when it is below one, else None."""
+    real = os.path.realpath(str(path))
+    for root in _import_review_cleanup_roots(allow_music=True):
+        if real == os.path.realpath(str(root)):
+            return root
+        if real.startswith(os.path.realpath(str(root)) + os.sep):
+            return Path(real)
+    return None
+
+
 def _resolve_import_scan_root(raw: Any) -> Tuple[Optional[Path], Optional[str]]:
     """The folder a batch import scans (F3/F4). The same checks as an Import
     Review source folder (no symlinks, no encoded tricks, under an approved

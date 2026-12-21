@@ -354,6 +354,13 @@ class ApprovedRootBoundaryTests(_PartIII):
         _make(inner, "", 1)  # a stray file in the nested root
         self.assertEqual(self.found(), [str(album)])
 
+    def test_contained_real_dir(self):
+        from backend.serializers import _contained_real_dir
+        self.assertEqual(_contained_real_dir(self.dl), self.dl)
+        self.assertEqual(_contained_real_dir(self.part3), Path(os.path.realpath(self.part3)))
+        self.assertIsNone(_contained_real_dir(self.tmp))  # holds the roots, is not under one
+        self.assertIsNone(_contained_real_dir(self.tmp / "elsewhere"))
+
     def test_folder_holding_an_approved_root_is_never_a_unit(self):  # F3
         inner = self.nest_root("Box/Inbox")
         _make(self.dl, "Box", 2)  # loose audio next to the nested root
