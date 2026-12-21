@@ -616,6 +616,23 @@ class ImportRollbackResidueTests(RealRestoreBase):
         self.assertTrue(os.path.isfile(paths[1]))
         self.assertIsNotNone(self.lib.get_album(album.id))
 
+    def test_b1_a_refused_rollback_can_be_retried_with_the_same_key(self):
+        album, paths, _art = self._album_with_art(folder="Retry/Album", count=2)
+        self.adapter = _RealErrorsBridge(self.client)
+        item_ids = sorted(i.id for i in album.items())
+        tx = self.store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "mb_albumid": REL,
+            "engine_result": {"album_id": album.id, "item_ids": item_ids, "move_files": True}})
+        saved = Path(paths[0]).read_bytes()
+        os.remove(paths[0])
+        res = cw.rollback_import_folder(tx["id"], adapter=self.adapter, store=self.store)
+        self.assertEqual(res.get("refusal_code"), "ITEM_PATH_INVALID", res)
+        Path(paths[0]).write_bytes(saved)  # the operator put the file back
+        again = cw.rollback_import_folder(tx["id"], adapter=self.adapter, store=self.store)
+        self.assertTrue(again["ok"], again)
+        self.assertEqual(self.store.get(tx["id"])["status"], "Rolled Back")
+        self.assertIsNone(self.lib.get_album(album.id))
+
     def test_f3_a_symlinked_cover_is_not_quarantined(self):
         album, _paths = self._add_wav_album(count=1, folder="Link/Album")
         target = os.path.join(self.music, "elsewhere.jpg")

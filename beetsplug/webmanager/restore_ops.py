@@ -437,9 +437,16 @@ def run_import_rollback():
         if early is not None:
             return early
 
-    def fail(message: str, code: str, status: int = 400):
+    def fail(message: str, code: str, status: int = 400, mutated: bool = False):
+        # A refusal before the first change forgets the key, so the same
+        # request can run once the cause is fixed (B1). Only a failure after
+        # something changed is kept, and replayed.
         if op_id is not None:
-            ops.update_operation(op_id, "failed", error=message, error_code=code)
+            if mutated:
+                ops.update_operation(op_id, "failed", error=message, error_code=code)
+            else:
+                with ops._operations_lock:
+                    ops._operations.pop(op_id, None)
         return _error(message, code, status)
 
     album = lib.get_album(album_id)
@@ -640,7 +647,7 @@ def run_import_rollback():
                    if compensated else
                    "Rollback failed and part of the import changed; the engine's quarantine "
                    f"record {quarantine_id} lists the steps that ran. Inspect the library before retrying.")
-        return fail(message, "ROLLBACK_FAILED", 500)
+        return fail(message, "ROLLBACK_FAILED", 500, mutated=True)
 
 
 @ops.webmanager_bp.route("/import/rollback/undo", methods=["POST"])
