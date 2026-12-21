@@ -94,7 +94,7 @@ class ImportReviewRecordingIdFrontendTests(unittest.TestCase):
         self.assertNotIn("Math.round(score)}%", metric)
 
     def test_item_ai_suggest_response_is_kept_for_display(self):
-        fn = _source_between(IMPORT_REVIEW_SOURCE, "const handleSuggest = useCallback(", "const startApply = useCallback(")
+        fn = _source_between(IMPORT_REVIEW_SOURCE, "const runSuggest = useCallback(", "const startApply = useCallback(")
         self.assertIn("await suggestItem(item.item_id)", fn)
         self.assertIn("setSuggestions((current) => ({ ...current, [item.id]: response }));", fn)
         self.assertIn("backendSelectedRecordingCandidate(response, item)", fn)

@@ -225,7 +225,7 @@ class ImportReviewManualIdFrontendTests(unittest.TestCase):
         self.assertNotIn("if (!importLike || !selectedMatch || selectedMatch.source === 'manual') return '';", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("if (!selectedMatch || selectedMatch.source === 'manual') return false", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("selectedMatch && selectedMatch.source !== 'manual'", IMPORT_REVIEW_SOURCE)
-        preview_effect = _section(IMPORT_REVIEW_SOURCE, "// Target path preview", "// Auto-start Find Match")
+        preview_effect = _section(IMPORT_REVIEW_SOURCE, "// Target path preview", "// Find Match is never started by viewing")
         self.assertIn("if (!selectedMatch) return;", preview_effect)
         self.assertIn("previewImportTarget({", preview_effect)
         run_apply = _section(IMPORT_REVIEW_SOURCE, "const runApply = useCallback(", "const requestDismiss = useCallback(")
@@ -275,7 +275,7 @@ class ImportReviewMatchingSafetyUiTests(unittest.TestCase):
         self.assertNotIn("setSelectedMatches((current) => ({ ...current, [item.id]: buildCandidateSelectedMatch", IMPORT_REVIEW_SOURCE)
 
     def test_find_match_consumes_deterministic_selected_match_and_ai_warning(self):
-        fn = _section(IMPORT_REVIEW_SOURCE, "const handleSuggest = useCallback(", "const startApply = useCallback(")
+        fn = _section(IMPORT_REVIEW_SOURCE, "const runSuggest = useCallback(", "const startApply = useCallback(")
         self.assertIn("const backendSelectedMatch = response.selected_match as unknown as SelectedMatch | undefined", fn)
         self.assertIn("setSelectedMatches((current) => ({ ...current, [item.id]: backendSelectedMatch }))", fn)
         self.assertIn("aiAvailable === false ? 'warning' : 'success'", fn)

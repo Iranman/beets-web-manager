@@ -122,7 +122,7 @@ class FrontendSingletonWiringTests(unittest.TestCase):
         self.assertIn("target_kind?: 'album' | 'item';", TYPES_SOURCE)
 
     def test_suggest_handler_routes_item_rows_to_item_level_endpoint(self):
-        fn = _function_source(IMPORT_REVIEW_SOURCE, "const handleSuggest = useCallback(", "const startApply = useCallback(")
+        fn = _function_source(IMPORT_REVIEW_SOURCE, "const runSuggest = useCallback(", "const startApply = useCallback(")
         self.assertIn("await suggestItem(item.item_id)", fn)
 
     def test_apply_handler_routes_item_rows_to_attach_recording(self):
