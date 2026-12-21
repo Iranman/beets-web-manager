@@ -59,19 +59,56 @@ function megabytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Plain words for a finished row's reason_code, whatever its outcome. */
-const ROW_REASON: Record<string, string> = {
+/** A failed row or job with no code, or a code this build does not know: never the raw error text. */
+export const GENERIC_FAILURE = 'the download did not finish; open its download job for details';
+
+/** Plain words for a reason_code, from a batch row or a download job's state.error_code (#889). */
+const REASON: Record<string, string> = {
+  // Settled before start (the retry route's skips) or by the download's own library check.
+  already_present: 'already in the library with every track, so nothing is downloaded again',
+  already_complete: 'it was already complete in the library when its download started, so nothing was downloaded',
+  nothing_to_add: 'every requested track was already in the library, so nothing was added',
+  library_unavailable: 'the library could not be read to check this album; retry once the library is reachable again',
+  library_ambiguous: 'more than one library album matches this release; resolve the duplicate in the Library before retrying',
+  library_album_only: 'the album is in the library but its tracks could not be checked against the release, so it is not downloaded again; check it in the Library',
+  tracks_unreadable: 'it is in the library but its tracklist could not be read; retry it from this batch once it can be',
+  already_downloading: 'it is downloading in another job right now; retry it from this batch once that download finishes',
+  identity_missing: 'it has no MusicBrainz release-group ID, so it cannot be checked against the library safely; match it in the Library first',
+  identity_unproven: "its MusicBrainz release group could not be confirmed, so nothing was downloaded; try again when MusicBrainz is reachable",
+  partly_present: 'part of this album is now in the library, so nothing was downloaded; refresh Find Music and start it again to fetch only the missing tracks',
+  album_gone: 'the library album it was completing is no longer in the library, so nothing was downloaded',
+  album_regrouped: 'the library album it was completing now belongs to a different release group, so nothing was downloaded; check it in the Library',
+  group_conflict: 'another album of this release group is now in the library, so nothing was downloaded; check the Library before downloading again',
+  // How a download ended.
+  no_results: 'no download source had this album',
+  no_result: GENERIC_FAILURE,
+  provider_failed: 'the download source failed; open its download job for details',
+  child_failed: GENERIC_FAILURE,
+  child_outcome_unknown: "its download job's result could not be read; check it in Jobs before retrying",
+  staged_for_slot_gate: 'downloaded and waiting for the import check before it can be imported',
+  not_imported: 'downloaded, but not imported; open its download job for details',
+  not_in_library: 'the import finished, but the album was not found in the library afterwards',
+  not_verified_in_library: 'the import finished, but the library could not be read to confirm it',
   tracks_unverified: 'imported, but its tracks could not be read back to confirm the album is complete; retry or check it in the Library',
+  tracks_missing: 'imported, but some tracks are still missing',
+  no_tracks_added: 'the download finished, but no new tracks were added to the library',
+  queued_for_review: 'its match needs a decision in the Review Queue',
+  cancelled: 'the download was cancelled',
+  batch_cancelled_before_start: 'the batch was cancelled before this album started',
+  batch_stopped: 'the batch stopped before this album finished',
+  interrupted: 'the download was interrupted when the Web Manager restarted',
 };
 
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The plain sentence for a code, else the generic failure sentence. */
+export function reasonSentence(code?: string) {
+  return capitalise((code && REASON[code]) || GENERIC_FAILURE);
+}
+
 function reasonText(row: DownloadBatchItem) {
-  // A row settled before start (the retry route's skips) gets the same plain words as the retry notice.
-  const skip = ROW_REASON[row.reason_code] ?? (row.outcome === 'skipped' ? SKIP_REASON[row.reason_code] : '');
-  if (skip) return skip.charAt(0).toUpperCase() + skip.slice(1);
-  if (row.error) return row.error;
-  if (!row.reason_code) return '';
-  const text = row.reason_code.replace(/_/g, ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  if (row.reason_code) return reasonSentence(row.reason_code);
+  return row.outcome === 'failed' || row.error ? reasonSentence() : '';
 }
 
 /** "8 of 16 files", plus bytes, speed and ETA only when the provider's numbers are reliable. */
@@ -226,18 +263,8 @@ export function DownloadBatchCard({
 }
 
 /** Why the retry endpoint left an album out (its `items[].reason`, or a skipped row's `reason_code`), in plain words. */
-const SKIP_REASON: Record<string, string> = {
-  already_present: 'already in the library with every track, so nothing is downloaded again',
-  library_unavailable: 'the library could not be read to check this album; retry once the library is reachable again',
-  library_ambiguous: 'more than one library album matches this release; resolve the duplicate in the Library before retrying',
-  library_album_only: 'the album is in the library but its tracks could not be checked against the release, so it is not downloaded again; check it in the Library',
-  tracks_unreadable: 'it is in the library but its tracklist could not be read; retry it from this batch once it can be',
-  already_downloading: 'it is downloading in another job right now; retry it from this batch once that download finishes',
-  identity_missing: 'it has no MusicBrainz release-group ID, so it cannot be checked against the library safely; match it in the Library first',
-};
-
 export function skipReasonText(reason?: string) {
-  return (reason && SKIP_REASON[reason]) || 'the server did not retry it; open the batch in Jobs for details';
+  return (reason && REASON[reason]) || 'the server did not retry it; open the batch in Jobs for details';
 }
 
 export type RetrySkip = { key: string; name: string; reason?: string };

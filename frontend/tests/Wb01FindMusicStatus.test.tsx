@@ -151,7 +151,7 @@ describe('Find Music batch card (WB-01)', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPanel();
     expect(await screen.findByText(/1 of 1 album finished: 1 failed/)).toBeTruthy();
-    expect(within(screen.getByRole('list', { name: 'Albums in this batch' })).getByText(/No Soulseek result/)).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Albums in this batch' })).getByText(/The download did not finish; open its download job for details/)).toBeTruthy();
     expect(screen.queryByText(/no per-album record/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry 1 failed' }));
     await waitFor(() => expect(mocked.retryAcquisitionDownloadBatch).toHaveBeenCalledWith('batch-a', 'retry_failed'));
@@ -239,9 +239,33 @@ describe('Find Music batch card (WB-01)', () => {
     const list = screen.getByRole('list', { name: 'Albums in this batch' });
     expect(within(list).getByText(/A2 – Gone/)).toBeTruthy();
     expect(within(list).getByText('Failed')).toBeTruthy();
-    expect(within(list).getByText(/No Soulseek result/)).toBeTruthy();
+    expect(within(list).getByText(/The download did not finish; open its download job for details/)).toBeTruthy();
     expect(within(list).getByText('In review')).toBeTruthy();
-    expect(within(list).getByText(/Queued for review/)).toBeTruthy();
+    expect(within(list).getByText(/its match needs a decision in the Review Queue/i)).toBeTruthy();
+  });
+  it('batch rows show plain sentences for reason codes, never raw errors or code jargon (QA F1)', async () => {
+    const done = batch('batch-q', {
+      status: 'success', job_status: 'success', finished_at: 2,
+      items: [
+        item({ index: 0, key: 'k0', artist: 'A', album: 'Raw', outcome: 'failed', stage: 'finished', reason_code: 'child_failed', child_job_id: 'child-0',
+          error: 'download 1/2 job failed: ERROR: SLSKD failed: yt-dlp cookie file is missing or empty: /config/yt-cookies.txt' }),
+        item({ index: 1, key: 'k1', artist: 'A', album: 'Gate', outcome: 'transferred', stage: 'finished', reason_code: 'staged_for_slot_gate' }),
+        item({ index: 2, key: 'k2', artist: 'A', album: 'Novel', outcome: 'failed', stage: 'finished', reason_code: 'brand_new_code', error: "KeyError: 'mb_albumid'" }),
+        item({ index: 3, key: 'k3', artist: 'A', album: 'Grouped', outcome: 'failed', stage: 'finished', reason_code: 'group_conflict', error: 'raw' }),
+      ],
+      summary: { ...batch('x').summary, albums: albums({ total: 4, failed: 3, transferred: 1 }) as DownloadBatch['summary']['albums'] },
+    });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    fireEvent.click(await screen.findByText('Details'));
+    const list = screen.getByRole('list', { name: 'Albums in this batch' });
+    const text = (name: RegExp) => within(list).getByText(name).closest('li')?.textContent ?? '';
+    expect(list.textContent).not.toMatch(/yt-cookies|SLSKD failed|KeyError|Child failed|Staged for slot gate|Brand new code|raw$/);
+    expect(text(/A – Raw/)).toMatch(/The download did not finish; open its download job for details/);
+    expect(within(list).getByRole('link', { name: 'Download job' }).getAttribute('href')).toContain('child-0');
+    expect(text(/A – Gate/)).toMatch(/Downloaded and waiting for the import check/);
+    expect(text(/A – Novel/)).toMatch(/The download did not finish; open its download job for details/);
+    expect(text(/A – Grouped/)).toMatch(/Another album of this release group is now in the library/);
   });
 
   it('rows a retry settled before start show plain skip reasons, count in the total, and only transient skips are offered for retry (#889 rounds 3-4)', async () => {
@@ -268,7 +292,7 @@ describe('Find Music batch card (WB-01)', () => {
     expect(within(list).getByText(/A – NoId/).closest('li')?.textContent).toMatch(/no MusicBrainz release-group ID/i);
     expect(within(list).getByText(/A – Twice/).closest('li')?.textContent).toMatch(/more than one library album matches/i);
     expect(within(list).queryByText(/could not be checked safely/)).toBeNull();
-    expect(within(list).getByText(/A – Lost/).closest('li')?.textContent).toMatch(/No Soulseek result/);
+    expect(within(list).getByText(/A – Lost/).closest('li')?.textContent).toMatch(/The download did not finish; open its download job for details/);
   });
 
   it('a partly imported album stays in the Find Music list after its batch finishes (#889 round 3)', async () => {
@@ -793,6 +817,27 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(await screen.findByText(reason)).toBeTruthy();
     expect(screen.queryByText(/ERROR:/)).toBeNull();
     expect(slskd().disabled).toBe(false);
+  });
+  it('a failed single download shows a plain sentence for its error_code, never the raw lock line (QA F1, #889 codes)', async () => {
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'partly_present' },
+      log: ['ERROR: download-import-rg-abc is already running (lock workflow:download-rg:abc)'] })]);
+    expect(await screen.findByText(/Part of this album is now in the library, so nothing was downloaded/)).toBeTruthy();
+    expect(screen.queryByText(/lock workflow|already running/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'View job' }).getAttribute('href')).toContain('row-1');
+  });
+
+  it('a failed single download with a technical ERROR line and no code shows a generic sentence (QA F1)', async () => {
+    await startRow([() => json({ ...rowJob('failed'),
+      log: ["ERROR: [Errno 13] Permission denied: '/music/A/B/01 Intro.flac'"] })]);
+    expect(await screen.findByText('The download did not finish. Open the job for the technical details.')).toBeTruthy();
+    expect(screen.queryByText(/Errno|\/music\//)).toBeNull();
+  });
+
+  it('a failed single download refreshes the Find Music list so a retry uses fresh data (QA F5)', async () => {
+    const reads = mocked.getAcquisitionQueue.mock.calls.length;
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'partly_present' }, log: ['ERROR: x'] })]);
+    expect(await screen.findByText('Job failed')).toBeTruthy();
+    await waitFor(() => expect(mocked.getAcquisitionQueue.mock.calls.length).toBeGreaterThan(reads + 1));
   });
 
   it('a single download of an album already complete says nothing was downloaded, not a generic success (#889 round 8)', async () => {

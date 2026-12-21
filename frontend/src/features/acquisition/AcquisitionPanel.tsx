@@ -29,6 +29,7 @@ import type {
   AcquisitionQueueSourceFilter,
   DownloadMethod,
   DownloadAlbumPayload,
+  JobResponse,
   YtdlpStatusResponse,
 } from '../../api/types';
 import {
@@ -39,8 +40,8 @@ import {
   downloadMethodLabel,
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
-import { formatJobStatus, interruptedJobText } from '../../lib/jobFeed';
-import { DownloadBatchCard, RetrySkips, jobLink, retryCounts, type RetrySkip } from './DownloadBatchCard';
+import { formatJobStatus, interruptedJobText, isPlainReason } from '../../lib/jobFeed';
+import { DownloadBatchCard, RetrySkips, jobLink, reasonSentence, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
 type QueueAction = DownloadMethod | 'lidarr';
@@ -188,6 +189,19 @@ function LegacyBatchNote({ jobId, status, finishedAt }: { jobId: string; status?
   );
 }
 
+/** Why a single download failed, in plain words: its error_code, else a plain error_summary or ERROR line,
+ * else a generic sentence. Technical text (paths, lock names, exceptions) stays in the job's log. */
+function rowFailureText(job: Pick<JobResponse, 'state'>, latest: string) {
+  const state = job.state ?? {};
+  const code = typeof state.error_code === 'string' ? state.error_code : '';
+  if (code) return `${reasonSentence(code)}.`;
+  const summary = typeof state.error_summary === 'string' ? state.error_summary.trim() : '';
+  if (summary && isPlainReason(summary)) return summary;
+  const own = /^ERROR:\s*/.test(latest) ? latest.replace(/^ERROR:\s*/, '').trim() : '';
+  if (own && isPlainReason(own)) return own;
+  return 'The download did not finish. Open the job for the technical details.';
+}
+
 function slskdActionLabel(ytdlpEnabled: boolean) {
   return ytdlpEnabled ? 'SLSKD + sources' : 'SLSKD';
 }
@@ -236,11 +250,14 @@ function AcquisitionRow({
   const year = item.year ? String(item.year) : '';
   const primaryActionLabel = slskdActionLabel(ytdlpEnabled);
 
+  // A finished job (success or failure) re-reads Find Music, so a retry starts from what the library
+  // holds now (e.g. after "now partly in the library") rather than the row's stale payload.
   useEffect(() => {
-    if (job?.status !== 'success' || successHandledRef.current) return;
+    if ((job?.status !== 'success' && job?.status !== 'failed') || successHandledRef.current) return;
     successHandledRef.current = true;
     onChanged();
   }, [job?.status, onChanged]);
+  const failureText = job?.status === 'failed' && !jobError ? rowFailureText(job, latest) : '';
 
   async function runDownload(method: DownloadMethod) {
     // 0.5.1: auto_import is on, so a download ends in a Beets import -- ask first.
@@ -368,14 +385,16 @@ function AcquisitionRow({
               />
             ) : null}
             {jobId ? <span className="font-mono text-xs text-muted">{jobId}</span> : null}
+            {jobId ? (
+              <Link className="text-xs text-brass-300 underline underline-offset-4 hover:text-brass-200" to={jobLink(jobId)}>View job</Link>
+            ) : null}
           </div>
           {running ? <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} /> : null}
           {jobError ? <div className="mt-2 text-xs text-red-300">{sentences(`The job status could not be read: ${jobError}`, 'The download may still be running; check it in Jobs before starting it again.')}</div> : null}
           {job && !jobError && interruptedJobText(job) ? <div className="mt-2 text-xs text-amber-200">{interruptedJobText(job)}</div> : null}
-          {job?.status === 'failed' && /^ERROR:\s*/.test(latest)
-            // The job's own failure message (job_engine logs it as "ERROR: <message>"), shown as the reason.
-            ? <div className="mt-2 text-xs text-red-300">{latest.replace(/^ERROR:\s*/, '')}</div>
-            : latest ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
+          {failureText
+            ? <div className="mt-2 text-xs text-red-300">{failureText}</div>
+            : latest && job?.status !== 'failed' ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
         </div>
       ) : null}
     </div>

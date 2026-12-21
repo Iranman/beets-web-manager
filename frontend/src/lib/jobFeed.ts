@@ -593,6 +593,14 @@ function resultBulletsForJob(job: Job, rawLines: string[]) {
   return [...new Set(bullets)].slice(0, 5);
 }
 
+/** False for technical text a person can't act on: a filesystem path, an errno, an exception name or a bare
+ * quoted key (a KeyError's str), a traceback, or a lock / workflow name. */
+export function isPlainReason(text: string) {
+  return !(/(^|[\s'"(=:])\/[\w.~-]/.test(text) || /[A-Za-z]:\\/.test(text) || /\[Errno\b/i.test(text)
+    || /\b[A-Z]\w*(?:Error|Exception):/.test(text) || /^\s*['"][^'"]*['"]\s*$/.test(text)
+    || /\bTraceback\b|workflow:|\block\b/i.test(text));
+}
+
 // A failure reason is the job's own text; only playlist jobs get their wording rewritten, only Plex syncs a Plex message.
 function failureText(value: string, job: Job) {
   return job.metadata?.type === 'playlist-pipeline' ? friendlyMessage(value, job) : value.replace(/^ERROR:\s*/i, '');
@@ -600,14 +608,14 @@ function failureText(value: string, job: Job) {
 
 function friendlyFailureReason(job: Job, rawLines: string[]) {
   const stateError = textValue(job.state?.error_summary) || textValue(job.state?.error);
-  if (stateError) return sentence(failureText(stateError, job));
+  if (stateError && isPlainReason(stateError)) return sentence(failureText(stateError, job));
   const reversed = [...rawLines].reverse();
   // job_engine logs the job's own failure as "ERROR: <message>"; that is the reason, whatever its wording.
   const ownError = reversed.find((line) => /^ERROR:\s*\S/.test(line));
   const errorLine = ownError ? cleanJobLogLine(ownError) : reversed
     .map(cleanJobLogLine)
     .find((line) => /error|failed|exception|not found|no such file/i.test(line));
-  if (!errorLine) return job.status === 'failed' ? 'The backend reported a failure. Open raw log for the technical details.' : '';
+  if (!errorLine || !isPlainReason(errorLine)) return job.status === 'failed' ? 'The backend reported a failure. Open raw log for the technical details.' : '';
   if (job.metadata?.action === 'sync_plex') {
     if (/No Beets library tracks are available to sync to Plex/i.test(errorLine)) return 'No matching Beets library tracks were available for the Plex playlist sync.';
     if (/connecting to Plex|Plex.*connect|connection/i.test(errorLine)) return 'Plex sync failed while connecting to Plex.';

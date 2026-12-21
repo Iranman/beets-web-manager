@@ -169,8 +169,20 @@ describe('a failed job shows its own ERROR line as the reason (#889 fail-closed 
   });
 
   it('a non-playlist job keeps underscores and Plex words in its own reason verbatim', () => {
-    const msg = 'Could not read /music/My_Album (library_unavailable); No Beets library tracks are available to sync to Plex.';
+    const msg = 'Could not read album My_Album (library_unavailable); No Beets library tracks are available to sync to Plex.';
     expect(buildJobFeed(failed([`ERROR: ${msg}`])).summary.friendlyReason).toBe(msg);
+  });
+
+  it('a technical ERROR line is not shown as the reason; the generic sentence is (QA F2)', () => {
+    const generic = 'The backend reported a failure. Open raw log for the technical details.';
+    for (const line of [
+      'ERROR: download-import-rg-0f3a is already running (lock workflow:download-rg:0f3a)',
+      "ERROR: [Errno 13] Permission denied: '/music/Artist/Album/01 Intro.flac'",
+      "ERROR: 'mb_albumid'",
+      "ERROR: KeyError: 'mb_albumid'",
+      'ERROR: Traceback (most recent call last):',
+    ]) expect(buildJobFeed(failed([line])).summary.friendlyReason, line).toBe(generic);
+    expect(buildJobFeed(failed(['ERROR: x'], undefined)).summary.friendlyReason).toBe('X.');
   });
 
   it('a playlist job still gets its friendly wording', () => {
