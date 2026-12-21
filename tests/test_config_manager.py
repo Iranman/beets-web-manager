@@ -268,6 +268,26 @@ class TestEmbeddedCodeExecutionEditGuard(unittest.TestCase):
                 if status == 403:
                     self.assertEqual(resp.get_json()["code"], "CONFIG_CODE_EXECUTION_EDIT_REFUSED")
 
+    def test_route_disabled_plugins_cannot_be_bypassed(self):
+        # #892 security F1: an included file can list a plugin config.yaml does
+        # not show, so a non-safe name never leaves disabled_plugins from the
+        # web, and invalid -> list is refused when `include` is present.
+        # F2: `[true]` and `[1]` compare equal in Python but not in Beets.
+        cases = (
+            ("include: [extra.yaml]\ndisabled_plugins: [hook]\n", "include: [extra.yaml]\ndisabled_plugins: []\n"),
+            ("disabled_plugins: [hook, musicbrainz]\n", "disabled_plugins: [musicbrainz]\n"),
+            ("include: [extra.yaml]\nplugins: [musicbrainz]\ndisabled_plugins: true\n",
+             "include: [extra.yaml]\nplugins: [musicbrainz]\ndisabled_plugins: []\n"),
+            ("plugins: [musicbrainz]\ndisabled_plugins: [true]\n", "plugins: [musicbrainz]\ndisabled_plugins: [1]\n"),
+            ("plugins: [musicbrainz]\ndisabled_plugins: [1.0]\n", "plugins: [musicbrainz]\ndisabled_plugins: [1]\n"),
+        )
+        for stored, new in cases:
+            with self.subTest(stored=stored, new=new):
+                resp, status = self._route_save(stored, new)
+                self.assertEqual(status, 403, resp.get_json())
+                self.assertEqual(resp.get_json()["code"], "CONFIG_CODE_EXECUTION_EDIT_REFUSED")
+                self.assertEqual(self.path.read_text(encoding="utf-8"), stored)
+
     def test_route_musicbrainz_enabled_no_can_be_removed(self):
         stored = "plugins: [web]\nmusicbrainz:\n  enabled: no\n"
         resp, status = self._route_save(stored, "plugins: [web, musicbrainz]\n")

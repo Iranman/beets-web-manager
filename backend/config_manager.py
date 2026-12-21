@@ -166,7 +166,9 @@ def _values_equal(old: Any, new: Any, _depth: int = 0, _seen: Optional[set] = No
     old_is_dict, new_is_dict = isinstance(old, dict), isinstance(new, dict)
     old_is_list, new_is_list = isinstance(old, list), isinstance(new, list)
     if not (old_is_dict and new_is_dict) and not (old_is_list and new_is_list):
-        return old == new  # scalar, or mismatched container types -- cheap
+        # Type-strict (#892 security F2): `true == 1 == 1.0` in Python, but Beets
+        # reads them as different strings, so a type change is a change.
+        return type(old) is type(new) and old == new  # scalar, or mismatched container types -- cheap
     if _seen is None:
         _seen = set()
     node = (id(old), id(new))
@@ -238,11 +240,23 @@ def _disabled_plugins_refusals(old: Dict[str, Any], new: Dict[str, Any]) -> list
     un-disable plugins (or replace an invalid value with a list) only when
     every plugin it makes load is in EMBEDDED_SAFE_PLUGINS. The new value
     must itself be a list or a string."""
+    new_value = new.get("disabled_plugins")
     after = _effective_plugins(new)
-    if after is None:
+    if after is None or (isinstance(new_value, list) and not all(isinstance(p, str) for p in new_value)):
+        # F2: Beets stringifies elements (`true` -> "True"), so only names.
         return ["disabled_plugins (must be a list of plugin names)"]
-    before = _effective_plugins(old) or set()  # invalid before: nothing loaded
-    return sorted(f"the {p} plugin" for p in (after - before) - EMBEDDED_SAFE_PLUGINS)
+    # F1: an `include:`d file (or Beets' own defaults) can list plugins this
+    # file does not show, so the model below is not enough on its own: a name
+    # outside EMBEDDED_SAFE_PLUGINS never leaves disabled_plugins from the web.
+    refused = set(_plugin_names(old.get("disabled_plugins")) - _plugin_names(new_value)) - EMBEDDED_SAFE_PLUGINS
+    before = _effective_plugins(old)
+    if before is None:  # invalid before: nothing loaded
+        if "include" in old or "include" in new:
+            # The effective set cannot be modelled through included files.
+            return ["disabled_plugins (config.yaml has `include:`; edit it on the server)"]
+        before = set()
+    refused |= (after - before) - EMBEDDED_SAFE_PLUGINS
+    return sorted(f"the {p} plugin" for p in refused)
 
 
 def _edit_allowed(path: tuple) -> bool:
