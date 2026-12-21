@@ -3942,6 +3942,11 @@ export function ImportReviewPage({
   const [suggestOutcomes, setSuggestOutcomes] = useState<Record<string, ActionState>>({});
   const actionsRef = useRef(actions);
   useEffect(() => { actionsRef.current = actions; }, [actions]);
+  // Candidate selections (the carousel's tracklist refinement, or a click)
+  // that arrived while the item was in flight, replayed in order once it is
+  // not. A confirmed submission already holds its own snapshot.
+  type DeferredSelection = { kind: 'use'; value: string } | { kind: 'select'; match: SelectedMatch };
+  const deferredSelectionsRef = useRef<Record<string, DeferredSelection[]>>({});
   const [confirmIntent, setConfirmIntent] = useState<ConfirmIntent | null>(null);
   const confirmIntentRef = useRef<ConfirmIntent | null>(null);
   useEffect(() => { confirmIntentRef.current = confirmIntent; }, [confirmIntent]);
@@ -4015,6 +4020,7 @@ export function ImportReviewPage({
         return next;
       });
     }
+    delete deferredSelectionsRef.current[item.id];
     submittedItemIdsRef.current.add(item.id);
     persistSubmittedItemIds(submittedItemIdsRef.current);
     setItems((current) => current.filter((row) => row.id !== item.id));
@@ -5323,12 +5329,8 @@ export function ImportReviewPage({
     delete targetPreviewKeysRef.current[item.id];
   }, [activeItem]);
 
-  const handleUseCandidate = useCallback((value: string) => {
-    if (!activeItem) return;
-    const item = activeItem;
-    // The carousel also calls this after an async tracklist fetch; never swap
-    // the identity under a running mutation or an open confirmation.
-    if (mutationInFlight(item.id)) return;
+  const applyUseCandidate = useCallback((itemId: string, value: string) => {
+    const item = { id: itemId };
     const next = typeof value === 'string' ? value : '';
     // Adopt the chosen id AND clear any stale selection/validation/preview for
     // this item across ALL target kinds (QA "Defect E"). Album targets used to
@@ -5351,17 +5353,49 @@ export function ImportReviewPage({
     });
     setTargetPreviews((current) => { const n = { ...current }; delete n[item.id]; return n; });
     delete targetPreviewKeysRef.current[item.id];
-  }, [activeItem, mutationInFlight]);
+  }, []);
+
+  const handleUseCandidate = useCallback((value: string) => {
+    if (!activeItem) return;
+    // The carousel also calls this after an async tracklist fetch; never swap
+    // the identity under a running mutation or an open confirmation. Hold it
+    // and apply it once the item is no longer in flight.
+    if (mutationInFlight(activeItem.id)) {
+      (deferredSelectionsRef.current[activeItem.id] ??= []).push({ kind: 'use', value });
+      return;
+    }
+    applyUseCandidate(activeItem.id, value);
+  }, [activeItem, applyUseCandidate, mutationInFlight]);
+
+  const applySelectMatch = useCallback((itemId: string, match: SelectedMatch) => {
+    setSelectedMatches((c) => ({ ...c, [itemId]: match }));
+    setMbids((c) => ({ ...c, [itemId]: match.release_group_id }));
+    setManualValidations((c) => ({ ...c, [itemId]: { status: 'valid', message: 'Backend match selected from visible evidence.' } }));
+    setTargetPreviews((c) => { const n = { ...c }; delete n[itemId]; return n; });
+    delete targetPreviewKeysRef.current[itemId];
+  }, []);
 
   const handleSelectMatch = useCallback((match: SelectedMatch) => {
     if (!activeItem) return;
-    if (mutationInFlight(activeItem.id)) return;
-    setSelectedMatches((c) => ({ ...c, [activeItem.id]: match }));
-    setMbids((c) => ({ ...c, [activeItem.id]: match.release_group_id }));
-    setManualValidations((c) => ({ ...c, [activeItem.id]: { status: 'valid', message: 'Backend match selected from visible evidence.' } }));
-    setTargetPreviews((c) => { const n = { ...c }; delete n[activeItem.id]; return n; });
-    delete targetPreviewKeysRef.current[activeItem.id];
-  }, [activeItem, mutationInFlight]);
+    if (mutationInFlight(activeItem.id)) {
+      (deferredSelectionsRef.current[activeItem.id] ??= []).push({ kind: 'select', match });
+      return;
+    }
+    applySelectMatch(activeItem.id, match);
+  }, [activeItem, applySelectMatch, mutationInFlight]);
+
+  // Replay held selections when a confirmation closes (cancelled) or a
+  // mutation settles. Runs after the ref-sync effects declared above.
+  useEffect(() => {
+    for (const [itemId, ops] of Object.entries(deferredSelectionsRef.current)) {
+      if (mutationInFlight(itemId)) continue;
+      delete deferredSelectionsRef.current[itemId];
+      for (const op of ops) {
+        if (op.kind === 'use') applyUseCandidate(itemId, op.value);
+        else applySelectMatch(itemId, op.match);
+      }
+    }
+  }, [actions, confirmIntent, applySelectMatch, applyUseCandidate, mutationInFlight]);
 
   const handleFocusManualEntry = useCallback(() => {
     setManualFocusToken((value) => value + 1);

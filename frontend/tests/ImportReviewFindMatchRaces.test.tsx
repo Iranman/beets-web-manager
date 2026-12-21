@@ -273,3 +273,63 @@ describe('F4: "AI pick" only when AI made the selection', () => {
     await screen.findByText('AI pick');
   });
 });
+
+
+// QA probes (round 2): a failed mutation releases the late result to its own
+// item, a moved cursor never misroutes it, and a withheld result says so.
+describe('Find Match results after a mutation or cursor move', () => {
+  it('mutation fails first: late result applies to the original item; nothing stranded', async () => {
+    const suggest = deferred();
+    mocked.suggestFolder.mockReturnValue(suggest.promise as never);
+    const remove = deferred();
+    mocked.deletePendingReview.mockReturnValue(remove.promise as never);
+    renderPage();
+    await screen.findAllByText('First Album');
+    fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
+    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(1));
+    await confirmRemove();
+    // The remove fails.
+    await act(async () => { remove.resolve(Promise.reject(new Error('Remove failed: server said no'))); });
+    await screen.findByText(/Remove failed: server said no/);
+    expect(dismissButton().disabled).toBe(false);
+    await act(async () => { suggest.resolve(MATCH_ANSWER); });
+    await settle();
+    expect(screen.getByText('Late match.')).toBeTruthy();
+    expect(screen.getByText(/Remove failed: server said no/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('cursor moved away: result lands on the clicked item, not the visible one', async () => {
+    const suggest = deferred();
+    mocked.suggestFolder.mockReturnValue(suggest.promise as never);
+    renderPage();
+    await screen.findAllByText('First Album');
+    fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
+    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(window, { key: ']' });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /Second Album/ })).toBeTruthy());
+    expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { suggest.resolve(MATCH_ANSWER); });
+    await settle();
+    expect(screen.queryByText('Late match.')).toBeNull();
+    fireEvent.keyDown(window, { key: '[' });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /First Album/ })).toBeTruthy());
+    expect(screen.getByText('Late match.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('withheld result: Find Match re-enabled and the retry message shown', async () => {
+    const suggest = deferred();
+    mocked.suggestFolder.mockReturnValue(suggest.promise as never);
+    mocked.deletePendingReview.mockReturnValue(new Promise(() => undefined) as never);
+    renderPage();
+    await screen.findAllByText('First Album');
+    fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
+    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(1));
+    await confirmRemove();
+    await act(async () => { suggest.resolve(MATCH_ANSWER); });
+    await settle();
+    expect(screen.getByText(/its result was not applied/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Finding match/ })).toBeNull();
+  });
+});

@@ -360,3 +360,134 @@ describe('G4: reload indicators', () => {
     expect(screen.getByText('1 total')).toBeTruthy();
   });
 });
+
+
+function missingIds() {
+  mocked.getLibraryMissingMbIds.mockResolvedValue({
+    ok: true, items: [libraryAlbum()], total: 1, counts: { all: 1, album: 1, item: 0 },
+  } as never);
+}
+async function openMatch() {
+  fireEvent.click(screen.getByRole('button', { name: 'Match album' }));
+  return screen.findByRole('dialog');
+}
+async function cancel(dialog: HTMLElement) {
+  fireEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await settle();
+}
+const findBtn = () => screen.getByRole('button', { name: /Find Match|Finding match/ }) as HTMLButtonElement;
+
+// QA probes (round 4): cancelling, reopening and a second dialog each submit
+// exactly what that dialog showed, and cancelling unblocks Find Match.
+describe('Confirm dialogs: cancel, reopen and sequence', () => {
+  it('cancel clears the guard: a Find Match result after cancel is applied and Find Match is usable', async () => {
+    missingIds();
+    const suggest = deferred();
+    mocked.suggestAlbum.mockReturnValue(suggest.promise as never);
+    renderPage('missing_ids');
+    await screen.findByRole('button', { name: 'Match album' });
+    await settle();
+    fireEvent.click(findBtn());
+    await waitFor(() => expect(mocked.suggestAlbum).toHaveBeenCalledTimes(1));
+    await cancel(await openMatch());
+    await act(async () => { suggest.resolve(LATE_ALBUM_ANSWER); });
+    await settle();
+    expect(screen.queryByText(/result was not applied/)).toBeNull();
+    expect(findBtn().disabled).toBe(false);
+    expect(findBtn().textContent).toBe('Find Match');
+  });
+
+  it('withheld during dialog, cancel, reopen and confirm: second dialog and submit agree', async () => {
+    missingIds();
+    const suggest = deferred();
+    mocked.suggestAlbum.mockReturnValue(suggest.promise as never);
+    renderPage('missing_ids');
+    await screen.findByRole('button', { name: 'Match album' });
+    await settle();
+    fireEvent.click(findBtn());
+    await waitFor(() => expect(mocked.suggestAlbum).toHaveBeenCalledTimes(1));
+    const d1 = await openMatch();
+    await act(async () => { suggest.resolve(LATE_ALBUM_ANSWER); });
+    await settle();
+    await cancel(d1);
+    expect(findBtn().disabled).toBe(false);
+    const d2 = await openMatch();
+    const shown = d2.textContent || '';
+    fireEvent.click(within(d2).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(mocked.matchAlbum).toHaveBeenCalledTimes(1));
+    const sent = JSON.stringify(mocked.decideImportReviewRemote.mock.calls[0][0]) + JSON.stringify(mocked.matchAlbum.mock.calls[0]);
+    expect(shown.includes(OTHER_RG)).toBe(/99999999-1111/.test(sent));
+    expect(/88888888/.test(sent)).toBe(shown.includes(OTHER_RG));
+  });
+
+  it('cancel, result applied, reopen and confirm: second dialog and submit agree on the new identity', async () => {
+    missingIds();
+    const suggest = deferred();
+    mocked.suggestAlbum.mockReturnValue(suggest.promise as never);
+    renderPage('missing_ids');
+    await screen.findByRole('button', { name: 'Match album' });
+    await settle();
+    fireEvent.click(findBtn());
+    await waitFor(() => expect(mocked.suggestAlbum).toHaveBeenCalledTimes(1));
+    await cancel(await openMatch());
+    await act(async () => { suggest.resolve(LATE_ALBUM_ANSWER); });
+    await settle();
+    const d2 = await openMatch();
+    const shown = d2.textContent || '';
+    fireEvent.click(within(d2).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(mocked.decideImportReviewRemote).toHaveBeenCalledTimes(1));
+    await settle();
+    // Whatever the dialog showed must be what is submitted.
+    const dec = JSON.stringify(mocked.decideImportReviewRemote.mock.calls[0][0]);
+    const ma = JSON.stringify(mocked.matchAlbum.mock.calls[0] ?? null);
+    if (shown.includes(OTHER_RG)) { expect(dec).toContain(OTHER_RG); } else { expect(dec).not.toContain(OTHER_RG); expect(ma).not.toMatch(/88888888/); }
+  });
+});
+
+// H1: the carousel first installs a "not run" match, then refines it when its
+// tracklist fetch returns. A refinement that lands while a confirmation for the
+// item is open is held, and applied once the dialog is cancelled.
+describe('H1: a held carousel refinement is applied after the dialog is cancelled', () => {
+  it('applies the refined match (with its track mapping) after cancel', async () => {
+    const { apiGet } = await import('../src/lib/api');
+    const tracks = deferred();
+    vi.mocked(apiGet).mockImplementation(((url: string) => (
+      url.startsWith('/api/candidates/') ? tracks.promise : new Promise(() => undefined)
+    )) as never);
+    mocked.getReviewQueue.mockResolvedValue({
+      ok: true,
+      items: [{
+        ...pendingItem('First Album'),
+        evidence: { top_candidates: [{ mb_albumid: REL, mb_releasegroupid: RG, album: 'Cand One', artist: 'Artist', score: 0.9, tracks: 1 }] },
+      }],
+      total: 1,
+      counts: { all: 1, pending_ai: 1 },
+    } as never);
+    renderPage();
+    await screen.findAllByText(/Cand One/);
+    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/')));
+
+    // Open a confirmation for this item, then let the tracklist arrive.
+    fireEvent.click(screen.getByTestId('review-dismiss-button'));
+    const dialog = await screen.findByRole('dialog');
+    mocked.previewImportTarget.mockClear();
+    await act(async () => {
+      tracks.resolve({
+        ok: true, mb_track_count: 1, local_track_count: 1, matched_count: 1, extra_count: 0,
+        preflight: { ok: true },
+        comparison: [{ num: 1, status: 'matched', source_path: TRACK, local_title: 't1', mb_title: 'T1' }],
+      });
+    });
+    await settle();
+    // Held while the dialog is open: no preview for the refined mapping yet.
+    expect(mocked.previewImportTarget).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(mocked.previewImportTarget).toHaveBeenCalled());
+    const payload = mocked.previewImportTarget.mock.calls.at(-1)![0];
+    expect(payload.release_group_id).toBe(RG);
+    expect(JSON.stringify(payload.track_mapping)).toContain(TRACK);
+  });
+});
