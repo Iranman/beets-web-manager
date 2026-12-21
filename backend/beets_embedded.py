@@ -146,7 +146,30 @@ def write_starter_config_if_missing() -> Optional[str]:
             f.write(body)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, target)  # atomic; never clobbers via a partial write
+        # Publish without clobbering (#892 review 5): link() fails with
+        # FileExistsError if a config.yaml appeared after the isfile() check
+        # above (the user, or a second worker), where replace() would have
+        # overwritten it. Complete content either way, never a partial file.
+        try:
+            try:
+                os.link(tmp, target)
+            except FileExistsError:
+                raise
+            except OSError:
+                # A mount without hard links: create the file O_EXCL instead
+                # (still never replaces one; a crash mid-write could leave it short).
+                with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "w",
+                               encoding="utf-8") as f:
+                    f.write(body)
+        except FileExistsError:
+            log.info("A Beets config appeared at %s while the starter was written; keeping it", target)
+            return None
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            tmp = None
         log.info("Wrote a starter Beets config at %s (first setup); edit it freely", target)
         return target
     except Exception:

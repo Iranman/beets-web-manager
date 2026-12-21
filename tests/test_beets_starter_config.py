@@ -58,6 +58,22 @@ elif scenario == "config_missing_clears":
     st = beets_embedded.status()
     out["config_missing_checks"] = [c for c in st.get("checks", []) if c["code"] == "config_missing"]
 
+elif scenario == "created_during_write":
+    # A config.yaml that appears after the exists-check (the user, or a
+    # second worker) must be kept byte-for-byte.
+    import tempfile
+    real_mkstemp = tempfile.mkstemp
+    sentinel = b"# written meanwhile\nplugins: [inline]\n"
+
+    def racing_mkstemp(*args, **kwargs):
+        with open(target, "wb") as f:
+            f.write(sentinel)
+        return real_mkstemp(*args, **kwargs)
+    tempfile.mkstemp = racing_mkstemp
+    out["result"] = beets_embedded.write_starter_config_if_missing()
+    out["unchanged"] = open(target, "rb").read() == sentinel
+    out["leftovers"] = sorted(n for n in os.listdir(os.path.dirname(target)) if n.endswith(".tmp"))
+
 elif scenario == "symlink_temp":
     # Pre-plant a symlink at the *old predictable* temp path, pointing at a
     # victim file. The hardened writer uses tempfile.mkstemp (unpredictable
@@ -163,6 +179,14 @@ class StarterConfigTests(unittest.TestCase):
         self.assertIsNone(res["result"])
         self.assertTrue(res["unchanged"])
         self.assertIn("inline", res["bytes"])  # the user's content, untouched
+
+    def test_config_created_during_the_write_is_kept(self):
+        # #892 review 5: the exists-check is not the publish; a file that
+        # appears in between must not be replaced.
+        res = _run("created_during_write", self.beetsdir, self.music)
+        self.assertIsNone(res["result"])
+        self.assertTrue(res["unchanged"])
+        self.assertEqual(res["leftovers"], [])
 
     def test_output_contains_no_secret(self):
         res = _run("fresh", self.beetsdir, self.music)
