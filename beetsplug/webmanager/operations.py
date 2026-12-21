@@ -52,7 +52,9 @@ MAX_COMPLETED_OPERATIONS = 1000
 # saved: a step that was running when Beets stopped is not running any more,
 # so replaying its key runs it (or refuses it) against the current files.
 _DURABLE_TYPES = frozenset({"folder_op", "album_art_set", "album_art_rollback",
-                            "album_relocation", "album_relocation_rollback"})
+                            "album_relocation", "album_relocation_rollback",
+                            # #893 review F3; their engine records keep them for good
+                            "import_rollback", "import_rollback_undo"})
 DURABLE_RETENTION_SECONDS = 7 * 86400
 REGISTRY_FILENAME = "webmanager_operations.json"
 _FINAL = ("succeeded", "failed")

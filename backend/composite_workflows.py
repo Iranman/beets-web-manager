@@ -5554,6 +5554,9 @@ _IMPORT_ROLLBACK_REFUSALS = {
     "ITEM_PATH_CHANGED": "An imported file was moved since the import.",
     "ITEM_CONTENT_CHANGED": "An imported file changed since the import.",
     "ART_CHANGED": "The album's cover changed while the rollback was preparing.",
+    # QA F2: a failure that changed nothing, or that put everything back.
+    "ROLLBACK_NOT_STARTED": "The rollback could not start (a file could not be read).",
+    "ROLLBACK_COMPENSATED": "The rollback failed part-way and put everything back.",
 }
 
 

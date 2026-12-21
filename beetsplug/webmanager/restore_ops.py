@@ -50,7 +50,7 @@ import json
 import os
 import shutil
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from flask import g, jsonify, request
 
@@ -406,6 +406,43 @@ def run_album_row_rollback():
         return fail("Rollback failed", "ROLLBACK_FAILED", 500)
 
 
+_NOT_STARTED = "The rollback could not start; nothing was changed."
+
+
+def _incomplete(quarantine_id: str) -> str:
+    return ("Rollback failed and part of the import changed; the engine's quarantine "
+            f"record {quarantine_id} lists the steps that ran. Inspect the library before retrying.")
+
+
+def _recorded_rollback(key: str) -> Optional[Tuple[str, Optional[Dict[str, Any]], str]]:
+    """The outcome the engine's own record keeps for an import rollback run
+    with this idempotency key: ("succeeded", result, "") or ("failed", None,
+    error); None when no record has one (never ran, or changed nothing)."""
+    root = _quarantine_root()
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return None
+    for name in names:
+        folder = _manifest_dir(name)
+        if folder is None:
+            continue
+        try:
+            with open(os.path.join(folder, MANIFEST_NAME), encoding="utf-8") as fh:
+                manifest = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(manifest, dict) or manifest.get("kind") != IMPORT_ROLLBACK_KIND \
+                or manifest.get("idempotency_key") != key:
+            continue
+        status = manifest.get("status")
+        if status in ("applied", "undone", "undo_incomplete") and isinstance(manifest.get("result"), dict):
+            return "succeeded", manifest["result"], ""
+        if status in ("applying", "incomplete"):
+            return "failed", None, str(manifest.get("error") or _incomplete(name))
+    return None
+
+
 @ops.webmanager_bp.route("/import/rollback", methods=["POST"])
 def run_import_rollback():
     """Undo a confirmed import: quarantine the imported files, drop the rows."""
@@ -436,6 +473,17 @@ def run_import_rollback():
         op_id, _fingerprint, early, token = ops._idempotency_precheck("import_rollback", data, with_token=True)
         if early is not None:
             return early
+        # The registry entry is gone (a restart, or retention), but the
+        # engine's own record keeps the outcome for good (#893 review F3).
+        recorded = _recorded_rollback(op_id) if request.headers.get("Idempotency-Key") else None
+        if recorded is not None:
+            status, result, error = recorded
+            if status == "succeeded":
+                ops.update_operation(op_id, "succeeded", result=result)
+                return jsonify({"operation_id": op_id, "status": "succeeded", "result": result}), 200
+            ops.update_operation(op_id, "failed", error=error, error_code="ROLLBACK_FAILED")
+            return jsonify({"operation_id": op_id, "status": "failed", "error": error,
+                            "error_code": "ROLLBACK_FAILED"}), 500
 
     def fail(message: str, code: str, status: int = 400, mutated: bool = False):
         # A refusal before the first change forgets the key, so the same
@@ -509,7 +557,7 @@ def run_import_rollback():
         # A file changed or became unreadable between validation and here.
         # Nothing has been moved or removed yet.
         ops.log.exception("import rollback could not hash its sources")
-        return fail("The import could not be prepared; nothing was changed.", "ROLLBACK_FAILED", 500)
+        return fail(_NOT_STARTED, "ROLLBACK_NOT_STARTED", 409)
     # Q1b-D12: the album's cover goes too. Beets wrote it during the import
     # (set_art never overwrites; it picks a unique name), so it is part of what
     # the import created. Kept when another album row shares it.
@@ -522,10 +570,12 @@ def run_import_rollback():
                        "quarantine_path": os.path.join(qdir, "art", os.path.basename(art_path))}
             except OSError:
                 ops.log.exception("import rollback could not hash the album art")
-                return fail("The import could not be prepared; nothing was changed.", "ROLLBACK_FAILED", 500)
+                return fail(_NOT_STARTED, "ROLLBACK_NOT_STARTED", 409)
     manifest: Dict[str, Any] = {"kind": IMPORT_ROLLBACK_KIND, "album_id": album_id,
                                 "album_snapshot": album_snapshot, "items": records, "art": art,
-                                "files_moved": move_files, "status": "applying", "pruned_dirs": []}
+                                "files_moved": move_files, "status": "applying", "pruned_dirs": [],
+                                "idempotency_key": op_id}
+    changed = False  # QA F2: did anything change before a failure?
     try:
         with ops.mutation_lock:
             # H4: the live album must still hold exactly the rows the import
@@ -575,6 +625,7 @@ def run_import_rollback():
             os.makedirs(os.path.join(qdir, "files"))
             # Written before the first move: a crash now has a record (H2).
             _write_manifest(qdir, manifest)
+            changed = True
             for index, step in enumerate(plan):
                 record = records[index]
                 if move_files:
@@ -593,19 +644,30 @@ def run_import_rollback():
                 manifest["pruned_dirs"] = _prune_empty_dirs(
                     [r["original_path"] for r in records] + ([art["original_path"]] if art else []),
                     _prune_stops(lib))
+            result = {"success": True, "quarantine_id": quarantine_id, "album_id": album_id,
+                      "quarantine_dir": qdir if move_files else "",
+                      "removed": [{"item_id": r["item_id"], "original_path": r["original_path"],
+                                   "quarantine_path": r["quarantine_path"]} for r in records],
+                      "art": ({"original_path": art["original_path"], "quarantine_path": art["quarantine_path"]}
+                              if art else None),
+                      "pruned_dirs": manifest["pruned_dirs"],
+                      "files_moved": move_files}
+            # The outcome is kept with the engine's record, so a replayed key
+            # returns it even after the registry forgot it (#893 review F3).
             manifest["status"] = "applied"
+            manifest["result"] = result
             _write_manifest(qdir, manifest)
-        result = {"success": True, "quarantine_id": quarantine_id, "album_id": album_id,
-                  "quarantine_dir": qdir if move_files else "",
-                  "removed": [{"item_id": r["item_id"], "original_path": r["original_path"],
-                               "quarantine_path": r["quarantine_path"]} for r in records],
-                  "art": ({"original_path": art["original_path"], "quarantine_path": art["quarantine_path"]}
-                          if art else None),
-                  "pruned_dirs": manifest["pruned_dirs"],
-                  "files_moved": move_files}
         ops.update_operation(op_id, "succeeded", result=result)
         return jsonify({"operation_id": op_id, **result})
     except Exception:
+        if not changed:
+            ops.log.exception("import rollback failed before it changed anything")
+            for leftover in (os.path.join(qdir, "files"), qdir):
+                try:
+                    os.rmdir(leftover)
+                except OSError:
+                    pass
+            return fail(_NOT_STARTED, "ROLLBACK_NOT_STARTED", 409)
         ops.log.exception("import rollback failed; restoring")
         compensated = True
         try:
@@ -633,20 +695,24 @@ def run_import_rollback():
                         except Exception:
                             compensated = False
                 manifest["status"] = "compensated" if compensated else "incomplete"
+                if not compensated:
+                    manifest["error"] = _incomplete(quarantine_id)
                 _write_manifest(qdir, manifest)
         except Exception:
             compensated = False
             ops.log.exception("import rollback restore failed")
             try:
                 manifest["status"] = "incomplete"
+                manifest["error"] = _incomplete(quarantine_id)
                 _write_manifest(qdir, manifest)
             except Exception:
                 pass
-        message = ("Rollback failed; the import was left in place."
-                   if compensated else
-                   "Rollback failed and part of the import changed; the engine's quarantine "
-                   f"record {quarantine_id} lists the steps that ran. Inspect the library before retrying.")
-        return fail(message, "ROLLBACK_FAILED", 500, mutated=True)
+        if compensated:
+            # QA F2: everything was put back, so nothing changed: a refusal
+            # the same request may retry; the record stays for the audit.
+            return fail("The rollback failed part-way and put everything back; nothing was changed "
+                        f"(engine record {quarantine_id}).", "ROLLBACK_COMPENSATED", 409)
+        return fail(_incomplete(quarantine_id), "ROLLBACK_FAILED", 500, mutated=True)
 
 
 @ops.webmanager_bp.route("/import/rollback/undo", methods=["POST"])

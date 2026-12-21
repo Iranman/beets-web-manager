@@ -561,8 +561,10 @@ class ImportRollbackRestoreTests(RealRestoreBase):
         with mock.patch.object(restore_ops, "_move_no_clobber", side_effect=move_then_crash):
             response = self._post("/webmanager/import/rollback",
                                   {"album_id": album.id, "item_ids": item_ids, "move_files": True})
-        self.assertEqual(response.status_code, 500, response.get_json())
-        self.assertEqual(response.get_json()["error_code"], "ROLLBACK_FAILED")
+        # Everything was put back, so nothing changed: a refusal the same key
+        # may retry (#893 QA F2), not a recorded 500.
+        self.assertEqual(response.status_code, 409, response.get_json())
+        self.assertEqual(response.get_json()["error_code"], "ROLLBACK_COMPENSATED")
         # The compensation put the moved file and every row back.
         live_album = self.lib.get_album(album.id)
         self.assertIsNotNone(live_album)
