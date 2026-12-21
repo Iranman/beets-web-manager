@@ -3243,8 +3243,13 @@ def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) ->
     check = _acq_verify_in_library(album_id, mbid)
     if check["check"] == "missing":
         return {"action": "queue", "album_id": 0, "reason": "", "local": 0, "expected": None}
+    if check["check"] == "album_only":
+        # The album is there but its tracklist cannot be read right now: a
+        # verification outage, not a final answer, so the skip stays
+        # retryable (#889 review round 6).
+        return skip("tracks_unreadable", album_id)
     if check["check"] != "verified":
-        return skip(f"library_{check['check']}", album_id)
+        return skip("library_unavailable", album_id)
     if not check["missing"]:
         return dict(skip("already_present", album_id), local=check["in_library"], expected=check["expected"])
     return {"action": "queue", "album_id": album_id, "reason": "",
@@ -3254,6 +3259,7 @@ def acq_retry_library_state(mbid: str, rgid: str, recorded_album_id: int = 0) ->
 _PRE_START_SKIP_ERRORS = {
     "already_downloading": "Another download job is fetching this album right now.",
     "identity_missing": "The row has no release-group id to check the library with; it was not downloaded again.",
+    "tracks_unreadable": "The album is in the library but its tracklist could not be read; retry once it can be.",
 }
 
 

@@ -579,6 +579,47 @@ class InterruptedBatchAndRetryTests(_CacheCase):
         status, body, run = self._retry(mode="resume")
         self.assertEqual((status, body["code"]), (400, "nothing_to_retry"))  # resume never takes skips
 
+    def test_an_unreadable_tracklist_skip_is_retried_from_the_new_batch(self):
+        """#889 review round 6: a tracks_unverified partial whose tracklist is
+        still unreadable during a mixed retry is skipped as a transient
+        verification failure, so the new batch can retry it once the
+        tracklist reads again."""
+        self.batch_id = self._store_batch([("part", "partial", "tracks_unverified"),
+                                           ("todo", "failed", "download_failed")])
+        part_rg = "00000001-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        with self._library_now({part_rg: [21]}, {21: {"check": "album_only", "error": "no tracklist"}}):
+            status, body, run = self._retry(mode="retry_failed")
+        self.assertEqual(status, 200, body)
+        self.assertEqual([(i["key"], i["action"], i.get("reason", "")) for i in body["items"]],
+                         [("part", "skipped", "tracks_unreadable"), ("todo", "queued", "")])
+        # Record the new batch as the runner would: the pre-start skip is
+        # finished by the real code path, the queued row fails again.
+        entries = run.call_args.args[0]
+        batch = batch_model.new_batch(entries, method="slskd", mode="retry_failed", retry_of=self.batch_id)
+        for item, entry in zip(batch["items"], entries):
+            if isinstance(entry.get("pre_skip"), dict):
+                _acq()._acq_finish_pre_start_skip(item, entry["pre_skip"], [])
+            else:
+                batch_model.finish(item, "failed", reason_code="download_failed")
+        batch["status"] = "success"
+        self.assertEqual(batch["items"][0]["reason_code"], "tracks_unreadable")
+        new_id = body["job_id"]
+        record = json.loads((self.dir / f"{new_id}.json").read_text(encoding="utf-8"))
+        record.update(status="success", finished_at=time.time())
+        record["state"] = {"batch": batch}
+        (self.dir / f"{new_id}.json").write_text(json.dumps(record), encoding="utf-8")
+        self.store = base.job_engine.JobStore(self.dir)
+        self.addCleanup(self.store.close)
+        _patch_job_stores(self, self.store)
+        self.batch_id = new_id
+        # The tracklist reads again: 9 of 14 tracks, so the album still needs its rest.
+        with self._library_now({part_rg: [21]},
+                               {21: {"check": "verified", "expected": 14, "in_library": 9, "missing": [{}] * 5}}):
+            status, body, run = self._retry(mode="retry_failed", keys=["part"])
+        self.assertEqual(status, 200, body)
+        self.assertEqual([(i["key"], i["action"]) for i in body["items"]], [("part", "queued")])
+        self.assertEqual(run.call_args.args[0][0]["payload"]["existing_album_id"], 21)
+
     def test_a_malformed_album_read_after_a_valid_lookup_never_re_downloads(self):
         """#889 review round 5: the lookup finds album 13, its tracklist cannot
         be read, and Beets answers GET /album/13 with a non-object. That is
