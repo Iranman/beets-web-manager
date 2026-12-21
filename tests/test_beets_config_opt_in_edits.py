@@ -261,6 +261,19 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertNotIn("SECRETVALUE", diff)
         self.assertEqual(path.read_text(encoding="utf-8"), text)
 
+    def test_preview_diff_hides_comments_on_changed_lines(self):
+        # #892 review 7 (was N8): a comment is free text and may hold a secret;
+        # the value masker cannot see it, so comments on changed lines are hidden.
+        from backend.beets_plugins import preview_recommended_plugins
+        for text in ("plugins: web webmanager # token SECRETINCOMMENT1\n",
+                     "plugins:\n  - web  # SECRETINCOMMENT2\n  - webmanager\n",
+                     "# SECRETINCOMMENT3\nplugins: [web, webmanager]\n"):
+            with self.subTest(text=text):
+                path = self._make_config(text)
+                preview = preview_recommended_plugins(path, ["fetchart"])
+                self.assertTrue(preview["would_change"])
+                self.assertNotIn("SECRETINCOMMENT", preview["diff"])
+
     def test_changed_line_masking_covers_yaml_forms(self):
         """F2/F6: flow mappings, quoted keys, list items, block scalars,
         nested mappings under a secret key and URL userinfo are masked."""

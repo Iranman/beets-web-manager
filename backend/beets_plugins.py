@@ -989,6 +989,10 @@ def _mask_secret_config_line(body: str) -> Tuple[Optional[str], bool]:
     return (body if has_key else None), False
 
 
+# A YAML comment: `#` at the start of the line or after whitespace.
+_YAML_COMMENT = re.compile(r"(?:^|(?<=[ \t]))#")
+
+
 def _mask_config_diff(lines: Iterable[str]) -> str:
     out: List[str] = []
     block_indent: Optional[int] = None
@@ -1002,6 +1006,14 @@ def _mask_config_diff(lines: Iterable[str]) -> str:
         sign, rest = line[0], line[1:]
         body = rest.rstrip("\r\n")
         ending = rest[len(body):]
+        # #892 review 7: a comment is free text the value masker cannot judge;
+        # hide it. Over-matches a `#` inside a quoted value, which only masks more.
+        comment = _YAML_COMMENT.search(body)
+        if comment:
+            body = body[:comment.start()].rstrip(" \t")
+            if not body.strip():
+                out.append(f"{sign}{body}# {_SECRET_MASK}{ending}")
+                continue
         stripped = body.lstrip(" \t")
         indent = len(body) - len(stripped)
         if not stripped:
