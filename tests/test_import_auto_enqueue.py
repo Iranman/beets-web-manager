@@ -162,9 +162,11 @@ class ImportAutoEnqueueTests(unittest.TestCase):
         # carrying item + mbid (the entity arg added for the correct-MB-entity link is
         # appended after mbid; assert the stable prefix so the guarantee is preserved).
         self.assertIn("setConfirmIntent({", start_apply)
-        self.assertIn("kind: 'apply', item, mbid", start_apply)
+        self.assertIn("kind: 'apply', item, mbid: id", start_apply)
         # The confirm submits the identity snapshot captured when the dialog opened.
-        self.assertIn("snapshot: { mbid, selectedMatch: sm, targetPreviewState: previewState", start_apply)
+        self.assertIn("snapshot: { mbid: id, selectedMatch: match, targetPreviewState: previewState", start_apply)
+        # A typed, unvalidated id is validated before any dialog opens (PR #891 B1).
+        self.assertIn("void validateManualId(item, mbid).then(", start_apply)
         self.assertNotIn('importWithId(', start_apply)
         confirm = section(REVIEW_PAGE, 'const confirm = useCallback', 'const selectFilter = useCallback')
         self.assertIn("if (intent.kind === 'apply') void runApply(intent.item, intent.snapshot)", confirm)

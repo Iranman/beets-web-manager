@@ -189,13 +189,29 @@ type BgJob = {
   retryCount?: number;
   /** Kept with the job so a resumed poller applies the same success rule. */
   keepReviewAfterSuccess?: boolean;
+  /** Which request started the job: reconciliation can only find import-folder
+   * jobs by path, so for any other request "not found" proves nothing. */
+  requestKind?: JobKind;
 };
 
 const JOB_FAILED_MESSAGE = 'The job failed. Open the job to see its log; Return to review lets you try again.';
 const OUTCOME_STILL_UNKNOWN = 'Outcome still unknown: the server could not confirm whether the import finished. Open the job, use Retry status later, or Return to review anyway after checking the Library.';
+const CANNOT_CONFIRM = "Web Manager can't confirm this automatically. Open Jobs to check whether it ran, or Return to review anyway.";
 
 function outcomeUnknownMessage(err: unknown): string {
   return `Outcome unknown. ${plainRequestError(err, 'Checking whether the import finished')}`;
+}
+
+type JobKind = 'attach_recording' | 'match_album' | 'reimport' | 'import';
+
+/** Answers the server derives from the source folder, not from a job it
+ * found. Only an import-folder job (kind 'import') can be judged by them; a
+ * record without a kind (saved by an older page) is treated the same as any
+ * other non-folder job. */
+const PATH_ONLY_RECONCILE = ['returned_to_review', 'not_found', 'import_job_missing', 'likely_completed'];
+
+function reconcileUnproven(rec: { status: string; handled?: boolean }, kind?: JobKind): boolean {
+  return kind !== 'import' && !rec.handled && PATH_ONLY_RECONCILE.includes(rec.status);
 }
 
 /** Reconciliation answers that prove the job is not running and did not
@@ -269,6 +285,8 @@ const matchTones: Record<MatchBucket, string> = {
   needs_id: 'border-cyan-500/30 bg-cyan-950/40 text-cyan-200',
 };
 const AUTO_IMPORT_CONFIDENCE_THRESHOLD = 0.60;
+
+const POSSIBLY_IMPORTED_KEY = 'importReview_possiblyImported';
 
 function persistSubmittedItemIds(ids: Set<string>) {
   try {
@@ -1328,7 +1346,20 @@ export function applyMbidEntity(item: ReviewItem, mbid: string, sm?: SelectedMat
   return 'release-group';
 }
 
+/** The ID is one the page already knows the entity of: the validated or
+ * selected match, the stored album, or the Find Match answer. */
+function knownAlbumMbid(item: ReviewItem, mbid: string, sm?: SelectedMatch, response?: AiSuggestResponse): boolean {
+  const suggestion = response?.suggestion;
+  return [sm?.release_group_id, sm?.representative_release_id, item.mb_releasegroupid, item.mb_albumid,
+    suggestion?.mb_releasegroupid, suggestion?.mb_albumid].some((id) => sameMbid(id, mbid));
+}
+
 function selectedReleaseGroupId(item: ReviewItem, mbid: string, response?: AiSuggestResponse): string {
+  return pairedReleaseGroupId(item, mbid, response) || item.evidence?.preflight?.release_group || '';
+}
+
+/** The Release Group a release id is paired with in the item or a Find Match answer. */
+function pairedReleaseGroupId(item: ReviewItem, mbid: string, response?: AiSuggestResponse): string {
   const suggestion = response?.suggestion;
   if (sameMbid(item.mb_albumid, mbid) && item.mb_releasegroupid) return item.mb_releasegroupid;
   if (sameMbid(suggestion?.mb_albumid, mbid) && suggestion?.mb_releasegroupid) {
@@ -1341,7 +1372,7 @@ function selectedReleaseGroupId(item: ReviewItem, mbid: string, response?: AiSug
     ...(item.evidence?.top_candidates ?? []),
   ];
   const match = candidates.find((candidate) => sameMbid(candidate.mb_albumid, mbid));
-  return match?.mb_releasegroupid || item.evidence?.preflight?.release_group || '';
+  return match?.mb_releasegroupid || '';
 }
 
 
@@ -1379,6 +1410,8 @@ const SUBMISSION_LABELS: Record<MbEntity, string> = {
   artist: 'Artist ID',
 };
 const BEETS_PICKS_EDITION = 'Edition: Beets picks the release from this Release Group.';
+// POST /api/albums/<id>/match resolves a Release Group to its first Official release.
+const SERVER_PICKS_EDITION = 'Edition: the server picks the first Official release from this Release Group.';
 const DESTINATION_BY_TEMPLATE = 'the music library, in the folder your Beets path template gives this album';
 
 function labelled(entity: MbEntity, id: string): SubmissionId {
@@ -1441,13 +1474,23 @@ export function applySubmission(item: ReviewItem, snapshot: ApplySnapshot): Subm
       : carrier && sameMbid(id, carrier.releaseId) ? 'release'
         : applyMbidEntity(item, id, sm)
   );
-  // A release sent on its own: also show the Release Group the decision
-  // request carries for it (the canonical identity, ADR-0002).
-  const withGroup = (entity: MbEntity, id: string): SubmissionId[] => (
-    entity === 'release' && releaseGroupId && !sameMbid(id, releaseGroupId)
-      ? [labelled('release-group', releaseGroupId), labelled(entity, id)]
-      : [labelled(entity, id)]
-  );
+  // The Release Group a release really belongs to, from a source that pairs
+  // the two (carrier, validated match, stored album, suggestion, candidates);
+  // never a group that merely sits next to it on the page.
+  const pairedGroup = (id: string): string => {
+    if (carrier) return sameMbid(id, carrier.releaseId) ? carrier.mbReleaseGroupId : '';
+    if (sm && sameMbid(id, sm.representative_release_id)) return sm.release_group_id || '';
+    if (sameMbid(id, item.mb_albumid)) return item.mb_releasegroupid || '';
+    return pairedReleaseGroupId(item, id, snapshot.suggestion);
+  };
+  // A release sent on its own: also show the Release Group it belongs to
+  // (the canonical identity, ADR-0002), when that pairing is known.
+  const withGroup = (entity: MbEntity, id: string): SubmissionId[] => {
+    const group = entity === 'release' ? pairedGroup(id) : '';
+    return group && !sameMbid(id, group)
+      ? [labelled('release-group', group), labelled(entity, id)]
+      : [labelled(entity, id)];
+  };
 
   if (item.type === 'library_no_mb' && item.target_kind === 'item' && item.item_id) {
     return {
@@ -1470,7 +1513,7 @@ export function applySubmission(item: ReviewItem, snapshot: ApplySnapshot): Subm
     if (!sameMbid(mbId, representativeId)) {
       ids.push(labelled('release-group', representativeId));
       if (isValidMbid(mbId)) ids.push(labelled('release', mbId));
-      else editionNote = BEETS_PICKS_EDITION;
+      else editionNote = SERVER_PICKS_EDITION;
     } else {
       ids.push(...withGroup(entityOf(mbId), mbId));
     }
@@ -3008,8 +3051,9 @@ function AddMbidsDialog({
   const [artistId, setArtistId] = useState('');
   const [rgId, setRgId] = useState('');
   const [releaseId, setReleaseId] = useState('');
-  const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'waiting'>('idle');
   const [message, setMessage] = useState('');
+  const [jobId, setJobId] = useState('');
 
   const valid = UUID_RE.test(artistId.trim()) && UUID_RE.test(rgId.trim()) &&
     (releaseId.trim() === '' || UUID_RE.test(releaseId.trim()));
@@ -3018,23 +3062,37 @@ function AddMbidsDialog({
     if (!valid) return;
     setStatus('running');
     setMessage('');
+    setJobId('');
+    let started: { job_id: string } | undefined;
     try {
-      const started = await albumAddMbids(albumId, {
+      started = await albumAddMbids(albumId, {
         mb_albumartistid: artistId.trim().toLowerCase(),
         mb_releasegroupid: rgId.trim().toLowerCase(),
         mb_albumid: releaseId.trim().toLowerCase() || undefined,
       });
+      setJobId(started.job_id || '');
       for (let i = 0; i < 30; i++) {
         await wait(2000);
         const job = await getJob(started.job_id);
+        if (job.status === 'running') continue;
         if (job.status === 'success') { setStatus('done'); setMessage('MBIDs applied and album moved.'); onSuccess(); return; }
-        if (job.status === 'failed') { setStatus('error'); setMessage((job.log ?? []).slice(-1)[0] || 'Job failed'); return; }
+        // The job log stays behind "Open job".
+        if (job.status === 'failed') { setStatus('error'); setMessage(JOB_FAILED_MESSAGE); return; }
+        if (job.status === 'cancelled') { setStatus('error'); setMessage('The job was cancelled. Nothing more will change; Apply MBIDs to try again.'); return; }
+        setStatus('waiting');
+        setMessage('The job ended without a result the server can confirm. Open the job and check the album before you try again.');
+        return;
       }
-      setStatus('error');
-      setMessage('Timed out waiting for job');
+      setStatus('waiting');
+      setMessage('Still running. Open the job to follow it; the album updates when it finishes.');
     } catch (e: unknown) {
-      setStatus('error');
-      setMessage(String(e));
+      if (started) {
+        setStatus('waiting');
+        setMessage(sentences('The job started.', plainRequestError(e, 'Following the job'), 'Open the job to see how it ends.'));
+      } else {
+        setStatus('error');
+        setMessage(plainRequestError(e, 'Adding the MusicBrainz IDs'));
+      }
     }
   };
 
@@ -3079,8 +3137,11 @@ function AddMbidsDialog({
             />
           </div>
           {message ? (
-            <Alert severity={status === 'error' ? 'error' : 'success'} sx={{ mt: 2 }}>
+            <Alert severity={status === 'error' ? 'error' : status === 'waiting' ? 'info' : 'success'} sx={{ mt: 2 }}>
               {message}
+              {jobId && status !== 'done' ? (
+                <> <Link to={`/jobs?job=${encodeURIComponent(jobId)}`} className="underline">Open job</Link></>
+              ) : null}
             </Alert>
           ) : null}
           {status === 'running' ? <LinearProgress sx={{ mt: 2 }} /> : null}
@@ -3906,7 +3967,6 @@ export function ReviewCard({
   );
 }
 
-const DIALOG_FILE_LIMIT = 8;
 
 /** What a confirmation will send, read only from its Submission. */
 function SubmissionDetails({ submission }: { submission: Submission }) {
@@ -3926,12 +3986,17 @@ function SubmissionDetails({ submission }: { submission: Submission }) {
       {files.length ? (
         <div className="text-xs text-muted">
           <div>{files.length} file{files.length === 1 ? '' : 's'} to import:</div>
-          <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto font-mono text-graphite-200">
-            {files.slice(0, DIALOG_FILE_LIMIT).map((file) => (
+          {/* Every file the request sends; the list scrolls (also by keyboard). */}
+          <ul
+            className="mt-1 max-h-40 space-y-0.5 overflow-y-auto font-mono text-graphite-200"
+            tabIndex={0}
+            aria-label={`Files to import (${files.length})`}
+            data-testid="submission-files"
+          >
+            {files.map((file) => (
               <li key={file} className="truncate" title={file}>{shortPath(file)}</li>
             ))}
           </ul>
-          {files.length > DIALOG_FILE_LIMIT ? <div>and {files.length - DIALOG_FILE_LIMIT} more</div> : null}
         </div>
       ) : filesNote ? (
         <div className="text-xs text-muted">{filesNote}</div>
@@ -3992,7 +4057,7 @@ export function ConfirmDialog({
       : intent?.kind === 'confirm_import'
         ? 'You are confirming this MusicBrainz Release Group is the correct match. This starts a backend Beets job that writes tags and moves files into the library according to the configured path template. If the release is already in your library, nothing is imported.'
       : intent?.kind === 'return_unknown'
-        ? 'The server could not confirm whether this import finished, and it may have completed. Check the Library for this album before you import it again. Returning it to review starts nothing; it only shows the item in the queue again.'
+        ? 'The server could not confirm what happened to this job: it may still be running or may already have completed. Check the Library for this album before you import it again. Returning it to review starts nothing; it only shows the item in the queue again, marked as possibly already imported.'
         : 'This starts a backend Beets job that can write tags and move files according to the configured path template.';
 
   return (
@@ -4382,6 +4447,20 @@ export function ImportReviewPage({
   }, []);
   const backgroundJobsRef = useRef<Record<string, BgJob>>(backgroundJobs);
   const [activeJobHiddenCount, setActiveJobHiddenCount] = useState(0);
+  // Items returned to review while their import's outcome was unknown: they
+  // may already be in the Library. Kept until dismissed or imported again.
+  const [possiblyImported, setPossiblyImported] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(POSSIBLY_IMPORTED_KEY) ?? '[]') as string[]; } catch { return []; }
+  });
+  useEffect(() => {
+    try {
+      if (possiblyImported.length) localStorage.setItem(POSSIBLY_IMPORTED_KEY, JSON.stringify(possiblyImported));
+      else localStorage.removeItem(POSSIBLY_IMPORTED_KEY);
+    } catch {}
+  }, [possiblyImported]);
+  const clearPossiblyImported = useCallback((itemId: string) => {
+    setPossiblyImported((ids) => (ids.includes(itemId) ? ids.filter((id) => id !== itemId) : ids));
+  }, []);
 
   const setAction = useCallback((itemId: string, state: ActionState) => {
     actionsRef.current = { ...actionsRef.current, [itemId]: state };
@@ -4876,17 +4955,21 @@ export function ImportReviewPage({
   // Missing jobs and unknown status resolve into terminal/recoverable rows.
   // Every write after an await first checks that this poller still holds the
   // item's guard: a superseded poller writes nothing.
-  const pollJobBackground = useCallback(async (jobId: string, item: ReviewItem, label: string, keepReviewAfterSuccess = false) => {
+  const pollJobBackground = useCallback(async (
+    jobId: string, item: ReviewItem, label: string, keepReviewAfterSuccess = false, requestKind?: JobKind,
+  ) => {
     const token = claimJobGuard(item.id);
     // A newer poller (or Return to review) took the guard over: stop, so two
     // pollers never run for one item.
     const superseded = () => jobGuardTokensRef.current[item.id] !== token;
     const updateBg = (patch: Partial<BgJob>) =>
       setBackgroundJobs((prev) => ({ ...prev, [item.id]: { ...prev[item.id], ...patch } as BgJob }));
-    // Persisted with the job, so a resumed poller keeps the same success rule.
-    updateBg({ keepReviewAfterSuccess });
+    // Persisted with the job, so a resumed poller keeps the same rules.
+    updateBg({ keepReviewAfterSuccess, requestKind });
 
     const handleSuccess = async () => {
+      // Never touch the pending entry for a holder that was superseded.
+      if (superseded()) return;
       if (!keepReviewAfterSuccess && item.type === 'pending_ai' && item.path) {
         await deletePendingReview(item.path).catch(() => undefined);
         if (superseded()) return;
@@ -4953,6 +5036,10 @@ export function ImportReviewPage({
             return;
           }
           if (superseded()) return;
+          if (reconcileUnproven(rec, requestKind)) {
+            updateBg({ status: 'status_unknown', retryCount: consecutiveErrors, message: CANNOT_CONFIRM });
+            return;
+          }
           if (rec.handled) {
             markPolicyHandled(rec.note || 'Audio policy handled.', rec.pending_review_exists);
             return;
@@ -4991,9 +5078,13 @@ export function ImportReviewPage({
           updateBg({ status: 'cancelled', message: 'Import cancelled.', retryCount: 0 });
           return;
         }
-        const rec = job.status === 'failed'
-          ? await reconcileImportJob(currentJobId, item.path || '', item.id).catch(() => undefined)
-          : undefined;
+        if (job.status !== 'failed') {
+          // recovery_required, killed, missing or anything new: the job ended
+          // without a result the server can vouch for, so it is not "failed".
+          updateBg({ status: 'status_unknown', retryCount: 0, message: OUTCOME_STILL_UNKNOWN });
+          return;
+        }
+        const rec = await reconcileImportJob(currentJobId, item.path || '', item.id).catch(() => undefined);
         if (superseded()) return;
         if (rec?.handled) {
           markPolicyHandled(rec.note || 'Audio policy handled.', rec.pending_review_exists);
@@ -5010,28 +5101,17 @@ export function ImportReviewPage({
   }, [claimJobGuard, forgetSubmitted, loadQueue, releaseJobGuard]);
 
   // A job the server accepted: show it in the strip and follow it.
-  const startBackgroundJob = useCallback((item: ReviewItem, jobId: string, label: string, keepReviewAfterSuccess: boolean) => {
+  const startBackgroundJob = useCallback((
+    item: ReviewItem, jobId: string, label: string, keepReviewAfterSuccess: boolean, requestKind: JobKind,
+  ) => {
     setBackgroundJobs((prev) => ({
       ...prev,
-      [item.id]: { jobId, status: 'running', label, message: `Job ${jobId} queued.`, item, keepReviewAfterSuccess },
+      [item.id]: { jobId, status: 'running', label, message: `Job ${jobId} queued.`, item, keepReviewAfterSuccess, requestKind },
     }));
+    clearPossiblyImported(item.id);                 // a new import supersedes the warning
     removeLocalItem(item);                          // advance cursor immediately
-    void pollJobBackground(jobId, item, label, keepReviewAfterSuccess);
-  }, [pollJobBackground, removeLocalItem]);
-
-  // The start request may have been accepted although no answer came back:
-  // treat it like a job whose outcome is unknown, never as "nothing started".
-  const markOutcomeUnknown = useCallback((item: ReviewItem, label: string, keepReviewAfterSuccess: boolean) => {
-    setAction(item.id, { status: 'idle', message: '' });
-    setBackgroundJobs((prev) => ({
-      ...prev,
-      [item.id]: {
-        jobId: '', status: 'status_unknown', label, item, keepReviewAfterSuccess, retryCount: 0,
-        message: 'No answer came back after the job was requested, so it may have started. Use Retry status, or check the Jobs page and the Library.',
-      },
-    }));
-    removeLocalItem(item);
-  }, [removeLocalItem, setAction]);
+    void pollJobBackground(jobId, item, label, keepReviewAfterSuccess, requestKind);
+  }, [clearPossiblyImported, pollJobBackground, removeLocalItem]);
 
   // REV-02: no import is ever started by viewing or selecting an item. Imports run only
   // from the explicit Import button (startApply -> confirm dialog -> runApply).
@@ -5056,7 +5136,7 @@ export function ImportReviewPage({
     if (toReconnect.length === 0) return;
     reconnectJobsRef.current = [];
     for (const job of toReconnect) {
-      void pollJobBackground(job.jobId, job.item, job.label, job.keepReviewAfterSuccess ?? false);
+      void pollJobBackground(job.jobId, job.item, job.label, job.keepReviewAfterSuccess ?? false, job.requestKind);
     }
   }, [pollJobBackground]);
 
@@ -5078,6 +5158,10 @@ export function ImportReviewPage({
       void reconcileImportJob(existing.jobId, existing.item.path || '', existing.item.id)
         .then((rec) => {
           if (superseded()) return;
+          if (reconcileUnproven(rec, existing.requestKind)) {
+            setJob({ status: 'status_unknown', message: CANNOT_CONFIRM });
+            return;
+          }
           if (rec.handled) {
             forgetSubmitted(itemId);
             setJob({ status: rec.pending_review_exists ? 'returned_to_review' : 'success', message: rec.note || 'Audio policy handled.' });
@@ -5094,7 +5178,7 @@ export function ImportReviewPage({
             setJob({ jobId: rec.job_id, status: 'running', message: rec.note || 'Import job is running.' });
             // The new poller claims the guard under its own token, so this
             // reconciliation settling below does not release it.
-            void pollJobBackground(rec.job_id, existing.item, existing.label, existing.keepReviewAfterSuccess ?? false);
+            void pollJobBackground(rec.job_id, existing.item, existing.label, existing.keepReviewAfterSuccess ?? false, existing.requestKind);
             return;
           }
           if (rec.status === 'failed') {
@@ -5132,6 +5216,23 @@ export function ImportReviewPage({
     void loadQueue(true);
   }, [claimJobGuard, forgetSubmitted, loadQueue, pollJobBackground, releaseJobGuard]);
 
+  // The start request may have been accepted although no usable answer came
+  // back: treat it like a job whose outcome is unknown, never as "nothing
+  // started". One status check runs at once; nothing is ever resubmitted.
+  const markOutcomeUnknown = useCallback((item: ReviewItem, label: string, keepReviewAfterSuccess: boolean, requestKind: JobKind) => {
+    setAction(item.id, { status: 'idle', message: '' });
+    const job: BgJob = {
+      jobId: '', status: 'status_unknown', label, item, keepReviewAfterSuccess, requestKind, retryCount: 0,
+      message: 'No answer came back after the job was requested, so it may have started. Use Retry status, or check the Jobs page and the Library.',
+    };
+    // Synchronously, so the status check below sees this job.
+    backgroundJobsRef.current = { ...backgroundJobsRef.current, [item.id]: job };
+    setBackgroundJobs((prev) => ({ ...prev, [item.id]: job }));
+    clearPossiblyImported(item.id);
+    removeLocalItem(item);
+    handleRetryJob(item.id);
+  }, [clearPossiblyImported, handleRetryJob, removeLocalItem, setAction]);
+
   // "Return to review anyway" for an outcome that stays unknown, after its
   // confirmation. Nothing is resubmitted; any status check still running for
   // the item is superseded and writes nothing.
@@ -5143,6 +5244,7 @@ export function ImportReviewPage({
     delete next[itemId];
     backgroundJobsRef.current = next;
     setBackgroundJobs((prev) => { const rest = { ...prev }; delete rest[itemId]; return rest; });
+    setPossiblyImported((ids) => (ids.includes(itemId) ? ids : [...ids, itemId]));
     void loadQueue(true);
   }, [forgetSubmitted, loadQueue]);
 
@@ -5260,6 +5362,93 @@ export function ImportReviewPage({
     }
   }, [runSuggest, setSuggestOutcome]);
 
+  // Validates a typed MusicBrainz ID and applies the result. Returns the
+  // backend's answer, or null when the ID was rejected or not applied (the
+  // reason is already shown in plain words).
+  const validateManualId = useCallback(async (item: ReviewItem, value: string): Promise<ImportReviewManualIdResponse | null> => {
+    if (!value) {
+      setManualValidations((current) => ({ ...current, [item.id]: { status: 'error', message: INVALID_MBID_MESSAGE } }));
+      return null;
+    }
+    setManualValidations((current) => ({
+      ...current,
+      [item.id]: { status: 'checking', message: 'Checking MusicBrainz ID…', statusLines: ['Checking MusicBrainz ID…'] },
+    }));
+    try {
+      const response = await validateManualMusicBrainzId({
+        review_item_id: item.id,
+        musicbrainz_id: value,
+        target_kind: item.target_kind,
+        path: item.path || '',
+        album_id: item.album_id || undefined,
+        existing_album_id: existingAlbumId(item) || undefined,
+        item_id: item.item_id || item.first_item_id || undefined,
+      });
+      // Same rule as Find Match: never swap the identity under a running
+      // mutation or an open confirmation for this item.
+      if (mutationInFlight(item.id)) {
+        setManualValidations((current) => ({
+          ...current,
+          [item.id]: {
+            status: 'error',
+            message: 'Validation finished while another action on this item was running, so its result was not applied. Validate the ID again once that action is done.',
+          },
+        }));
+        return null;
+      }
+      if (item.target_kind === 'item') {
+        const candidate = response.selected_recording_candidate;
+        if (response.mb_trackid) setMbids((current) => ({ ...current, [item.id]: response.mb_trackid || value }));
+        if (candidate) {
+          setSuggestions((current) => ({
+            ...current,
+            [item.id]: {
+              ok: true,
+              suggestions: {
+                mb_trackid: response.mb_trackid,
+                selected_recording_candidate: candidate,
+                recording_candidates: response.recording_candidates,
+                reason: response.message,
+              },
+              recording_candidates: response.recording_candidates,
+              selected_candidate: candidate,
+              evidence: { ...(item.evidence ?? {}), selected_recording_candidate: candidate, recording_candidates: response.recording_candidates },
+            },
+          }));
+        }
+      } else if (response.selected_match) {
+        const match = response.selected_match as unknown as SelectedMatch;
+        setSelectedMatches((current) => ({ ...current, [item.id]: match }));
+        setMbids((current) => ({ ...current, [item.id]: match.release_group_id || response.release_group_id || value }));
+        setTargetPreviews((current) => { const next = { ...current }; delete next[item.id]; return next; });
+        delete targetPreviewKeysRef.current[item.id];
+      }
+      setManualValidations((current) => ({
+        ...current,
+        [item.id]: {
+          status: 'valid',
+          message: response.message || 'Manual MusicBrainz ID validated.',
+          statusLines: response.status_lines,
+          musicbrainzUrl: response.musicbrainz_url,
+          entityType: response.entity_type,
+          releaseGroupCandidates: response.release_group_candidates,
+          selectedRecordingCandidate: response.selected_recording_candidate,
+        },
+      }));
+      // The outcome lives in manualValidations only: `actions` belongs to
+      // mutations, and writing it here cleared a running mutation's status.
+      return response;
+    } catch (err) {
+      // HTTP 400 is the backend's "not a MusicBrainz ID" answer; its own text
+      // is not shown, the meaning is.
+      const message = (err as { httpStatus?: number } | null)?.httpStatus === 400
+        ? INVALID_MBID_MESSAGE
+        : plainRequestError(err, 'Validating the MusicBrainz ID');
+      setManualValidations((current) => ({ ...current, [item.id]: { status: 'error', message } }));
+      return null;
+    }
+  }, [mutationInFlight]);
+
   const startApply = useCallback((item: ReviewItem) => {
     if (isQualityUpgrade(item.evidence)) { setAction(item.id, { status: 'error', message: QUALITY_UPGRADE_IMPORT_REASON }); return; }
     // ARCH-030 C8: a carrier-backed recovery item imports into the pinned
@@ -5279,14 +5468,27 @@ export function ImportReviewPage({
     }
     const mbid = (mbids[item.id] || '').trim();
     const sm = selectedMatches[item.id];
-    const previewState = currentTargetPreviewState(item, sm, targetPreviews);
-    const blockReason = applyBlockReason(item, mbid, sm, previewState);
-    if (blockReason) { setAction(item.id, { status: 'error', message: blockReason }); return; }
-    setConfirmIntent({
-      kind: 'apply', item, mbid, entity: applyMbidEntity(item, mbid, sm),
-      snapshot: { mbid, selectedMatch: sm, targetPreviewState: previewState, suggestion: suggestions[item.id] },
-    });
-  }, [mbids, selectedMatches, setAction, suggestions, targetPreviews]);
+    const open = (id: string, match: SelectedMatch | undefined, previewState: TargetPreviewState | undefined) => {
+      const blockReason = applyBlockReason(item, id, match, previewState);
+      if (blockReason) { setAction(item.id, { status: 'error', message: blockReason }); return; }
+      setConfirmIntent({
+        kind: 'apply', item, mbid: id, entity: applyMbidEntity(item, id, match),
+        snapshot: { mbid: id, selectedMatch: match, targetPreviewState: previewState, suggestion: suggestions[item.id] },
+      });
+    };
+    if (item.target_kind !== 'item' && mbid && !knownAlbumMbid(item, mbid, sm, suggestions[item.id])) {
+      // A typed ID nobody validated: whether it is a Release or a Release
+      // Group is unknown until MusicBrainz answers (#580). Validate it first
+      // and build the dialog from that answer; a rejected ID opens nothing.
+      void validateManualId(item, mbid).then((response) => {
+        const match = response?.selected_match as SelectedMatch | undefined;
+        if (!match || mutationInFlight(item.id)) return;
+        open(match.release_group_id || response?.release_group_id || mbid, match, undefined);
+      });
+      return;
+    }
+    open(mbid, sm, currentTargetPreviewState(item, sm, targetPreviews));
+  }, [mbids, mutationInFlight, selectedMatches, setAction, suggestions, targetPreviews, validateManualId]);
 
   // Non-blocking: submit job, remove from queue immediately, poll in background
   const runApply = useCallback(async (item: ReviewItem, snapshot: ApplySnapshot) => {
@@ -5334,8 +5536,9 @@ export function ImportReviewPage({
         removeLocalItem(item);
         return;
       }
-      if (!started.job_id) throw new Error('Backend did not return a job id');
-      startBackgroundJob(item, started.job_id, label, submission.keepReviewAfterSuccess);
+      // A 2xx without a job id does not say whether anything started.
+      if (!started.job_id) { markOutcomeUnknown(item, label, submission.keepReviewAfterSuccess, request.kind); return; }
+      startBackgroundJob(item, started.job_id, label, submission.keepReviewAfterSuccess, request.kind);
     } catch (err) {
       if (request.kind === 'attach_recording') {
         const body = apiErrorBody(err);
@@ -5351,7 +5554,7 @@ export function ImportReviewPage({
         }
       }
       if (startOutcomeUnknown(err)) {
-        markOutcomeUnknown(item, label, submission.keepReviewAfterSuccess);
+        markOutcomeUnknown(item, label, submission.keepReviewAfterSuccess, request.kind);
         return;
       }
       setAction(item.id, actionError(err, 'Starting the job'));
@@ -5396,11 +5599,11 @@ export function ImportReviewPage({
     const label = 'Confirm match & import';
     try {
       const started = await sendSubmission(submission.request);
-      if (!started.job_id) throw new Error('Backend did not return a job id');
-      startBackgroundJob(item, started.job_id, label, submission.keepReviewAfterSuccess);
+      if (!started.job_id) { markOutcomeUnknown(item, label, submission.keepReviewAfterSuccess, 'import'); return; }
+      startBackgroundJob(item, started.job_id, label, submission.keepReviewAfterSuccess, 'import');
     } catch (err) {
       if (startOutcomeUnknown(err)) {
-        markOutcomeUnknown(item, label, submission.keepReviewAfterSuccess);
+        markOutcomeUnknown(item, label, submission.keepReviewAfterSuccess, 'import');
         return;
       }
       setAction(item.id, actionError(err, 'Starting the import'));
@@ -5427,11 +5630,11 @@ export function ImportReviewPage({
         removeLocalItem(item);
         return;
       }
-      if (!started.job_id) throw new Error('Backend did not return a job id');
-      startBackgroundJob(item, started.job_id, label, false);
+      if (!started.job_id) { markOutcomeUnknown(item, label, false, 'attach_recording'); return; }
+      startBackgroundJob(item, started.job_id, label, false, 'attach_recording');
     } catch (err) {
       if (startOutcomeUnknown(err)) {
-        markOutcomeUnknown(item, label, false);
+        markOutcomeUnknown(item, label, false, 'attach_recording');
         return;
       }
       setAction(item.id, actionError(err, 'Attaching the Recording ID'));
@@ -5744,91 +5947,12 @@ export function ImportReviewPage({
 
   const handleValidateManualId = useCallback(async (overrideValue?: string) => {
     if (!activeItem) return;
-    const item = activeItem;
     // `overrideValue` lets "Use this release" validate the chosen id directly,
     // without waiting for the setMbids state update to flush. A click handler
     // can pass a SyntheticEvent here, so only a string override is honoured.
-    const value = ((typeof overrideValue === 'string' ? overrideValue : mbids[item.id]) ?? '').trim();
-    if (!value) {
-      setManualValidations((current) => ({ ...current, [item.id]: { status: 'error', message: INVALID_MBID_MESSAGE } }));
-      return;
-    }
-    setManualValidations((current) => ({
-      ...current,
-      [item.id]: { status: 'checking', message: 'Checking MusicBrainz ID…', statusLines: ['Checking MusicBrainz ID…'] },
-    }));
-    try {
-      const response = await validateManualMusicBrainzId({
-        review_item_id: item.id,
-        musicbrainz_id: value,
-        target_kind: item.target_kind,
-        path: item.path || '',
-        album_id: item.album_id || undefined,
-        existing_album_id: existingAlbumId(item) || undefined,
-        item_id: item.item_id || item.first_item_id || undefined,
-      });
-      // Same rule as Find Match: never swap the identity under a running
-      // mutation or an open confirmation for this item.
-      if (mutationInFlight(item.id)) {
-        setManualValidations((current) => ({
-          ...current,
-          [item.id]: {
-            status: 'error',
-            message: 'Validation finished while another action on this item was running, so its result was not applied. Validate the ID again once that action is done.',
-          },
-        }));
-        return;
-      }
-      if (item.target_kind === 'item') {
-        const candidate = response.selected_recording_candidate;
-        if (response.mb_trackid) setMbids((current) => ({ ...current, [item.id]: response.mb_trackid || value }));
-        if (candidate) {
-          setSuggestions((current) => ({
-            ...current,
-            [item.id]: {
-              ok: true,
-              suggestions: {
-                mb_trackid: response.mb_trackid,
-                selected_recording_candidate: candidate,
-                recording_candidates: response.recording_candidates,
-                reason: response.message,
-              },
-              recording_candidates: response.recording_candidates,
-              selected_candidate: candidate,
-              evidence: { ...(item.evidence ?? {}), selected_recording_candidate: candidate, recording_candidates: response.recording_candidates },
-            },
-          }));
-        }
-      } else if (response.selected_match) {
-        const match = response.selected_match as unknown as SelectedMatch;
-        setSelectedMatches((current) => ({ ...current, [item.id]: match }));
-        setMbids((current) => ({ ...current, [item.id]: match.release_group_id || response.release_group_id || value }));
-        setTargetPreviews((current) => { const next = { ...current }; delete next[item.id]; return next; });
-        delete targetPreviewKeysRef.current[item.id];
-      }
-      setManualValidations((current) => ({
-        ...current,
-        [item.id]: {
-          status: 'valid',
-          message: response.message || 'Manual MusicBrainz ID validated.',
-          statusLines: response.status_lines,
-          musicbrainzUrl: response.musicbrainz_url,
-          entityType: response.entity_type,
-          releaseGroupCandidates: response.release_group_candidates,
-          selectedRecordingCandidate: response.selected_recording_candidate,
-        },
-      }));
-      // The outcome lives in manualValidations only: `actions` belongs to
-      // mutations, and writing it here cleared a running mutation's status.
-    } catch (err) {
-      // HTTP 400 is the backend's "not a MusicBrainz ID" answer; its own text
-      // is not shown, the meaning is.
-      const message = (err as { httpStatus?: number } | null)?.httpStatus === 400
-        ? INVALID_MBID_MESSAGE
-        : plainRequestError(err, 'Validating the MusicBrainz ID');
-      setManualValidations((current) => ({ ...current, [item.id]: { status: 'error', message } }));
-    }
-  }, [activeItem, mbids, mutationInFlight]);
+    const value = ((typeof overrideValue === 'string' ? overrideValue : mbids[activeItem.id]) ?? '').trim();
+    await validateManualId(activeItem, value);
+  }, [activeItem, mbids, validateManualId]);
 
   useEffect(() => {
     // REV-15: the panel stays mounted while another Import tab is shown, so gate on `active`.
@@ -6151,6 +6275,20 @@ export function ImportReviewPage({
               Skip
             </button>
           </div>
+
+          {activeItem && possiblyImported.includes(activeItem.id) ? (
+            <Alert
+              severity="warning"
+              data-testid="possibly-imported"
+              action={(
+                <Button size="small" color="inherit" onClick={() => clearPossiblyImported(activeItem.id)}>
+                  Dismiss
+                </Button>
+              )}
+            >
+              Possibly already imported: this item was returned to review while its import's outcome was unknown. Check the Library for this album before you import it again.
+            </Alert>
+          ) : null}
 
           {/* Active review card — single item only */}
           {activeItem ? (

@@ -211,7 +211,9 @@ class ImportReviewManualIdFrontendTests(unittest.TestCase):
         self.assertIn("handleFocusManualEntry()", keyboard)
 
     def test_manual_validation_updates_backend_owned_selected_match(self):
-        fn = _section(IMPORT_REVIEW_SOURCE, "const handleValidateManualId = useCallback(", "useEffect(() => {")
+        handler = _section(IMPORT_REVIEW_SOURCE, "const handleValidateManualId = useCallback(", "useEffect(() => {")
+        self.assertIn("await validateManualId(activeItem, value);", handler)
+        fn = _section(IMPORT_REVIEW_SOURCE, "const validateManualId = useCallback(", "const startApply = useCallback(")
         self.assertIn("validateManualMusicBrainzId({", fn)
         self.assertIn("musicbrainz_id: value", fn)
         self.assertIn("target_kind: item.target_kind", fn)
