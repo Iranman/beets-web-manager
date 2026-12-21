@@ -117,9 +117,9 @@ class ImportReviewRecordingIdFrontendTests(unittest.TestCase):
         self.assertNotIn("candidate: selectedRecordingCandidate", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("candidate: backendSelectedCandidate", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("confirmed_conflicts", IMPORT_REVIEW_SOURCE)
-        run_apply = _source_between(IMPORT_REVIEW_SOURCE, "const runApply = useCallback(", "const requestDismiss = useCallback(")
-        self.assertIn("started = await attachRecording(item.item_id, representativeId);", run_apply)
-        self.assertNotIn("started = await attachRecording(item.item_id, representativeId, {", run_apply)
+        send = _source_between(IMPORT_REVIEW_SOURCE, "function sendSubmission(", "case 'match_album'")
+        self.assertIn("case 'attach_recording': return attachRecording(request.itemId, request.recordingId);", send)
+        self.assertNotIn("attachRecording(request.itemId, request.recordingId, {", send)
 
     def test_recording_rows_stay_out_of_album_match_state(self):
         self.assertIn("if (item.target_kind === 'item') return item.mb_trackid || '';", IMPORT_REVIEW_SOURCE)

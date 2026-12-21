@@ -384,7 +384,7 @@ describe('Held refinements around a confirmed submission (QA probes 891e, 891f)'
     await settle();
     expect(mocked.matchAlbum).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(mocked.matchAlbum.mock.calls[0]) + JSON.stringify(mocked.decideImportReviewRemote.mock.calls[0]?.[0])).toBe(submitted);
-    expect(screen.getByText(/boom/)).toBeTruthy();
+    expect(screen.getByText(/Starting the job failed/)).toBeTruthy();
   });
 
   it('a held refinement replays onto its own item even when another item is active', async () => {

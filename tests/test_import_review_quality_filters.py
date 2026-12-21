@@ -181,7 +181,8 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
         self.assertIn('markPolicyHandled', review_source)
         self.assertIn('if (rec.handled)', review_source)
         self.assertIn('if (rec?.handled)', review_source)
-        self.assertIn("rec.status === 'returned_to_review' || rec.status === 'not_found' || rec.status === 'import_job_missing' || rec.retryable", review_source)
+        # Only answers that prove the job ended return the item; others stay unknown (PR #891 N4).
+        self.assertIn("['returned_to_review', 'not_found', 'import_job_missing', 'cancelled'].includes(rec.status)", review_source)
         self.assertIn("Connection lost — retrying ${consecutiveErrors}/3", review_source)
         self.assertIn("Status unknown — reconciliation needed.", review_source)
         self.assertIn("Job missing — returned to review.", review_source)

@@ -290,12 +290,13 @@ describe('Find Match results after a mutation or cursor move', () => {
     await confirmRemove();
     // The remove fails.
     await act(async () => { remove.resolve(Promise.reject(new Error('Remove failed: server said no'))); });
-    await screen.findByText(/Remove failed: server said no/);
+    // Shown in plain words, not the raw error text.
+    await screen.findByText(/Removing the review item failed/);
     expect(dismissButton().disabled).toBe(false);
     await act(async () => { suggest.resolve(MATCH_ANSWER); });
     await settle();
     expect(screen.getByText('Late match.')).toBeTruthy();
-    expect(screen.getByText(/Remove failed: server said no/)).toBeTruthy();
+    expect(screen.getByText(/Removing the review item failed/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

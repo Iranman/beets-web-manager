@@ -228,11 +228,15 @@ class ImportReviewManualIdFrontendTests(unittest.TestCase):
         preview_effect = _section(IMPORT_REVIEW_SOURCE, "// Target path preview", "// Find Match is never started by viewing")
         self.assertIn("if (!selectedMatch) return;", preview_effect)
         self.assertIn("previewImportTarget({", preview_effect)
+        # One function builds the request; the dialog and runApply both use it (PR #891 F-R3).
+        submission = _section(IMPORT_REVIEW_SOURCE, "export function applySubmission(", "export function confirmImportSubmission(")
+        self.assertIn("mb_albumid: representativeId", submission)
+        self.assertIn("mb_releasegroupid: releaseGroupId || undefined", submission)
+        self.assertIn("track_mapping: sm?.track_mapping", submission)
+        self.assertIn("request: { kind: 'attach_recording', itemId: item.item_id, recordingId: representativeId }", submission)
         run_apply = _section(IMPORT_REVIEW_SOURCE, "const runApply = useCallback(", "const requestDismiss = useCallback(")
-        self.assertIn("mb_albumid: representativeId", run_apply)
-        self.assertIn("mb_releasegroupid: releaseGroupId || undefined", run_apply)
-        self.assertIn("track_mapping: sm?.track_mapping", run_apply)
-        self.assertIn("started = await attachRecording(item.item_id, representativeId);", run_apply)
+        self.assertIn("const submission = applySubmission(item, snapshot);", run_apply)
+        self.assertIn("await sendSubmission(request)", run_apply)
 
 
 

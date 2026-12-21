@@ -126,12 +126,12 @@ class FrontendSingletonWiringTests(unittest.TestCase):
         self.assertIn("await suggestItem(item.item_id)", fn)
 
     def test_apply_handler_routes_item_rows_to_attach_recording(self):
-        fn = _function_source(IMPORT_REVIEW_SOURCE, "const runApply = useCallback(", "const requestDismiss = useCallback(")
-        self.assertIn("started = await attachRecording(item.item_id, representativeId);", fn)
+        fn = _function_source(IMPORT_REVIEW_SOURCE, "export function applySubmission(", "export function confirmImportSubmission(")
+        self.assertIn("request: { kind: 'attach_recording', itemId: item.item_id, recordingId: representativeId }", fn)
         # Must be checked before the plain album branch, not after, so a
         # target_kind="item" row can't fall through to matchAlbum(0, ...).
         item_branch = fn.index("target_kind === 'item'")
-        album_branch = fn.index("await matchAlbum(")
+        album_branch = fn.index("kind: 'match_album'")
         self.assertLess(item_branch, album_branch)
 
     def test_action_label_reflects_recording_not_album(self):

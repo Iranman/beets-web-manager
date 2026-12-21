@@ -197,7 +197,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
     const REL = '22222222-3333-4444-5555-666666666666';
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({}), mbid: REL, entity: 'release', snapshot: { mbid: REL } } as never}
+        intent={{ kind: 'apply', item: applyItem({ mb_albumid: REL }), mbid: REL, entity: 'release', snapshot: { mbid: REL } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
