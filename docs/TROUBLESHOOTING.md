@@ -11,6 +11,7 @@ Beets runs inside Web Manager, which checks it at startup. `GET /api/health` lis
 | Code | Level | Meaning | Fix |
 |---|---|---|---|
 | `config_invalid` | error, stops Beets | `config.yaml` could not be parsed. | Fix the YAML (the message names the file and the parser error). |
+| `config_invalid` | warning | `disabled_plugins:` in `config.yaml` is not a list (for example `disabled_plugins: true`). Beets still runs and the library opens, but only Web Manager's required plugins are loaded. | Make it a list (`disabled_plugins: []` for none) in Settings › config.yaml or on the server, then restart Web Manager. |
 | `config_missing` | warning | No `config.yaml` in `BEETSDIR` (`/config`); Beets defaults are used. | Mount the folder with your `config.yaml` at `/config`, or create one from `config.yaml.example`. |
 | `library_open_failed` | error, stops Beets | `library:` could not be opened as a Beets database. | Check the `/config` mount, the `library:` path and ownership for `PUID`/`PGID`. |
 | `library_created` | warning | No database existed at `library:`, so an empty one was created. | Expected on a fresh install. Otherwise the wrong folder is mounted at `/config`: stop, mount the folder that holds `musiclibrary.blb`, and delete the empty file. |
