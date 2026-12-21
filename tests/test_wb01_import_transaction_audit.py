@@ -893,6 +893,16 @@ class RollbackPreviewRouteTests(_RouteEnvBase):
         self.assertIs(body["returned_to_review"], False)
         self.assertEqual(body["review_return_reason"], "already_rolled_back")
 
+    def test_n10_a_refused_rollback_answers_409(self):
+        tx = self.store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY,
+            "engine_result": {"album_id": 9, "item_ids": [31], "move_files": True}})
+        refused = {"ok": False, "code": "rollback_refused", "status": "Completed", "mutated": False,
+                   "refusal_code": "ART_CHANGED", "error": "x"}
+        with mock.patch.object(cw, "rollback_import_folder", return_value=refused):
+            resp = self.client.post(f"/api/transactions/{tx['id']}/rollback")
+        self.assertEqual(resp.status_code, 409, resp.get_json())
+
     def test_other_families_get_the_verdict_and_no_preview(self):
         tx = self.store.create(operation_type="Import", status="Completed")
         body = self.client.get(f"/api/transactions/{tx['id']}/rollback-preview").get_json()
