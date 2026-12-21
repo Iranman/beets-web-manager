@@ -3275,9 +3275,10 @@
     "_resolve_import_review_folder_path",
     "_resolve_import_review_source_path",
     "_resolve_import_scan_root",
+    "import_preflight",
     "start_folder_import_with_id"
    ],
-   "caller_count": 6,
+   "caller_count": 7,
    "dependencies": []
   },
   {
@@ -41407,10 +41408,10 @@
    "module": "routes_import.py",
    "lines": [
     1799,
-    1927
+    1933
    ],
-   "size": 129,
-   "body_lines": 128,
+   "size": 135,
+   "body_lines": 134,
    "route": {
     "method": "POST",
     "path": "/api/import/preflight"
@@ -41423,6 +41424,7 @@
    "caller_count": 0,
    "dependencies": [
     "_ai_batch_walk_units",
+    "_import_review_cleanup_roots",
     "_load_pending_reviews",
     "_resolve_import_source_path",
     "_s",
@@ -41433,8 +41435,8 @@
    "name": "_ai_batch_reconnect_response",
    "module": "routes_import.py",
    "lines": [
-    1930,
-    2005
+    1936,
+    2011
    ],
    "size": 76,
    "body_lines": 45,
@@ -41460,8 +41462,8 @@
    "name": "_start_ai_batch_job",
    "module": "routes_import.py",
    "lines": [
-    2008,
-    2184
+    2014,
+    2190
    ],
    "size": 177,
    "body_lines": 167,

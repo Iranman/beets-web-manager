@@ -25,7 +25,7 @@ from backend.library_service import MISSING_MB_MOVED_TO, _delete_review_source_f
 from backend.matching_service import _ai_api_key, _invalidate_lib_cache
 from backend.musicbrainz_service import _parse_manual_musicbrainz_identifier
 from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, PendingReviewLoadError, _add_to_pending, _ai_pending_lock, _apply_review_origin, _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_is_quality_upgrade, _pending_review_item_is_resolved, _pending_review_matches, _record_ai_review_decision, _refresh_recovery_stage, _remove_pending_review_for_path, _review_is_terminal_import_failure, _save_pending_reviews, _trusted_stored_review_path
-from backend.serializers import beets_engine_error_response, REVIEW_CLIENT_TEXT_MAX, _client_review_suggestion, _normalize_review_origin_type, _resolve_import_review_source_path, _resolve_import_scan_root, _review_path_has_traversal, _review_path_text, _review_origin_payload, json_route_result, query_int_arg
+from backend.serializers import beets_engine_error_response, REVIEW_CLIENT_TEXT_MAX, _client_review_suggestion, _normalize_review_origin_type, _import_review_cleanup_roots, _resolve_import_review_source_path, _resolve_import_scan_root, _review_path_has_traversal, _review_path_text, _review_origin_payload, json_route_result, query_int_arg
 from app import app  # noqa: E402  (route modules load after app.py defines app)
 import uuid
 import backend.acquisition_service as _acquisition_service
@@ -1831,7 +1831,13 @@ def import_preflight():
     # A unit with a layout conflict (several editions or media, or an
     # ambiguous layout) is one Review decision, never several "new folders".
     try:
-        units = _ai_batch_walk_units(Path(scan_path))
+        # Containment again, in a form static analysis recognises, right
+        # before the walk (_resolve_import_source_path already checked it).
+        scan_dir = os.path.join(os.path.realpath(str(scan_path)), "")
+        if not any(scan_dir.startswith(os.path.join(os.path.realpath(str(r)), ""))
+                   for r in _import_review_cleanup_roots(allow_music=True)):
+            raise RuntimeError("outside the import roots")
+        units = _ai_batch_walk_units(Path(scan_dir))
     except Exception as ex:  # refused or unreadable root: the batch refuses it too
         _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
         units = []
