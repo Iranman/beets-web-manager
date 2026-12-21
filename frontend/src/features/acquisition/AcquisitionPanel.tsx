@@ -222,7 +222,7 @@ function AcquisitionRow({
     : !job
       ? 'Starting job'
       : job.status === 'success'
-        ? 'Job complete'
+        ? job.result?.already_complete === true ? 'Already in your library — nothing downloaded' : 'Job complete'
         : `Job ${formatJobStatus(job.status).toLowerCase()}`;
   const jobChipColor = job?.status === 'success' ? 'success'
     : job?.status === 'running' ? 'info'

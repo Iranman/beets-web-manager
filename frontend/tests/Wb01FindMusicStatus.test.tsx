@@ -794,6 +794,13 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(screen.queryByText(/ERROR:/)).toBeNull();
     expect(slskd().disabled).toBe(false);
   });
+
+  it('a single download of an album already complete says nothing was downloaded, not a generic success (#889 round 8)', async () => {
+    await startRow([() => json({ ...rowJob('success'), result: { imported: true, already_complete: true, files: 0, existing_album_id: 7 },
+      log: ['[import] The album is already complete in the library (album 7); nothing to download'] })]);
+    expect(await screen.findByText('Already in your library — nothing downloaded')).toBeTruthy();
+    expect(screen.queryByText('Job complete')).toBeNull();
+  });
 });
 
 describe('Find Music Lidarr status (WB-01 T1.2)', () => {
