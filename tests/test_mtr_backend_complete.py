@@ -69,7 +69,12 @@ class _AcqHarness(unittest.TestCase):
         patches = [
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acq, "jobs"),
-            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),  # the run's library re-check: album not there yet (#889 review round 8)
+            # The run's library re-check under the group lock (#889 review rounds 8-9):
+            # the requested album is still there, alone in its release group.
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict",
+                              side_effect=lambda rg: [{"id": self.existing_album}] if self.existing_album else []),
+            mock.patch.object(acq.beets_adapter, "get_album_strict",
+                              side_effect=lambda aid: {"id": aid, "mb_releasegroupid": self.mb_release_group}),
             mock.patch.object(acq, "validated_downloads_root", return_value=downloads),
             mock.patch.object(acq, "slskd_configured", return_value=False),
             mock.patch.object(acq, "_resolve_album_release_for_import", return_value=RELEASE),
@@ -79,7 +84,7 @@ class _AcqHarness(unittest.TestCase):
                               side_effect=lambda *_a, **_k: {"ok": True, "tracks": [1, 2, 3, 4, 5, 6],
                                                              "release_group": self.mb_release_group}),
             mock.patch.object(acq, "_wanted_tracks_not_in_album",
-                              side_effect=lambda aid, mbid, w, log: list(w)),
+                              side_effect=lambda aid, mbid, w, log, **_k: list(w)),
             mock.patch.object(acq, "_album_folder_for_album_id", return_value="/music/Artist/Album"),
             mock.patch.object(acq, "_ytdlp_missing_tracks_download", side_effect=self.ytdlp),
             mock.patch.object(acq, "_ytdlp_album_download", side_effect=self.ytdlp),
@@ -101,6 +106,7 @@ class _AcqHarness(unittest.TestCase):
 
     def _run(self, payload):
         self.mb_release_group = acq._acq_request_release_group(payload) or RGID
+        self.existing_album = int(payload.get("existing_album_id") or 0)
         body, status = acq.start_album_download(payload)
         self.assertEqual(status, 200, body)
         self.assertTrue(body.get("ok"), body)

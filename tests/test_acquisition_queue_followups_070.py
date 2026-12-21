@@ -155,6 +155,34 @@ class DownloadPatchTests(_CacheCase):
         self.store.get(job_id)._thread.join(10)
         self.assertNotIn(row["key"], [r["key"] for r in _acq().acquisition_queue_snapshot()[0]["items"]])
 
+    def test_a_marker_at_the_publish_boundary_is_never_lost(self):
+        """#889 review round 9: a completion marker that arrives right after
+        the build's last "nothing left to check" pass must not slip past the
+        publish. The queue lock is wrapped so the marker lands the moment the
+        build first lets go of it after its library read."""
+        row = self.rows[2]
+        acq, real = _acq(), _acq()._acq_queue_lock
+        state = {"read": False, "armed": True, "fired": False}
+        main = threading.current_thread()
+
+        class Boundary:
+            def __enter__(self):
+                real.acquire()
+                return self
+
+            def __exit__(self, *_exc):
+                real.release()
+                if state["read"] and state["armed"] and threading.current_thread() is not main:
+                    state.update(armed=False, fired=True)
+                    acq.acquisition_queue_mark_done(mbid=row["mbid"])  # verified complete just now
+                return False
+        _acq().get_library_payload.side_effect = lambda **kw: (state.update(read=True), self.library)[1]
+        with mock.patch.object(acq, "_acq_queue_lock", Boundary()), \
+                mock.patch.object(acq, "_acq_row_complete_now", return_value=True):
+            self._build(force=True)
+        self.assertTrue(state["fired"])
+        self.assertNotIn(row["key"], [r["key"] for r in acq.acquisition_queue_snapshot()[0]["items"]])
+
     def test_download_job_wrapper_marks_only_an_album_that_entered_the_library(self):
         # QA #398 N6: shapes the download job returns. Only the reimport job's
         # album_ids prove the album is in the library; a Pending Review outcome
