@@ -1070,9 +1070,12 @@ def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
     context_folder = folder.parent if disc_context and folder.parent != folder else folder
 
     guessed_album = context_folder.name
+    # PD-08: a leading-underscore parent ("_beets_missing_import", "_incoming")
+    # is a staging container, never an artist; it read as "beets missing import".
     _raw_artist_folder = (
         context_folder.parent.name
-        if context_folder.parent.name.lower() not in _AI_EVIDENCE_ROOT_DIRS else ""
+        if context_folder.parent.name.lower() not in _AI_EVIDENCE_ROOT_DIRS
+        and not context_folder.parent.name.startswith("_") else ""
     )
     guessed_artist = _raw_artist_folder
     # Extract MB artist UUID stamped in parent folder name, e.g. "Artist (uuid)"

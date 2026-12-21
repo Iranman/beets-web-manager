@@ -11,6 +11,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, TORRENT_SOURCE_ROOTS, _DEFAULT_ALBUM_PATH_TEMPLATE, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _YEAR_SFXRE, _env_int, _extract_mb_uuid, _s
+from backend.ai_service import NO_METADATA_SOURCE_REASON, beets_metadata_source_loaded
 from backend.ai_service import _record_recent_import_for_album, _ai_match_evidence_packet, _ai_suggestion_names_import, _auto_merge_case_duplicate_artist_folder, _music_format_inspection_incomplete_error, _music_format_policy_rejection_error, _record_ai_match, _validate_import_source_audio, _has_hardlinked_file
 from backend.library_service import _app_managed_download_path, _build_folder_evidence, _delete_source_if_proven_in_library, _preserve_torrent_source_path, _resolve_album_release_for_import, _source_audio_missing_track_scan, _strip_year_from_album_name, _target_preview_artist_folder, _target_preview_year
 from backend.ai_evidence_service import _track_ai_similarity
@@ -3807,6 +3808,11 @@ def _folder_import_refuse_failed_apply(ctx: _FolderImportContext, apply_res: Dic
         # ``skip_detail``), so the job log says exactly why rather than only the
         # generic "no confident match". Observability only -- outcome unchanged.
         skip_detail = _s(apply_res.get("skip_detail")).strip()
+        if (_s(apply_res.get("skip_reason")).strip().lower() == "no_candidates"
+                and beets_metadata_source_loaded() is False):
+            # Q1b-D03: the pinned lookup found nothing because Beets has no
+            # metadata source at all -- say that, not "no confident match".
+            skip_detail = NO_METADATA_SOURCE_REASON.rstrip(".")
         detail_suffix = f" Detail: {skip_detail}." if skip_detail else ""
         if skip_detail:
             log.append(f"[import] Pinned match was not accepted: {skip_detail}")

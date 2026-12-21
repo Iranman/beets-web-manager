@@ -86,7 +86,8 @@ class AltCandidateSerializerTests(unittest.TestCase):
         top = serialize_review_alt_candidates(self._evidence())["candidates"][0]
         self.assertEqual(top["score"], 0.91)
         self.assertTrue(top["action_allowed"])
-        self.assertEqual(top["coverage"], {"local_tracks_verified": 1, "local_tracks_total": 2})
+        self.assertEqual(top["coverage"], {"local_tracks_verified": 1, "local_tracks_total": 2,
+                                           "local_tracks_matched": 1})
         self.assertEqual(top["mb_release_url"], f"https://musicbrainz.org/release/{REL1}")
         self.assertEqual(top["mb_release_group_url"], f"https://musicbrainz.org/release-group/{RG1}")
         runner = serialize_review_alt_candidates(self._evidence())["candidates"][1]
@@ -94,7 +95,8 @@ class AltCandidateSerializerTests(unittest.TestCase):
 
     def test_verdict_is_surfaced_as_the_why(self):
         out = serialize_review_alt_candidates(self._evidence())
-        self.assertEqual(out["auto_import"], {"eligible": False, "reasons": ["no_release_group_verified"]})
+        self.assertEqual(out["auto_import"], {"eligible": False, "reasons": ["no_release_group_verified"],
+                                              "automatic_import_error": ""})
 
     def test_per_track_from_stored_alignment(self):
         out = serialize_review_alt_candidates(self._evidence(), include_per_track=True)
@@ -175,7 +177,7 @@ class AltCandidateSerializerTests(unittest.TestCase):
         self.assertEqual([c["release_group_id"] for c in out["candidates"]], [RG1, RG2])
         self.assertEqual(out["candidates"][0]["deterministic_rank"], 0)
         self.assertEqual(out["candidates"][0]["coverage"],
-                         {"local_tracks_verified": 0, "local_tracks_total": 0})
+                         {"local_tracks_verified": 0, "local_tracks_total": 0, "local_tracks_matched": 1})
         # the later well-formed candidate survives and is the verified best
         self.assertTrue(out["candidates"][1]["is_best_verified"])
         self.assertEqual(out["best_verified_release_group_id"], RG2)

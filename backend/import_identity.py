@@ -25,6 +25,7 @@ from backend.library_service import _build_folder_evidence
 from backend.matching.folder_identity import (
     HARD_CONFLICTS, confirmed_recording, decide_auto_import, file_conflicts, rank_folder_candidates,
 )
+from backend.matching.edition_layout import medium_kind, mixed_layout
 from backend.matching.normalize import lookup_title, normalize_artist, normalize_title
 from backend.matching.track_alignment import _hit_recording_id
 from backend.matching_service import _compact_preflight, _folder_release_preflight
@@ -122,6 +123,35 @@ def _aggregate_edition_keys(rows: List[Dict[str, str]]) -> Dict[str, Any]:
         "label": _single("label"),
         "isrcs": isrcs,
     }
+
+
+def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
+    """Q1b-D06: the mixed-edition layout of ``folder`` (see
+    ``backend.matching.edition_layout``) or None. Counts audio files at the top
+    and in each direct medium-named subfolder; links are not followed and an
+    unreadable folder reads as not mixed (other checks refuse it)."""
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return None
+    root_audio = 0
+    subfolders: Dict[str, int] = {}
+    for entry in entries:
+        if entry.name.startswith(".") or entry.is_symlink():
+            continue
+        if entry.is_file() and Path(entry.name).suffix.lower() in AUDIO_EXT:
+            root_audio += 1
+        elif entry.is_dir() and medium_kind(entry.name):
+            count = 0
+            for _dirpath, dirnames, filenames in os.walk(entry.path):
+                dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+                count += sum(1 for f in filenames if Path(f).suffix.lower() in AUDIO_EXT)
+            subfolders[entry.name] = count
+    layout = mixed_layout(root_audio, subfolders)
+    if layout is not None:
+        layout = {**layout, "path": str(folder),
+                  "part_paths": [str(Path(folder) / str(p["name"])) for p in layout["parts"]]}
+    return layout
 
 
 def _recursive_audio(folder: str) -> Tuple[List[str], bool]:

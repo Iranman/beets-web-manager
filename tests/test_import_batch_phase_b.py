@@ -487,7 +487,8 @@ class AiOffTests(_Batch):
         out, _ = self.run_batch()
         self.assertIs(out["ai_configured"], False)
         self.assertEqual(out["evidence_capabilities"],
-                         {"beets_fingerprinting": True, "acoustid_key": True, "ai_configured": False})
+                         {"beets_fingerprinting": True, "beets_metadata_source": None, "acoustid_key": True,
+                          "ai_configured": False})
 
     def test_ai_key_set_still_never_calls_ai(self):
         with mock.patch.object(ai, "_ai_api_key", return_value="configured"):

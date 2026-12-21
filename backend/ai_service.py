@@ -29,7 +29,8 @@ from backend.slskd import APP_DOWNLOAD_MARKER, RECOVERY_ORIGINAL_NAMES_SIDECAR, 
 from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_replacement as _mark_music_format_needs_replacement, validate_audio_tree as _validate_audio_tree_preferences, handle_rejected_download as _handle_rejected_audio_download
 from helpers_mb import _mb_release_search, _fetch_mb_release_candidate, acoustid_api_key
 from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
-from backend.import_identity import _recursive_audio, identify_import_folder
+from backend.import_identity import _recursive_audio, folder_edition_layout, identify_import_folder
+from backend.matching.edition_layout import medium_kind
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
@@ -1469,8 +1470,14 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
 
     if not mb_candidates:
         if mb_search_failed:
+            # #891 follow-up: raw "WARN: ..." lookup lines are diagnostics, not a
+            # user-facing reason. They go to the server log only.
+            _app_logger.warning("MusicBrainz search failed for a review folder: %s",
+                                _redact_security_text("; ".join(mb_search_log[-2:])))
             no_candidates_reason = (
-                "MusicBrainz lookup failed: " + "; ".join(mb_search_log[-2:])
+                "MusicBrainz lookup failed: MusicBrainz was unavailable or rate-limited, so no release "
+                "could be searched for this folder. Try Find Match again in a few minutes, or enter a "
+                "MusicBrainz Release Group ID."
             )
         elif not guessed_artist and not guessed_album:
             no_candidates_reason = (
@@ -2143,7 +2150,12 @@ def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
                 log.append(f"symlink not followed, never imported: {p}")
         if not linked and not any(Path(f).suffix.lower() in AUDIO_EXT for f in filenames):
             continue
-        if here != base and _AI_EVIDENCE_DISC_FOLDER_RE.match(here.name):
+        # A Disc N / CD N folder is part of its album (Beets merges it). Any
+        # other medium folder (12'' Vinyl 01, Side A, SACD) is folded into its
+        # release folder too, so Stage 1 sees the whole layout and sends a
+        # mixed-edition folder to Review (Q1b-D06) instead of queueing each
+        # part as its own album.
+        if here != base and (_AI_EVIDENCE_DISC_FOLDER_RE.match(here.name) or medium_kind(here.name)):
             here = here.parent
         found.add(str(here))
     return [folder for folder in sorted(found) if not _ai_batch_unit_refusal(folder, log)]
@@ -2670,6 +2682,30 @@ def _ai_batch_queue_pending_review(folder: str, suggestion: Dict[str, Any], evid
 _AI_BATCH_SKIP_REASON_ORDER = ("duplicate", "blank_identity", "plugin_skip", "no_strong_match", "no_candidates")
 
 
+#: Beets plugins that give the importer release candidates. Without one,
+#: Beets (2.x) has no metadata source and finds no candidate for anything.
+BEETS_METADATA_SOURCE_PLUGINS = frozenset({"musicbrainz", "discogs", "deezer", "spotify", "beatport"})
+
+#: Q1b-D03: the real reason behind "no candidates" when no source is loaded.
+NO_METADATA_SOURCE_REASON = ("Beets has no metadata source: the musicbrainz plugin is not enabled in Beets' "
+                             "config.yaml, so Beets cannot look up any release. Add musicbrainz to the plugins "
+                             "list in Beets' config and restart Web Manager.")
+
+
+def beets_metadata_source_loaded(status: Optional[Dict[str, Any]] = None) -> Optional[bool]:
+    """True/False when the plugin status lists Beets' loaded plugins, None when
+    it does not say (an unknown is never reported as missing)."""
+    if status is None:
+        try:
+            status = beets_adapter.get_plugin_status() or {}
+        except Exception:
+            return None
+    loaded = status.get("loaded_plugins") if isinstance(status, dict) else None
+    if not isinstance(loaded, list):
+        return None
+    return bool(BEETS_METADATA_SOURCE_PLUGINS & {_s(name).strip().lower() for name in loaded})
+
+
 def _ai_batch_evidence_capabilities() -> Dict[str, Any]:
     """The evidence this batch can use (I-12), read once per run.
     ``beets_fingerprinting``: Beets' chroma plugin with fpcalc, so Stage 1
@@ -2680,13 +2716,15 @@ def _ai_batch_evidence_capabilities() -> Dict[str, Any]:
         st = beets_adapter.get_plugin_status() or {}
         chroma = "mbsubmit" in (st.get("capabilities") or []) and st.get("fpcalc_available", True) is not False
     except Exception:
-        chroma = False
-    return {"beets_fingerprinting": bool(chroma), "acoustid_key": bool(acoustid_api_key()),
+        st, chroma = {}, False
+    return {"beets_fingerprinting": bool(chroma), "beets_metadata_source": beets_metadata_source_loaded(st), "acoustid_key": bool(acoustid_api_key()),
             "ai_configured": bool(_ai_api_key())}
 
 
 def _ai_batch_capability_warnings(caps: Dict[str, Any]) -> List[str]:
     warnings = []
+    if caps.get("beets_metadata_source") is False:
+        warnings.append(NO_METADATA_SOURCE_REASON)
     if not caps.get("beets_fingerprinting"):
         warnings.append("Beets fingerprinting (chroma plugin with fpcalc) is not available: Beets matches "
                         "on tags, titles and durations only. Its strong matches still import.")
@@ -2782,23 +2820,38 @@ def _ai_batch_review_suggestion(folder: str, reason: str, identity: Dict[str, An
     top = (identity.get("candidates") or [{}])[0]
     pf = (top.get("evidence") or {}).get("preflight") or {}
     name = Path(folder).name
-    artist = _s(pf.get("release_artist")) or name
-    album = _s(pf.get("release_title")) or name
+    # Q1 D06 / Q1b: what the folder's own files say (embedded artist/album/year
+    # tags, else a cleaned folder-name guess) -- never the raw folder name as
+    # the artist, and the real track count and year instead of 0. Display only:
+    # these fields are not identity (the IDs below are).
+    try:
+        ev = _build_folder_evidence(folder)
+    except Exception:
+        ev = {}
+    own_artist = _s(ev.get("guessed_artist")) or name
+    own_album = _s(ev.get("guessed_album")) or name
+    detected = {
+        "year": _s(ev.get("guessed_year")),
+        "track_count": int((identity.get("evidence_capabilities") or {}).get("audio_files")
+                           or (int(ev.get("folder_track_count") or 0) + int(ev.get("nested_audio_count") or 0))),
+    }
+    artist = _s(pf.get("release_artist")) or own_artist
+    album = _s(pf.get("release_title")) or own_album
     why = ", ".join(reasons) or "not eligible"
     if any(_s(r).startswith("release_lookup_failed") for r in reasons):
         # The surviving sibling must not pose as the answer in ANY field. Its
         # preflight name would otherwise leak into detected_album/detected_artist
-        # (and the fallback row that reads them), so fall back to neutral
-        # folder-derived text like the no-candidate ``plain_suggestion`` path.
+        # (and the fallback row that reads them), so fall back to the folder's
+        # own evidence like the no-candidate ``plain_suggestion`` path.
         return {
-            "artist": name, "albumartist": name, "album": name,
+            "artist": own_artist, "albumartist": own_artist, "album": own_album, **detected,
             "mb_albumid": "", "mb_releasegroupid": "",
             "confidence": "low",
             "reason": f"Beets skipped this folder ({reason or 'not matched'}). "
                       f"The best MusicBrainz candidate could not be evaluated ({why}); sent to review.",
         }
     return {
-        "artist": artist, "albumartist": artist, "album": album,
+        "artist": artist, "albumartist": artist, "album": album, **detected,
         "mb_albumid": _s(top.get("representative_release_id")),
         "mb_releasegroupid": _s(top.get("release_group_id")),
         "confidence": "low",
@@ -2818,7 +2871,10 @@ def _ai_batch_preimport_check(folder: str):
       is a link Beets would follow (F3, B1). Links at or above the configured
       root are the operator's own mount and are allowed (as in #399).
     - ``unverifiable_folder``: not an absolute path, outside every configured root, a part of it
-      cannot be read (F4), or no audio Web Manager can read was found."""
+      cannot be read (F4), or no audio Web Manager can read was found.
+    - ``mixed_editions`` (Q1b-D06): several editions or media of one release
+      side by side (``backend.matching.edition_layout``); Beets would split it
+      into several albums, so a person picks the edition in Review."""
     def conflict(kind: str, why: str, paths: List[str]):
         return [], {"conflict": kind, "reason": f"{kind}: {why}; import refused", "paths": paths}
 
@@ -2850,6 +2906,10 @@ def _ai_batch_preimport_check(folder: str):
         return conflict("unverifiable_folder", "part of the folder could not be read", sorted(unreadable))
     if not audio_files:
         return conflict("unverifiable_folder", "no audio file Web Manager can read was found", [])
+    layout = folder_edition_layout(folder)
+    if layout:
+        return [], {"conflict": "mixed_editions", "reason": f"mixed_editions: {layout['reason']} Import refused.",
+                    "paths": list(layout["part_paths"]), "edition_layout": layout}
     return audio_files, None
 
 
@@ -3094,9 +3154,11 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
             log.append(f"  {reason}")
             review(plain_suggestion(reason),
                    {"origin_step": "pre_import", "conflict": conflict["conflict"],
-                    # symlinked_paths: the links; unreadable_paths: folders it could not list.
-                    ("symlinked_paths" if conflict["conflict"] == "symlinked_audio" else "unreadable_paths"):
-                        conflict["paths"],
+                    # symlinked_paths: the links; edition_parts: the medium
+                    # subfolders; unreadable_paths: folders it could not list.
+                    {"symlinked_audio": "symlinked_paths", "mixed_editions": "edition_parts"}.get(
+                        conflict["conflict"], "unreadable_paths"): conflict["paths"],
+                    **({"edition_layout": conflict["edition_layout"]} if conflict.get("edition_layout") else {}),
                     "ai_rank": None, "batch_job_id": batch_id},
                    failure_reason=conflict["conflict"], stage="done")
             return
@@ -3198,6 +3260,9 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
                     "auto_import": {"eligible": False, "reasons": ["identify_failed"]}}
     auto = identity.get("auto_import") or {}
     suggestion = _ai_batch_review_suggestion(folder, reason, identity)
+    if reason == "no_candidates" and caps.get("beets_metadata_source") is False:
+        suggestion["reason"] = f"{NO_METADATA_SOURCE_REASON} {suggestion['reason']}"
+        log.append(f"  {NO_METADATA_SOURCE_REASON}")
     evidence = {"origin_step": "beets_skip", "beets_skip_reason": reason, "deterministic_decision": identity,
                 "ai_rank": None, "batch_job_id": batch_id}
     if dup["reason"]:
