@@ -27,6 +27,7 @@ def _load_evidence_namespace():
         "_ai_evidence_weak_album_guess",
         "_ai_evidence_scene_guess",
         "_build_folder_evidence",
+        "_tag_consensus",
         "_import_review_path_text_error",
         "_import_review_cleanup_roots",
         "_path_lexically_under",

@@ -104,7 +104,8 @@ class NoDeletionTests(_Batch):
                 mock.patch.object(Path, "unlink", side_effect=boom), \
                 mock.patch.object(Path, "rmdir", side_effect=boom):
             _, folders = self.run_batch()
-        self.assertEqual(folders[self.folders[0]]["status"], "review_created")
+        # A's album was imported and kept (RG mismatch): recorded, not retried (#894 review).
+        self.assertEqual(folders[self.folders[0]]["status"], "review_required")
         self.assertEqual(folders[self.folders[1]]["status"], "import_failed")
         for f in self.folders:
             self.assertTrue((Path(f) / "01.flac").exists())
@@ -258,8 +259,9 @@ class PartialReviewRowTests(_Batch):
 
 class Stage2bCancelTests(_Batch):
     def test_cancel_after_pinned_beets_import_goes_to_review(self):
-        # Pre-existing edge (implementer-reported): cancel lands inside
-        # _ai_import_folder after Beets imported. Pin what happens today.
+        # Cancel lands inside _ai_import_folder after Beets imported album 9:
+        # the kept album is recorded so nothing imports the folder again
+        # (#894 review; this test used to pin the missing kept_album_ids).
         self.reimport[self.folders[0]] = skipped(self.folders[0])
         self.ident = identity(True)
 
@@ -270,9 +272,9 @@ class Stage2bCancelTests(_Batch):
         self.stubs["apply"].side_effect = apply
         out, folders = self.run_batch()
         a = folders[self.folders[0]]
-        self.assertEqual(a["status"], "review_created")
+        self.assertEqual((a["status"], a["imported_album_ids"]), ("review_required", [9]))
         self.assertEqual(self.history.call_count, 0)  # album 9 is in Beets but not in History
-        self.assertNotIn("kept_album_ids", self.queued.call_args.args[1])
+        self.assertEqual(self.queued.call_args.args[1]["kept_album_ids"], [9])
         self.assertEqual(out["status"], "canceled")
 
 

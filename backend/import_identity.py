@@ -25,7 +25,7 @@ from backend.library_service import _build_folder_evidence
 from backend.matching.folder_identity import (
     HARD_CONFLICTS, confirmed_recording, decide_auto_import, file_conflicts, rank_folder_candidates,
 )
-from backend.matching.edition_layout import mixed_layout
+from backend.matching.edition_layout import classify_unit
 from backend.matching.normalize import lookup_title, normalize_artist, normalize_title
 from backend.matching.track_alignment import _hit_recording_id
 from backend.matching_service import _compact_preflight, _folder_release_preflight
@@ -125,12 +125,11 @@ def _aggregate_edition_keys(rows: List[Dict[str, str]]) -> Dict[str, Any]:
     }
 
 
-def folder_layout_counts(folder: str) -> Optional[Tuple[int, Dict[str, int]]]:
-    """``(top-level audio count, {subfolder name: recursive audio count})``
-    for ``classify_layout`` (INVARIANT D), or None when ``folder`` cannot be
-    listed. Hidden entries are skipped; a link (file or folder) is never
-    followed but counts as top-level content, so the folder stays one unit
-    that Stage 1 refuses as ``symlinked_audio``."""
+def _audio_counts(folder: str) -> Optional[Tuple[int, Dict[str, int]]]:
+    """``(top-level audio count, {subfolder name: recursive audio count})``,
+    or None when ``folder`` cannot be listed. Hidden entries are skipped; a
+    link (file or folder) is never followed but counts as top-level content,
+    so the folder stays one unit that Stage 1 refuses as ``symlinked_audio``."""
     try:
         entries = list(os.scandir(folder))
     except OSError:
@@ -157,17 +156,19 @@ def folder_layout_counts(folder: str) -> Optional[Tuple[int, Dict[str, int]]]:
 
 def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
     """Q1b-D06 / INVARIANT D: the layout of ``folder`` as ONE import unit
-    (``backend.matching.edition_layout.classify_layout``) when Stage 1 must
-    refuse it (``mixed_editions`` or ``ambiguous_layout``), else None. An
-    unreadable folder reads as None (other checks refuse it)."""
-    counts = folder_layout_counts(folder)
+    (``backend.matching.edition_layout.classify_unit``, the rule batch
+    discovery uses) when Stage 1 must refuse it (``mixed_editions`` or
+    ``ambiguous_layout``), else None. An unreadable folder reads as None
+    (other checks refuse it)."""
+    counts = _audio_counts(folder)
     if counts is None:
         return None
-    layout = mixed_layout(*counts)
-    if layout is not None:
-        layout = {**layout, "path": str(folder),
-                  "part_paths": [str(Path(folder) / str(p["name"])) for p in layout["parts"]]}
-    return layout
+    inner = {name: (_audio_counts(str(Path(folder) / name)) or (0, {})) for name, n in counts[1].items() if n}
+    layout = classify_unit(counts[0], counts[1], inner)
+    if not layout["mixed"]:
+        return None
+    return {**layout, "path": str(folder),
+            "part_paths": [str(Path(folder) / str(p["name"])) for p in layout["parts"]]}
 
 
 def _recursive_audio(folder: str) -> Tuple[List[str], bool]:

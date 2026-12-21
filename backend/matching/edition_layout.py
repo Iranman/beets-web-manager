@@ -15,7 +15,7 @@ the filesystem.
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Mapping, Optional
+from typing import Dict, List, Mapping, Optional, Tuple
 
 # The subfolder names Beets itself folds into their parent album (same rule as
 # backend.ai_evidence_service._AI_EVIDENCE_DISC_FOLDER_RE).
@@ -136,7 +136,31 @@ def classify_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Dic
             "root_audio_files": loose, "kinds": kinds, "reason": reason}
 
 
-def mixed_layout(root_audio_files: int, subfolders: Mapping[str, int]) -> Optional[Dict[str, object]]:
-    """``classify_layout`` when Stage 1 must refuse the folder, else None."""
+def classify_unit(root_audio_files: int, subfolders: Mapping[str, int],
+                  inner: Mapping[str, Tuple[int, Mapping[str, int]]]) -> Dict[str, object]:
+    """``classify_layout`` one level deeper (#894 review): ``inner`` maps each
+    subfolder name to its own ``(top-level audio, {its subfolders: audio})``.
+    A plain multi-disc set is plain only when every disc folder holds its audio
+    directly. Beets merges EVERYTHING below disc folders into one album, so
+    ``CD 1/FLAC`` + ``CD 1/MP3`` (two editions), ``CD 1/FLAC`` + ``CD 2/MP3``
+    or album folders inside ``CD 1`` would be merged silently: the whole unit
+    is refused instead (``mixed_editions``, or ``ambiguous_layout`` when the
+    disc folder itself holds several albums)."""
     layout = classify_layout(root_audio_files, subfolders)
-    return layout if layout["mixed"] else None
+    if layout["action"] != "unit" or layout["conflict"]:
+        return layout
+    nested: List[str] = []
+    conflict = ""
+    for part in layout["parts"]:
+        loose, subs = inner.get(str(part["name"]), (0, {}))
+        audio_subs = sorted(n for n, c in subs.items() if int(c or 0) > 0)
+        if audio_subs:
+            nested += [f"{part['name']}/{n}" for n in audio_subs]
+            conflict = conflict or str(classify_layout(loose, subs)["conflict"] or "mixed_editions")
+    if not nested:
+        return layout
+    reason = (f"This folder's disc folders hold further audio folders ({', '.join(nested)}). Beets would "
+              "merge everything below the disc folders into one album, which can mix editions or formats "
+              "or merge different albums. Keep one edition with its audio directly in each disc folder, "
+              "then import it again.")
+    return {**layout, "conflict": conflict, "mixed": True, "reason": reason, "nested": nested}

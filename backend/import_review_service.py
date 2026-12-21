@@ -127,6 +127,13 @@ def _review_blocked_metadata(status: Any,
     evidence = evidence if isinstance(evidence, dict) else {}
     preflight = evidence.get("preflight") or suggestion.get("preflight") or {}
     preflight = preflight if isinstance(preflight, dict) else {}
+    kept = [a for a in (suggestion.get("kept_album_ids") or evidence.get("kept_album_ids") or []) if a]
+    if kept:
+        # Beets already imported this folder (#894 review): importing it again
+        # would create a duplicate album, so the row never offers an import.
+        return {"reason": (f"Already imported as album_id {', '.join(str(a) for a in kept)}; "
+                           "importing this folder again would duplicate it."),
+                "next_action": "Check the album in Library, then remove this review item."}
 
     blocked_statuses = {
         "blocked",

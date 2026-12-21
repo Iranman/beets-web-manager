@@ -632,6 +632,9 @@ def import_review_queue():
                 "title": s.get("album") or item.get("folder_name") or Path(item.get("path", "")).name,
                 "artist": s.get("albumartist", ""),
                 "album": s.get("album", ""),
+                # The best candidate's names, shown beside the files' own (#894).
+                "candidate_artist": s.get("candidate_artist", ""),
+                "candidate_album": s.get("candidate_album", ""),
                 "year": _review_row_year(s.get("year")),
                 "path": item.get("path", ""),
                 "folder": str(Path(item.get("path", "")).parent) if item.get("path") else "",

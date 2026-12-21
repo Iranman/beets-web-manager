@@ -996,6 +996,14 @@ _AI_EVIDENCE_ROOT_DIRS = frozenset({
 })
 
 
+def _tag_consensus(values: List[str], sampled: int) -> str:
+    """The one value every tagged file agrees on (case-insensitive), when at
+    least half of ``sampled`` files carry it; else ""."""
+    if not values or len(values) * 2 < max(1, sampled):
+        return ""
+    return values[0] if len({v.casefold() for v in values}) == 1 else ""
+
+
 def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
     """Extract matching evidence from a downloads folder without network calls.
 
@@ -1145,6 +1153,11 @@ def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
         "folder_track_count": len(audio_files),
         "nested_audio_count": nested_audio_count,
         "total_audio_count": len(all_audio),
+        # The files' own album artist / album when every readable tag agrees
+        # and at least half the sampled files carry one; "" otherwise. Review
+        # rows show these before any folder-name guess (#894 review).
+        "tag_artist": _tag_consensus(tag_artists, len(audio_files[:20])),
+        "tag_album": _tag_consensus(tag_albums, len(audio_files[:20])),
         "guessed_artist":     guessed_artist,
         "guessed_artist_mbid": guessed_artist_mbid,
         "guessed_album":      guessed_album,

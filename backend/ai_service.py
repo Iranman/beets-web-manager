@@ -30,7 +30,7 @@ from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_repl
 from helpers_mb import _mb_release_search, _fetch_mb_release_candidate, acoustid_api_key
 from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
 from backend.import_identity import _recursive_audio, folder_edition_layout, identify_import_folder
-from backend.matching.edition_layout import classify_layout
+from backend.matching.edition_layout import classify_unit
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
@@ -2105,7 +2105,7 @@ def _ai_batch_discover_units(root: str, log: Optional[List[str]] = None,
     """INVARIANT D: the import units under a validated scan root, as
     ``[{"path", "layout"}]`` sorted by path. Shared by the batch
     (``_ai_batch_find_audio_dirs``) and the import preview, so both always
-    agree. ``layout`` is ``backend.matching.edition_layout.classify_layout``
+    agree. ``layout`` is ``backend.matching.edition_layout.classify_unit``
     for the unit; a non-empty ``layout["conflict"]`` is what Stage 1 refuses
     it as (``mixed_editions`` / ``ambiguous_layout``) and sends to Review.
 
@@ -2174,7 +2174,9 @@ def _ai_batch_discover_units(root: str, log: Optional[List[str]] = None,
         if d not in tree:
             continue
         loose, kids = tree[d]
-        layout = classify_layout(loose, {k: totals.get(d / k, 0) for k in kids})
+        inner = {k: (tree[d / k][0], {g: totals.get(d / k / g, 0) for g in tree[d / k][1]})
+                 for k in kids if d / k in tree}
+        layout = classify_unit(loose, {k: totals.get(d / k, 0) for k in kids}, inner)
         if layout["action"] == "none":
             continue
         if layout["action"] == "unit":
@@ -2766,8 +2768,9 @@ def _ai_batch_capability_warnings(caps: Dict[str, Any]) -> List[str]:
         warnings.append("Beets fingerprinting (chroma plugin with fpcalc) is not available: Beets matches "
                         "on tags, titles and durations only. Its strong matches still import.")
     if not caps.get("acoustid_key"):
-        warnings.append("No AcoustID API key: folders Beets skips cannot be proven by fingerprint, so they "
-                        "go to review and are never re-imported automatically.")
+        warnings.append("No AcoustID API key: a folder Beets skips can still import automatically when every "
+                        "file carries its MusicBrainz Recording ID in its tags. Other skipped folders cannot be "
+                        "proven by fingerprint, so they go to review.")
     return warnings
 
 
@@ -2841,11 +2844,12 @@ def _ai_batch_albums_missing_release_group(album_ids: List[Any]) -> List[int]:
     return missing
 
 
-def _stage2b_failure_message(kept_album: bool) -> str:
+def _stage2b_failure_message(kept_album_ids: List[int]) -> str:
     """The plain, user-facing reason a Stage 2b pinned import failed."""
-    if kept_album:
-        return ("Beets imported the album, but not with the Release Group the files were proven to "
-                "match. The imported album was kept so you can check it.")
+    if kept_album_ids:
+        return (f"Beets imported this folder as album_id {', '.join(str(a) for a in kept_album_ids)}, but the "
+                "automatic import did not finish its checks (it was stopped or a check failed). The album was "
+                "kept; check it in Library. This folder will not be imported again.")
     return ("Beets did not confirm the proven release, so nothing was imported. "
             "The job log has the details.")
 
@@ -2874,8 +2878,9 @@ def _ai_batch_review_suggestion(folder: str, reason: str, identity: Dict[str, An
         ev = _build_folder_evidence(folder)
     except Exception:
         ev = {}
-    own_artist = _s(ev.get("guessed_artist")) or name
-    own_album = _s(ev.get("guessed_album")) or name
+    # Consistent source tags first, then the folder-name guess (#894 review).
+    own_artist = _s(ev.get("tag_artist")) or _s(ev.get("guessed_artist")) or name
+    own_album = _s(ev.get("tag_album")) or _s(ev.get("guessed_album")) or name
     detected = {
         "year": _s(ev.get("guessed_year")),
         "track_count": int((identity.get("evidence_capabilities") or {}).get("audio_files")
@@ -3355,19 +3360,29 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
             # Policy-handled (terminal) or not inspected (retryable): no Review row.
             failed(ex)
             return
-        kept = getattr(ex, "kept_album_ids", None)
+        kept = [a for a in (getattr(ex, "kept_album_ids", None) or []) if a]
         # Raw exception text (provider/Beets responses) stays in the redacted
         # log; the row, the stored decision and the folder state get a plain
         # message (#894 review).
         log.append(f"  Automatic import did not complete: {_redact_security_text(_s(ex))[:500]}")
-        plain = _stage2b_failure_message(bool(kept))
+        plain = _stage2b_failure_message(kept)
         suggestion["reason"] = f"Automatic import did not complete: {plain} " + suggestion["reason"]
-        if kept:
-            suggestion["kept_album_ids"] = kept
         evidence["stage2b_error"] = plain
         # F2 (D04): the stored decision says what happened, not what was planned.
         reasons = [*found["auto_import"]["reasons"], "automatic_import_failed"]
         identity["auto_import"] = {**auto, "eligible": False, "reasons": reasons, "error": plain}
+        if kept:
+            # The album is in the library: record it like a partial import, so
+            # the row offers no second import and a retry re-creates the row
+            # instead of importing the folder again (#894 review).
+            _invalidate_lib_cache()
+            suggestion["kept_album_ids"] = kept
+            evidence["kept_album_ids"] = kept
+            review(suggestion, evidence, status="review_required", current_step="imported; not verified",
+                   failure_reason=plain, stage="done", album_ids=kept, album_id=kept[0],
+                   imported_album_ids=kept, metadata_imported=True,
+                   auto_import={"eligible": False, "reasons": reasons})
+            return
         review(suggestion, evidence, failure_reason=plain, stage="done",
                auto_import={"eligible": False, "reasons": reasons})
         return
@@ -3912,6 +3927,21 @@ def _ai_import_folder(folder_path: str, mb_albumid: str, suggestion: dict,
     # new album with that Release ID and Release Group.
     aid = int(atomic_res["album_id"])
     log.append(f"  Beets imported album_id={aid} as release {mb_albumid} (verified).")
+    try:
+        return _ai_import_folder_after_apply(aid, folder_path, mb_albumid, suggestion, log, cancel_event)
+    except Exception as ex:
+        # The album is committed: every later failure (cancel, identity
+        # read-back, artwork, bookkeeping) carries it, so the caller records the
+        # kept album instead of "nothing was imported" and a retry never imports
+        # the folder a second time (#894 review).
+        if not getattr(ex, "kept_album_ids", None):
+            ex.kept_album_ids = [aid]  # type: ignore[attr-defined]
+        raise
+
+
+def _ai_import_folder_after_apply(aid: int, folder_path: str, mb_albumid: str, suggestion: dict,
+                                  log: list, cancel_event=None) -> Dict[str, Any]:
+    """Everything ``_ai_import_folder`` does once Beets committed ``aid``."""
     if cancel_event and cancel_event.is_set():
         raise RuntimeError("cancelled")
 

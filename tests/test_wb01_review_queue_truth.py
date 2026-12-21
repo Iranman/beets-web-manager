@@ -148,6 +148,42 @@ class ReviewQueueRowTests(unittest.TestCase):
         self.assertEqual(body["ai_status"]["code"], "not_configured")
 
 
+    def test_row_shows_the_files_tags_and_the_candidate_separately(self):
+        # #894 review item 4: tags, folder name and candidate all disagree; the
+        # row shows the files' own tags, the candidate's names beside them.
+        tmp = Path(tempfile.mkdtemp(prefix="bwm_wb01_tags_", dir=os.getcwd())).resolve()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        folder = tmp / "Some Uploader" / "Totally Different Folder Name"
+        folder.mkdir(parents=True)
+        for i in range(3):
+            (folder / f"0{i + 1} Song.flac").write_bytes(b"x")
+        tags = {"albumartist": "112", "artist": "112 feat. Someone", "album": "Part III", "year": "2001",
+                "title": "Song", "track": "1"}
+        identity = {"auto_import": {"eligible": False, "reasons": ["no_release_group_verified"]},
+                    "candidates": [{"release_group_id": RG, "representative_release_id": REL,
+                                    "evidence": {"preflight": {"release_artist": "Someone Else",
+                                                               "release_title": "Other Album"}}}]}
+        with mock.patch.object(ls, "_resolve_import_review_source_path", return_value=(folder, "")), \
+                mock.patch.object(ls, "_read_file_media_tags", return_value=tags):
+            suggestion = ai._ai_batch_review_suggestion(str(folder), "no_strong_match", identity)
+        item = {"path": str(folder), "folder_name": folder.name, "added_at": 1, "suggestion": suggestion,
+                "evidence": {}}
+        client = APP.app.test_client()
+        with mock.patch("routes_import._load_pending_reviews", return_value=[item]), \
+                mock.patch("routes_import._import_skipped_items", return_value=[]), \
+                mock.patch("routes_import._review_rows_for_stuck_recovery_carriers", return_value=([], False)), \
+                mock.patch.object(irs, "_ai_api_key", return_value=""):
+            row = client.get("/api/import/review-queue").get_json()["items"][0]
+        self.assertEqual((row["artist"], row["album"]), ("112", "Part III"))
+        self.assertEqual((row["candidate_artist"], row["candidate_album"]), ("Someone Else", "Other Album"))
+        self.assertEqual(row["mb_releasegroupid"], RG)
+
+    def test_disagreeing_tags_fall_back_to_the_folder_guess(self):
+        self.assertEqual(ls._tag_consensus(["112", "Blackstreet"], 2), "")
+        self.assertEqual(ls._tag_consensus(["112", "112"], 6), "")  # too few files tagged
+        self.assertEqual(ls._tag_consensus(["112", "112"], 3), "112")
+
+
 class MetadataSourceTests(unittest.TestCase):
     def test_metadata_source_reading(self):
         self.assertIs(ai.beets_metadata_source_loaded({"loaded_plugins": ["web", "webmanager", "chroma"]}), False)

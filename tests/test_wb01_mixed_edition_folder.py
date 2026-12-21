@@ -250,6 +250,12 @@ LAYOUTS = {
     "artist_singles_plus_albums": ({"Artist D": 3, "Artist D/Album One": 9},
                                    {"Artist D": "ambiguous_layout"}),
     "format_suffix_discs": ({"TwoDisc/CD 01 [FLAC]": 7, "TwoDisc/CD 02 [FLAC]": 6}, {"TwoDisc": ""}),
+    # #894 item 1: anything nested inside a disc folder (Beets merges it all).
+    "two_formats_inside_one_disc": ({"Album/CD 1/FLAC": 8, "Album/CD 1/MP3": 8, "Album/CD 2/FLAC": 6},
+                                    {"Album": "mixed_editions"}),
+    "format_per_disc": ({"PerDisc/CD 1/FLAC": 8, "PerDisc/CD 2/MP3": 6}, {"PerDisc": "mixed_editions"}),
+    "albums_inside_a_disc": ({"Boxed/CD 1/Album A": 8, "Boxed/CD 1/Album B": 7, "Boxed/CD 2": 6},
+                             {"Boxed": "ambiguous_layout"}),
 }
 
 

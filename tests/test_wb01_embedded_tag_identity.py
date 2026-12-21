@@ -54,6 +54,18 @@ class EmbeddedTagIdentityTests(_FolderFixture):
         self.assertEqual((auto["release_group_id"], auto["release_id"]), (RG_A, REL_A))
         self.assertIn("beets_strong_match", auto["post_conditions"])
 
+    def test_no_key_warning_matches_a_fully_tagged_folder_being_proven(self):
+        # #894 review item 5: the batch warning said nothing could be proven
+        # without an AcoustID key, but complete embedded Recording IDs are proof.
+        import backend.ai_service as ai
+        self._tag_all()
+        self.assertTrue(self.identify()["auto_import"]["eligible"])
+        warning = " ".join(ai._ai_batch_capability_warnings(
+            {"acoustid_key": False, "beets_fingerprinting": True, "beets_metadata_source": True}))
+        self.assertIn("No AcoustID API key", warning)
+        self.assertIn("MusicBrainz Recording ID", warning)
+        self.assertNotIn("never re-imported automatically", warning)
+
     def test_embedded_release_group_contradicting_the_candidate_is_a_conflict(self):
         # The files say RG_B, but RG_B cannot be resolved and only RG_A is a
         # candidate: identity evidence conflicts, so nothing auto-imports.

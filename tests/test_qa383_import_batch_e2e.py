@@ -278,7 +278,9 @@ class HistoryNotDuplicated(_Roots):
         self.assertNotIn("_ai_import_folder", api_src)
         batch_src = inspect.getsource(ai._ai_batch_process_decisions)
         self.assertNotIn("_record_recent_import", batch_src)
-        self.assertEqual(inspect.getsource(ai._ai_import_folder).count("_record_recent_import"), 1)
+        # The post-apply half of _ai_import_folder lives in its own function (#894 review).
+        self.assertEqual((inspect.getsource(ai._ai_import_folder)
+                          + inspect.getsource(ai._ai_import_folder_after_apply)).count("_record_recent_import"), 1)
 
 
 if __name__ == "__main__":
