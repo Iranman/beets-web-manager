@@ -2126,14 +2126,13 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
 
         _reimport_embed_art(log, album_ids)
 
-        def _bookkeeping() -> None:
-            _record_recent_import_for_album(album_ids[0] if album_ids else None, log,
-                                            mb_albumid=mb_albumid, aldir=aldir,
-                                            transaction_id=_s(atomic_res.get("operation_id")))
-            _remove_pending_review_for_path(aldir, log)
-
+        # The History row fences itself by the transaction id (#893 F7, N3).
+        _record_recent_import_for_album(album_ids[0] if album_ids else None, log,
+                                        mb_albumid=mb_albumid, aldir=aldir,
+                                        transaction_id=_s(atomic_res.get("operation_id")))
         # #893 review F7: never after a rollback of this import won the race.
-        if not composite_workflows.while_import_stands(_s(atomic_res.get("operation_id")), _bookkeeping):
+        if not composite_workflows.while_import_stands(_s(atomic_res.get("operation_id")),
+                                                       lambda: _remove_pending_review_for_path(aldir, log)):
             log.append("  [bookkeeping] The import was rolled back meanwhile; History and Review were left as the rollback set them.")
         _invalidate_lib_cache()
         _reimport_plex_sync_leg(log, aldir)
@@ -4299,12 +4298,9 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                    f"(Release Group {apply_res.get('mb_releasegroupid') or '?'}, verified).")
         # History (F9). The existing-album handoff above records through
         # start_reimport_disk instead, so each import adds exactly one row.
-        # #893 review F7: never after a rollback of this import won the race.
-        if not composite_workflows.while_import_stands(
-                _s(apply_res.get("operation_id")),
-                lambda: _record_recent_import_for_album(album_ids[0], log, mb_albumid=mb_albumid,
-                                                        transaction_id=_s(apply_res.get("operation_id")))):
-            log.append("  [bookkeeping] The import was rolled back meanwhile; History and Review were left as the rollback set them.")
+        # It fences itself by the transaction id (#893 review F7, N3).
+        _record_recent_import_for_album(album_ids[0], log, mb_albumid=mb_albumid,
+                                        transaction_id=_s(apply_res.get("operation_id")))
 
         partial_remaining_audio: List[Path] = []
         scan_errored = False

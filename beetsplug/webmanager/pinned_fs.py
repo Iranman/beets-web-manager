@@ -36,7 +36,8 @@ def supported() -> bool:
 
 def _require() -> None:
     if not supported():
-        raise PinnedPathError(errno.ENOTSUP, "pinned directory operations are unavailable on this platform")
+        raise PinnedUnsupported(errno.ENOTSUP, "this platform can't move files safely "
+                                "(no pinned directory operations)")
 
 
 def split_under(root: str, path: str) -> List[str]:
@@ -140,37 +141,64 @@ def parents_are_plain(root: str, path: str) -> bool:
         os.close(fd)
 
 
-def _digest_fd(fd: int) -> str:
-    digest = hashlib.sha256()
-    os.lseek(fd, 0, os.SEEK_SET)
-    while True:
-        chunk = os.read(fd, _CHUNK)
-        if not chunk:
-            return digest.hexdigest()
-        digest.update(chunk)
+class PinnedUnsupported(PinnedPathError):
+    """This platform cannot pin directories (no ``dir_fd``): refuse."""
 
 
-def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str) -> None:
+class SourceChanged(OSError):
+    """The source changed while it was being moved: refused, source kept."""
+
+
+def _identity(st: os.stat_result) -> Tuple[int, int, int, int]:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def _put_back(dfd: int, tmp: str, name: str) -> None:
+    """Undo the move-aside rename without replacing anything that appeared
+    at ``name`` meanwhile (link then unlink, never rename over)."""
+    try:
+        os.link(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)
+    except OSError:
+        log_name = f"{name} was taken meanwhile; the source stays as {tmp}"
+        raise SourceChanged(errno.EEXIST, log_name) from None
+    os.unlink(tmp, dir_fd=dfd)
+
+
+def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expected_sha256: str = "") -> None:
     """Move ``src`` (below ``src_root``) to ``dst`` (below ``dst_root``)
     without following a link anywhere below either root and without ever
-    replacing an existing entry: the target is created ``O_CREAT|O_EXCL``,
-    the bytes are copied and fsynced, the copy is verified against the
-    source, and the source name is removed only while it still names the
-    file that was copied. Any failure removes the partial copy."""
+    replacing an existing entry.
+
+    - The source must be a regular file (a FIFO or device is refused without
+      opening it for long: ``O_NONBLOCK``), and the descriptor opened must be
+      the file the no-follow stat saw.
+    - The target is created ``O_CREAT|O_EXCL|O_NOFOLLOW`` with mode 0600,
+      filled, given the source's permission bits, and fsynced.
+    - The copied bytes must hash to ``expected_sha256`` (when given) and the
+      source must be unchanged (size, mtime) since it was opened.
+    - The source name is first renamed to a random name in its own pinned
+      folder, that name must still be the copied file, and only then is it
+      unlinked; any failure puts it back and removes the partial copy.
+    """
+    _require()
     s_parts, d_parts = split_under(src_root, src), split_under(dst_root, dst)
     with pinned_dir(src_root, s_parts[:-1]) as sfd, pinned_dir(dst_root, d_parts[:-1], create=True) as dfd:
         s_name, d_name = s_parts[-1], d_parts[-1]
+        before = os.stat(s_name, dir_fd=sfd, follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode):
+            raise PinnedPathError(errno.EINVAL, f"{src} is not a regular file")
         try:
-            in_fd = os.open(s_name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=sfd)
+            in_fd = os.open(s_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=sfd)
         except OSError as exc:
             if exc.errno == errno.ELOOP:
                 raise PinnedPathError(exc.errno, f"{src} is a link") from exc
             raise
         try:
             st = os.fstat(in_fd)
-            if not stat.S_ISREG(st.st_mode):
-                raise PinnedPathError(errno.EINVAL, f"{src} is not a regular file")
-            out_fd = os.open(d_name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dfd)
+            if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (before.st_dev, before.st_ino):
+                raise SourceChanged(errno.ESTALE, f"{src} was replaced before the move")
+            out_fd = os.open(d_name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+            tmp = None
             try:
                 digest = hashlib.sha256()
                 while True:
@@ -181,23 +209,46 @@ def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str) -> None:
                     view = memoryview(chunk)
                     while view:
                         view = view[os.write(out_fd, view):]
-                os.fsync(out_fd)
+                os.fchmod(out_fd, stat.S_IMODE(st.st_mode))
                 if os.utime in os.supports_fd:
                     os.utime(out_fd, ns=(st.st_atime_ns, st.st_mtime_ns))
-                if _digest_fd(out_fd) != digest.hexdigest():
-                    raise OSError(f"copy of {src} did not verify")
-                now = os.stat(s_name, dir_fd=sfd, follow_symlinks=False)
-                if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
-                    raise PinnedPathError(errno.ESTALE, f"{src} was replaced during the move")
-                os.unlink(s_name, dir_fd=sfd)
+                os.fsync(out_fd)
+                copied = digest.hexdigest()
+                if expected_sha256 and copied != expected_sha256.lower():
+                    raise SourceChanged(errno.EIO, f"{src} no longer has the recorded content")
+                if _digest_fd(out_fd) != copied:
+                    raise OSError(errno.EIO, f"copy of {src} did not verify")
+                if _identity(os.fstat(in_fd)) != _identity(st):
+                    raise SourceChanged(errno.ESTALE, f"{src} changed during the move")
+                # P4: take the name aside first, so whatever is unlinked is
+                # provably the file that was copied.
+                tmp = f".{s_name}.wm-moving-{os.urandom(8).hex()}"
+                os.rename(s_name, tmp, src_dir_fd=sfd, dst_dir_fd=sfd)
+                aside = os.stat(tmp, dir_fd=sfd, follow_symlinks=False)
+                if (aside.st_dev, aside.st_ino) != (st.st_dev, st.st_ino) or _identity(aside) != _identity(st):
+                    raise SourceChanged(errno.ESTALE, f"{src} was replaced during the move")
+                os.unlink(tmp, dir_fd=sfd)
+                tmp = None
             except BaseException:
                 with contextlib.suppress(OSError):
                     os.unlink(d_name, dir_fd=dfd)
+                if tmp is not None:
+                    _put_back(sfd, tmp, s_name)
                 raise
             finally:
                 os.close(out_fd)
         finally:
             os.close(in_fd)
+
+
+def _digest_fd(fd: int) -> str:
+    digest = hashlib.sha256()
+    os.lseek(fd, 0, os.SEEK_SET)
+    while True:
+        chunk = os.read(fd, _CHUNK)
+        if not chunk:
+            return digest.hexdigest()
+        digest.update(chunk)
 
 
 def roots_pair(src: str, dst: str, roots: Sequence[str]) -> Tuple[str, str]:

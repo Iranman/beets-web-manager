@@ -6,6 +6,10 @@ descriptors (F4), and leaves resumable state when it fails part-way (F1).
 """
 
 import os
+import stat
+import json
+import hashlib
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -18,7 +22,7 @@ import beetsplug.webmanager.operations as ops
 import beetsplug.webmanager.restore_ops as restore_ops
 import beetsplug.webmanager.pinned_fs as pinned_fs
 from beets.library import Item
-from tests.test_arch004_023_real_restore import RealRestoreBase, _image, _sha, _wav
+from tests.test_arch004_023_real_restore import RealRestoreBase, _image, _sha, _wav, needs_pinned_fs
 from tests.test_wb01_import_transaction_audit import REL, _RealErrorsBridge
 
 
@@ -79,6 +83,7 @@ class ReserveRaceTests(unittest.TestCase):
         self.assertEqual(sorted(r[1] for r in results if r[1] is not None), [202, 202])
 
 
+@needs_pinned_fs
 class _RollbackBase(RealRestoreBase):
     def _album_with_art(self, folder="Artist/Album", count=2):
         album, paths = self._add_wav_album(count=count, folder=folder)
@@ -404,6 +409,247 @@ class UndoResumesTests(_RollbackBase):
         live = self.lib.get_album(album.id)
         self.assertEqual(sorted(int(i.disc) for i in live.items()), [1, 2])
         self.assertEqual(os.path.normpath(os.fsdecode(live.artpath)), os.path.normpath(art))
+
+
+@unittest.skipUnless(pinned_fs.supported() and hasattr(os, "mkfifo"), "needs dir_fd (Linux)")
+class PinnedMoveUnitTests(unittest.TestCase):
+    """#893 round 2: the pinned move itself (M2, P1, P4)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.src_dir = os.path.join(self.root, "lib", "Album")
+        os.makedirs(self.src_dir)
+        self.src = os.path.join(self.src_dir, "01.wav")
+        Path(self.src).write_bytes(b"original audio")
+        self.dst = os.path.join(self.root, "q", "files", "01.wav")
+
+    def _move(self, sha=""):
+        pinned_fs.move_no_clobber(self.root, self.src, self.root, self.dst, expected_sha256=sha)
+
+    def test_a_source_changed_after_it_was_hashed_is_refused_and_kept(self):
+        recorded = hashlib.sha256(b"original audio").hexdigest()
+        Path(self.src).write_bytes(b"changed audio!")
+        with self.assertRaises(OSError):
+            self._move(recorded)
+        self.assertEqual(Path(self.src).read_bytes(), b"changed audio!")
+        self.assertFalse(os.path.exists(self.dst))
+
+    def test_a_source_changed_during_the_copy_is_refused_and_kept(self):
+        real_read, hit = os.read, []
+
+        def read_then_change(fd, n):
+            data = real_read(fd, n)
+            if data and not hit:
+                hit.append(1)
+                with open(self.src, "ab") as fh:
+                    fh.write(b" and more")
+            return data
+
+        with mock.patch.object(pinned_fs.os, "read", side_effect=read_then_change):
+            with self.assertRaises(OSError):
+                self._move()
+        self.assertEqual(Path(self.src).read_bytes(), b"original audio and more")
+        self.assertFalse(os.path.exists(self.dst))
+
+    def test_a_fifo_source_is_refused_without_blocking(self):
+        os.remove(self.src)
+        os.mkfifo(self.src)
+        outcome = []
+
+        def run():
+            try:
+                self._move()
+                outcome.append("moved")
+            except OSError as exc:
+                outcome.append(type(exc).__name__)
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(5)
+        if worker.is_alive():  # unblock the stuck open so the test ends
+            fd = os.open(self.src, os.O_WRONLY | os.O_NONBLOCK)
+            os.close(fd)
+            worker.join(5)
+            self.fail("opening a FIFO source blocked")
+        self.assertEqual(outcome, ["PinnedPathError"])
+        self.assertFalse(os.path.exists(self.dst))
+
+    def test_a_file_that_appears_at_the_source_name_before_the_unlink_stays(self):
+        real_unlink = os.unlink
+
+        def swap_then_unlink(name, *args, **kwargs):
+            # The source's own unlink (by its name, or by the name it was
+            # moved aside to): someone puts a new file at the source name.
+            if kwargs.get("dir_fd") is not None and (name == "01.wav" or "wm-moving" in str(name)):
+                if os.path.lexists(self.src):
+                    os.rename(self.src, self.src + ".stolen")
+                Path(self.src).write_bytes(b"someone else's file")
+            return real_unlink(name, *args, **kwargs)
+
+        # (A mocked os.unlink is not in os.supports_dir_fd: keep the platform
+        # check as it really is.)
+        with mock.patch.object(pinned_fs.os, "unlink", side_effect=swap_then_unlink), \
+                mock.patch.object(pinned_fs, "supported", return_value=True):
+            self._move()
+        self.assertEqual(Path(self.src).read_bytes(), b"someone else's file")
+        self.assertEqual(Path(self.dst).read_bytes(), b"original audio")
+
+
+class RoundTwoTests(_RollbackBase):
+    """#893 round 2 through the real routes."""
+
+    def test_m1_modes_survive_rollback_and_undo(self):
+        album, paths, art = self._album_with_art(folder="Mode/Album", count=2)
+        modes = {paths[0]: 0o664, paths[1]: 0o600, art: 0o600}
+        for path, mode in modes.items():
+            os.chmod(path, mode)
+        body = self._post("/webmanager/import/rollback", self._payload(album)).get_json()
+        moved = {r["original_path"]: r["quarantine_path"] for r in body["removed"]}
+        moved[body["art"]["original_path"]] = body["art"]["quarantine_path"]
+        for original, mode in modes.items():
+            self.assertEqual(stat.S_IMODE(os.stat(moved[original]).st_mode), mode, original)
+        undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual(undo.status_code, 200, undo.get_json())
+        for path, mode in modes.items():
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), mode, path)
+
+    def test_m2_a_track_changed_just_before_its_move_is_refused_and_kept(self):
+        album, paths, _art = self._album_with_art(folder="Late/Album", count=1)
+        real_write = restore_ops._write_manifest
+
+        def write_then_change(folder, manifest):
+            real_write(folder, manifest)
+            if manifest.get("status") == "applying":
+                with open(paths[0], "ab") as fh:
+                    fh.write(b"tail")
+
+        with mock.patch.object(restore_ops, "_write_manifest", side_effect=write_then_change):
+            res = self._post("/webmanager/import/rollback", self._payload(album))
+        self.assertEqual(res.get_json()["error_code"], "ROLLBACK_COMPENSATED", res.get_json())
+        self.assertTrue(Path(paths[0]).read_bytes().endswith(b"tail"))
+        self.assertIsNotNone(self.lib.get_album(album.id))
+        qroot = restore_ops._quarantine_root()
+        left = [f for d, _s, fs in os.walk(qroot) for f in fs if not f.endswith(".json")]
+        self.assertEqual(left, [])
+
+    def test_p5_a_rollback_key_reused_for_another_request_is_a_collision(self):
+        album, _paths, _art = self._album_with_art(folder="Coll/Album", count=1)
+        payload = self._payload(album)
+        first = self._post("/webmanager/import/rollback", payload, key="k_rollback")
+        self.assertEqual(first.status_code, 200, first.get_json())
+        self._restart(drop_registry=True)
+        other = self._post("/webmanager/import/rollback", dict(payload, item_ids=[999]), key="k_rollback")
+        self.assertEqual((other.status_code, other.get_json()["error_code"]), (409, "OPERATION_COLLISION"))
+        same = self._post("/webmanager/import/rollback", payload, key="k_rollback")
+        self.assertEqual(same.status_code, 200, same.get_json())
+
+    def test_p5_an_undo_key_reused_for_another_request_is_a_collision(self):
+        album, _paths, _art = self._album_with_art(folder="UColl/Album", count=1)
+        body = self._post("/webmanager/import/rollback", self._payload(album)).get_json()
+        qid = body["quarantine_id"]
+        self.assertEqual(self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid},
+                                    key="k_undo").status_code, 200)
+        self._restart(drop_registry=True)
+        other = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid, "note": "x"}, key="k_undo")
+        self.assertEqual((other.status_code, other.get_json()["error_code"]), (409, "OPERATION_COLLISION"))
+
+    def test_n1_every_key_keeps_its_answer_after_retention(self):
+        album, paths, _art = self._album_with_art(folder="Keys/Album", count=2)
+        payload = self._payload(album)
+        with mock.patch.object(restore_ops, "_prune_empty_dirs", side_effect=OSError("disk")), \
+                mock.patch.object(restore_ops, "_restore_album_row", side_effect=OSError("db")):
+            first = self._post("/webmanager/import/rollback", payload, key="k_rb")
+        self.assertEqual(first.get_json()["error_code"], "ROLLBACK_FAILED")
+        qid = self._read_quarantine_id()
+        real, calls = restore_ops._readd, []
+
+        def fail_once(*args, **kwargs):
+            out = real(*args, **kwargs)
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("simulated")
+            return out
+
+        with mock.patch.object(restore_ops, "_readd", side_effect=fail_once):
+            u1 = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}, key="k_u1")
+        self.assertEqual(u1.get_json()["error_code"], "UNDO_INCOMPLETE", u1.get_json())
+        u2 = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}, key="k_u2")
+        self.assertEqual(u2.status_code, 200, u2.get_json())
+        self._restart(drop_registry=True)
+        replay_rb = self._post("/webmanager/import/rollback", payload, key="k_rb")
+        self.assertEqual((replay_rb.status_code, replay_rb.get_json()["error_code"]), (500, "ROLLBACK_FAILED"))
+        self.assertIsNotNone(self.lib.get_album(album.id))  # it did not run again
+        replay_u1 = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}, key="k_u1")
+        self.assertEqual((replay_u1.status_code, replay_u1.get_json()["error_code"]), (500, "UNDO_INCOMPLETE"))
+        replay_u2 = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}, key="k_u2")
+        self.assertEqual(replay_u2.status_code, 200, replay_u2.get_json())
+        self.assertTrue(all(os.path.isfile(p) for p in paths))
+
+    def _read_quarantine_id(self):
+        root = restore_ops._quarantine_root()
+        names = [n for n in os.listdir(root) if restore_ops._manifest_dir(n)]
+        self.assertEqual(len(names), 1)
+        return names[0]
+
+    def test_n4_a_failure_before_the_first_write_is_not_started(self):
+        album, paths, _art = self._album_with_art(folder="N4/Album", count=1)
+        qid = self._post("/webmanager/import/rollback", self._payload(album)).get_json()["quarantine_id"]
+        with mock.patch.object(restore_ops, "_restore_album_row", side_effect=OSError("db locked")):
+            res = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}, key="k_n4")
+        self.assertEqual((res.status_code, res.get_json()["error_code"]), (409, "UNDO_NOT_STARTED"))
+        self.assertEqual(self._read_manifest(qid)["status"], "applied")
+        again = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}, key="k_n4")
+        self.assertEqual(again.status_code, 200, again.get_json())
+        self.assertTrue(os.path.isfile(paths[0]))
+
+    def test_p7_the_saved_registry_keeps_no_reservation_token(self):
+        album, _paths, _art = self._album_with_art(folder="P7/Album", count=1)
+        self.assertEqual(self._post("/webmanager/import/rollback", self._payload(album), key="k_p7").status_code, 200)
+        self.assertTrue(ops._durable_file and os.path.exists(ops._durable_file))
+        saved = json.loads(Path(ops._durable_file).read_text())
+        self.assertTrue(saved)
+        self.assertFalse(any("_token" in entry for entry in saved))
+
+    def test_probe_a_resumed_undo_restores_every_field(self):
+        album, _paths, _art = self._album_with_art(folder="Rows/Album", count=2)
+        before = {i.id: dict(i) for i in album.items()}
+        qid = self._post("/webmanager/import/rollback", self._payload(album)).get_json()["quarantine_id"]
+        real, calls = restore_ops._readd, []
+
+        def fail_after_first(*args, **kwargs):
+            out = real(*args, **kwargs)
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("simulated")
+            return out
+
+        with mock.patch.object(restore_ops, "_readd", side_effect=fail_after_first):
+            self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid})
+        self.assertEqual(self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}).status_code, 200)
+        after = {i.id: dict(i) for i in self.lib.get_album(album.id).items()}
+        self.assertEqual(after, before)
+
+    def test_probe_concurrent_undos_with_one_key_restore_once(self):
+        album, paths, _art = self._album_with_art(folder="Conc/Album", count=2)
+        qid = self._post("/webmanager/import/rollback", self._payload(album)).get_json()["quarantine_id"]
+        barrier, answers = threading.Barrier(3), []
+
+        def undo():
+            barrier.wait()
+            res = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid}, key="k_same")
+            answers.append(res.status_code)
+
+        workers = [threading.Thread(target=undo) for _ in range(3)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join(30)
+        self.assertEqual(sorted(answers).count(200) + sorted(answers).count(202), 3, answers)
+        self.assertEqual(len(list(self.lib.get_album(album.id).items())), 2)
+        self.assertTrue(all(os.path.isfile(p) for p in paths))
+        self.assertEqual(self._read_manifest(qid)["status"], "undone")
 
 
 if __name__ == "__main__":

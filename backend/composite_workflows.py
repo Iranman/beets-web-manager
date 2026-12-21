@@ -5557,6 +5557,7 @@ _IMPORT_ROLLBACK_REFUSALS = {
     # QA F2: a failure that changed nothing, or that put everything back.
     "ROLLBACK_NOT_STARTED": "The rollback could not start (a file could not be read).",
     "ROLLBACK_COMPENSATED": "The rollback failed part-way and put everything back.",
+    "PINNED_FS_UNSUPPORTED": "This platform can't move files safely (no pinned directory operations).",
 }
 
 

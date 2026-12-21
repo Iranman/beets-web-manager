@@ -29,7 +29,7 @@ import backend.transaction_engine as te
 from backend.transaction_engine import TransactionStore, parent_transaction
 from backend.beets_adapter import BeetsAdapterError, BeetsAdapterNotFoundError
 import beetsplug.webmanager.operations as ops_mod
-from tests.test_arch004_023_real_restore import RealRestoreBase, _Bridge, _image, _sha
+from tests.test_arch004_023_real_restore import RealRestoreBase, _Bridge, _image, _sha, needs_pinned_fs
 from tests.test_staging_mutation_hardening import _RouteEnv as _RouteEnvBase
 
 REL = "11111111-1111-1111-1111-111111111111"
@@ -397,6 +397,7 @@ class _RealErrorsBridge(_Bridge):
             self._raise_upstream(status, path, body)
 
 
+@needs_pinned_fs
 class ImportRollbackResidueTests(RealRestoreBase):
     def _album_with_art(self, folder="Artist/Album", count=2):
         album, paths = self._add_wav_album(count=count, folder=folder)
@@ -1011,11 +1012,86 @@ class RecentImportRollbackTests(unittest.TestCase):
         import inspect
         import backend.ai_service as ai
         import backend.import_service as imp
-        # The three confirmed-import callers: each History row that carries
-        # the transaction id, and the Review cleanup after it, is fenced.
-        self.assertGreaterEqual(inspect.getsource(imp).count("composite_workflows.while_import_stands("), 3)
+        # A History row that carries the transaction id fences itself, after
+        # its Beets reads (N3); each confirmed-import caller fences its Review
+        # cleanup.
+        self.assertIn("composite_workflows.while_import_stands(transaction_id, write)",
+                      inspect.getsource(ai._record_recent_import_for_album))
+        self.assertGreaterEqual(inspect.getsource(imp).count("composite_workflows.while_import_stands("), 2)
         self.assertGreaterEqual(inspect.getsource(ai._ai_import_folder).count(
             "composite_workflows.while_import_stands("), 1)
+
+    # --- #893 round 2: N7, N6, N5, N3 -------------------------------------
+
+    def test_n7_a_corrupt_history_is_set_aside_and_recording_goes_on(self):
+        self.file.write_text('[{"album": "torn"')
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id="txn_1_aaaaaaaaaaaa")
+        self.assertEqual([e["album"] for e in self._entries()], ["B"])
+        aside = list(self.file.parent.glob("recent_imports.json.corrupt-*"))
+        self.assertEqual(len(aside), 1)
+        self.assertEqual(aside[0].read_text(), '[{"album": "torn"')
+        # A rollback's fenced step still refuses a torn read, and retries.
+        self.file.write_text('[{"album": "torn"')
+        with self.assertRaises(self.ai.RecentImportsUnreadable):
+            self.ai._recent_import_target("txn_1_aaaaaaaaaaaa")
+        self.assertEqual(self.file.read_text(), '[{"album": "torn"')
+
+    def test_n6_the_pinned_row_must_match_in_full(self):
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id="txn_1_aaaaaaaaaaaa")
+        target = self.ai._recent_import_target("txn_1_aaaaaaaaaaaa")
+        self.assertEqual(target["row"], self._entries()[0])
+        forged = dict(target, row=dict(target["row"], transaction_id="txn_2_bbbbbbbbbbbb"))
+        self.ai._forget_recent_import_target(forged)
+        self.assertEqual(len(self._entries()), 1)
+        self.ai._forget_recent_import_target(target)
+        self.assertEqual(self._entries(), [])
+
+    def test_n5_clearing_history_waits_for_a_recorder(self):
+        import routes_import as ri
+        from app import app
+        self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B")
+        self.assertIs(ri._recent_imports_lock, self.ai._recent_imports_lock)
+        patcher = mock.patch.object(ri, "_RECENT_IMPORTS_FILE", self.file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        done = threading.Event()
+
+        def clear():
+            with app.app_context():
+                ri.clear_recent_imports()
+            done.set()
+
+        with self.ai._recent_imports_lock:
+            worker = threading.Thread(target=clear)
+            worker.start()
+            self.assertFalse(done.wait(0.3), "the clear did not wait for the History lock")
+        worker.join(5)
+        self.assertTrue(done.is_set())
+        self.assertEqual(self._entries(), [])
+
+    def test_n3_history_reads_beets_before_it_takes_the_store_lock(self):
+        store = self._store()
+        tid = store.create(operation_type="Import", status="Completed", metadata={
+            "mutation_family": cw.CONFIRMED_IMPORT_FAMILY, "history_keyed": True})["id"]
+        held = []
+
+        def read(*_a, **_k):
+            held.append(store._lock._is_owned())
+            return {"albumartist": "A", "album": "B", "year": 2020, "mb_albumid": REL}
+
+        real_write, wrote = self.ai._record_recent_import, []
+
+        def write(*args, **kwargs):
+            wrote.append(store._lock._is_owned())  # the write itself is fenced (F7)
+            return real_write(*args, **kwargs)
+
+        with mock.patch.object(cw, "get_album", side_effect=read), \
+                mock.patch.object(cw, "find_all_items_by_album_id", return_value=[{"path": "/music/A/B/01.flac"}]), \
+                mock.patch.object(cw, "get_default_store", return_value=store), \
+                mock.patch.object(self.ai, "_record_recent_import", side_effect=write):
+            self.ai._record_recent_import_for_album(7, [], mb_albumid=REL, transaction_id=tid)
+        self.assertEqual((held, wrote), ([False], [True]))
+        self.assertEqual(self._entries()[0]["transaction_id"], tid)
 
     def test_route_rollback_runs_the_followup_once(self):
         import routes_maintenance as rm

@@ -141,7 +141,10 @@ def _save_durable_locked() -> None:
     """Write the final durable outcomes atomically (must hold _operations_lock)."""
     if not _durable_file:
         return
-    entries = [op for op in _operations.values() if op.get("type") in _DURABLE_TYPES and op.get("status") in _FINAL]
+    # A reservation token is only meaningful to the live request that holds
+    # it: never persist it (P7).
+    entries = [{k: v for k, v in op.items() if k != "_token"} for op in _operations.values()
+               if op.get("type") in _DURABLE_TYPES and op.get("status") in _FINAL]
     tmp = None
     try:
         # A fresh O_EXCL temp file (mode 0600) never follows a planted

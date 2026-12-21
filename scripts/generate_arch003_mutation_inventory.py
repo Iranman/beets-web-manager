@@ -163,6 +163,7 @@ _APP_STATE_VERIFIED_FUNCTIONS = frozenset({
     "_record_recent_import",
     "_forget_recent_import",  # WB-01 Q1b-D13: drops a rolled-back import from the same History file
     "_forget_recent_import_target",  # #893 F5: the same, pinned to one row
+    "_set_aside_corrupt_recent_imports",  # #893 N7: keeps an unreadable History file aside
     "_remove_pending_review_for_path",
     "_save_pending_reviews",
     "_update_pending_review_revalidation",
