@@ -112,6 +112,7 @@ import type {
   LogoutResponse,
   YtdlpStatusResponse,
   TransactionDetailResponse,
+  TransactionRollbackPreviewResponse,
   TransactionListResponse,
   TransactionSettings,
   SubmissionTargetResponse,
@@ -356,6 +357,10 @@ export function cancelTransaction(transactionId: string): Promise<TransactionDet
 }
 export function applyTransaction(transactionId: string): Promise<TransactionDetailResponse & { job_id?: string }> {
   return apiJson<TransactionDetailResponse & { job_id?: string }>(`/api/transactions/${encodeURIComponent(transactionId)}/apply`, jsonRequest('POST'));
+}
+
+export function getTransactionRollbackPreview(transactionId: string): Promise<TransactionRollbackPreviewResponse> {
+  return apiJson<TransactionRollbackPreviewResponse>(`/api/transactions/${encodeURIComponent(transactionId)}/rollback-preview`);
 }
 
 export function rollbackTransaction(transactionId: string): Promise<TransactionDetailResponse> {

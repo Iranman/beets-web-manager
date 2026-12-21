@@ -9,6 +9,7 @@ The project uses Semantic Versioning.
 ### Added
 
 - **`GET /api/transactions/<id>/rollback-preview`: a read-only preview of what a rollback would do (WB-01 Q1b-D11).** It returns the same `rollback.allowed` verdict as the detail and, for a confirmed import (`import_folder_v1`), the album and item rows that would be removed, the files and album art that would be quarantined, the engine's quarantine folder (`quarantine_root`), the folders removed if they end up empty, and `membership_matches` (false means the rollback will refuse because the album changed). Other families get `preview: null`. The Library Changes rollback dialog that uses it is a separate frontend change.
+- **Library Changes asks before a rollback in a dialog that shows what will happen (WB-01 Q1b-D11).** Rollback used a native browser confirm that showed nothing. The new dialog loads the rollback preview and lists the album, item count, the files and cover that go to quarantine, the quarantine folder, and the folders removed if they end up empty, with a warning when an in-place import's tags stay in the files. Confirm stays disabled when the server refuses the rollback, when the album changed since the import, or until the preview loads. After the rollback, the message names the quarantine folder, the removed folders and, when the server reports it, whether the source folder went back to the Review queue.
 
 ### Fixed
 
