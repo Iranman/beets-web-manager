@@ -928,6 +928,25 @@ class MusicBrainzConnectionTestTests(unittest.TestCase):
         self.assertIn(note, data["error"])
         urlopen.assert_not_called()
 
+    def test_unknown_plugin_state_is_never_ready(self):
+        # #892 QA R4: engine unreachable, or the plugin loader failed.
+        cases = {
+            "engine unreachable": {"remote_reachable": False, "loaded_plugins": []},
+            "loader failed": {"remote_reachable": True, "plugin_loader_ok": False, "loaded_plugins": []},
+        }
+        for label, diagnostics in cases.items():
+            with self.subTest(label):
+                data, urlopen = self._call(diagnostics)
+                self.assertFalse(data["ok"])
+                self.assertEqual(data["status"], "plugin_unknown")
+                self.assertIn("Couldn't confirm the MusicBrainz plugin is loaded", data["error"])
+                urlopen.assert_not_called()
+
+    def test_loaded_plugin_still_reaches_musicbrainz(self):
+        data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": False,
+                                    "loaded_plugins": ["musicbrainz"]})
+        urlopen.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

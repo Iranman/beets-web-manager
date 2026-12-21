@@ -142,6 +142,30 @@ describe('System diagnostics page', () => {
     expect(within(integrations).getByText(note)).toBeTruthy();
   });
 
+  it.each(['unavailable', 'plugin_loader_failed'])(
+    'a passing test never shows Connected over an unknown plugin state: %s (#892 QA R4)', async (state) => {
+      mocked.getSetupStatus.mockResolvedValue(status({
+        integrations: { musicbrainz: { configured: true, required: true, state, category: 'service' } },
+      }));
+      mocked.testSetupMusicBrainz.mockResolvedValue({ ok: true, status: 'ready' } as never);
+      renderSystem();
+      const integrations = await screen.findByRole('region', { name: 'Integrations' });
+      fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+      await waitFor(() => expect(mocked.testSetupMusicBrainz).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByText('Testing…')).toBeNull());
+      expect(within(integrations).queryByText('Connected')).toBeNull();
+    });
+
+  it('a plugin_unknown test result says the plugin state could not be confirmed (#892 QA R4)', async () => {
+    const error = "Couldn't confirm the MusicBrainz plugin is loaded: the Beets engine is unreachable.";
+    mocked.testSetupMusicBrainz.mockResolvedValue({ ok: false, status: 'plugin_unknown', error } as never);
+    renderSystem();
+    const integrations = await screen.findByRole('region', { name: 'Integrations' });
+    fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+    expect(await within(integrations).findByText(error)).toBeTruthy();
+    expect(within(integrations).getByText('Plugin state unknown')).toBeTruthy();
+  });
+
   it('a plugin_disabled test result reads as installed but disabled, with its reason', async () => {
     mocked.testSetupMusicBrainz.mockResolvedValue({ ok: false, status: 'plugin_disabled', error: 'Add `musicbrainz` to `plugins:`.' } as never);
     renderSystem();

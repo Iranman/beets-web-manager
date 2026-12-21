@@ -3743,7 +3743,13 @@ def setup_test_musicbrainz():
     # #892 review 8: reaching musicbrainz.org proves nothing when Beets has not
     # loaded the musicbrainz plugin (no metadata source); say so, as acoustid does.
     diagnostics = _beets_plugin_diagnostics(_checked_beets_config_path()[0])
-    if diagnostics.get("remote_reachable") and "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
+    mb_loaded = "musicbrainz" in (diagnostics.get("loaded_plugins") or [])
+    if not mb_loaded and (not diagnostics.get("remote_reachable") or diagnostics.get("plugin_loader_ok") is False):
+        # #892 QA R4: plugin state unknown; reaching musicbrainz.org must not read as Connected.
+        return jsonify({"ok": False, "status": "plugin_unknown",
+                        "error": "Couldn't confirm the MusicBrainz plugin is loaded: the Beets engine "
+                                 "is unreachable or its plugin loader failed. See Beets plugins below."})
+    if not mb_loaded:
         return jsonify({"ok": False, "status": "plugin_disabled", "cause": diagnostics.get("musicbrainz_cause"),
                         "error": diagnostics.get("musicbrainz_note") or _MUSICBRAINZ_NOT_LOADED})
 

@@ -44,10 +44,13 @@ export function versionLabel(version: string, revision?: string | null): string 
   return `Version ${version}${short ? ` (${short})` : ''}`;
 }
 
+/** States in which Beets cannot confirm the plugin works (#892 review 8, QA R4). */
+const PLUGIN_NOT_CONFIRMED = new Set(['installed_but_disabled', 'unavailable', 'plugin_loader_failed', 'dependency_plugin_missing']);
+
 /** A connection test may only add a problem: `ready` never overrides a backend state that says the
- * service cannot work (musicbrainz not loaded in Beets), #892 review 8. */
+ * service cannot work or that its plugin state is unknown. */
 function shownTest(integration: IntegrationStatus, test: SetupIntegrationTestResponse | undefined) {
-  return test?.status === 'ready' && integration.state === 'installed_but_disabled' ? undefined : test;
+  return test?.status === 'ready' && PLUGIN_NOT_CONFIRMED.has(integration.state ?? '') ? undefined : test;
 }
 
 function integrationBadge(
@@ -58,6 +61,7 @@ function integrationBadge(
   if (testing) return { icon: '…', label: 'testing', tone: 'neutral' };
   if (test) {
     if (test.status === 'plugin_disabled') return { icon: '○', label: 'Installed but disabled', tone: integration.required ? 'warn' : 'neutral' };
+    if (test.status === 'plugin_unknown') return { icon: <WarningIcon />, label: 'Plugin state unknown', tone: 'warn' };
     if (test.status === 'ready') return { icon: '✓', label: 'Connected', tone: 'ok' };
     if (test.status === 'not_configured') return { icon: '✗', label: 'Not configured', tone: integration.required ? 'warn' : 'neutral' };
     if (test.reason === 'outbound_not_allowlisted') return { icon: <WarningIcon />, label: 'Blocked by outbound policy', tone: 'warn' };
