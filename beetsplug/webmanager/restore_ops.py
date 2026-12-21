@@ -709,31 +709,40 @@ def run_import_rollback_undo():
                 # handing it to the hasher or the mover.
                 q_exists = bool(qpath) and os.path.isfile(qpath)
                 o_exists = os.path.exists(original)
-                if q_exists and want_sha and _sha256_file(qpath) != want_sha:
-                    return fail(f"quarantined file for item {record.get('item_id')} changed; "
-                                "nothing was restored", "QUARANTINE_FILE_CHANGED", 409)
-                if qpath:
-                    if q_exists and o_exists and want_sha and _sha256_file(original) == want_sha:
-                        # A previous undo copied the file back but did not
-                        # remove the quarantine copy.
-                        move = False
-                    elif q_exists and o_exists:
-                        return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
-                    elif q_exists:
-                        move = True
-                    elif o_exists and want_sha and _sha256_file(original) == want_sha:
-                        # A previous partial undo already put this file back.
-                        move = False
-                    elif o_exists:
-                        return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
-                    else:
-                        return fail(f"quarantined file for item {record.get('item_id')} is missing; "
-                                    "nothing was restored", "QUARANTINE_FILE_MISSING", 409)
-                elif not os.path.isfile(original):
-                    return fail(f"file for item {record.get('item_id')} is missing; nothing was restored",
-                                "ITEM_PATH_INVALID", 409)
-                else:
+                if not record.get("file_moved") and q_exists and want_sha \
+                        and os.path.isfile(original) and _sha256_file(original) == want_sha:
+                    # N3: a crash during the copy left a partial quarantine
+                    # file beside the intact original. The original is the
+                    # import's file; the partial copy is left where it is.
+                    ops.log.warning("import rollback undo: %s is intact; leaving the partial "
+                                    "quarantine copy %s in place", original, qpath)
                     move = False
+                else:
+                    if q_exists and want_sha and _sha256_file(qpath) != want_sha:
+                        return fail(f"quarantined file for item {record.get('item_id')} changed; "
+                                    "nothing was restored", "QUARANTINE_FILE_CHANGED", 409)
+                    if qpath:
+                        if q_exists and o_exists and want_sha and _sha256_file(original) == want_sha:
+                            # A previous undo copied the file back but did not
+                            # remove the quarantine copy.
+                            move = False
+                        elif q_exists and o_exists:
+                            return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
+                        elif q_exists:
+                            move = True
+                        elif o_exists and want_sha and _sha256_file(original) == want_sha:
+                            # A previous partial undo already put this file back.
+                            move = False
+                        elif o_exists:
+                            return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
+                        else:
+                            return fail(f"quarantined file for item {record.get('item_id')} is missing; "
+                                        "nothing was restored", "QUARANTINE_FILE_MISSING", 409)
+                    elif not os.path.isfile(original):
+                        return fail(f"file for item {record.get('item_id')} is missing; nothing was restored",
+                                    "ITEM_PATH_INVALID", 409)
+                    else:
+                        move = False
 
                 # Is the row already back from a previous partial undo?
                 has_row = False
@@ -763,7 +772,13 @@ def run_import_rollback_undo():
             # quarantine: the file on disk decides (F2).
             if art is not None and (art.get("file_moved") or os.path.isfile(a_q)):
                 a_sha = str(art.get("sha256") or "")
-                if os.path.isfile(a_q):
+                if not art.get("file_moved") and os.path.isfile(a_q) and a_sha \
+                        and os.path.isfile(a_orig) and _sha256_file(a_orig) == a_sha:
+                    # N3, as for the items: the intact original stays and the
+                    # partial quarantine copy is left in place.
+                    ops.log.warning("import rollback undo: %s is intact; leaving the partial "
+                                    "quarantine copy %s in place", a_orig, a_q)
+                elif os.path.isfile(a_q):
                     if a_sha and _sha256_file(a_q) != a_sha:
                         return fail("quarantined album art changed; nothing was restored",
                                     "QUARANTINE_FILE_CHANGED", 409)

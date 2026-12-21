@@ -511,6 +511,31 @@ class ImportRollbackResidueTests(RealRestoreBase):
         self.assertTrue(os.path.isfile(art), "the quarantined cover was not put back")
         self.assertEqual(_sha(art), art_sha)
 
+    def test_n3_undo_keeps_an_intact_original_beside_a_partial_quarantine_copy(self):
+        album, paths, art = self._album_with_art(folder="Partial/Album", count=2)
+        shas = {p: _sha(p) for p in paths + [art]}
+        body = self._rollback(album)
+        manifest = self._read_manifest(body["quarantine_id"])
+        manifest["status"] = "applying"
+        partials = []
+        # A crash mid-copy: the original is still whole, the quarantine copy is
+        # truncated and the record never said file_moved.
+        for record in [manifest["items"][0], manifest["art"]]:
+            original, qpath = record["original_path"], record["quarantine_path"]
+            data = Path(qpath).read_bytes()
+            os.makedirs(os.path.dirname(original), exist_ok=True)
+            Path(original).write_bytes(data)
+            Path(qpath).write_bytes(data[: len(data) // 2])
+            record["file_moved"] = False
+            partials.append(qpath)
+        self._manifest(body["quarantine_id"]).write_text(json.dumps(manifest), encoding="utf-8")
+        undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": body["quarantine_id"]})
+        self.assertEqual(undo.status_code, 200, undo.get_json())
+        for path, sha in shas.items():
+            self.assertEqual(_sha(path), sha)
+        for qpath in partials:
+            self.assertTrue(os.path.isfile(qpath), "the partial quarantine copy should be left in place")
+
     def test_f3_a_symlinked_cover_is_not_quarantined(self):
         album, _paths = self._add_wav_album(count=1, folder="Link/Album")
         target = os.path.join(self.music, "elsewhere.jpg")
