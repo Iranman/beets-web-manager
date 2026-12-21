@@ -786,6 +786,14 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(await screen.findByText('Job recovery required')).toBeTruthy();
     expect(screen.queryByText('Job running')).toBeNull();
   });
+  it('a failed single download shows the server reason plainly, without the log "ERROR:" prefix (#889 release group fail-closed)', async () => {
+    const reason = "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded.";
+    await startRow([() => json({ ...rowJob('failed'), log: ['Searching slskd…', `ERROR: ${reason}`] })]);
+    expect(await screen.findByText('Job failed')).toBeTruthy();
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(screen.queryByText(/ERROR:/)).toBeNull();
+    expect(slskd().disabled).toBe(false);
+  });
 });
 
 describe('Find Music Lidarr status (WB-01 T1.2)', () => {

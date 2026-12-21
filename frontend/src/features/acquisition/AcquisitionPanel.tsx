@@ -372,7 +372,10 @@ function AcquisitionRow({
           {running ? <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} /> : null}
           {jobError ? <div className="mt-2 text-xs text-red-300">{sentences(`The job status could not be read: ${jobError}`, 'The download may still be running; check it in Jobs before starting it again.')}</div> : null}
           {job && !jobError && interruptedJobText(job) ? <div className="mt-2 text-xs text-amber-200">{interruptedJobText(job)}</div> : null}
-          {latest ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
+          {job?.status === 'failed' && /^ERROR:\s*/.test(latest)
+            // The job's own failure message (job_engine logs it as "ERROR: <message>"), shown as the reason.
+            ? <div className="mt-2 text-xs text-red-300">{latest.replace(/^ERROR:\s*/, '')}</div>
+            : latest ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
         </div>
       ) : null}
     </div>
