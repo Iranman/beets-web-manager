@@ -42,7 +42,7 @@ import {
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
 import { formatJobStatus, interruptedJobText, isPlainReason } from '../../lib/jobFeed';
-import { DownloadBatchCard, RetrySkips, jobLink, reasonSentence, retryCounts, type RetrySkip } from './DownloadBatchCard';
+import { DownloadBatchCard, REVIEW_QUEUE_PATH, RetrySkips, jobLink, reasonSentence, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
 type QueueAction = DownloadMethod | 'lidarr';
@@ -208,7 +208,8 @@ export function lidarrSearchText(result: LidarrCommandResponse) {
   const searched = result.searched?.length ?? (result.command_id ? 1 : 0);
   const reasons = [...new Set((result.skipped ?? []).map((skip) => skip.reason).filter(Boolean))];
   if (!searched) return `Lidarr was not asked to search. ${reasons.join(' ') || 'No album was sent to Lidarr.'}`;
-  return [result.command_id ? `Lidarr search queued: command ${result.command_id}.` : 'Lidarr search queued.', ...reasons].join(' ');
+  const queued = result.command_id ? `Lidarr search queued: command ${result.command_id}.` : 'Lidarr search queued.';
+  return reasons.length ? `${queued} Not searched: ${reasons.join(' ')}` : queued;
 }
 
 function slskdActionLabel(ytdlpEnabled: boolean) {
@@ -240,14 +241,17 @@ function AcquisitionRow({
   const running = Boolean(jobId && !jobError && job?.status === 'running');
   const starting = Boolean(jobId && !job && !jobError);
   const busy = running || starting;
+  // A download whose match needs a decision ends successfully, waiting in Review (#889 round 12).
+  const inReview = job?.status === 'success' && job.result?.queued_for_review === true;
   const jobLabel = jobError
     ? 'Job status unknown'
     : !job
       ? 'Starting job'
       : job.status === 'success'
-        ? job.result?.already_complete === true ? 'Already in your library — nothing downloaded' : 'Job complete'
+        ? inReview ? 'Waiting in Review'
+          : job.result?.already_complete === true ? 'Already in your library — nothing downloaded' : 'Job complete'
         : `Job ${formatJobStatus(job.status).toLowerCase()}`;
-  const jobChipColor = job?.status === 'success' ? 'success'
+  const jobChipColor = inReview ? 'info' : job?.status === 'success' ? 'success'
     : job?.status === 'running' ? 'info'
       : job?.status === 'cancelled' || job?.status === 'killed' ? 'warning' : 'error';
   const latest = lastLogLine(job?.log);
@@ -308,8 +312,12 @@ function AcquisitionRow({
       setNotice(lidarrSearchText(await runLidarrAlbumSearch(wanted.lidarr_id)));
     } catch (err) {
       // A 409 carries the plain reason nothing was sent (reason / error); anything else is a request failure.
-      const reason = (err as { body?: { reason?: string } } | null)?.body?.reason;
-      setError(reason ? `Lidarr was not asked to search. ${reason}` : errorMessage(err));
+      // 409: the plain reason nothing was sent. 400: too many albums or a malformed request.
+      const failure = err as { body?: { reason?: string }; httpStatus?: number } | null;
+      const reason = failure?.body?.reason;
+      setError(reason ? `Lidarr was not asked to search. ${reason}`
+        : failure?.httpStatus === 400 ? sentences(`Lidarr was not asked to search. The request was not accepted: ${errorMessage(err)}`)
+          : errorMessage(err));
     } finally {
       setAction(null);
     }
@@ -402,9 +410,14 @@ function AcquisitionRow({
           {running ? <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} /> : null}
           {jobError ? <div className="mt-2 text-xs text-red-300">{sentences(`The job status could not be read: ${jobError}`, 'The download may still be running; check it in Jobs before starting it again.')}</div> : null}
           {job && !jobError && interruptedJobText(job) ? <div className="mt-2 text-xs text-amber-200">{interruptedJobText(job)}</div> : null}
-          {failureText
+          {inReview ? (
+            <div className="mt-2 text-xs text-zinc-300">
+              {reasonSentence('queued_for_review')}{' '}
+              <Link className="text-brass-300 underline underline-offset-4 hover:text-brass-200" to={REVIEW_QUEUE_PATH}>Open Review queue</Link>
+            </div>
+          ) : failureText
             ? <div className="mt-2 text-xs text-red-300">{failureText}</div>
-            : latest && job?.status !== 'failed' ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
+            : latest && job?.status !== 'failed' && !inReview ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
         </div>
       ) : null}
     </div>

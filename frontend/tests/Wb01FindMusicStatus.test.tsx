@@ -271,6 +271,19 @@ describe('Find Music batch card (WB-01)', () => {
     expect(screen.getByText('Nothing was cancelled: the batch already finished.')).toBeTruthy();
   });
 
+  it('a batch row waiting in Review links the Review queue (#889 round 12)', async () => {
+    const done = batch('batch-rv', { status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ key: 'k1', artist: 'A', album: 'Rev', outcome: 'review', stage: 'awaiting_review', reason_code: 'queued_for_review',
+        error: 'The download is waiting in Review for a decision.' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, review: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    fireEvent.click(await screen.findByText('Details'));
+    const list = screen.getByRole('list', { name: 'Albums in this batch' });
+    expect(within(list).getByText(/A – Rev/).closest('li')?.textContent).toMatch(/waiting in Review for a decision/);
+    expect(within(list).getByRole('link', { name: 'Open Review queue' }).getAttribute('href')).toBe('/import?tab=review');
+  });
+
   it('batch rows show plain sentences for reason codes, never raw errors or code jargon (QA F1)', async () => {
     const done = batch('batch-q', {
       status: 'success', job_status: 'success', finished_at: 2,
@@ -887,6 +900,25 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
       expect(await screen.findByText(`Lidarr was not asked to search. ${reason}`)).toBeTruthy();
     });
 
+    it('a mixed answer says what was searched and why the rest was not', async () => {
+      withLidarr();
+      mocked.runLidarrAlbumSearch.mockResolvedValue({ ok: true, searched: [42], command_id: 9, skipped: [
+        { album_id: 43, reason_code: 'already_downloading', reason: 'This album is already being downloaded.' },
+        { album_id: 44, reason_code: 'lidarr_unavailable', reason: 'Lidarr could not return this album, so it was not searched.' }] } as never);
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: 'Search Lidarr' }));
+      expect(await screen.findByText('Lidarr search queued: command 9. Not searched: This album is already being downloaded. Lidarr could not return this album, so it was not searched.')).toBeTruthy();
+    });
+
+    it('a 400 (too many albums or a bad request) says plainly that nothing was sent', async () => {
+      withLidarr();
+      mocked.runLidarrAlbumSearch.mockRejectedValue(Object.assign(new Error('Search at most 100 albums at a time'), { httpStatus: 400,
+        body: { ok: false, error: 'Search at most 100 albums at a time' } }));
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: 'Search Lidarr' }));
+      expect(await screen.findByText('Lidarr was not asked to search. The request was not accepted: Search at most 100 albums at a time.')).toBeTruthy();
+    });
+
     it('a search that was sent says it was queued', async () => {
       withLidarr();
       mocked.runLidarrAlbumSearch.mockResolvedValue({ ok: true, searched: [42], skipped: [], command_id: 7, status: 'queued' } as never);
@@ -900,6 +932,23 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'download_failed', error_summary: 'This job stopped when Web Manager restarted.' } })]);
     expect(await screen.findByText('This job stopped when Web Manager restarted.')).toBeTruthy();
     expect(screen.queryByText(/The job log has the details/)).toBeNull();
+  });
+
+  it('a single download sent to Review says so, links the Review queue, refreshes the list, and is not an error or "already in your library" (#889 round 12)', async () => {
+    const reads = mocked.getAcquisitionQueue.mock.calls.length;
+    await startRow([() => json({ ...rowJob('success'), result: { imported: false, already_complete: false, queued_for_review: true, reason_code: 'queued_for_review' } })]);
+    expect(await screen.findByText('Waiting in Review')).toBeTruthy();
+    expect(screen.getByText('The download is waiting in Review for a decision.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Review queue' }).getAttribute('href')).toBe('/import?tab=review');
+    expect(screen.queryByText(/Already in your library|Job complete|Job failed/)).toBeNull();
+    await waitFor(() => expect(mocked.getAcquisitionQueue.mock.calls.length).toBeGreaterThan(reads + 1));
+  });
+
+  it('a single download refused as identity_unproven on an existing album shows its sentence and refreshes the list (#889 round 12)', async () => {
+    const reads = mocked.getAcquisitionQueue.mock.calls.length;
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'identity_unproven' }, log: ['ERROR: x'] })]);
+    expect(await screen.findByText("The album's MusicBrainz release group could not be confirmed, so nothing was downloaded.")).toBeTruthy();
+    await waitFor(() => expect(mocked.getAcquisitionQueue.mock.calls.length).toBeGreaterThan(reads + 1));
   });
 
   it('a single download refused as partly_present refreshes the Find Music list so the next click fetches only the missing tracks (QA F5, #889 QA)', async () => {

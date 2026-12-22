@@ -53,6 +53,7 @@ function retryEligible(row: DownloadBatchItem, mode: 'retry_failed' | 'resume') 
 const OUTCOME_ORDER: DownloadBatchOutcome[] = ['imported', 'partial', 'already_present', 'review', 'transferred', 'failed', 'cancelled', 'interrupted', 'skipped'];
 
 export const jobLink = (jobId: string) => `/jobs?job=${encodeURIComponent(jobId)}`;
+export const REVIEW_QUEUE_PATH = '/import?tab=review';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -65,6 +66,7 @@ function megabytes(bytes: number) {
  * tests/test_frontend_reason_codes.py fails when the two drift: one entry per line, same code, same words. */
 const REASON: Record<string, string> = {
   already_downloading: "This album is already being downloaded.",
+  lidarr_unavailable: "Lidarr could not return this album, so it was not searched.",
   already_complete: "This album is already complete in the library, so nothing was downloaded.",
   partly_present: "Part of this album is now in the library, so nothing was downloaded. Start the download again to fetch only the missing tracks.",
   library_unavailable: "The library could not be read, so nothing was downloaded. Try again shortly.",
@@ -262,6 +264,11 @@ export function DownloadBatchCard({
                   </span>
                   {reason ? <span className="text-muted">{reason}</span> : null}
                   {missing ? <span className="text-muted">{`${plural(missing, 'track')} missing`}</span> : null}
+                  {row.outcome === 'review' ? (
+                    <Link className="text-brass-300 underline underline-offset-4 hover:text-brass-200" to={REVIEW_QUEUE_PATH}>
+                      Open Review queue
+                    </Link>
+                  ) : null}
                   {row.child_job_id ? (
                     <Link className="text-brass-300 underline underline-offset-4 hover:text-brass-200" to={jobLink(row.child_job_id)}>
                       Download job
