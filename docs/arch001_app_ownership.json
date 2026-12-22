@@ -3307,10 +3307,10 @@
    "module": "backend/serializers.py",
    "lines": [
     186,
-    209
+    205
    ],
-   "size": 24,
-   "body_lines": 19,
+   "size": 20,
+   "body_lines": 15,
    "route": null,
    "mutation_capable": false,
    "domain": "LIBRARY",
@@ -3321,14 +3321,16 @@
     "_resolve_import_review_source_path"
    ],
    "caller_count": 2,
-   "dependencies": []
+   "dependencies": [
+    "_contained_real_dir"
+   ]
   },
   {
    "name": "_resolve_import_review_source_path",
    "module": "backend/serializers.py",
    "lines": [
-    212,
-    300
+    208,
+    296
    ],
    "size": 89,
    "body_lines": 64,
@@ -3376,8 +3378,8 @@
    "name": "_contained_real_dir",
    "module": "backend/serializers.py",
    "lines": [
-    303,
-    314
+    299,
+    310
    ],
    "size": 12,
    "body_lines": 7,
@@ -3388,9 +3390,10 @@
    "migration_status": "EXTRACTED_SHARED",
    "callers": [
     "import_preflight",
+    "root_guard_refusal",
     "start_folder_import_with_id"
    ],
-   "caller_count": 2,
+   "caller_count": 3,
    "dependencies": [
     "_import_review_cleanup_roots"
    ]
@@ -3399,8 +3402,8 @@
    "name": "_resolve_import_scan_root",
    "module": "backend/serializers.py",
    "lines": [
-    317,
-    345
+    313,
+    341
    ],
    "size": 29,
    "body_lines": 21,
@@ -3426,8 +3429,8 @@
    "name": "_normalize_review_origin_type",
    "module": "backend/serializers.py",
    "lines": [
-    382,
-    407
+    378,
+    403
    ],
    "size": 26,
    "body_lines": 25,
@@ -3452,8 +3455,8 @@
    "name": "_path_origin_hint",
    "module": "backend/serializers.py",
    "lines": [
-    410,
-    447
+    406,
+    443
    ],
    "size": 38,
    "body_lines": 37,
@@ -3476,8 +3479,8 @@
    "name": "_review_origin_payload",
    "module": "backend/serializers.py",
    "lines": [
-    450,
-    510
+    446,
+    506
    ],
    "size": 61,
    "body_lines": 57,
@@ -3503,8 +3506,8 @@
    "name": "_client_review_suggestion",
    "module": "backend/serializers.py",
    "lines": [
-    523,
-    530
+    519,
+    526
    ],
    "size": 8,
    "body_lines": 6,
@@ -3524,8 +3527,8 @@
    "name": "_client_review_origin",
    "module": "backend/serializers.py",
    "lines": [
-    533,
-    543
+    529,
+    539
    ],
    "size": 11,
    "body_lines": 8,
@@ -3546,8 +3549,8 @@
    "name": "_compact_mb_candidate",
    "module": "backend/serializers.py",
    "lines": [
-    546,
-    577
+    542,
+    573
    ],
    "size": 32,
    "body_lines": 31,
@@ -3566,8 +3569,8 @@
    "name": "_leaked_db_paths_summary",
    "module": "backend/serializers.py",
    "lines": [
-    580,
-    598
+    576,
+    594
    ],
    "size": 19,
    "body_lines": 16,
@@ -3587,8 +3590,8 @@
    "name": "query_int_arg",
    "module": "backend/serializers.py",
    "lines": [
-    601,
-    612
+    597,
+    608
    ],
    "size": 12,
    "body_lines": 10,
@@ -3609,8 +3612,8 @@
    "name": "beets_offline_response",
    "module": "backend/serializers.py",
    "lines": [
-    615,
-    617
+    611,
+    613
    ],
    "size": 3,
    "body_lines": 1,
@@ -3636,8 +3639,8 @@
    "name": "beets_auth_failed_response",
    "module": "backend/serializers.py",
    "lines": [
-    620,
-    621
+    616,
+    617
    ],
    "size": 2,
    "body_lines": 1,
@@ -3657,8 +3660,8 @@
    "name": "beets_engine_error_response",
    "module": "backend/serializers.py",
    "lines": [
-    624,
-    630
+    620,
+    626
    ],
    "size": 7,
    "body_lines": 5,
@@ -3679,8 +3682,8 @@
    "name": "json_route_result",
    "module": "backend/serializers.py",
    "lines": [
-    633,
-    639
+    629,
+    635
    ],
    "size": 7,
    "body_lines": 2,
@@ -3715,8 +3718,8 @@
    "name": "_config_error_response",
    "module": "backend/serializers.py",
    "lines": [
-    670,
-    672
+    666,
+    668
    ],
    "size": 3,
    "body_lines": 2,

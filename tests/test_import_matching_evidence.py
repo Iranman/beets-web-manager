@@ -37,6 +37,7 @@ def _load_evidence_namespace():
         "ImportRootGuard",
         "import_root_guard",
         "root_guard_refusal",
+        "_contained_real_dir",
     }
     ns = {
         "Any": Any,
