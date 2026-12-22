@@ -56,6 +56,21 @@ class CompetingFileBeforeCompensationTests(_RollbackBase):
         self.assertEqual((undo.status_code, undo.get_json()["error_code"]), (409, "ORIGINAL_PATH_OCCUPIED"))
         self.assertEqual(Path(paths[0]).read_bytes(), b"another writer's file")
 
+    def test_undo_finishes_once_the_other_writer_moves_its_file_away(self):
+        # QA: the incomplete record is recoverable, not just refused.
+        album, paths, _art = self._album_with_art(folder="RivalGone/Album", count=2)
+        shas = [_sha(p) for p in paths]
+        ids = {os.fsdecode(i.path): i.id for i in album.items()}
+        self._rollback_with_competitor(album, paths[0])
+        qid = next(n for n in os.listdir(self.quarantine) if restore_ops._manifest_dir(n))
+        os.remove(paths[0])
+        undo = self._post("/webmanager/import/rollback/undo", {"quarantine_id": qid})
+        self.assertEqual(undo.status_code, 200, undo.get_json())
+        self.assertEqual([_sha(p) for p in paths], shas)
+        for p in paths:
+            self.assertEqual([os.fsdecode(i.path) for i in self.lib.items() if os.fsdecode(i.path) == p], [p])
+        self.assertIsNotNone(self.lib.get_item(ids[paths[1]]))
+
     def test_a_competing_cover_keeps_the_cover_in_quarantine(self):
         album, _paths, art = self._album_with_art(folder="RivalArt/Album", count=1)
         art_sha = _sha(art)
