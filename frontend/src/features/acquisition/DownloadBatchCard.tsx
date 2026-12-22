@@ -4,7 +4,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import { Link } from 'react-router';
 import type { DownloadBatch, DownloadBatchItem, DownloadBatchOutcome, DownloadBatchStage } from '../../api/types';
 import { formatAge, formatShortDateTime, normaliseEpochSeconds } from '../../lib/dates';
-import { REVIEW_QUEUE_PATH, isPlainReason } from '../../lib/jobFeed';
+import { IN_REVIEW_LABEL, REVIEW_QUEUE_PATH, isPlainReason } from '../../lib/jobFeed';
 
 // One Download All batch, drawn only from that batch's own structured state
 // (backend/acquisition_batch.py, schema 1). Nothing here reads a log line or another batch.
@@ -29,7 +29,7 @@ const OUTCOME_LABEL: Record<DownloadBatchOutcome, string> = {
   partial: 'Partly imported',
   already_present: 'Already in the library',
   transferred: 'Downloaded, not imported',
-  review: 'In review',
+  review: IN_REVIEW_LABEL,
   skipped: 'Skipped',
   cancelled: 'Cancelled',
   failed: 'Failed',
@@ -111,18 +111,35 @@ const LEGACY_REASON: Record<string, string> = {
 /** A failure with no code, or a code this build does not know: never the raw error text. */
 export const GENERIC_FAILURE = REASON.download_failed;
 
+/** The plain sentence for a code this build knows, else ''. */
+export function knownReason(code?: string) {
+  return (code && (REASON[code] ?? LEGACY_REASON[code])) || '';
+}
+
 /** The plain sentence for a code, else the generic failure sentence. */
 export function reasonSentence(code?: string) {
-  return (code && (REASON[code] ?? LEGACY_REASON[code])) || GENERIC_FAILURE;
+  return knownReason(code) || GENERIC_FAILURE;
+}
+
+/** Every sentence the backend sends as a failure text: the reason sentences and job_engine's restart summary. */
+const KNOWN_SENTENCES = new Set([...Object.values(REASON), 'This job stopped when Web Manager restarted.']);
+
+/** `text` when it is one of the backend's known sentences, else '' (#890 QA F9: codes and known sentences, not free text). */
+export function knownSentence(text: string) {
+  const trimmed = text.trim();
+  return KNOWN_SENTENCES.has(trimmed) ? trimmed : '';
 }
 
 /** Free text shown as is only when it is plain (isPlainReason); otherwise the fallback sentence. */
 const plainOr = (text: string, fallback: string) => (!text ? '' : isPlainReason(text) ? text : fallback);
 
 function reasonText(row: DownloadBatchItem) {
-  // The backend's own sentence first; then the code's sentence; a failure with neither is generic.
-  if (row.error && isPlainReason(row.error)) return row.error;
+  // A known sentence first, then the code's sentence. Only a legacy row with no code (from before codes
+  // existed) may show its own plain error; anything else is generic.
+  const known = knownSentence(row.error ?? '');
+  if (known) return known;
   if (row.reason_code) return reasonSentence(row.reason_code);
+  if (row.error && isPlainReason(row.error)) return row.error;
   return row.outcome === 'failed' || row.error ? reasonSentence() : '';
 }
 
@@ -193,14 +210,16 @@ export function DownloadBatchCard({
   const finishedAt = normaliseEpochSeconds(batch.finished_at);
   const shownError = plainOr(error, 'The batch action failed. Open the batch in Jobs for the technical details.');
   const waitText = plainOr(now?.wait_reason ?? '', 'Waiting; open its download job for details');
+  // Rows waiting in Review are not done: no green "Finished" for them (#890 QA F8).
+  const onlyReview = albums.review > 0 && albums.review === finished;
 
   return (
     <div className={running ? 'rounded border border-sky-500/30 bg-sky-950/15 p-3' : 'rounded border border-graphite-800 bg-graphite-950/45 p-3'}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-zinc-200">{running ? 'Downloading albums' : 'Last batch'}</span>
         <Chip
-          color={running ? 'info' : albums.failed || albums.interrupted || albums.cancelled ? 'warning' : 'success'}
-          label={running ? 'Running' : batch.status === 'interrupted' ? 'Interrupted' : batch.status === 'cancelled' ? 'Cancelled' : 'Finished'}
+          color={running ? 'info' : albums.failed || albums.interrupted || albums.cancelled ? 'warning' : albums.review ? 'info' : 'success'}
+          label={running ? 'Running' : batch.status === 'interrupted' ? 'Interrupted' : batch.status === 'cancelled' ? 'Cancelled' : onlyReview ? IN_REVIEW_LABEL : 'Finished'}
           size="small"
           variant="outlined"
         />

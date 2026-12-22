@@ -1,5 +1,5 @@
 import { useInterval } from '../lib/hooks';
-import { errorMessage } from '../lib/errors';
+import { failedBecause, sentences } from '../lib/errors';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/react';
 import LinearProgress from '@mui/material/LinearProgress';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -205,16 +205,15 @@ export default function Import() {
     const jobs = jobsResult.status === 'fulfilled' ? jobsResult.value?.jobs ?? null : null;
     const recent = recentResult.status === 'fulfilled' ? recentResult.value?.imports ?? null : null;
     const failures = [acquireResult, reviewResult, jobsResult, recentResult]
-      .filter((result) => result.status === 'rejected')
-      .map((result) => errorMessage((result as PromiseRejectedResult).reason))
-      .filter(Boolean);
+      .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      .map((result) => result.reason);
 
     // A source that failed keeps its last known figures (flagged by `partial`),
     // never a silent 0 that reads as "nothing to do".
     setSummary((current) => ({
       ...current,
       loading: false,
-      error: failures.length ? `Some import counts could not be loaded: ${failures[0]}. The figures shown for them are the last known ones; they refresh on their own.` : '',
+      error: failures.length ? sentences(failedBecause('Some import counts could not be loaded', failures[0]), 'The figures shown for them are the last known ones; they refresh on their own.') : '',
       partial: failures.length > 0,
       ...(acquire ? {
         acquireTotal: acquire.total ?? 0,

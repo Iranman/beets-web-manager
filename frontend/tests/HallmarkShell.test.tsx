@@ -67,6 +67,23 @@ describe('Hallmark app shell', () => {
     expect(screen.getByTitle('2 running').className).not.toContain('sr-only');
   });
 
+  it('a Jobs badge count over 99 shows "99+" and keeps the exact count for screen readers (#890 QA F5)', () => {
+    jobs.running = 1;
+    jobs.failed = 9999;
+    renderAt('/library');
+    const failed = screen.getByTitle('9999 failed');
+    expect(failed.querySelector('[aria-hidden="true"]')?.textContent).toBe('99+');
+    // On a phone the badge sits in the tab's corner and takes no nav width.
+    expect(failed.className).toMatch(/\bmax-sm:absolute\b/);
+    expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(1 running\)\s*\(9999 failed\)$/ })).toBeTruthy();
+    cleanup();
+    jobs.running = 123;
+    jobs.failed = 0;
+    renderAt('/library');
+    expect(screen.getByTitle('123 running').querySelector('[aria-hidden="true"]')?.textContent).toBe('99+');
+    expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(123 running\)$/ })).toBeTruthy();
+  });
+
   it('names running and failed counts on the Jobs tab and in the header status line', () => {
     jobs.running = 2;
     jobs.failed = 1;

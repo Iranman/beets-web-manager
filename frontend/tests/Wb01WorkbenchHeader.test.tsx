@@ -112,6 +112,19 @@ describe('Workbench header (WB-01)', () => {
     expect(status().textContent).toMatch(/last known/);
   });
 
+  it('a failed count read never shows server or exception text, only a known sentence (#890 QA F4)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderImport();
+    await waitFor(() => expect(status().textContent).toContain('567 imports to review'));
+    mocked.getReviewQueue.mockRejectedValue(Object.assign(new Error("KeyError: 'x' at /app/routes_review.py"), { httpStatus: 500 }));
+    await act(async () => { vi.advanceTimersByTime(45_000); });
+    await waitFor(() => expect(screen.getByText(/Some import counts could not be loaded/)).toBeTruthy());
+    expect(screen.queryByText(/KeyError|routes_review/)).toBeNull();
+    mocked.getReviewQueue.mockRejectedValue(Object.assign(new Error('Request timed out.'), { isTimeout: true, httpStatus: 0 }));
+    await act(async () => { vi.advanceTimersByTime(45_000); });
+    await waitFor(() => expect(screen.getByText(/Some import counts could not be loaded: Request timed out\./)).toBeTruthy());
+  });
+
   it('ignores an older summary response that arrives after a newer one', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderImport();

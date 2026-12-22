@@ -129,7 +129,8 @@ describe('Find Music cache states', () => {
       cache: cache({ state: 'failed', built_at: null, age_seconds: null, last_error: 'Lidarr timed out', last_error_at: Date.now() / 1000 - 120 }),
     }));
     renderPanel();
-    expect(await screen.findByText(/could not be built \(2 min ago\): Lidarr timed out/)).toBeTruthy();
+    expect(await screen.findByText(/could not be built \(2 min ago\)\. No earlier list exists/)).toBeTruthy();
+    expect(screen.queryByText(/Lidarr timed out/)).toBeNull();
     expect(screen.queryByText(/need download/)).toBeNull();
   });
 
@@ -138,7 +139,8 @@ describe('Find Music cache states', () => {
       cache: cache({ state: 'failed', age_seconds: 7200, last_error: 'Lidarr timed out', last_error_at: Date.now() / 1000 - 60 }),
     }));
     renderPanel();
-    expect(await screen.findByText(/last list update failed \(1 min ago\): Lidarr timed out\. The list below is the previous one, built 2 h ago/)).toBeTruthy();
+    expect(await screen.findByText(/last list update failed \(1 min ago\)\. The list below is the previous one, built 2 h ago/)).toBeTruthy();
+    expect(screen.queryByText(/Lidarr timed out/)).toBeNull();
     expect(screen.getByText(/Artist 1 - Album 1/)).toBeTruthy();
   });
 
@@ -227,7 +229,8 @@ describe('Find Music refresh', () => {
     mocked.refreshAcquisitionQueue.mockRejectedValue(new Error('HTTP 500'));
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh list' }));
-    expect(await screen.findByText(/refresh could not be started: HTTP 500\. The list shown is unchanged/)).toBeTruthy();
+    expect(await screen.findByText(/refresh could not be started\. The list shown is unchanged/)).toBeTruthy();
+    expect(screen.queryByText(/HTTP 500/)).toBeNull();
   });
 
   it('the client sends POST /queue/refresh and never GET ?refresh=1', async () => {

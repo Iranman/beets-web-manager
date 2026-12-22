@@ -252,9 +252,57 @@ describe('Find Music batch card (WB-01)', () => {
     expect(within(list).getByText(/A2 – Gone/)).toBeTruthy();
     expect(within(list).getByText('Failed')).toBeTruthy();
     expect(within(list).getByText(/No Soulseek result/)).toBeTruthy();
-    expect(within(list).getByText('In review')).toBeTruthy();
+    expect(within(list).getByText('Waiting in Review')).toBeTruthy();
     expect(within(list).getByText(/waiting in Review for a decision/)).toBeTruthy();
   });
+  it('F8: a batch whose finished rows are all in Review is not a green "Finished"; its rows say "Waiting in Review" (#890 QA)', async () => {
+    const done = batch('batch-rv', { status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ key: 'k1', artist: 'A', album: 'Rev', outcome: 'review', stage: 'awaiting_review', reason_code: 'queued_for_review' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, review: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    expect(await screen.findByText(/1 of 1 album finished: 1 waiting in review/)).toBeTruthy();
+    expect(screen.queryByText('Finished')).toBeNull();
+    const chip = screen.getAllByText('Waiting in Review')[0].closest('.MuiChip-root');
+    expect(chip?.className).not.toMatch(/colorSuccess/);
+    fireEvent.click(screen.getByText('Details'));
+    expect(within(screen.getByRole('list', { name: 'Albums in this batch' })).getByText('Waiting in Review')).toBeTruthy();
+  });
+
+  it('F9: a batch row with a known code shows the code sentence, not its free-text error', async () => {
+    const done = batch('batch-c9', { status: 'success', job_status: 'success', finished_at: 2,
+      items: [item({ key: 'k1', artist: 'A', album: 'Odd', outcome: 'failed', stage: 'finished', reason_code: 'no_results', error: 'peer pa55 went away' })],
+      summary: { ...batch('x').summary, albums: albums({ total: 1, failed: 1 }) as DownloadBatch['summary']['albums'] } });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(done, 'success') as never);
+    renderPanel();
+    fireEvent.click(await screen.findByText('Details'));
+    const list = screen.getByRole('list', { name: 'Albums in this batch' });
+    expect(within(list).getByText(/A – Odd/).closest('li')?.textContent).toMatch(/No download source had a usable copy of this album\./);
+    expect(list.textContent).not.toMatch(/pa55/);
+  });
+
+  it('F4: list, library, Lidarr and batch failures show fixed or known sentences, never server text (#890 QA)', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      library_error: "OperationalError: unable to open /config/musiclibrary.blb",
+      wanted_error: 'HTTPConnectionPool(host=lidarr, port=8686): Max retries',
+      lidarr: undefined,
+    }));
+    mocked.refreshAcquisitionQueue.mockRejectedValue(Object.assign(new Error('Traceback at /app/x.py'), { httpStatus: 500 }));
+    renderPanel();
+    expect(await screen.findByText(/The Beets library could not be read/)).toBeTruthy();
+    expect(screen.getByText(/The Lidarr wanted list could not be loaded/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh list' }));
+    expect(await screen.findByText(/The list refresh could not be started\. The list shown is unchanged/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/OperationalError|musiclibrary|HTTPConnectionPool|lidarr:8686|Traceback|\/app\//);
+  });
+
+  it('F4: a list that cannot be loaded at all says so without the error text', async () => {
+    mocked.getAcquisitionQueue.mockRejectedValue(Object.assign(new Error("KeyError: 'items' at /app/routes_acquisition.py"), { httpStatus: 500 }));
+    renderPanel();
+    expect(await screen.findByText('The Find Music list could not be loaded. Nothing is shown. Reload the page to try again.')).toBeTruthy();
+    expect(screen.queryByText(/KeyError/)).toBeNull();
+  });
+
   it('the album in progress and the batch error show plain text only; technical text becomes a generic sentence', () => {
     const running = batch('batch-w', { items: [item({ key: 'k1', artist: 'A', album: 'Now', stage: 'searching',
       wait_reason: "slskd: [Errno 111] Connection refused at /api/v0/searches" })] });
@@ -498,7 +546,7 @@ describe('Find Music batch card (WB-01)', () => {
     mocked.getAcquisitionDownloadAllActive.mockRejectedValueOnce(new Error('gateway timeout'));
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(batch('batch-b', { items: [item({ stage: 'searching' })] })) as never);
     renderPanel();
-    expect(await screen.findByText(/Download All status could not be read: gateway timeout/)).toBeTruthy();
+    expect(await screen.findByText('The Download All status could not be read. It may still be running on the server, so nothing here is shown as running or finished. This page keeps checking; open the job in Jobs to see its log.')).toBeTruthy();
     expect(screen.getByText('Batch status unknown')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Download next/ })).toBeNull();
     await tick();
@@ -629,9 +677,10 @@ describe('Find Music batch card (WB-01)', () => {
     fireEvent.click(start);
     expect(screen.getByText(/1 album was not retried/)).toBeTruthy();
     confirm.mockReturnValue(true);
-    mocked.startAcquisitionDownloadAll.mockRejectedValue(new Error('server busy'));
+    mocked.startAcquisitionDownloadAll.mockRejectedValue(Object.assign(new Error('server busy at /app/x.py'), { httpStatus: 503 }));
     fireEvent.click(start);
-    expect(await screen.findByText(/could not be started: server busy/)).toBeTruthy();
+    expect(await screen.findByText(/The batch download could not be started\. Nothing was downloaded/)).toBeTruthy();
+    expect(screen.queryByText(/server busy/)).toBeNull();
     expect(screen.getByText(/1 album was not retried/)).toBeTruthy();
     mocked.startAcquisitionDownloadAll.mockResolvedValue({ ok: true, job_id: 'batch-s' } as never);
     fireEvent.click(await screen.findByRole('button', { name: /Download next 1/ }));
@@ -643,7 +692,7 @@ describe('Find Music batch card (WB-01)', () => {
     expect(await screen.findByRole('button', { name: /Download next 1/ })).toBeTruthy();
     mocked.getAcquisitionDownloadAllActive.mockRejectedValue(new Error('gateway timeout'));
     await act(async () => { await vi.advanceTimersByTimeAsync(BATCH_IDLE_POLL_MS + 100); });
-    expect(await screen.findByText(/could not be read: gateway timeout/)).toBeTruthy();
+    expect(await screen.findByText(/could not be read\. It may still be running/)).toBeTruthy();
     expect(screen.getByText('Batch status unknown')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Download next/ })).toBeNull();
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue(active(BATCH_A, 'success') as never);
@@ -752,7 +801,7 @@ describe('Find Music batch card (WB-01)', () => {
     fireEvent.click(start);
     // A newer poll fails while the start's own read is still out.
     await act(async () => { await vi.advanceTimersByTimeAsync(BATCH_IDLE_POLL_MS + 100); });
-    expect(await screen.findByText(/could not be read: gateway timeout/)).toBeTruthy();
+    expect(await screen.findByText(/could not be read\. It may still be running/)).toBeTruthy();
     await act(async () => { releaseOld(active(BATCH_A, 'success')); });
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     expect(mocked.startAcquisitionDownloadAll).not.toHaveBeenCalled();
@@ -770,7 +819,7 @@ describe('Find Music batch card (WB-01)', () => {
     mocked.getAcquisitionDownloadAllActive.mockRejectedValue(new Error('gateway timeout'));
     fireEvent.click(retry);
     await act(async () => { await vi.advanceTimersByTimeAsync(BATCH_IDLE_POLL_MS + 100); });
-    expect(await screen.findByText(/could not be read: gateway timeout/)).toBeTruthy();
+    expect(await screen.findByText(/could not be read\. It may still be running/)).toBeTruthy();
     await act(async () => { releaseOld(active(done, 'success')); });
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     expect(mocked.retryAcquisitionDownloadBatch).not.toHaveBeenCalled();
@@ -822,6 +871,143 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
   const slskd = () => screen.getByRole('button', { name: 'SLSKD + sources' }) as HTMLButtonElement;
   const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
+  // #890 QA round (F1-F9); the QAPROBE cases are QA's own probes, adopted as is.
+  it('QAPROBE running row log path', async () => {
+    await startRow([() => json({ ...rowJob('running'), log: ['[import] Starting Beets import/tag/move for /downloads/slskd/Artist - Album'] })]);
+    await advance(100);
+    expect(screen.queryByText(/\/downloads\/slskd/)).toBeNull();
+  });
+  it('QAPROBE success not imported row', async () => {
+    await startRow([() => json({ ...rowJob('success'), result: { imported: false, staged_for_slot_gate: true }, log: ['  [slskd] OK 12 file(s) in /downloads/slskd/X'] })]);
+    await advance(100);
+    expect(screen.queryByText('Job complete')).toBeNull();
+  });
+  it('QAPROBE review chip label', async () => {
+    await startRow([() => json({ ...rowJob('success'), result: { imported: false, queued_for_review: true } })]);
+    expect(await screen.findByText('Waiting in Review')).toBeTruthy();
+    expect(screen.queryByText('success')).toBeNull();
+  });
+  it('QAPROBE failed plus flag', async () => {
+    await startRow([() => json({ ...rowJob('failed'), result: { queued_for_review: true }, state: { error_code: 'import_failed' } })]);
+    expect(await screen.findByText('Job failed')).toBeTruthy();
+    expect(screen.queryByText('Waiting in Review')).toBeNull();
+  });
+  it('QAPROBE jobError raw', async () => {
+    await startRow([() => json({ ok: false, error: "KeyError: 'x' at /app/job_engine.py" }, 500)]);
+    await advance(10_000);
+    expect(await screen.findByText('Job status unknown')).toBeTruthy();
+    expect(screen.queryByText(/job_engine\.py/)).toBeNull();
+  });
+
+  it('F1: running and finished rows never show a log line; the log stays behind View job', async () => {
+    await startRow([() => json({ ...rowJob('running'), log: ['[slskd] Searching Artist 1 Album 1'] })]);
+    expect(await screen.findByText('Job running')).toBeTruthy();
+    expect(screen.queryByText(/Searching Artist 1/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'View job' }).getAttribute('href')).toContain('row-1');
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { imported: true }, log: ['[import] Imported 12 tracks'] })]);
+    expect(await screen.findByText('Job complete')).toBeTruthy();
+    expect(screen.queryByText(/Imported 12 tracks/)).toBeNull();
+  });
+
+  it('F3: the row chip shows a plain status, never the raw job status', async () => {
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'no_results' } })]);
+    expect(await screen.findByText('Job failed')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.queryByText('failed')).toBeNull();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { imported: true } })]);
+    expect(await screen.findByText('Completed')).toBeTruthy();
+    expect(screen.queryByText('success')).toBeNull();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json(rowJob('killed'))]);
+    expect(await screen.findByText('Cancelled')).toBeTruthy();
+    expect(screen.queryByText('killed')).toBeNull();
+  });
+
+  it('F4: an unreadable job shows a fixed sentence, not the read error', async () => {
+    await startRow([() => json({ ok: false, error: 'upstream said /srv/x' }, 502)]);
+    await advance(10_000);
+    expect(await screen.findByText('The job status could not be read. The download may still be running; check it in Jobs before starting it again.')).toBeTruthy();
+    expect(screen.queryByText(/upstream said/)).toBeNull();
+  });
+
+  it('F4: a refused download start shows its code sentence, else a fixed sentence, never server text', async () => {
+    mocked.startAlbumDownload.mockRejectedValue(Object.assign(new Error('download-rg-abc running (lock workflow:download-rg:abc)'),
+      { httpStatus: 409, body: { ok: false, reason_code: 'already_downloading', error: 'download-rg-abc running (lock workflow:download-rg:abc)' } }));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'SLSKD + sources' }));
+    expect(await screen.findByText('This album is already being downloaded.')).toBeTruthy();
+    expect(screen.queryByText(/workflow:/)).toBeNull();
+    mocked.startAlbumDownload.mockRejectedValue(Object.assign(new Error("KeyError: 'mbid' at /app/routes_acquisition.py"), { httpStatus: 500, body: { ok: false, error: "KeyError: 'mbid'" } }));
+    fireEvent.click(screen.getByRole('button', { name: 'SLSKD + sources' }));
+    expect(await screen.findByText('The download could not be started. Nothing was downloaded. Try again, or check the Jobs page.')).toBeTruthy();
+    expect(screen.queryByText(/KeyError|routes_acquisition/)).toBeNull();
+  });
+
+  it('F6: a successful job that did not import says "Downloaded, not imported" with its reason, never "Job complete"', async () => {
+    await startRow([() => json({ ...rowJob('success'), result: { imported: false, staged_for_slot_gate: true } })]);
+    expect(await screen.findByText('Downloaded, not imported')).toBeTruthy();
+    expect(screen.getByText('Downloaded; the files wait for track verification before they are imported.')).toBeTruthy();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { imported: false } })]);
+    expect(await screen.findByText('Downloaded, not imported')).toBeTruthy();
+    expect(screen.getByText('The download finished, but the album did not reach the library.')).toBeTruthy();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { ok: false, reason_code: 'no_results' }, state: { error_code: 'no_results' } })]);
+    expect(await screen.findByText('Download failed')).toBeTruthy();
+    expect(screen.getByText('No download source had a usable copy of this album.')).toBeTruthy();
+    expect(screen.queryByText(/Job complete|Downloaded, not imported/)).toBeNull();
+  });
+
+  it('F7: the row never shows the album folder path', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({ items: [{
+      key: 'k1', artist: 'Artist 1', album: 'Album 1', year: '2001', mbid: MBID, sources: ['beets'], sort_key: 'a1',
+      actions: { can_download: true }, wanted: null, local: { album_id: 3, aldir: '/music/Artist 1/Album 1', track_count: 5 },
+    }] } as never));
+    renderPanel();
+    expect(await screen.findByText(/Artist 1 - Album 1/)).toBeTruthy();
+    expect(screen.queryByText(/\/music\//)).toBeNull();
+  });
+
+  it('F9: a known code wins over free text in error_summary', async () => {
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'no_results', error_summary: 'Soulseek peer pa55 went away' } })]);
+    expect(await screen.findByText('No download source had a usable copy of this album.')).toBeTruthy();
+    expect(screen.queryByText(/pa55/)).toBeNull();
+  });
+
+  it('F2: a second failure in a row on the same album refreshes the list again', async () => {
+    let n = 0;
+    const events: string[] = [];
+    mocked.refreshAcquisitionQueue.mockImplementation(async () => { events.push('refresh'); return { ok: true, job_id: 'q1', already_running: false } as never; });
+    mocked.startAlbumDownload.mockImplementation(async () => ({ ok: true, job_id: `row-${++n}` }) as never);
+    vi.spyOn(global, 'fetch').mockImplementation((input: RequestInfo | URL) => {
+      const m = String(input).match(/\/api\/jobs\/(row-\d+)/);
+      if (m) { events.push(m[1]); return json({ ...rowJob('failed'), job_id: m[1], state: { error_code: 'partly_present' } }); }
+      return json({ ok: true });
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'SLSKD + sources' }));
+    expect(await screen.findByText('Job failed')).toBeTruthy();
+    await waitFor(() => expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledTimes(1));
+    await advance(2000);
+    expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledTimes(1);
+    fireEvent.click(slskd());
+    await waitFor(() => expect(mocked.startAlbumDownload).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledTimes(2));
+    await advance(5000);
+    expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledTimes(2);
+    // The second refresh follows row-2's failed read; it is not a replay of row-1.
+    expect(events.slice(events.indexOf('row-2')), events.join(',')).toContain('refresh');
+  });
+
   it('a failed first job read is "Job status unknown", not running, and the row can act again', async () => {
     await startRow([() => json({ ok: false, error: 'gateway timeout' }, 502)]);
     await advance(10_000);
@@ -851,11 +1037,12 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(await screen.findByText('Job recovery required')).toBeTruthy();
     expect(screen.queryByText('Job running')).toBeNull();
   });
-  it('a failed single download shows the server reason plainly, without the log "ERROR:" prefix (#889 release group fail-closed)', async () => {
+  it('a failed single download with no code shows the generic sentence, never its log line, even a plain one (#890 QA F9)', async () => {
     const reason = "The album's MusicBrainz release group could not be resolved, so the one-download-per-album check cannot run; nothing was downloaded.";
     await startRow([() => json({ ...rowJob('failed'), log: ['Searching slskd…', `ERROR: ${reason}`] })]);
     expect(await screen.findByText('Job failed')).toBeTruthy();
-    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(await screen.findByText('The download did not finish. The job log has the details.')).toBeTruthy();
+    expect(screen.queryByText(reason)).toBeNull();
     expect(screen.queryByText(/ERROR:/)).toBeNull();
     expect(slskd().disabled).toBe(false);
   });
@@ -975,7 +1162,8 @@ describe('Find Music Lidarr status (WB-01 T1.2)', () => {
     renderPanel();
     expect(await screen.findByText('Lidarr wanted: unknown')).toBeTruthy();
     expect(screen.queryByText(/0 wanted/)).toBeNull();
-    expect(screen.getByText(/Lidarr could not be reached: Connection refused/)).toBeTruthy();
+    expect(screen.getByText(/Lidarr could not be reached\. Wanted albums are unknown, not zero/)).toBeTruthy();
+    expect(screen.queryByText(/Connection refused/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry Lidarr' }));
     await waitFor(() => expect(mocked.retryLidarrWanted).toHaveBeenCalledTimes(1));
   });
