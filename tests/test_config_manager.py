@@ -209,13 +209,89 @@ class TestEmbeddedCodeExecutionEditGuard(unittest.TestCase):
             revert_config(expected_revision=compute_revision(self.BASE), config_path=self.path)
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.BASE)
 
-    def test_apply_recommended_plugins_cannot_add_pluginpath(self):
+    def test_apply_recommended_plugins_is_guarded(self):
+        # The opt-in edit goes through the same guard. It no longer offers a
+        # refused plugin, so widen its list to prove the guard still fires.
+        from backend import beets_plugins
+        self.path.write_text(self.BASE, encoding="utf-8")
+        with mock.patch.object(beets_plugins, "RECOMMENDED_CONFIG_PLUGINS", ["replaygain"]), \
+                self.assertRaises(ConfigCodeExecutionEditRefused) as ctx:
+            beets_plugins.apply_recommended_plugins(self.path, ["replaygain"])
+        self.assertIn("replaygain", str(ctx.exception))
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.BASE)
+
+    def test_apply_recommended_plugins_adds_no_pluginpath(self):
+        # WB-01 (c): it used to add `pluginpath:`, so the guard refused
+        # every apply on a config without one.
+        import yaml
         from backend.beets_plugins import apply_recommended_plugins
         self.path.write_text(self.BASE, encoding="utf-8")
-        with self.assertRaises(ConfigCodeExecutionEditRefused) as ctx:
-            apply_recommended_plugins(self.path, ["fetchart"])
-        self.assertIn("pluginpath", str(ctx.exception))
-        self.assertEqual(self.path.read_text(encoding="utf-8"), self.BASE)
+        result = apply_recommended_plugins(self.path, ["fetchart"])
+        self.assertEqual(result["added"], ["fetchart"])
+        doc = yaml.safe_load(self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("pluginpath", doc)
+        self.assertIn("fetchart", doc["plugins"])
+
+    def _route_save(self, stored, new):
+        import json
+        import app as app_module
+        self.path.write_text(stored, encoding="utf-8")
+        body = {"content": new, "expected_revision": compute_revision(stored)}
+        with mock.patch("backend.config_manager.get_config_path", return_value=self.path), \
+             app_module.app.test_request_context("/api/config", method="POST", data=json.dumps(body),
+                                                 content_type="application/json"):
+            result = app_module.save_config()
+        resp, status = result if isinstance(result, tuple) else (result, result.status_code)
+        return resp, status
+
+    def test_route_disabled_plugins_edits_that_load_only_safe_plugins(self):
+        # #892 review: the advice for `disabled_plugins` / `config_invalid`
+        # must be something Settings › config.yaml can actually save.
+        cases = (
+            ("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\n",
+             "plugins: [musicbrainz]\ndisabled_plugins: []\n", 200),
+            ("plugins: [musicbrainz]\ndisabled_plugins: true\n",
+             "plugins: [musicbrainz]\ndisabled_plugins: []\n", 200),
+            ("plugins: [musicbrainz, fetchart]\n",
+             "plugins: [musicbrainz, fetchart]\ndisabled_plugins: [fetchart]\n", 200),  # disable more
+            ("plugins: [hook]\ndisabled_plugins: [hook]\n", "plugins: [hook]\ndisabled_plugins: []\n", 403),
+            ("plugins: [convert, musicbrainz]\ndisabled_plugins: true\n",
+             "plugins: [convert, musicbrainz]\ndisabled_plugins: []\n", 403),
+            ("plugins: [musicbrainz]\ndisabled_plugins: []\n",
+             "plugins: [musicbrainz]\ndisabled_plugins: true\n", 403),  # never write an invalid value
+        )
+        for stored, new, status in cases:
+            with self.subTest(stored=stored, new=new):
+                resp, got = self._route_save(stored, new)
+                self.assertEqual(got, status, resp.get_json())
+                self.assertEqual(self.path.read_text(encoding="utf-8"), new if status == 200 else stored)
+                if status == 403:
+                    self.assertEqual(resp.get_json()["code"], "CONFIG_CODE_EXECUTION_EDIT_REFUSED")
+
+    def test_route_disabled_plugins_cannot_be_bypassed(self):
+        # #892 security F1: an included file can list a plugin config.yaml does
+        # not show, so a non-safe name never leaves disabled_plugins from the
+        # web, and invalid -> list is refused when `include` is present.
+        # F2: `[true]` and `[1]` compare equal in Python but not in Beets.
+        cases = (
+            ("include: [extra.yaml]\ndisabled_plugins: [hook]\n", "include: [extra.yaml]\ndisabled_plugins: []\n"),
+            ("disabled_plugins: [hook, musicbrainz]\n", "disabled_plugins: [musicbrainz]\n"),
+            ("include: [extra.yaml]\nplugins: [musicbrainz]\ndisabled_plugins: true\n",
+             "include: [extra.yaml]\nplugins: [musicbrainz]\ndisabled_plugins: []\n"),
+            ("plugins: [musicbrainz]\ndisabled_plugins: [true]\n", "plugins: [musicbrainz]\ndisabled_plugins: [1]\n"),
+            ("plugins: [musicbrainz]\ndisabled_plugins: [1.0]\n", "plugins: [musicbrainz]\ndisabled_plugins: [1]\n"),
+        )
+        for stored, new in cases:
+            with self.subTest(stored=stored, new=new):
+                resp, status = self._route_save(stored, new)
+                self.assertEqual(status, 403, resp.get_json())
+                self.assertEqual(resp.get_json()["code"], "CONFIG_CODE_EXECUTION_EDIT_REFUSED")
+                self.assertEqual(self.path.read_text(encoding="utf-8"), stored)
+
+    def test_route_musicbrainz_enabled_no_can_be_removed(self):
+        stored = "plugins: [web]\nmusicbrainz:\n  enabled: no\n"
+        resp, status = self._route_save(stored, "plugins: [web, musicbrainz]\n")
+        self.assertEqual(status, 200, resp.get_json())
 
     def test_route_returns_403_with_reason(self):
         import json

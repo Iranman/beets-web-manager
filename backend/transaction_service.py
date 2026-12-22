@@ -10,7 +10,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, EDITABLE_FIELDS, _s
 from backend.library_service import _require_attach_stage_success
-from backend.transaction_engine import acting_as, current_actor, job_overlay, metadata_diff
+from backend.transaction_engine import acting_as, current_actor, job_overlay, metadata_diff, parent_transaction
 from backend.beets_adapter import lib
 import backend.composite_workflows as composite_workflows
 from backend.matching_service import _invalidate_lib_cache
@@ -36,7 +36,10 @@ def _word(text: str, word: str) -> bool:
 
 
 def _transaction_operation_from_job(label: str, metadata: Dict[str, Any]) -> Optional[str]:
-    text = f"{metadata.get('type', '')} {label}".strip().lower()
+    # Q1-D05: a label is "<verb>: <free text>" (a folder, artist or path name).
+    # Only the verb classifies; "Import: QA Duplicate Input" is an Import.
+    verb = str(label or "").split(": ", 1)[0]
+    text = f"{metadata.get('type', '')} {verb}".strip().lower()
     if not text or any(blocked in text for blocked in _TRANSACTION_LABEL_BLOCKLIST):
         return None
     if "playlist" in text:
@@ -449,7 +452,8 @@ def _install_transaction_job_hooks() -> None:
                 transactions.update(tx_id, status="Running")
                 token = _job_progress.set(note)
                 try:
-                    result = _call_job_fn(fn, log, cancel, tracked_state)
+                    with parent_transaction(tx_id):  # Q1b-D07: link what the job records
+                        result = _call_job_fn(fn, log, cancel, tracked_state)
                 except Exception as ex:
                     finish(settle("Cancelled" if cancel_honoured(cancel, ex) else "Failed"))
                     transactions.append_log(tx_id, f"ERROR: {ex}")

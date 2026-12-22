@@ -25,6 +25,29 @@ from pathlib import Path
 
 from tests.test_routes_setup import _load_routes_setup_against_stub_app
 
+# The exact starter config.yaml the v0.17.0 setup wizard wrote (no musicbrainz).
+_V0170_STARTER = """\
+# Beets config created by Beets Web Manager at first setup.
+# Edit freely -- Web Manager reads this file. It always runs the web + webmanager
+# plugins (added in memory even if you remove them here). Keep secrets OUT of this
+# file; the AcoustID API key is managed by Web Manager, not stored here.
+directory: /music
+library: /config/musiclibrary.blb
+
+plugins:
+  - web
+  - webmanager
+  - chroma        # AcoustID fingerprinting (needs fpcalc -- included in the image)
+  - fetchart
+  - embedart
+
+import:
+  write: yes
+  copy: yes
+  resume: ask
+  duplicate_action: skip
+"""
+
 _BASE_CONFIG = """\
 # Stock LinuxServer Beets config (user comments must survive)
 directory: /music
@@ -238,6 +261,125 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         self.assertNotIn("SECRETVALUE", diff)
         self.assertEqual(path.read_text(encoding="utf-8"), text)
 
+    def test_preview_diff_shows_plugin_names(self):
+        # #892 QA R5: plugin names are not secrets; a block-list item showed as `+  - ********`.
+        from backend.beets_plugins import _preview_diff, preview_recommended_plugins
+        block = "plugins:\n  - web\n  - webmanager\nlastfm:\n  apikey: SECRETXYZ\n"
+        self.assertIn("+  - musicbrainz\n", preview_recommended_plugins(self._make_config(block), ["musicbrainz"])["diff"])
+        flow = "plugins: [web, webmanager]\n"
+        self.assertIn("musicbrainz", preview_recommended_plugins(self._make_config(flow), ["musicbrainz"])["diff"])
+        # disabled_plugins items too; a secret and a comment in the same diff stay masked.
+        old = "plugins:\n- web\ndisabled_plugins:\n- hook\nlastfm:\n  apikey: SECRETXYZ\n  extra:\n  - SECRETITEM\n"
+        new = ("plugins:\n- web\n- musicbrainz\ndisabled_plugins:\n- hook\n- convert  # SECRETCOMMENT\n- replaygain\n"
+               "lastfm:\n  apikey: SECRETNEW\n  extra:\n  - SECRETITEM\n  - SECRETITEM2\n")
+        diff = _preview_diff(old, new)
+        self.assertIn("+- musicbrainz\n", diff)
+        self.assertIn("+- replaygain\n", diff)
+        for leaked in ("SECRETNEW", "SECRETXYZ", "SECRETITEM2", "SECRETCOMMENT", "convert"):
+            self.assertNotIn(leaked, diff)
+
+    def test_preview_diff_shows_only_real_top_level_plugin_names(self):
+        # #892 security N1: a deeper `- NAME` under a mapping is not a plugin name.
+        from backend.beets_plugins import _preview_diff
+        self.assertNotIn("SECRETXYZ", _preview_diff(
+            "plugins:\n  innocent: &v\n    - SECRETXYZ\n  password: *v\n",
+            "plugins:\n  innocent: &v []\n  password: *v\n"))
+        # A deeper line (YAML folds it into the item: "musicbrainz - SECRETDEEP") stays masked.
+        self.assertNotIn("SECRETDEEP", _preview_diff("plugins:\n  - web\n",
+                                                     "plugins:\n  - web\n  - musicbrainz\n    - SECRETDEEP\n"))
+        # Items after a line that is not a listed item are not shown, even if they look like names.
+        diff = _preview_diff("plugins:\n  - web\n", "plugins:\n  - web\n  extra: 1\n  - fetchart\n")
+        self.assertNotIn("fetchart", diff)
+        # Duplicate keys (YAML keeps the last) and a second hunk stay masked.
+        self.assertNotIn("SECRETDUP", _preview_diff(
+            "plugins:\n  - web\nplugins:\n  - SECRETDUP\n",
+            "plugins:\n  - web\n  - SECRETDUP2\nplugins:\n  - SECRETDUP\n"))
+        diff = _preview_diff("plugins:\n  - web\nx: 1\ndisabled_plugins:\n  - hook\n",
+                             "plugins:\n  - web\n  - fetchart\nx: 2\ndisabled_plugins:\n  - hook\n  - SECRETMH\n")
+        self.assertIn("+  - fetchart\n", diff)
+        self.assertIn("+  - SECRETMH\n", diff)  # a real disabled_plugins name, in the second hunk
+        # A name YAML does not read as a string (`yes` is a bool) stays masked.
+        self.assertNotIn("yes", _preview_diff("plugins:\n  - web\n", "plugins:\n  - web\n  - yes\n"))
+
+    def test_preview_diff_shows_musicbrainz_added_to_the_starter_config(self):
+        # #892 QA (N1 regression): the v0.17.0 starter has `- chroma  # ...`; a
+        # commented item must not end the list, so the appended name is shown.
+        from backend import beets_embedded
+        from backend.beets_plugins import preview_recommended_plugins
+        template = "".join(line for line in beets_embedded._STARTER_CONFIG_TEMPLATE.splitlines(keepends=True)
+                           if not line.lstrip().startswith("- musicbrainz"))
+        text = template.format(directory_line="directory: /music", library_line="library: /config/l.blb")
+        self.assertIn("- chroma        # AcoustID", text)
+        diff = preview_recommended_plugins(self._make_config(text), ["musicbrainz"])["diff"]
+        self.assertIn("+  - musicbrainz\n", diff)
+
+    def test_preview_diff_comments_and_quoted_items_keep_the_list_going(self):
+        # Mid-list commented item, own-line comment (any indent) and a quoted
+        # listed name stay masked but do not end the list (#892 QA N-a).
+        from backend.beets_plugins import _preview_diff
+        old = "plugins:\n  - web\n"
+        for middle in ("  - web2  # SECRETC1\n", "  # SECRETC2\n", "# SECRETC3\n", "      # SECRETC4\n",
+                       "  - 'web2'\n", '  - "web2"  # SECRETC5\n'):
+            with self.subTest(middle=middle):
+                new = "plugins:\n  - web\n" + middle + "  - musicbrainz\nlastfm:\n  apikey: SECRETK\n"
+                diff = _preview_diff(old, new)
+                self.assertIn("+  - musicbrainz\n", diff)
+                for leaked in ("SECRETC", "SECRETK", "web2"):
+                    self.assertNotIn(leaked, diff)
+        # A quoted item stays masked; the real names after it are still shown.
+        diff = _preview_diff(old, "plugins:\n  - web\n  - 'SECRETQ'\n  - fetchart\n")
+        self.assertNotIn("SECRETQ", diff)
+        self.assertIn("+  - fetchart\n", diff)
+        # An escaped quoted item stays masked; the list goes on (#892 QA N-2).
+        diff = _preview_diff(old, 'plugins:\n  - web\n  - "SECRET\\x51"\n  - fetchart\n')
+        self.assertNotIn("SECRET", diff)
+        self.assertIn("+  - fetchart\n", diff)
+
+    def test_preview_diff_plugin_list_forms_yaml_accepts(self):
+        # #892 QA N-1/N-2: a header comment, a quoted key, and anchored, alias or
+        # escaped items must not mask the rest of the list; those items stay masked.
+        from backend.beets_plugins import _preview_diff
+        cases = {
+            "header comment": ("plugins:  # mine\n  - web\n", "plugins:  # mine\n  - web\n  - musicbrainz\n"),
+            "double-quoted key": ('"plugins":\n  - web\n', '"plugins":\n  - web\n  - musicbrainz\n'),
+            "single-quoted key": ("'plugins':\n  - web\n", "'plugins':\n  - web\n  - musicbrainz\n"),
+            "anchored item": ("plugins:\n  - web\n", "plugins:\n  - web\n  - &c SECRETANCHOR\n  - musicbrainz\n"),
+            "alias item": ("x: &c SECRETALIAS\nplugins:\n  - web\n",
+                           "x: &c SECRETALIAS\nplugins:\n  - web\n  - *c\n  - musicbrainz\n"),
+            "escaped item": ("plugins:\n  - web\n", 'plugins:\n  - web\n  - "SECRET\\x51"\n  - musicbrainz\n'),
+        }
+        for label, (old, new) in cases.items():
+            with self.subTest(label):
+                diff = _preview_diff(old, new)
+                self.assertIn("+  - musicbrainz\n", diff)
+                self.assertNotIn("SECRET", diff)
+                self.assertNotIn("mine", diff)
+
+    def test_preview_diff_masks_the_whole_url_userinfo(self):
+        # #892 follow-up from #896: user-only userinfo and the user part leaked.
+        from backend.beets_plugins import _preview_diff
+        for new in ("plugins: chroma  # see https://TOKENXYZ@example.com/x\n",
+                    "plugins: chroma# https://TOKENXYZ@example.com/x\n",
+                    "plugins: https://USERXYZ:PASSXYZ@example.com\n",
+                    "# https://TOKENXYZ@example.com\n"):
+            with self.subTest(new=new):
+                diff = _preview_diff("plugins: web\n", new)
+                for leaked in ("TOKENXYZ", "USERXYZ", "PASSXYZ"):
+                    self.assertNotIn(leaked, diff)
+
+    def test_preview_diff_hides_comments_on_changed_lines(self):
+        # #892 review 7 (was N8): a comment is free text and may hold a secret;
+        # the value masker cannot see it, so comments on changed lines are hidden.
+        from backend.beets_plugins import preview_recommended_plugins
+        for text in ("plugins: web webmanager # token SECRETINCOMMENT1\n",
+                     "plugins:\n  - web  # SECRETINCOMMENT2\n  - webmanager\n",
+                     "# SECRETINCOMMENT3\nplugins: [web, webmanager]\n"):
+            with self.subTest(text=text):
+                path = self._make_config(text)
+                preview = preview_recommended_plugins(path, ["fetchart"])
+                self.assertTrue(preview["would_change"])
+                self.assertNotIn("SECRETINCOMMENT", preview["diff"])
+
     def test_changed_line_masking_covers_yaml_forms(self):
         """F2/F6: flow mappings, quoted keys, list items, block scalars,
         nested mappings under a secret key and URL userinfo are masked."""
@@ -263,7 +405,7 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
             self.assertNotIn("X1X", _mask_config_diff(["@@ -0,0 +1 @@\n"] + probe_lines), probe)
         for n in range(1, 10):
             self.assertNotIn(f"SECRET0{n}", out)
-        self.assertIn("+url: http://user:********@host:32400/x\n", out)
+        self.assertIn("+url: http://********@host:32400/x\n", out)
         self.assertIn("-plugins: web keyfinder\n", out)
         self.assertIn("+directory: /music\n", out)
         self.assertIn("@@ -1,0 +1,12 @@\n", out)
@@ -286,14 +428,144 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         path = self._make_config()
         result = preview_recommended_plugins(path)
         self.assertEqual(result["recommended"], list(RECOMMENDED_CONFIG_PLUGINS))
-        self.assertIn("replaygain", result["configured"])
+        # replaygain runs commands, so the guard refuses adding it: never offered.
+        self.assertNotIn("replaygain", result["recommended"])
         self.assertNotIn("replaygain", result["missing"])
         self.assertIn("fetchart", result["missing"])
+        # WB-01 (c): the opt-in edit is the fix path for a missing metadata
+        # source, so it must be able to add musicbrainz.
+        self.assertIn("musicbrainz", result["missing"])
         self.assertTrue(result["would_change"])
         self.assertIn("+", result["diff"])
         self.assertIn("fetchart", result["diff"])
         self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG)
         self.assertEqual(self._backups(), [])
+
+    def test_preview_then_apply_all_missing_succeeds(self):
+        # #892 security N1: preview proposed plugins the code-execution guard
+        # refuses (mbsubmit, replaygain), so "apply all missing" was always a
+        # 403. Preview may offer only what the guard allows, musicbrainz first.
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        from backend.config_manager import EMBEDDED_SAFE_PLUGINS
+        for text in ("directory: /music\nplugins: [chroma]\n", _V0170_STARTER):
+            path = self._make_config(text)
+            preview = preview_recommended_plugins(path)
+            self.assertEqual(preview["missing"][0], "musicbrainz", text)
+            self.assertTrue(set(preview["missing"]) <= EMBEDDED_SAFE_PLUGINS, preview["missing"])
+            self.assertNotIn("replaygain", preview["diff"])
+            result = apply_recommended_plugins(path, preview["missing"])
+            self.assertTrue(result["changed"], text)
+            self.assertEqual(result["added"], preview["missing"])
+            self.assertFalse(preview_recommended_plugins(path)["missing"])
+
+    def test_apply_without_plugins_key_keeps_the_implicit_musicbrainz(self):
+        # QA N1: with no `plugins:` key Beets loads its default [musicbrainz];
+        # writing `plugins: fetchart` would silently drop it.
+        import yaml
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        path = self._make_config("directory: /music\n")
+        self.assertEqual(preview_recommended_plugins(path)["missing"][0], "musicbrainz")
+        result = apply_recommended_plugins(path, ["fetchart"])
+        self.assertEqual(result["added"], ["musicbrainz", "fetchart"])
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        listed = doc["plugins"].split() if isinstance(doc["plugins"], str) else doc["plugins"]
+        self.assertEqual(listed, ["musicbrainz", "fetchart"])
+        self.assertEqual(doc["directory"], "/music")
+
+    def test_filtered_preview_equals_what_apply_writes(self):
+        # #892 contract: preview(plugins=X) describes exactly apply(X).
+        from backend.beets_plugins import _preview_diff, apply_recommended_plugins, preview_recommended_plugins
+        for text, selection in (
+            (_V0170_STARTER, ["musicbrainz"]),
+            ("directory: /music\n", ["fetchart"]),  # implicit musicbrainz is listed too
+            (_BASE_CONFIG, ["fetchart", "embedart"]),
+        ):
+            path = self._make_config(text)
+            preview = preview_recommended_plugins(path, selection)
+            self.assertEqual(path.read_text(encoding="utf-8"), text)  # read-only
+            result = apply_recommended_plugins(path, selection)
+            self.assertEqual(preview["missing"], result["added"], selection)
+            self.assertEqual(preview["would_change"], result["changed"], selection)
+            # The previewed diff is the diff of the file apply actually wrote.
+            self.assertEqual(preview["diff"], _preview_diff(text, path.read_text(encoding="utf-8")), selection)
+            self.assertTrue(result["message"])
+            self.assertIn("Restart app", result["message"])
+
+    def test_preview_revision_guards_apply(self):
+        # QA N7: preview returns the file's revision; apply with a stale one
+        # is a conflict and writes nothing.
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        from backend.config_manager import ConfigConflictError, compute_revision
+        path = self._make_config()
+        preview = preview_recommended_plugins(path, ["fetchart"])
+        self.assertEqual(preview["revision"], compute_revision(_BASE_CONFIG))
+        path.write_text(_BASE_CONFIG + "# edited elsewhere\n", encoding="utf-8")
+        with self.assertRaises(ConfigConflictError):
+            apply_recommended_plugins(path, ["fetchart"], expected_revision=preview["revision"])
+        self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG + "# edited elsewhere\n")
+        self.assertEqual(self._backups(), [])
+        fresh = preview_recommended_plugins(path, ["fetchart"])["revision"]
+        self.assertTrue(apply_recommended_plugins(path, ["fetchart"], expected_revision=fresh)["changed"])
+
+    def _save_during_plan(self, path):
+        """Patch the planner so another writer saves config.yaml after the
+        revision check passed and before the write lock is taken."""
+        from backend import beets_plugins
+        real = beets_plugins._plan_config_yaml_plugins
+
+        def plan(*args, **kwargs):
+            path.write_text(_BASE_CONFIG + "# saved meanwhile\n", encoding="utf-8")
+            return real(*args, **kwargs)
+        return mock.patch.object(beets_plugins, "_plan_config_yaml_plugins", side_effect=plan)
+
+    def test_save_in_the_window_is_a_revision_conflict(self):
+        # QA F4: a save landing between the revision check and the write lock
+        # is the same conflict, not the generic edit refusal.
+        from backend.beets_plugins import apply_recommended_plugins, preview_recommended_plugins
+        from backend.config_manager import ConfigConflictError
+        path = self._make_config()
+        revision = preview_recommended_plugins(path, ["fetchart"])["revision"]
+        with self._save_during_plan(path), self.assertRaises(ConfigConflictError):
+            apply_recommended_plugins(path, ["fetchart"], expected_revision=revision)
+        self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG + "# saved meanwhile\n")
+        self.assertEqual(self._backups(), [])
+
+    def test_filtered_preview_rejects_bad_selection(self):
+        from backend.beets_plugins import preview_recommended_plugins
+        path = self._make_config()
+        for bad in (["notaplugin"], ["replaygain"], []):
+            with self.assertRaises(ValueError):
+                preview_recommended_plugins(path, bad)
+
+    def test_noop_apply_has_no_restart_message(self):
+        from backend.beets_plugins import apply_recommended_plugins
+        path = self._make_config("plugins: [musicbrainz]\n")
+        result = apply_recommended_plugins(path, ["musicbrainz"])
+        self.assertFalse(result["restart_required"])
+        self.assertNotIn("message", result)
+
+    def test_apply_refuses_plugins_the_guard_refuses(self):
+        from backend.beets_plugins import apply_recommended_plugins
+        path = self._make_config("directory: /music\nplugins: [chroma]\n")
+        for name in ("replaygain", "mbsubmit"):
+            with self.assertRaises(ValueError):
+                apply_recommended_plugins(path, [name])
+
+    def test_apply_adds_musicbrainz_to_the_v0170_starter_config(self):
+        # WB-01 (c): the documented fix for a wizard-written v0.17.0 config.
+        # It has no `pluginpath:`; the edit used to add one, which the
+        # code-execution guard refuses, so the fix path always failed.
+        import yaml
+        from backend.beets_plugins import apply_recommended_plugins
+        path = self._make_config(_V0170_STARTER)
+        result = apply_recommended_plugins(path, ["musicbrainz"])
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["added"], ["musicbrainz"])
+        self.assertTrue(result["backup"])
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["plugins"], ["web", "webmanager", "chroma", "fetchart", "embedart", "musicbrainz"])
+        self.assertNotIn("pluginpath", doc)
+        self.assertEqual(len(self._backups()), 1)
 
     def test_apply_adds_only_selected_and_keeps_existing_blocks(self):
         from backend.beets_plugins import apply_recommended_plugins, parse_configured_plugins
@@ -315,13 +587,14 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
 
     def test_apply_already_configured_is_a_noop(self):
         from backend.beets_plugins import apply_recommended_plugins
-        path = self._make_config()
-        result = apply_recommended_plugins(path, ["replaygain"])
+        text = _BASE_CONFIG.replace("plugins: web webmanager replaygain", "plugins: web webmanager replaygain fetchart")
+        path = self._make_config(text)
+        result = apply_recommended_plugins(path, ["fetchart"])
         self.assertFalse(result["changed"])
         self.assertEqual(result["added"], [])
         self.assertIsNone(result["backup"])
         self.assertFalse(result["restart_required"])
-        self.assertEqual(path.read_text(encoding="utf-8"), _BASE_CONFIG)
+        self.assertEqual(path.read_text(encoding="utf-8"), text)
 
     def test_apply_rejects_unknown_and_empty_selection(self):
         from backend.beets_plugins import apply_recommended_plugins
@@ -403,7 +676,7 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         outside_before = self.outside.read_text(encoding="utf-8")
         responses = (
             self.client.get("/api/setup/plugins/recommended"),
-            self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]}),
+            self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": "r"}),
             # #222 QA F2: status/verify use the same check as provisioning.
             self.client.get("/api/plugins/status"),
             self.client.post("/api/plugins/verify"),
@@ -448,7 +721,7 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         targets = (
             ("preview_recommended_plugins", lambda: self.client.get("/api/setup/plugins/recommended")),
             ("apply_recommended_plugins",
-             lambda: self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})),
+             lambda: self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": "r"})),
         )
         for name, call in targets:
             with self.subTest(route=name), mock.patch(f"backend.beets_plugins.{name}", side_effect=leak):
@@ -467,15 +740,66 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG)
 
     def test_apply_route_success(self):
-        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": self._rev()})
         self.assertEqual(response.status_code, 200)
         body = response.get_json()
         self.assertEqual(body["added"], ["fetchart"])
         self.assertTrue(body["restart_required"])
         self.assertEqual(len(self._backups()), 1)
 
+    def test_filtered_preview_route_and_apply_message(self):
+        # #892 contract: ?plugins= previews exactly the apply for that list;
+        # apply carries the restart instruction.
+        preview = self.client.get("/api/setup/plugins/recommended?plugins=musicbrainz")
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.get_json()["missing"], ["musicbrainz"])
+        self.assertTrue(preview.get_json()["would_change"])
+        revision = preview.get_json()["revision"]
+        applied = self.client.post("/api/setup/plugins/recommended/apply",
+                                   json={"plugins": ["musicbrainz"], "revision": revision})
+        body = applied.get_json()
+        self.assertEqual(body["added"], ["musicbrainz"])
+        self.assertTrue(body["restart_required"])
+        self.assertIn("Restart app", body["message"])
+        for bad in ("notaplugin", "replaygain", "", "musicbrainz,plexsync"):
+            r = self.client.get(f"/api/setup/plugins/recommended?plugins={bad}")
+            self.assertEqual(r.status_code, 400, bad)
+
+    def _rev(self):
+        from backend.config_manager import compute_revision
+        return compute_revision(self.config_path.read_text(encoding="utf-8"))
+
+    def test_apply_route_requires_the_preview_revision(self):
+        # QA N7: apply must not re-plan against a file that changed since the preview.
+        r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+        self.assertEqual(r.status_code, 428)
+        self.assertEqual(r.get_json()["code"], "config_missing_revision")
+        stale = self._rev()
+        self.config_path.write_text(_BASE_CONFIG + "# edited elsewhere\n", encoding="utf-8")
+        r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": stale})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.get_json()["code"], "config_revision_conflict")
+        self.assertIn("changed since the preview", r.get_json()["error"])
+        self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG + "# edited elsewhere\n")
+        self.assertEqual(self._backups(), [])
+
+    def test_apply_route_save_in_the_window_is_409_revision_conflict(self):
+        from backend import beets_plugins
+        real = beets_plugins._plan_config_yaml_plugins
+
+        def plan(*args, **kwargs):
+            self.config_path.write_text(_BASE_CONFIG + "# saved meanwhile\n", encoding="utf-8")
+            return real(*args, **kwargs)
+        with mock.patch.object(beets_plugins, "_plan_config_yaml_plugins", side_effect=plan):
+            r = self.client.post("/api/setup/plugins/recommended/apply",
+                                 json={"plugins": ["fetchart"], "revision": self._rev()})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.get_json()["code"], "config_revision_conflict")
+        self.assertEqual(self._backups(), [])
+
     def test_apply_route_bad_requests_are_400_and_write_nothing(self):
-        for payload in ({"plugins": ["notaplugin"]}, {"plugins": []}, {"plugins": "fetchart"}, {"x": 1}, [1]):
+        for payload in ({"plugins": ["notaplugin"], "revision": "r"}, {"plugins": [], "revision": "r"},
+                        {"plugins": "fetchart"}, {"x": 1}, [1]):
             response = self.client.post("/api/setup/plugins/recommended/apply", json=payload)
             self.assertEqual(response.status_code, 400, payload)
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG)
@@ -483,14 +807,14 @@ class ConfigEditRouteTests(_TempConfigMixin, unittest.TestCase):
 
     def test_apply_route_missing_config_is_409(self):
         self.config_path.unlink()
-        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+        response = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": "r"})
         self.assertEqual(response.status_code, 409)
         self.assertFalse(self.config_path.exists())
 
     def test_csrf_failure_blocks_the_write(self):
         forbidden = self.flask_app.response_class('{"ok": false}', status=403, mimetype="application/json")
         with mock.patch.object(self.module, "_setup_csrf_failure", return_value=forbidden):
-            r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"]})
+            r = self.client.post("/api/setup/plugins/recommended/apply", json={"plugins": ["fetchart"], "revision": self._rev()})
         self.assertEqual(r.status_code, 403)
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), _BASE_CONFIG)
         self.assertEqual(self._backups(), [])
@@ -618,7 +942,7 @@ class ConfigFollowupTests(_TempConfigMixin, unittest.TestCase):
             out = self._masked(*lines)
             self.assertNotIn("X1X", out, name)
             self.assertNotIn("Y1Y", out, name)
-        self.assertIn("+url: http://user:********@host/x\n", self._masked("+url: http://user:X1X@Y1Y@host/x\n"))
+        self.assertIn("+url: http://********@host/x\n", self._masked("+url: http://user:X1X@Y1Y@host/x\n"))
         # Changed lines with a key stay readable; the two file headers are kept.
         out = self._masked("+plugins: web webmanager fetchart\n")
         self.assertIn("+plugins: web webmanager fetchart\n", out)
@@ -644,10 +968,13 @@ class ConfigFollowupTests(_TempConfigMixin, unittest.TestCase):
     def test_append_after_unterminated_literal_block_is_refused(self):
         """Appending a settings block after `|` text with no final newline
         would change that value to end in a newline: refuse, fail closed."""
-        from backend.beets_plugins import BeetsConfigEditError, preview_recommended_plugins
-        path = self._make_config("plugins: web webmanager\nmyplugin:\n  password: |\n    X1X")
+        # The opt-in edit no longer offers replaygain (#892 N1), the one plugin
+        # with a settings block, so drive the shared planner directly.
+        from backend.beets_plugins import BeetsConfigEditError, _plan_config_yaml_plugins
         with self.assertRaises(BeetsConfigEditError):
-            preview_recommended_plugins(path)
+            _plan_config_yaml_plugins(
+                "plugins: web webmanager\nmyplugin:\n  password: |\n    X1X", ["replaygain"], []
+            )
 
     def test_plugin_dirs_are_appended_to_sys_path_f9(self):
         import sys

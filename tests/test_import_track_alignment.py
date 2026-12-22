@@ -234,7 +234,7 @@ class PartialImportSubsetTests(unittest.TestCase):
         """Preview and import job payloads include selected source files."""
         self.assertIn('selectedImportSourceFiles', self._frontend)
         self.assertIn('selected_source_files: selectedImportSourceFiles(selectedMatch)', self._frontend)
-        self.assertIn('selected_source_files: selectedSourceFiles', self._frontend)
+        self.assertIn('selected_source_files: selectedImportSourceFiles(sm, preview)', self._frontend)
 
     def test_frontend_uses_single_partial_summary(self):
         """UI should show partial ready text without a contradictory review label."""

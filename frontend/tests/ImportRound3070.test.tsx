@@ -126,12 +126,13 @@ describe('Revalidate & Import: synchronous and job forms (#396 B1)', () => {
     expect(await screen.findByText('Background revalidation finished. Revalidated 12; queued 0; updated 3; failed 0.', undefined, JOB_TIMEOUT)).toBeTruthy();
   }, 15000);
 
-  it('a failed job reports its last log line and reloads the queue', async () => {
+  it('a failed job is reported in plain words (its log stays on the Jobs page) and reloads the queue', async () => {
     mocked.getReviewQueue.mockResolvedValue({ ok: true, items: pending(30), total: 30, counts: { all: 30, pending_ai: 30 } } as never);
     mocked.revalidateImportReview.mockResolvedValue({ ok: true, job_id: 'rv3', mode: 'job' } as never);
     mocked.getJob.mockResolvedValue({ ok: true, job_id: 'rv3', status: 'failed', log: ['start', 'MusicBrainz unavailable'] } as never);
     await startRevalidate(30);
-    expect(await screen.findByText(/Background revalidation failed: MusicBrainz unavailable\. Items it reached/, undefined, JOB_TIMEOUT)).toBeTruthy();
+    expect(await screen.findByText(/Background revalidation failed\. Items it reached/, undefined, JOB_TIMEOUT)).toBeTruthy();
+    expect(screen.queryByText(/MusicBrainz unavailable/)).toBeNull();
     expect(localStorage.getItem(REVALIDATE_JOB_STORAGE_KEY)).toBeNull();
   }, 15000);
 

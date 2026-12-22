@@ -1,4 +1,4 @@
-import type { Route } from '@playwright/test';
+import type { Locator, Route } from '@playwright/test';
 import { expect, filesUnder, libraryAlbums, root, test } from '../fixtures';
 
 const GROUP = 'cccccccc-1111-4111-8111-111111111111';
@@ -7,10 +7,18 @@ const FOLDER = 'Review Artist - Review Album';
 
 test.describe.configure({ mode: 'serial' });
 
+// Find Match never runs on its own (WB-01 PD-01): the operator clicks it, and
+// only its own button waits while it runs.
+async function findMatch(panel: Locator) {
+  await panel.getByRole('button', { name: 'Find Match' }).click();
+  await expect(panel.getByRole('button', { name: 'Find Match' })).toBeEnabled({ timeout: 60_000 });
+}
+
 test('review queue shows the suggestion with full, correct MusicBrainz links', async ({ page }) => {
   await page.goto('/import?tab=review');
   const panel = page.getByRole('tabpanel', { name: /Review Queue/ });
   await expect(panel.getByRole('heading', { name: FOLDER, level: 2 })).toBeVisible();
+  await findMatch(panel);
 
   const group = panel.getByRole('link', { name: `Open Release group ${GROUP} on MusicBrainz in a new tab` });
   await expect(group).toHaveAttribute('href', `https://musicbrainz.org/release-group/${GROUP}`);
@@ -28,7 +36,7 @@ test('a manual ID that is not a UUID is refused', async ({ page }) => {
   await field.fill('not-a-musicbrainz-id');
   await panel.getByRole('button', { name: 'Validate ID' }).click();
   await expect(panel.getByText('MusicBrainz ID rejected', { exact: true })).toBeVisible();
-  await expect(panel.getByText('This is not a valid MusicBrainz UUID or URL.').first()).toBeVisible();
+  await expect(panel.getByText(/^This is not a valid MusicBrainz UUID or URL\./).first()).toBeVisible();
   await expect(panel.getByText('Valid MusicBrainz ID')).toHaveCount(0);
 });
 
@@ -36,6 +44,8 @@ test('nothing imports without approval: viewing and cancelling leave the folder 
   const albumsBefore = (await libraryAlbums(page)).length;
   await page.goto('/import?tab=review');
   const panel = page.getByRole('tabpanel', { name: /Review Queue/ });
+  await expect(panel.getByRole('heading', { name: FOLDER, level: 2 })).toBeVisible();
+  await findMatch(panel);
   await panel.getByRole('button', { name: 'Complete Verified Import' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start Tagging Job' });
   await expect(dialog).toContainText(GROUP);
@@ -49,6 +59,8 @@ test('nothing imports without approval: viewing and cancelling leave the folder 
 test('approving imports the album into Beets under its release group and clears the queue', async ({ page }) => {
   await page.goto('/import?tab=review');
   const panel = page.getByRole('tabpanel', { name: /Review Queue/ });
+  await expect(panel.getByRole('heading', { name: FOLDER, level: 2 })).toBeVisible();
+  await findMatch(panel);
   await panel.getByRole('button', { name: 'Complete Verified Import' }).click();
   await page.getByRole('dialog', { name: 'Start Tagging Job' }).getByRole('button', { name: 'Confirm' }).click();
 

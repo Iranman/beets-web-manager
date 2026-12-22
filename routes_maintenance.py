@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
-import functools, time
+import functools, math, os, time, uuid
+from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from flask import Response, jsonify, request
 from backend.beets_adapter import BeetsError, BeetsUnavailableError
 import backend.composite_workflows as composite_workflows
@@ -17,6 +18,9 @@ from backend.app_runtime import MAINTENANCE_RUNNER_LAST_FILE, MUSIC_ROOT, _app_l
 from backend.dedup_service import _maintenance_full_duplicate_scan
 import backend.job_contract as job_contract
 from backend.transaction_engine import RECOVER_IMPORT_FAMILY, validated_settings
+from backend.ai_service import _forget_recent_import_target, _recent_import_target
+from backend.app_runtime import DOWNLOADS_ALLOWED_ROOTS, _path_is_under
+from backend.pending_review_store import _add_to_pending, _load_pending_reviews
 from backend.job_service import _running_job_of_type, _wait_for_child_job
 from backend.library_service import _artist_id_alias_groups, _folder_placeholder_summary, _run_item_metadata_restore, _run_item_recording_id_restore, _scan_folder_name_placeholders, start_fetch_missing_art, start_library_fix_genres
 from backend.maintenance_service import _library_health_payload, _maintenance_artist_folder_merge_step, _maintenance_clean_all_counts, _maintenance_extract_child_job_id, _maintenance_final_verification, _maintenance_initial_task_state, _maintenance_load_last_report, _maintenance_release_group_merge, _maintenance_remove_missing_file_rows, _maintenance_resume_from_report, _maintenance_resume_summary, _maintenance_root_folder_repair, _maintenance_running_job, _maintenance_save_last_report, _maintenance_task_result_summary
@@ -883,6 +887,27 @@ def api_transaction_detail(transaction_id):
         return jsonify({"ok": False, "error": "Transaction not found"}), 404
 
 
+@app.get("/api/transactions/<transaction_id>/rollback-preview")
+def api_transaction_rollback_preview(transaction_id):
+    """What a rollback of this transaction would do, read-only (Q1b-D11), plus
+    the same ``rollback.allowed`` verdict as the detail. ``preview`` is null for
+    a family without a preview executor (today only confirmed imports have one)."""
+    try:
+        tx = transactions.get(transaction_id)
+    except KeyError:
+        return jsonify({"ok": False, "error": "Transaction not found"}), 404
+    rollback = {**(tx.get("rollback") or {}), **_rollback_fields(tx)}
+    rollback.pop("operations", None)
+    preview = None
+    if (tx.get("metadata") or {}).get("mutation_family") == composite_workflows.CONFIRMED_IMPORT_FAMILY:
+        try:
+            preview = composite_workflows.preview_import_rollback(transaction_id)
+        except (BeetsError, BeetsUnavailableError) as exc:
+            return jsonify({"ok": False, "error": "Beets did not answer the rollback preview.",
+                            "code": exc.error_code or "beets_unavailable"}), 503
+    return jsonify({"ok": True, "transaction_id": transaction_id, "rollback": rollback, "preview": preview})
+
+
 @app.post("/api/transactions/<transaction_id>/approve")
 def api_transaction_approve(transaction_id):
     """Approve a Preview transaction (compare-and-set, LT-16). Any other
@@ -972,12 +997,210 @@ def _item_file_replacement_response(fn, transaction_id, *, rollback_family=None)
     if rollback_family is not None and not res.get("ok") and res.get("status") == "Recovery Required":
         res = {**res, "mutated": True}  # #228 F3: it ran, then failed verification
     refused = ("not_approved", "already_applied", "rollback_not_eligible", "rollback_deferred", "conflict",
-               "undo_owned_elsewhere")
+               "undo_owned_elsewhere", "rollback_refused")
     if rollback_family == composite_workflows.ALBUM_RELOCATION_FAMILY:
         refused += composite_workflows.RELOCATION_ROLLBACK_REFUSALS  # the album changed since
     status_code = 200 if res.get("ok") else (409 if res.get("code") in refused else 400)
     return jsonify(res), status_code
 
+
+#: A follow-up claim older than this is from a request that died; the next
+#: request takes it over (R3).
+_FOLLOWUP_LEASE_SECONDS = 120.0
+
+
+def _claimed_at(value: Any) -> float:
+    """A follow-up claim's time; anything unreadable counts as long expired
+    (security I1)."""
+    try:
+        when = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return when if math.isfinite(when) else 0.0
+
+
+def _followup_step(transaction_id: str, token: str,
+                   step: Callable[[Dict[str, Any], Dict[str, Any]], None]) -> bool:
+    """Run one follow-up step fenced by this request's claim: under the store
+    lock, only while ``token`` still holds the claim, with the step's side
+    effect (a History or Review write) and its recorded outcome in the same
+    locked change. A request whose lease another one took over writes
+    nothing (#893 review F5, QA F7). ``step(tx, followup)`` updates
+    ``followup`` in place. False when the claim was lost."""
+    def change(tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        followup = dict((tx.get("metadata") or {}).get("rollback_followup") or {})
+        if followup.get("claim") != token:
+            return None
+        step(tx, followup)
+        return {"metadata": {"rollback_followup": followup}}
+
+    try:
+        return transactions.mutate(transaction_id, change) is not None
+    except KeyError:
+        return False
+
+
+def _run_rollback_followup(transaction_id: str) -> Optional[Dict[str, Any]]:
+    """Drop a rolled-back import's Recently Imported row and put its source
+    back in Review, once (QA-N4).
+
+    Runs only while the rollback's own record says the follow-up is pending
+    (``metadata.rollback_followup.pending``, written with the rollback), so a
+    rollback from before that mark is never taken for an interrupted one
+    (N11). The claim is a compare-and-set under the store lock (R3), and
+    every step runs fenced by it (``_followup_step``). The History row to
+    remove is pinned before it is removed (``history_target``), so a retry
+    after a crash removes no second row (F5). Each step's outcome is kept;
+    ``done`` only when both are final, so a transient failure is retried
+    (R4). Returns the requeue result, or None when this request ran nothing."""
+    token, now = uuid.uuid4().hex, time.time()
+
+    def claim(tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        followup = (tx.get("metadata") or {}).get("rollback_followup")
+        if not isinstance(followup, dict) or not followup.get("pending"):
+            return None
+        if followup.get("claim") and now - _claimed_at(followup.get("claimed_at")) < _FOLLOWUP_LEASE_SECONDS:
+            return None
+        return {"metadata": {"rollback_followup": {**followup, "claim": token, "claimed_at": now}}}
+
+    try:
+        if transactions.mutate(transaction_id, claim) is None:
+            return None
+    except KeyError:
+        return None
+
+    def history_failed(followup: Dict[str, Any], ex: Exception) -> None:
+        followup["history"] = "failed"
+        _app_logger.warning("Could not update Recently Imported after a rollback: %s", type(ex).__name__)
+
+    def pin_history(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        if followup.get("history") in ("done", "not_applicable") or followup.get("history_target"):
+            return
+        meta = tx.get("metadata") or {}
+        # A legacy row (no transaction id) is matched by release and folder,
+        # but only for a transaction recorded before rows were keyed.
+        legacy = {} if meta.get("history_keyed") else composite_workflows._recent_import_key(
+            meta, (meta.get("rollback_result") or {}).get("removed"))
+        try:
+            target = _recent_import_target(transaction_id, legacy.get("mb_albumid") or "",
+                                           legacy.get("aldir") or "")
+        except Exception as ex:  # history only: never fails the rollback
+            history_failed(followup, ex)
+            return
+        if target is None:
+            followup["history"] = "not_applicable"
+        else:
+            followup["history_target"] = target
+
+    def remove_history(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        if followup.get("history") in ("done", "not_applicable") or not followup.get("history_target"):
+            return
+        try:
+            _forget_recent_import_target(followup["history_target"])
+            followup["history"] = "done"
+        except Exception as ex:
+            history_failed(followup, ex)
+
+    def requeue(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        previous = followup.get("requeue")
+        if not isinstance(previous, dict) or previous.get("reason") == "requeue_failed":
+            followup["requeue"] = _requeue_rolled_back_import(transaction_id, tx.get("metadata") or {})
+
+    def finish(tx: Dict[str, Any], followup: Dict[str, Any]) -> None:
+        outcome = followup.get("requeue") if isinstance(followup.get("requeue"), dict) else {}
+        done = followup.get("history") in ("done", "not_applicable") and bool(outcome) \
+            and outcome.get("reason") != "requeue_failed"
+        followup.update(pending=not done, done=done)
+        followup.pop("claim", None)
+        followup.pop("claimed_at", None)
+
+    for step in (pin_history, remove_history, requeue, finish):
+        if not _followup_step(transaction_id, token, step):
+            return None  # another request took the follow-up over
+    try:
+        outcome = (transactions.get(transaction_id).get("metadata") or {}).get("rollback_followup") or {}
+    except KeyError:
+        return None
+    return outcome.get("requeue") if isinstance(outcome.get("requeue"), dict) else None
+
+
+def _rollback_import_and_history(transaction_id: str) -> Dict[str, Any]:
+    """Roll back a confirmed import, then run its follow-up: drop its
+    Recently Imported row (Q1b-D13) and put its source folder back in Review
+    when that restores the pre-import state (``review_requeue``).
+
+    A repeated rollback is refused and changes nothing in the library; if a
+    crash stopped the follow-up after the rollback was recorded, that request
+    still finishes it (see ``_run_rollback_followup``)."""
+    res = composite_workflows.rollback_import_folder(transaction_id)
+    requeue = _run_rollback_followup(transaction_id)
+    if requeue is None:
+        if not res.get("ok"):
+            res["returned_to_review"] = False  # the frontend contract (#895): always present
+            return res
+        requeue = _review_requeue_result("not_requeued", "already_rolled_back", "")
+    res["review_requeue"] = requeue
+    # The frontend contract (#895): a boolean, plus the additive reason code.
+    res["returned_to_review"] = requeue["status"] == "requeued"
+    res["review_return_reason"] = requeue["reason"]
+    return res
+
+
+#: Why a rolled-back import's source did or did not go back to Review.
+_REQUEUE_MESSAGES = {
+    "requeued": "The source folder is back in the Review queue.",
+    "move_mode": "The import moved the source files into the library, so there is no source folder to review.",
+    "in_place": "The import used files already in the library, so there is no source folder to review.",
+    "source_missing": "The source folder no longer exists.",
+    "outside_downloads": "The source folder is not under an allowed downloads folder.",
+    "already_in_review": "The source folder is already in the Review queue.",
+    "already_rolled_back": "This import was already rolled back; nothing changed.",
+    "requeue_failed": "The source folder could not be added back to the Review queue.",
+}
+
+
+def _review_requeue_result(status: str, reason: str, folder: str) -> Dict[str, Any]:
+    message = _REQUEUE_MESSAGES[reason]
+    if status != "requeued" and reason != "already_rolled_back":
+        message += " To review it again, re-run Import Source on its folder."
+    return {"status": status, "reason": reason, "folder": folder, "message": message}
+
+
+def _requeue_rolled_back_import(transaction_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    """Re-add the Pending Review row a rolled-back confirmed import removed, so
+    the undo restores the pre-import state. Only when the import copied (not
+    moved, not in place), its source folder still exists under an allowed
+    downloads root, and Review has no row for that folder yet. Written through
+    the Review queue's own writer; a replay finds the row and adds none."""
+    source = meta.get("source_folder") or meta.get("paths") or meta.get("path") or ""
+    folder = _s(source[0] if isinstance(source, list) and len(source) == 1 else source)
+    if meta.get("in_place") is True:
+        return _review_requeue_result("not_requeued", "in_place", folder)
+    if meta.get("use_move") is True:
+        return _review_requeue_result("not_requeued", "move_mode", folder)
+    if not folder or not os.path.isdir(folder):
+        return _review_requeue_result("not_requeued", "source_missing", folder)
+    path = Path(folder)
+    if not any(_path_is_under(path, root) and path.resolve(strict=False) != root.resolve(strict=False)
+               for root in DOWNLOADS_ALLOWED_ROOTS):
+        return _review_requeue_result("not_requeued", "outside_downloads", folder)
+    try:
+        wanted = os.path.normcase(os.path.normpath(os.path.abspath(folder)))
+        rows = _load_pending_reviews(prune_resolved=False, strict=True)
+        if any(os.path.normcase(os.path.normpath(os.path.abspath(_s(r.get("path"))))) == wanted
+               for r in rows if isinstance(r, dict)):
+            return _review_requeue_result("not_requeued", "already_in_review", folder)
+        added = _add_to_pending(folder, {}, evidence={"requeued_after_rollback": transaction_id})
+    except Exception as ex:
+        _app_logger.warning("Could not re-queue a rolled-back import for review: %s", type(ex).__name__)
+        added = False
+    if not added:
+        return _review_requeue_result("not_requeued", "requeue_failed", folder)
+    try:
+        transactions.append_log(transaction_id, f"Put the source folder back in the Review queue: {folder}")
+    except KeyError:
+        pass
+    return _review_requeue_result("requeued", "requeued", folder)
 
 #: Engine-backed transaction families: (apply, rollback). Each apply needs an
 #: Approved transaction, holds its durable resource locks, records the engine
@@ -1012,8 +1235,9 @@ _ENGINE_FAMILIES = {
     composite_workflows.ALBUM_MAINTENANCE_FAMILY: (composite_workflows.apply_album_maintenance,
                                                   composite_workflows.rollback_album_maintenance),
     composite_workflows.CONFIRMED_IMPORT_FAMILY: (composite_workflows.apply_confirmed_import,
-                                                  composite_workflows.rollback_import_folder),
+                                                  _rollback_import_and_history),
 }
+
 
 #: Families applied only by their own workflow (the generic apply route
 #: would skip its re-validation), whose rollback this route still offers

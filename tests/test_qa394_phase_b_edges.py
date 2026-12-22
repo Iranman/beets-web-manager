@@ -129,7 +129,12 @@ class SymlinkEdgeTests(_Batch):
         self.addCleanup(outside.unlink)
         self._link(Path(self.folders[0]) / "02.flac", outside)
         _, folders = self.run_batch()
-        self.assertEqual(folders[self.folders[0]]["failure_reason"], "symlinked_audio")
+        # Diagnostic context for the intermittent CI failure (#864/#872): the
+        # folder state and the batch log say which path skipped the refusal.
+        self.assertEqual(folders[self.folders[0]]["failure_reason"], "symlinked_audio",
+                         {"folder": folders[self.folders[0]], "log": self.log,
+                          "link": os.path.islink(Path(self.folders[0]) / "02.flac"),
+                          "target_exists": outside.exists()})
         self.assertNotIn(self.folders[0], self._beets_folders())
 
     def test_symlinked_directory_of_audio_is_refused(self):

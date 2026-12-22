@@ -122,7 +122,10 @@ describe('Import Review QA: wrong-audio files are quarantined, never deleted, an
     mocked.cleanupReviewFiles.mockResolvedValue({ ok: true, quarantined_count: 1, deleted_count: 0, remaining_audio_count: 1 } as never);
     render(page(true));
     await screen.findAllByText('First Album');
+    await settle();
     fireEvent.keyDown(window, { key: ']' });
+    // Item a (an extra file) has the same button; act only on item b (wrong audio).
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /Second Album/ })).toBeTruthy());
     const button = await screen.findByRole('button', { name: /Remove 1 rejected file…/ });
     await settle();
     expectNoMutation();

@@ -1,10 +1,11 @@
 import { errorMessage } from '../lib/errors';
 import { DEFAULT_AI_BASE_URL, aiSetupEnv, effectiveAiBaseUrl } from '../lib/aiSetup';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RecordMark } from './RecordMark';
 import { WarningIcon } from './WarningIcon';
 import {
   completeSetup,
+  getAuthMe,
   getPluginsStatus,
   getSetupStatus,
   saveSetupEnv,
@@ -16,7 +17,7 @@ import {
   testSetupPlex,
   verifyPlugins,
 } from '../api/client';
-import type { BeetsPluginsReport, SetupStatusResponse } from '../api/types';
+import type { BeetsPluginsReport, PluginHealthStatus, SetupCompleteResponse, SetupCompleteWarning, SetupStatusResponse } from '../api/types';
 
 // Shared Record-shelf controls. One brass primary per decision (the polished-sheen contained button,
 // mirroring theme.ts's MuiButton-contained); secondary and test buttons are the shelf secondary
@@ -30,6 +31,110 @@ const TEST_BUTTON =
 const INPUT_FIELD =
   'w-full rounded-md border border-field-border bg-graphite-950 px-3.5 py-2.5 text-sm text-graphite-50 focus:border-brass-400';
 const INFO_PANEL = 'rounded-lg border border-graphite-700 bg-graphite-950';
+
+/** One required-plugin card. An unhealthy plugin shows the backend's note, which names the
+ * cause and the fix (for musicbrainz: not listed, disabled_plugins, `enabled: no`, or a restart).
+ * No config-writing control here: the wizard runs before the admin account exists, so those
+ * endpoints would refuse it (QA B1); Enable MusicBrainz lives on System, after sign-in. */
+export function RequiredPluginCard({ plugin }: { plugin: PluginHealthStatus }) {
+  return (
+    <div className={`${INFO_PANEL} p-2.5 text-xs`}>
+      <div className="flex items-center justify-between">
+        <div className="min-w-0 pr-2">
+          <div className="font-semibold text-graphite-50 truncate">{plugin.display_name || plugin.name}</div>
+          <div className="text-xs text-zinc-400 truncate">{plugin.description}</div>
+        </div>
+        <span className={`shrink-0 px-2 py-0.5 rounded-md text-xs font-bold ${
+          plugin.healthy
+            ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800'
+            : 'bg-amber-950/80 text-amber-400 border border-amber-800'
+        }`}>
+          {plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Action required</>}
+        </span>
+      </div>
+      {!plugin.healthy && plugin.note && <p className="mt-2 text-amber-200">{plugin.note}</p>}
+      {plugin.cause === 'listed_not_loaded' && (
+        <p className="mt-1 text-zinc-300">Restart needed: Beets loads plugins only when Web Manager starts.</p>
+      )}
+      {plugin.name === 'musicbrainz' && !plugin.healthy && plugin.cause !== 'listed_not_loaded' && (
+        <p className="mt-1 text-zinc-300">
+          {plugin.cause === 'not_listed'
+            ? 'You can finish setup without it. Finish setup, then use System → Enable MusicBrainz (or Settings › config.yaml); or edit config.yaml on the server now and restart Web Manager.'
+            : 'You can finish setup without it. Finish setup, then make the change the note above describes in Settings › config.yaml; or edit config.yaml on the server now and restart Web Manager.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** After Finish: a warning (e.g. MusicBrainz not loaded) stays until the user moves on; with none,
+ * the wizard redirects as before (QA N5). */
+export function SetupCompleteNotice({ warnings }: { warnings: SetupCompleteWarning[] }) {
+  return (
+    <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/40 p-6 text-center">
+      <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+        <svg aria-hidden="true" className="size-6" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+        </svg>
+      </div>
+      <h3 className="mt-3 font-display text-lg font-semibold text-emerald-200">Setup Complete!</h3>
+      {warnings.length > 0 ? (
+        <>
+          <div role="alert" className="mt-3 space-y-1 rounded-md border border-amber-500/40 bg-amber-950/40 p-3 text-left text-sm text-amber-200">
+            {warnings.map((w) => <p key={w.id}>{w.message}</p>)}
+          </div>
+          <a href="/" className="mt-3 inline-block text-sm font-semibold text-brass-300 underline">Continue to the library</a>
+        </>
+      ) : (
+        <p className="mt-1 text-sm text-emerald-400/90">Redirecting to library dashboard…</p>
+      )}
+    </div>
+  );
+}
+
+/** Review-screen MusicBrainz row, from /api/setup/status integrations.musicbrainz (never assumed). */
+export function MusicBrainzSummaryRow({ integration }: { integration?: SetupStatusResponse['integrations'][string] }) {
+  const state = integration?.state;
+  const label = state === 'connected' ? 'Connected' : state ? 'Not connected' : 'Unknown';
+  return (
+    <div className="py-2">
+      <div className="flex justify-between items-center">
+        <span className="text-zinc-400">MusicBrainz</span>
+        <span className={`font-semibold ${state === 'connected' ? 'text-success' : 'text-amber-400'}`}>{label}</span>
+      </div>
+      {state !== 'connected' && (
+        <p className="mt-1 text-amber-200">
+          {integration?.note || 'Setup status did not report MusicBrainz. Go back to Beets Plugins and press Recheck.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Finish's three steps, resumable (#892 review 4): `progress` remembers what already succeeded,
+ * so a retry after a failed env save or completion does not create the admin again (that answers
+ * 409 and the session from the first attempt is already in place). */
+export async function finishSetupSteps(
+  progress: { adminCreated: boolean; envSaved: boolean },
+  steps: {
+    createAdmin: () => Promise<{ ok: boolean; error?: string | null }>;
+    saveEnv: () => Promise<unknown>;
+    complete: () => Promise<SetupCompleteResponse>;
+  },
+): Promise<SetupCompleteResponse> {
+  if (!progress.adminCreated) {
+    const res = await steps.createAdmin();
+    if (!res.ok) throw new Error(res.error || 'Failed to create administrator account.');
+    progress.adminCreated = true;
+  }
+  if (!progress.envSaved) {
+    await steps.saveEnv();
+    progress.envSaved = true;
+  }
+  const res = await steps.complete();
+  if (!res.ok) throw new Error('Failed to mark setup complete.');
+  return res;
+}
 
 export default function FirstRunSetup() {
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -75,6 +180,10 @@ export default function FirstRunSetup() {
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
   const [finishSuccess, setFinishSuccess] = useState(false);
+  const [finishWarnings, setFinishWarnings] = useState<SetupCompleteWarning[]>([]);
+  const finishProgress = useRef({ adminCreated: false, envSaved: false });
+  // Mirrors finishProgress.adminCreated for rendering: the account exists, so the fields lock.
+  const [adminCreated, setAdminCreated] = useState(false);
 
   useEffect(() => {
     getSetupStatus().then((status) => {
@@ -88,13 +197,22 @@ export default function FirstRunSetup() {
     }).catch(() => {
       // Ignore
     });
+    // #892 QA R1: after a reload or restart the Finish progress is gone. Signed in with first-run
+    // no longer required means the admin account already exists: resume from there.
+    getAuthMe().then((me) => {
+      if (me.authenticated && me.first_run_required === false) {
+        finishProgress.current.adminCreated = true;
+        setAdminCreated(true);
+      }
+    }).catch(() => {});
   }, []);
 
   // Password requirements calculation
   const minLength = 16;
   const hasLength = password.length >= minLength;
   const passwordsMatch = password !== '' && password === confirmPassword;
-  const adminFormValid = username.trim() !== '' && passwordsMatch && hasLength;
+  // The account already exists (locked fields): nothing left to validate here.
+  const adminFormValid = adminCreated || (username.trim() !== '' && passwordsMatch && hasLength);
 
   // Actions
   const handleTestBeets = async () => {
@@ -197,6 +315,7 @@ export default function FirstRunSetup() {
     try {
       const res = await verifyPlugins();
       setPluginsReport(res);
+      getSetupStatus().then(setSetupStatus).catch(() => {});
       setPluginsActionMessage({
         text: res.ok ? 'All required plugins verified healthy.' : 'Some plugins have unresolved issues.',
         ok: res.ok,
@@ -213,39 +332,34 @@ export default function FirstRunSetup() {
     setFinishing(true);
     setFinishError(null);
     try {
-      // 1. Create admin user
-      const adminRes = await submitFirstRunSetup({ username: username.trim(), password });
-      if (!adminRes.ok) {
-        throw new Error(adminRes.error || 'Failed to create administrator account.');
-      }
+      const completeRes = await finishSetupSteps(finishProgress.current, {
+        createAdmin: () => submitFirstRunSetup({ username: username.trim(), password }),
+        saveEnv: async () => {
+          const envUpdates: Record<string, string> = {};
+          if (acoustidKey && !acoustidSkipped) envUpdates['ACOUSTID_API_KEY'] = acoustidKey;
+          if (aiApiKey && !aiSkipped) Object.assign(envUpdates, aiSetupEnv(aiApiKey, aiBaseUrl, aiModel));
+          if (plexUrl && plexToken && !plexSkipped) {
+            envUpdates['PLEX_URL'] = plexUrl;
+            envUpdates['PLEX_TOKEN'] = plexToken;
+          }
+          if (Object.keys(envUpdates).length > 0) await saveSetupEnv({ variables: envUpdates });
+        },
+        complete: completeSetup,
+      });
 
-      // 2. Save configured environment variables
-      const envUpdates: Record<string, string> = {};
-      if (acoustidKey && !acoustidSkipped) envUpdates['ACOUSTID_API_KEY'] = acoustidKey;
-      if (aiApiKey && !aiSkipped) Object.assign(envUpdates, aiSetupEnv(aiApiKey, aiBaseUrl, aiModel));
-      if (plexUrl && plexToken && !plexSkipped) {
-        envUpdates['PLEX_URL'] = plexUrl;
-        envUpdates['PLEX_TOKEN'] = plexToken;
-      }
-
-      if (Object.keys(envUpdates).length > 0) {
-        await saveSetupEnv({ variables: envUpdates });
-      }
-
-      // 3. Complete setup
-      const completeRes = await completeSetup();
-      if (!completeRes.ok) {
-        throw new Error('Failed to mark setup complete.');
-      }
-
+      const warnings = completeRes.warnings ?? [];
+      setFinishWarnings(warnings);
       setFinishSuccess(true);
-      setTimeout(() => {
-        window.location.href = '/';
-      }, 1500);
+      if (warnings.length === 0) {
+        setTimeout(() => {
+          window.location.href = '/';
+        }, 1500);
+      }
     } catch (err: unknown) {
       const msg = errorMessage(err, 'An error occurred while finishing setup.');
       setFinishError(msg);
     } finally {
+      setAdminCreated(finishProgress.current.adminCreated);
       setFinishing(false);
     }
   };
@@ -352,6 +466,12 @@ export default function FirstRunSetup() {
                 <p className="mt-1 text-sm text-zinc-400">
                   Set the primary username and password used to sign in to Beets Web Manager.
                 </p>
+                {adminCreated && (
+                  <p role="status" className="mt-2 text-sm text-amber-200">
+                    The administrator account already exists. To change its username or password, finish setup,
+                    then open Settings › Account (in the user menu at the top right).
+                  </p>
+                )}
               </div>
 
               <div className="space-y-4">
@@ -367,6 +487,7 @@ export default function FirstRunSetup() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     className={`mt-1.5 ${INPUT_FIELD}`}
+                    disabled={adminCreated}
                     required
                   />
                 </div>
@@ -384,6 +505,7 @@ export default function FirstRunSetup() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full rounded-md border border-field-border bg-graphite-950 py-2.5 pl-3.5 pr-10 text-sm text-graphite-50 focus:border-brass-400"
+                      disabled={adminCreated}
                       required
                     />
                     <button
@@ -411,6 +533,7 @@ export default function FirstRunSetup() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className={`mt-1.5 ${INPUT_FIELD}`}
+                    disabled={adminCreated}
                     required
                   />
                   {confirmPassword && !passwordsMatch && (
@@ -863,12 +986,16 @@ export default function FirstRunSetup() {
                     </span>
                     <div>
                       <div className="text-sm font-bold">
-                        {pluginsReport.all_required_healthy
+                        {pluginsReport.verification_failed
+                          ? 'Beets plugins could not be verified'
+                          : pluginsReport.all_required_healthy
                           ? `All ${pluginsReport.required_count} required plugins healthy`
                           : `${pluginsReport.required_healthy_count} of ${pluginsReport.required_count} required plugins ready`}
                       </div>
                       <div className="text-xs opacity-80">
-                        {pluginsReport.all_required_healthy
+                        {pluginsReport.verification_failed
+                          ? 'Their state is unknown. Check the server log, then press Verify again.'
+                          : pluginsReport.all_required_healthy
                           ? 'Beets plugin configuration and runtime dependencies are verified.'
                           : 'See the plugin notes below, fix config.yaml on the server, and restart Web Manager.'}
                       </div>
@@ -903,26 +1030,11 @@ export default function FirstRunSetup() {
                   <h3 className="text-xs font-bold text-zinc-300">
                     Required core plugins ({pluginsReport?.categories?.required?.length || 0})
                   </h3>
-                  <span className="text-xs text-muted">Auto-configured for Web Manager</span>
+                  <span className="text-xs text-muted">web and webmanager built in; musicbrainz must be in <code>plugins:</code></span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(pluginsReport?.categories?.required || []).map((plugin) => (
-                    <div
-                      key={plugin.name}
-                      className={`${INFO_PANEL} p-2.5 flex items-center justify-between text-xs`}
-                    >
-                      <div className="min-w-0 pr-2">
-                        <div className="font-semibold text-graphite-50 truncate">{plugin.display_name || plugin.name}</div>
-                        <div className="text-xs text-zinc-400 truncate">{plugin.description}</div>
-                      </div>
-                      <span className={`shrink-0 px-2 py-0.5 rounded-md text-xs font-bold ${
-                        plugin.healthy
-                          ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800'
-                          : 'bg-amber-950/80 text-amber-400 border border-amber-800'
-                      }`}>
-                        {plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Action required</>}
-                      </span>
-                    </div>
+                    <RequiredPluginCard key={plugin.name} plugin={plugin} />
                   ))}
                 </div>
               </div>
@@ -1110,17 +1222,7 @@ export default function FirstRunSetup() {
               )}
 
               {finishSuccess ? (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/40 p-6 text-center">
-                  <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
-                    <svg aria-hidden="true" className="size-6" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                    </svg>
-                  </div>
-                  <h3 className="mt-3 font-display text-lg font-semibold text-emerald-200">Setup Complete!</h3>
-                  <p className="mt-1 text-sm text-emerald-400/90">
-                    Redirecting to library dashboard…
-                  </p>
-                </div>
+                <SetupCompleteNotice warnings={finishWarnings} />
               ) : (
                 <>
                   <div className={`${INFO_PANEL} p-4 divide-y divide-graphite-700 text-xs`}>
@@ -1137,7 +1239,9 @@ export default function FirstRunSetup() {
                     <div className="py-2 flex justify-between items-center">
                       <span className="text-zinc-400">Beets Plugins</span>
                       <span className={`font-semibold ${pluginsReport?.all_required_healthy ? 'text-success' : 'text-amber-400'}`}>
-                        {pluginsReport?.all_required_healthy
+                        {pluginsReport?.verification_failed
+                          ? 'Could not verify'
+                          : pluginsReport?.all_required_healthy
                           ? `All ${pluginsReport.required_count} required plugins ready`
                           : `${pluginsReport?.required_healthy_count || 0}/${pluginsReport?.required_count || 0} required plugins ready`}
                       </span>
@@ -1146,10 +1250,7 @@ export default function FirstRunSetup() {
                       <span className="text-zinc-400">Music Library</span>
                       <span className="font-mono text-zinc-300">{setupStatus?.paths?.music_library?.path || '/music'}</span>
                     </div>
-                    <div className="py-2 flex justify-between items-center">
-                      <span className="text-zinc-400">MusicBrainz</span>
-                      <span className="font-semibold text-success">Connected</span>
-                    </div>
+                    <MusicBrainzSummaryRow integration={setupStatus?.integrations?.musicbrainz} />
                     <div className="py-2 flex justify-between items-center">
                       <span className="text-zinc-400">AcoustID</span>
                       <span className="font-semibold text-zinc-300">

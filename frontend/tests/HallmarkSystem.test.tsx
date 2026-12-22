@@ -103,6 +103,78 @@ describe('System diagnostics page', () => {
     expect(within(paths).getByText('/music')).toBeTruthy();
   });
 
+  it('shows the backend note for an unhealthy required plugin (#892 N4: the cause, without a button)', async () => {
+    const note = 'Not loaded, so Beets has no metadata source and imports cannot find matches. Remove `musicbrainz` from `disabled_plugins:` in config.yaml (Settings › config.yaml), then restart Web Manager.';
+    const mb = { name: 'musicbrainz', display_name: 'MusicBrainz Autotagger (Core)', category: 'REQUIRED', plugin_type: 'builtin', description: 'Core MusicBrainz album matching.', installed: true, enabled: false, loaded: false, healthy: false, note };
+    mocked.getSetupStatus.mockResolvedValue(status({
+      plugins: { ok: false, all_required_healthy: false, required_count: 1, required_healthy_count: 0, categories: { required: [mb], optional: [], integration: [] } } as never,
+    }));
+    renderSystem();
+    expect(await screen.findByText(note)).toBeTruthy();
+  });
+
+  it('offers Enable MusicBrainz on the musicbrainz row only when the cause is not_listed', async () => {
+    const mb = { name: 'musicbrainz', display_name: 'MusicBrainz Autotagger (Core)', category: 'REQUIRED', plugin_type: 'builtin', description: 'Core MusicBrainz album matching.', installed: true, enabled: false, loaded: false, healthy: false, note: 'Add `musicbrainz` to `plugins:`.', cause: 'not_listed' };
+    mocked.getSetupStatus.mockResolvedValue(status({
+      plugins: { ok: false, all_required_healthy: false, required_count: 1, required_healthy_count: 0, categories: { required: [mb], optional: [], integration: [] } } as never,
+    }));
+    renderSystem();
+    expect(await screen.findByRole('button', { name: 'Enable MusicBrainz' })).toBeTruthy();
+  });
+
+  it('a passing connection test never hides an unloaded musicbrainz plugin (#892 review 8)', async () => {
+    const note = 'The musicbrainz plugin is not loaded, so imports cannot find matches.';
+    mocked.getSetupStatus.mockResolvedValue(status({
+      integrations: { musicbrainz: { configured: false, required: true, state: 'installed_but_disabled', category: 'service', note } },
+    }));
+    // An older backend (or a reachable musicbrainz.org) can still answer `ready`.
+    mocked.testSetupMusicBrainz.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    mocked.testSetupAcoustid.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    mocked.testSetupAi.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    mocked.testSetupPlex.mockResolvedValue({ ok: true, status: 'ready' } as never);
+    renderSystem();
+    const integrations = await screen.findByRole('region', { name: 'Integrations' });
+    fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+    await waitFor(() => expect(mocked.testSetupMusicBrainz).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText('Testing…')).toBeNull());
+    expect(within(integrations).getByText('Installed but disabled')).toBeTruthy();
+    expect(within(integrations).queryByText('Connected')).toBeNull();
+    expect(within(integrations).getByText(note)).toBeTruthy();
+  });
+
+  it.each(['unavailable', 'plugin_loader_failed'])(
+    'a passing test never shows Connected over an unknown plugin state: %s (#892 QA R4)', async (state) => {
+      mocked.getSetupStatus.mockResolvedValue(status({
+        integrations: { musicbrainz: { configured: true, required: true, state, category: 'service' } },
+      }));
+      mocked.testSetupMusicBrainz.mockResolvedValue({ ok: true, status: 'ready' } as never);
+      renderSystem();
+      const integrations = await screen.findByRole('region', { name: 'Integrations' });
+      fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+      await waitFor(() => expect(mocked.testSetupMusicBrainz).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByText('Testing…')).toBeNull());
+      expect(within(integrations).queryByText('Connected')).toBeNull();
+    });
+
+  it('a plugin_unknown test result says the plugin state could not be confirmed (#892 QA R4)', async () => {
+    const error = "Couldn't confirm the MusicBrainz plugin is loaded: the Beets engine is unreachable.";
+    mocked.testSetupMusicBrainz.mockResolvedValue({ ok: false, status: 'plugin_unknown', error } as never);
+    renderSystem();
+    const integrations = await screen.findByRole('region', { name: 'Integrations' });
+    fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+    expect(await within(integrations).findByText(error)).toBeTruthy();
+    expect(within(integrations).getByText('Plugin state unknown')).toBeTruthy();
+  });
+
+  it('a plugin_disabled test result reads as installed but disabled, with its reason', async () => {
+    mocked.testSetupMusicBrainz.mockResolvedValue({ ok: false, status: 'plugin_disabled', error: 'Add `musicbrainz` to `plugins:`.' } as never);
+    renderSystem();
+    const integrations = await screen.findByRole('region', { name: 'Integrations' });
+    fireEvent.click(screen.getByRole('button', { name: 'Test connections' }));
+    expect(await within(integrations).findByText('Add `musicbrainz` to `plugins:`.')).toBeTruthy();
+    expect(within(integrations).getByText('Installed but disabled')).toBeTruthy();
+  });
+
   it('counts the backend blocking reasons and lists them word for word', async () => {
     mocked.getSetupStatus.mockResolvedValue(status({ status: 'warning', blocking_reasons: ['Cannot write to config directory /config'] }));
     renderSystem();
@@ -120,6 +192,12 @@ describe('System diagnostics page', () => {
       '1 of 5 required Beets plugins report a problem. Open Beets plugins below.',
     ]);
     expect(healthProblems(status(), null)).toEqual([]);
+  });
+
+  it('plugins that could not be verified are not counted as "0 of 0" (#892 G6)', () => {
+    const reason = 'Beets plugin verification could not run, so plugin state is unknown — see the log.';
+    const plugins = { all_required_healthy: false, verification_failed: true, required_count: 0, required_healthy_count: 0 } as never;
+    expect(healthProblems(status({ blocking_reasons: [reason] }), plugins)).toEqual([reason]);
   });
 
   it('does not double-count a beets-plugin integration or repeat an identical reason', () => {

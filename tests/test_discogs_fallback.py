@@ -64,7 +64,7 @@ class DiscogsFallbackImportReviewWiringTests(unittest.TestCase):
         self.assertIn("mb_candidates = _mb_release_search(retry_album, retry_artist,", self._fn)
 
     def test_still_empty_after_retry_surfaces_discogs_candidate_not_silent_failure(self):
-        self.assertIn('"discogs_candidate": discogs_fallback or None,', self._fn)
+        self.assertIn('"discogs_candidate": (discogs_fallback or None) if not mb_search_failed else None,', self._fn)
         self.assertIn("a possible match exists on Discogs", self._fn)
 
     def test_does_not_auto_import_from_discogs_alone(self):

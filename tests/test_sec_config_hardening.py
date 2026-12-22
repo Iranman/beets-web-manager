@@ -129,7 +129,8 @@ class RevisionAndLockTests(unittest.TestCase):
     def test_plugin_edit_refuses_a_file_changed_since_its_snapshot(self):  # F4 for the other writer
         original = beets_plugins._read_config_snapshot(self.path)
         self.path.write_text("directory: /changed\n", encoding="utf-8")
-        with self.assertRaises(beets_plugins.BeetsConfigEditError):
+        from backend.config_manager import ConfigConflictError
+        with self.assertRaises(ConfigConflictError):  # #892 QA F4: a revision conflict (409)
             beets_plugins._write_config_text(self.path, "plugins: x\n", backup_prefix="config.yaml.bak-t",
                                              original=original)
         self.assertEqual(self.path.read_text(encoding="utf-8"), "directory: /changed\n")
