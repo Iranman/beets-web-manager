@@ -224,7 +224,10 @@ function reconcileUnproven(rec: { status: string; handled?: boolean; job_id?: st
  * existing library album; anything else stays unknown. */
 function jobKindOf(job: BgJob): JobKind | undefined {
   if (job.requestKind) return job.requestKind;
-  return job.item.type === 'pending_ai' && job.item.path && !existingAlbumId(job.item) ? 'import' : undefined;
+  // A recovery (missing-track) folder targets an existing album even when the
+  // item has no existing_album_id, so it is never a plain import.
+  const recovery = job.item.evidence?.recovery_carrier || job.item.suggestion?.recovery_existing_album_id || getRecoveryIdentity(job.item);
+  return job.item.type === 'pending_ai' && job.item.path && !existingAlbumId(job.item) && !recovery ? 'import' : undefined;
 }
 
 /** Reconciliation answers that prove the job is not running and did not
@@ -3051,8 +3054,14 @@ function AiSuggestionPanel({
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type AddMbidsState = { status: 'idle' | 'running' | 'done' | 'error' | 'waiting'; message: string; jobId: string };
+/** `canRestart`: the server is known not to be running this start (no answer
+ * came back, or the job ended without a confirmable result), so the user may
+ * start again after checking Jobs. */
+export type AddMbidsState = { status: 'idle' | 'running' | 'done' | 'error' | 'waiting'; message: string; jobId: string; canRestart?: boolean };
 const ADD_MBIDS_IDLE: AddMbidsState = { status: 'idle', message: '', jobId: '' };
+const ADD_MBIDS_CANCELLED = 'The job was cancelled. Nothing more will change; Apply MBIDs to try again.';
+const ADD_MBIDS_STILL_RUNNING = 'Still running. Open the job to follow it, or close this and open it again later to see how it ended.';
+const ADD_MBIDS_UNCONFIRMED = 'The job ended without a result the server can confirm. Open the job and check the album; if nothing changed, start again.';
 
 /** A start that is in flight or whose outcome is open: reopening the dialog
  * must show it, never a fresh Apply. */
@@ -3087,8 +3096,24 @@ function AddMbidsDialog({
   const valid = UUID_RE.test(artistId.trim()) && UUID_RE.test(rgId.trim()) &&
     (releaseId.trim() === '' || UUID_RE.test(releaseId.trim()));
 
+  // Polling stops when the dialog closes; on reopen, ask the job once how it
+  // ended so a finished job never leaves the album locked.
+  const reopenedWaitingJob = useRef(status === 'waiting' ? jobId : '');
+  useEffect(() => {
+    const id = reopenedWaitingJob.current;
+    if (!id) return;
+    getJob(id).then((job) => {
+      if (job.status === 'running') onState(albumId, { message: ADD_MBIDS_STILL_RUNNING });
+      else if (job.status === 'success') { onState(albumId, { status: 'done', message: 'MBIDs applied and album moved.' }); onSuccess(); }
+      else if (job.status === 'failed') onState(albumId, { status: 'error', message: JOB_FAILED_MESSAGE });
+      else if (job.status === 'cancelled') onState(albumId, { status: 'error', message: ADD_MBIDS_CANCELLED });
+      else onState(albumId, { message: ADD_MBIDS_UNCONFIRMED, canRestart: true });
+    }).catch(() => { /* Still unknown: keep waiting, Open job stays offered. */ });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per reopen
+
   const handleSubmit = async () => {
     if (!valid || addMbidsPending(state)) return;
+    onState(albumId, { canRestart: false });
     setStatus('running');
     setMessage('');
     setJobId('');
@@ -3107,21 +3132,24 @@ function AddMbidsDialog({
         if (job.status === 'success') { setStatus('done'); setMessage('MBIDs applied and album moved.'); onSuccess(); return; }
         // The job log stays behind "Open job".
         if (job.status === 'failed') { setStatus('error'); setMessage(JOB_FAILED_MESSAGE); return; }
-        if (job.status === 'cancelled') { setStatus('error'); setMessage('The job was cancelled. Nothing more will change; Apply MBIDs to try again.'); return; }
-        setStatus('waiting');
-        setMessage('The job ended without a result the server can confirm. Open the job and check the album before you try again.');
+        if (job.status === 'cancelled') { setStatus('error'); setMessage(ADD_MBIDS_CANCELLED); return; }
+        onState(albumId, { status: 'waiting', message: ADD_MBIDS_UNCONFIRMED, canRestart: true });
         return;
       }
       setStatus('waiting');
-      setMessage('Still running. Open the job to follow it; the album updates when it finishes.');
+      setMessage(ADD_MBIDS_STILL_RUNNING);
     } catch (e: unknown) {
       if (started) {
         setStatus('waiting');
-        setMessage(sentences('The job started.', plainRequestError(e, 'Following the job'), 'Open the job to see how it ends.'));
+        setMessage(sentences('The job started.', plainRequestError(e, 'Following the job'), 'Open the job to see how it ends, or close this and open it again later.'));
       } else if (startOutcomeUnknown(e)) {
-        // No answer: the job may have started. Never offer a second start.
-        setStatus('waiting');
-        setMessage('No answer came back, so the job may have started. Open Jobs to check before you try again.');
+        // No answer: the job may have started. A second start needs the user
+        // to say they checked Jobs first.
+        onState(albumId, {
+          status: 'waiting',
+          message: 'No answer came back, so the job may have started. Open Jobs to check; if it is not there, start again.',
+          canRestart: true,
+        });
       } else {
         setStatus('error');
         setMessage(plainRequestError(e, 'Adding the MusicBrainz IDs'));
@@ -3186,6 +3214,11 @@ function AddMbidsDialog({
             <Button size="small" variant="text" color="inherit" onClick={onClose} disabled={status === 'running'}>
               {status === 'waiting' ? 'Close' : 'Cancel'}
             </Button>
+            {status === 'waiting' && state?.canRestart ? (
+              <Button size="small" variant="outlined" onClick={() => onState(albumId, { ...ADD_MBIDS_IDLE, canRestart: false })}>
+                I checked Jobs — start again
+              </Button>
+            ) : null}
             {status === 'done' ? (
               <Button size="small" variant="contained" onClick={onClose}>Done</Button>
             ) : status === 'waiting' ? null : (

@@ -1070,3 +1070,87 @@ describe('Legacy background-job records', () => {
     expect(screen.queryByRole('heading', { level: 2, name: /First Album/ })).toBeNull();
   });
 });
+
+describe('W1: reopening a waiting Add MBIDs start checks how it ended', () => {
+  async function openDialog() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add MBIDs' }));
+    return screen.findByRole('dialog');
+  }
+  async function waitAndClose(jobStatus: string) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    libraryQueue([bareAlbum()]);
+    mocked.albumAddMbids.mockResolvedValue({ ok: true, job_id: 'job-w' } as never);
+    mocked.getJob.mockResolvedValue({ job_id: 'job-w', status: 'running', log: [] } as never);
+    renderPage('missing_ids');
+    const dialog = await openDialog();
+    fireEvent.change(within(dialog).getByLabelText(/Album Artist MBID/), { target: { value: ITS_RG } });
+    fireEvent.change(within(dialog).getByLabelText(/Release Group MBID/), { target: { value: RG } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply MBIDs' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(61000); });
+    await waitFor(() => expect(within(dialog).getByText(/Still running/)).toBeTruthy());
+    mocked.getJob.mockClear();
+    mocked.getJob.mockResolvedValue({ job_id: 'job-w', status: jobStatus, log: [] } as never);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    return openDialog();
+  }
+
+  it('a job that failed after the wait: reopening asks once and offers Apply again', async () => {
+    const reopened = await waitAndClose('failed');
+    await waitFor(() => expect(within(reopened).getByRole('button', { name: 'Apply MBIDs' })).toBeTruthy());
+    expect(mocked.getJob).toHaveBeenCalledTimes(1);
+    expect(mocked.getJob).toHaveBeenCalledWith('job-w');
+    expect(mocked.albumAddMbids).toHaveBeenCalledTimes(1);
+  }, 30000);
+
+  it('a job that succeeded after the wait: reopening finishes it', async () => {
+    const reopened = await waitAndClose('success');
+    expect(within(reopened).getByRole('button', { name: 'Close' })).toBeTruthy();
+    // Success closes the dialog and takes the album off the list, as a watched success does.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocked.getJob).toHaveBeenCalledTimes(1);
+    expect(mocked.albumAddMbids).toHaveBeenCalledTimes(1);
+  }, 30000);
+
+  it('a job still running: reopening keeps it locked, with no restart offered', async () => {
+    const reopened = await waitAndClose('running');
+    await waitFor(() => expect(mocked.getJob).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(within(reopened).queryByRole('button', { name: 'Apply MBIDs' })).toBeNull();
+    expect(within(reopened).queryByRole('button', { name: /start again/ })).toBeNull();
+    expect(within(reopened).getByText(/Still running/)).toBeTruthy();
+  }, 30000);
+
+  it('a start with no answer offers an explicit "I checked Jobs — start again" that brings Apply back', async () => {
+    libraryQueue([bareAlbum()]);
+    mocked.albumAddMbids.mockRejectedValue(NETWORK_DOWN());
+    renderPage('missing_ids');
+    const dialog = await openDialog();
+    fireEvent.change(within(dialog).getByLabelText(/Album Artist MBID/), { target: { value: ITS_RG } });
+    fireEvent.change(within(dialog).getByLabelText(/Release Group MBID/), { target: { value: RG } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply MBIDs' }));
+    await waitFor(() => expect(within(dialog).getByText(/may have started/)).toBeTruthy());
+    expect(within(dialog).queryByRole('button', { name: 'Apply MBIDs' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I checked Jobs — start again' }));
+    expect(within(dialog).getByRole('button', { name: 'Apply MBIDs' })).toBeTruthy();
+    expect(within(dialog).queryByText(/may have started/)).toBeNull();
+    expect(mocked.getJob).not.toHaveBeenCalled();
+  });
+});
+
+describe('J1: a legacy record for a recovery folder is never a plain import', () => {
+  it('a recovery carrier with no existing_album_id stays protected on an answer about another job', async () => {
+    const recovery = {
+      ...FIRST,
+      evidence: { ...(FIRST as { evidence?: object }).evidence, recovery_carrier: { recovery: true, mb_releasegroupid: RG } },
+    } as unknown as ReviewItem;
+    mocked.getReviewQueue.mockResolvedValue(queue([recovery]));
+    seedJob(recovery, { jobId: 'job-legacy-r', status: 'status_unknown' });
+    mocked.reconcileImportJob.mockResolvedValue({ ok: true, job_id: 'import-old', status: 'success', step: 'job_store', reconciled: true } as never);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry status' }));
+    await waitFor(() => expect(mocked.reconcileImportJob).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(screen.getByText(/can't confirm this automatically/)).toBeTruthy();
+  });
+});
