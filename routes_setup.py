@@ -2438,7 +2438,8 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         plugin_loader_ok = (bool(plugins_report.get("all_required_healthy", True))
                             or unhealthy_required == {"musicbrainz"})
     except Exception as ex:
-        app.logger.warning("Plugin verification failed in diagnostics: %s", ex)
+        # Security F6: the type only; str(ex) can carry config text or paths.
+        app.logger.warning("Plugin verification failed in diagnostics: %s", type(ex).__name__)
         configured_plugins = []
         plugin_failures = []
         # #892 QA N-c: unverified means unknown, never healthy.
@@ -2494,6 +2495,7 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         "plugin_loader_ok": plugin_loader_ok,
         "plugin_loader_timed_out": False,
         "plugin_loader_error": _redact_diagnostic_text(loader_error),
+        "plugin_verification_failed": verification_failed,
         "diagnostics_fresh": True,
         "diagnostics_cache_age_seconds": 0,
         "diagnostics_refresh_error": "",
@@ -2772,7 +2774,7 @@ def _plugin_integration_status(
             required=required,
             state="plugin_loader_failed",
             detail=str(diagnostics.get("plugin_loader_error") or ""),
-            note="Beets plugin loader did not complete successfully; plugin state cannot be confirmed.",
+            note=_loader_failed_note(diagnostics),
         )
     if name not in configured_plugins:
         return _integration_status(
@@ -2812,8 +2814,15 @@ def _loader_failed_status(diagnostics: Dict[str, Any], *, required: bool = False
         required=required,
         state="plugin_loader_failed",
         detail=str(diagnostics.get("plugin_loader_error") or ""),
-        note="Beets plugin loader did not complete successfully; plugin state cannot be confirmed.",
+        note=_loader_failed_note(diagnostics),
     )
+
+
+def _loader_failed_note(diagnostics: Dict[str, Any]) -> str:
+    """#892 QA N-3: say plainly when verification itself could not run."""
+    if diagnostics.get("plugin_verification_failed"):
+        return "Beets plugin verification could not run, so plugin state is unknown. See the log."
+    return "Beets plugin loader did not complete successfully; plugin state cannot be confirmed."
 
 
 def _acoustid_integration_status(diagnostics: Dict[str, Any], fpcalc_available: bool) -> Dict[str, Any]:
@@ -3279,7 +3288,9 @@ def _build_setup_status_payload() -> Dict[str, Any]:
             blocking.append("fpcalc (chromaprint) not found on PATH — AcoustID fingerprinting will not work")
         if diagnostics.get("plugin_loader_ok") and "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
             blocking.append(_MUSICBRAINZ_NOT_LOADED)
-        if beets_config_exists and not diagnostics.get("plugin_loader_ok"):
+        if beets_config_exists and diagnostics.get("plugin_verification_failed"):
+            blocking.append("Beets plugin verification could not run, so plugin state is unknown — see the log.")
+        elif beets_config_exists and not diagnostics.get("plugin_loader_ok"):
             blocking.append(
                 "Beets plugin loader did not complete successfully — see beets.plugin_loader_error for details."
             )
@@ -3351,7 +3362,7 @@ def _build_setup_status_payload() -> Dict[str, Any]:
             },
         )
     except Exception as ex:
-        app.logger.warning("Plugin verification failed in status payload: %s", ex)
+        app.logger.warning("Plugin verification failed in status payload: %s", type(ex).__name__)
         plugins_report = {
             "ok": True,
             "all_required_healthy": True,
@@ -3750,6 +3761,11 @@ def setup_test_musicbrainz():
     # loaded the musicbrainz plugin (no metadata source); say so, as acoustid does.
     diagnostics = _beets_plugin_diagnostics(_checked_beets_config_path()[0])
     mb_loaded = "musicbrainz" in (diagnostics.get("loaded_plugins") or [])
+    if diagnostics.get("plugin_verification_failed"):
+        # #892 QA N-3: verification never ran; nothing is known about the plugins.
+        return jsonify({"ok": False, "status": "plugin_unknown",
+                        "error": "Beets plugin verification could not run, so the MusicBrainz plugin state "
+                                 "is unknown. See the log."})
     if not mb_loaded and (not diagnostics.get("remote_reachable") or diagnostics.get("plugin_loader_ok") is False):
         # #892 QA R4: plugin state unknown; reaching musicbrainz.org must not read as Connected.
         return jsonify({"ok": False, "status": "plugin_unknown",

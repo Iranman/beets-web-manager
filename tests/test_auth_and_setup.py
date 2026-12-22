@@ -951,6 +951,17 @@ class MusicBrainzConnectionTestTests(unittest.TestCase):
         self.assertIn("plugin loader reported a problem", data["error"])
         urlopen.assert_not_called()
 
+    def test_verification_that_could_not_run_says_so(self):
+        # #892 QA N-3: not "the loader reported a problem".
+        for loaded in (["musicbrainz"], []):
+            with self.subTest(loaded=loaded):
+                data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": False,
+                                            "plugin_verification_failed": True, "loaded_plugins": loaded})
+                self.assertEqual(data["status"], "plugin_unknown")
+                self.assertIn("plugin verification could not run", data["error"])
+                self.assertNotIn("loader reported", data["error"])
+                urlopen.assert_not_called()
+
     def test_loaded_plugin_with_a_healthy_loader_reaches_musicbrainz(self):
         data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": True,
                                     "loaded_plugins": ["musicbrainz"]})
