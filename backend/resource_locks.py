@@ -69,6 +69,13 @@ UNREADABLE_CLAIM_SECONDS = 30 * 60
 _MAX_CLAIM_BYTES = 64 * 1024
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+_UNREADABLE_SEEN: Dict[str, float] = {}  # claim path -> first seen, when its mtime cannot be read
+
+
+def _finite(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 HOST = socket.gethostname()
 PID = os.getpid()
 
@@ -202,8 +209,12 @@ class ResourceLocks:
     @staticmethod
     def _read_claim(path: Path, key: str) -> Optional[Dict[str, Any]]:
         """The claim at ``path``; None when there is no file. A file that
-        exists but cannot be read, or is malformed, is an active claim for
-        UNREADABLE_CLAIM_SECONDS from its mtime (C3), never "no claim"."""
+        exists but cannot be read, or is malformed (round 14, R6: a key that
+        is not ``key``, a claimed_at or expires_at that is not a finite
+        number), is an active claim for UNREADABLE_CLAIM_SECONDS from its
+        mtime (C3), never "no claim". The mtime is never in the future, and
+        a file whose mtime cannot be read keeps the time it was first seen
+        (L3), so the bound holds."""
         try:
             fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK)
         except FileNotFoundError:
@@ -217,21 +228,24 @@ class ResourceLocks:
                     raw = os.read(fd, _MAX_CLAIM_BYTES + 1)
                     if len(raw) <= _MAX_CLAIM_BYTES:
                         rec = json.loads(raw.decode("utf-8"))
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError, OverflowError):
                 rec = None
             finally:
                 os.close(fd)
-        expires = rec.get("expires_at") if isinstance(rec, dict) else None
-        if (isinstance(rec, dict) and isinstance(expires, (int, float)) and not isinstance(expires, bool)
-                and math.isfinite(expires) and expires <= time.time() + MAX_CLAIM_SECONDS
-                and isinstance(rec.get("owner"), str) and isinstance(rec.get("reason"), str)):
+        now = time.time()
+        if isinstance(rec, dict) and rec.get("key") == key and _finite(rec.get("claimed_at")) \
+                and _finite(rec.get("expires_at")) and rec["expires_at"] <= now + MAX_CLAIM_SECONDS \
+                and isinstance(rec.get("owner"), str) and isinstance(rec.get("reason"), str):
+            _UNREADABLE_SEEN.pop(str(path), None)
             return rec
         try:
-            mtime = os.lstat(path).st_mtime
+            mtime = min(os.lstat(path).st_mtime, now)
         except FileNotFoundError:
             return None
         except OSError:
-            mtime = time.time()
+            if len(_UNREADABLE_SEEN) > 1024:  # ponytail: crude cap; unreadable claims are rare
+                _UNREADABLE_SEEN.clear()
+            mtime = _UNREADABLE_SEEN.setdefault(str(path), now)
         return {"key": key, "owner": "", "reason": "unreadable_claim", "claimed_at": mtime,
                 "expires_at": mtime + UNREADABLE_CLAIM_SECONDS, "unreadable": True}
 
@@ -247,10 +261,13 @@ class ResourceLocks:
         path = self._claim_file(key, create=True)
         with self._registry():
             current = self._read_claim(path, key)
-            if current and current.get("owner") != owner and float(current["expires_at"]) > time.time():
-                return current
             now = time.time()
-            rec = {"key": key, "owner": str(owner), "reason": str(reason), "claimed_at": now,
+            live = bool(current) and float(current["expires_at"]) > now
+            if live and current.get("owner") != owner:
+                return current
+            # Extending one's own claim keeps when it began (round 14, R4).
+            since = current["claimed_at"] if live and not current.get("unreadable") else now
+            rec = {"key": key, "owner": str(owner), "reason": str(reason), "claimed_at": since,
                    "expires_at": now + ttl, "host": HOST, "data": dict(data or {})}
             # A unique temp file nobody else can have prepared (C2), then
             # an atomic rename over the claim.

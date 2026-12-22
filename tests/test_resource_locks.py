@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from backend.resource_locks import (
@@ -236,6 +237,58 @@ class ClaimTests(unittest.TestCase):
                 self.assertIsNone(self.locks.active_claim("rg:abc"))
                 self.assertEqual(self.locks.claim("rg:abc", "b", ttl=60, reason="r")["owner"], "b")
                 path.unlink()
+
+    def test_a_claim_must_name_its_key_and_start_time(self):
+        """Round 14 (R6): a record for another key, without a numeric
+        claimed_at, or nested past the parser's depth reads as unreadable,
+        never as somebody's claim (nor as no claim)."""
+        good = {"key": "rg:abc", "owner": "x", "reason": "r", "claimed_at": time.time(),
+                "expires_at": time.time() + 60}
+        cases = [dict(good, key="rg:other"), {k: v for k, v in good.items() if k != "key"},
+                 {k: v for k, v in good.items() if k != "claimed_at"}, dict(good, claimed_at="now"),
+                 dict(good, claimed_at=True)]
+        for rec in cases:
+            with self.subTest(rec=rec):
+                path = self._write_claim(json.dumps(rec))
+                self.assertTrue(self.locks.active_claim("rg:abc")["unreadable"])
+                path.unlink()
+        self._write_claim("[" * 30000 + "]" * 30000)
+        self.assertTrue(self.locks.active_claim("rg:abc")["unreadable"])
+        self.assertEqual(self.locks.active_claims("rg:"), [])
+        self._write_claim(json.dumps(good))
+        self.assertEqual(self.locks.active_claim("rg:abc")["owner"], "x")
+        self.assertEqual([c["key"] for c in self.locks.active_claims("rg:")], ["rg:abc"])
+
+    def test_an_unreadable_claim_is_bounded_from_now_at_the_latest(self):
+        """Round 14 (L3): a future mtime does not stretch the bound; a file
+        whose mtime cannot be read keeps the time it was first seen."""
+        from backend import resource_locks
+        from backend.resource_locks import UNREADABLE_CLAIM_SECONDS
+        path = self._write_claim("{not json")
+        future = time.time() + 7 * 24 * 3600
+        os.utime(path, (future, future))
+        self.assertLessEqual(self.locks.active_claim("rg:abc")["expires_at"],
+                             time.time() + UNREADABLE_CLAIM_SECONDS + 1)
+        real = os.lstat
+
+        def lstat(p, *a, **kw):
+            if str(p) == str(path):
+                raise PermissionError("denied")
+            return real(p, *a, **kw)
+        with mock.patch.object(resource_locks.os, "lstat", side_effect=lstat):
+            first = self.locks.active_claim("rg:abc")["claimed_at"]
+            with mock.patch.object(resource_locks.time, "time", return_value=time.time() + 600):
+                self.assertEqual(self.locks._read_claim(path, "rg:abc")["claimed_at"], first)
+
+    def test_extending_ones_own_claim_keeps_its_start(self):
+        """Round 14 (R4): the start is when the claim began, not the last
+        extension, so 'since the claim' keeps meaning the whole claim."""
+        first = self.locks.claim("rg:abc", "a", ttl=60, reason="r")
+        with mock.patch("backend.resource_locks.time.time", return_value=first["claimed_at"] + 30):
+            again = self.locks.claim("rg:abc", "a", ttl=60, reason="r", data={"command_id": 7})
+        self.assertEqual(again["claimed_at"], first["claimed_at"])
+        self.assertEqual(again["expires_at"], first["claimed_at"] + 90)
+        self.assertEqual(self.locks.active_claim("rg:abc")["claimed_at"], first["claimed_at"])
 
     def test_a_directory_in_place_of_the_claim_file_fails_closed(self):
         (self.root / "claims" / "rg__abc.claim").mkdir(parents=True)

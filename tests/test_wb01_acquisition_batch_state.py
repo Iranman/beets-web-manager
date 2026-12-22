@@ -1783,7 +1783,8 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         body, status, sent = self._search(self._state("queue"))[:3]
         claim = acq.release_group_claim(self.RG)
         self.assertEqual((claim or {}).get("reason"), "lidarr_search_pending")
-        self.assertAlmostEqual(claim["expires_at"] - claim["claimed_at"], acq.LIDARR_SEARCH_CLAIM_SECONDS, places=3)
+        # The command-id re-claim extends it but keeps its start (round 14, R4).
+        self.assertAlmostEqual(claim["expires_at"] - claim["claimed_at"], acq.LIDARR_SEARCH_CLAIM_SECONDS, delta=5)
 
         import urllib.error
 
@@ -1830,21 +1831,25 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
                 _, status = post(bad)
                 self.assertEqual((status, calls), (400, []))
 
-    def _lidarr_answers(self, *, command="completed", queue=(), history=(), total=None, history_total=None):
+    def _lidarr_answers(self, *, command="completed", queue=(), history=(), total=None, history_total=None,
+                        queue_rows=None, history_rows=None):
         """A fake Lidarr for the claim check: command status, queue album ids,
-        history (seconds-ago, eventType, albumId) newest first."""
+        history (seconds-ago, eventType, albumId[, downloadId]) newest first;
+        ``*_rows`` replace the generated rows verbatim."""
         import datetime
         calls = []
 
-        def get(path, params):
+        def get(path, params, timeout=None):
             calls.append(path)
             if path.startswith("/api/v1/command/"):
                 return {"status": command}
             if path == "/api/v1/queue":
-                rows = [{"albumId": a} for a in queue]
+                rows = [{"albumId": a} for a in queue] if queue_rows is None else queue_rows
                 return {"records": rows, "totalRecords": len(rows) if total is None else total}
-            rows = [{"date": datetime.datetime.fromtimestamp(time.time() - ago, datetime.timezone.utc)
-                     .isoformat().replace("+00:00", "Z"), "eventType": e, "albumId": a} for ago, e, a in history]
+            rows = [dict({"date": datetime.datetime.fromtimestamp(time.time() - h[0], datetime.timezone.utc)
+                          .isoformat().replace("+00:00", "Z"), "eventType": h[1], "albumId": h[2]},
+                         **({"downloadId": h[3]} if len(h) > 3 else {})) for h in history] \
+                if history_rows is None else history_rows
             return {"records": rows, "totalRecords": len(rows) if history_total is None else history_total}
         return get, calls
 
@@ -1872,13 +1877,137 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
             ("history page does not reach the claim", {"history": [(10, "grabbed", 9)], "history_total": 999}, {},
              False),
             ("no command id", {}, {"command_id": None}, False),
+            # Round 14, R1: every grab needs its own later ending.
+            ("two grabs, one imported", {"history": [(60, "downloadImported", 5, "d1"), (200, "grabbed", 5, "d2"),
+                                                      (300, "grabbed", 5, "d1")]}, {}, False),
+            ("two grabs, one ending, no ids", {"history": [(60, "downloadImported", 5), (200, "grabbed", 5),
+                                                            (300, "grabbed", 5)]}, {}, False),
+            ("two grabs, both ended", {"history": [(50, "downloadFailed", 5, "d2"), (60, "downloadImported", 5, "d1"),
+                                                    (200, "grabbed", 5, "d2"), (300, "grabbed", 5, "d1")]}, {}, True),
+            # Round 14, R2/L2: anything malformed is "not over".
+            ("non-dict queue row", {"queue_rows": ["x"]}, {}, False),
+            ("queue row naming no album", {"queue_rows": [{"title": "x"}]}, {}, False),
+            ("queue row nesting the album", {"queue_rows": [{"album": {"id": 5}}]}, {}, False),
+            ("queue row of another album", {"queue_rows": [{"album": {"id": 9}}]}, {}, True),
+            ("non-dict history row", {"history_rows": [None]}, {}, False),
+            ("history row without an album", {"history_rows": [{"date": "2026-12-21T00:00:00Z",
+                                                                "eventType": "grabbed"}]}, {}, False),
+            ("history album id a string", {"history_rows": [{"date": "2026-12-21T00:00:00Z", "eventType": "x",
+                                                             "albumId": "5"}]}, {}, False),
+            ("history album id a bool", {"history_rows": [{"date": "2026-12-21T00:00:00Z", "eventType": "x",
+                                                           "albumId": True}]}, {}, False),
+            ("naive timestamp", {"history_rows": [{"date": "2099-01-01T00:00:00", "eventType": "grabbed",
+                                                   "albumId": 9}]}, {}, False),
+            ("queue total a bool", {"total": True}, {}, False),
+            ("queue total negative", {"total": -1}, {}, False),
+            ("history total a string", {"history_total": "0"}, {}, False),
+            ("history total negative", {"history_total": -1}, {}, False),
+            ("claimed_at missing", {}, {}, False),
         ]
         for name, answers, data, over in cases:
             with self.subTest(name), mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), \
                     mock.patch.object(acq, "LIDARR_KEY", "k"):
+                acq._claim_checks.clear()
                 get, _ = self._lidarr_answers(**answers)
+                claim = self._claim(**data)
+                if name == "claimed_at missing":
+                    del claim["claimed_at"]
                 with mock.patch.object(acq, "_lidarr_get", side_effect=get):
-                    self.assertEqual(acq._lidarr_search_over(self._claim(**data)), over)
+                    self.assertEqual(acq._lidarr_search_over(claim), over)
+        self.assertIsNone(acq._lidarr_time("2026-12-21T00:00:00"))
+        self.assertIsNotNone(acq._lidarr_time("2026-12-21T00:00:00Z"))
+
+    def _many_claims(self, n, command_ids=None):
+        acq = _acq()
+        acq._claim_checks.clear()
+        self.addCleanup(acq._claim_checks.clear)
+        registry = self._fresh_locks()
+        for i in range(n):
+            group = f"{i:08d}-0000-4000-8000-000000000000"
+            registry.claim(acq.release_group_claim_key(group), f"{acq.LIDARR_SEARCH_CLAIM_OWNER}:{i}", ttl=600,
+                           reason="lidarr_search_pending",
+                           data={"lidarr_album_ids": [100 + i],
+                                 "command_id": command_ids[i] if command_ids else 1000 + i})
+        return acq, registry
+
+    def test_a_hung_lidarr_costs_one_attempt_per_pass(self):
+        """Round 14, T1/L1: N claims against a Lidarr that never answers make
+        one single-attempt request per pass, keep every claim, and the next
+        pass within a minute does not call Lidarr at all."""
+        import contextlib
+        acq, registry = self._many_claims(25)
+        calls = []
+
+        @contextlib.contextmanager
+        def opened(provider, req, *, timeout=None, max_attempts=None, **kw):
+            calls.append((provider, timeout, max_attempts))
+            raise TimeoutError("timed out")
+            yield
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq.provider_boundary, "opened", side_effect=opened):
+            self.assertEqual(acq.settle_lidarr_search_claims(), 0)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], "lidarr")
+            self.assertEqual(calls[0][2], 1)
+            self.assertLessEqual(calls[0][1], acq.LIDARR_CHECK_PASS_SECONDS)
+            self.assertEqual(acq.settle_lidarr_search_claims(), 0)
+            self.assertEqual(len(calls), 1)  # Lidarr was just down: no call
+            self.assertIsNotNone(acq.release_group_claim("00000003-0000-4000-8000-000000000000"))
+            self.assertEqual(len(calls), 1)
+        self.assertEqual(len(registry.active_claims("rg:")), 25)
+
+    def test_settle_keeps_its_deadline_and_reads_each_answer_once(self):
+        """Round 14, T1: a slow Lidarr cannot hold the Find Music build past
+        the pass deadline; within a pass the queue and history are read once
+        and a command once per id."""
+        acq, registry = self._many_claims(40)
+        get, calls = self._lidarr_answers(command="started")
+
+        def slow(path, params, timeout=None):
+            time.sleep(0.1)
+            self.assertLessEqual(timeout, 0.5 + 0.01)
+            return get(path, params)
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=slow):
+            started = time.monotonic()
+            acq.settle_lidarr_search_claims(seconds=0.5)
+            self.assertLess(time.monotonic() - started, 0.5 + 0.6)
+        self.assertLess(len(calls), 40)
+        self.assertEqual(len(registry.active_claims("rg:")), 40)
+
+        acq, registry = self._many_claims(6, command_ids=[7] * 6)
+        get, calls = self._lidarr_answers()
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=get):
+            self.assertEqual(acq.settle_lidarr_search_claims(), 6)
+        self.assertEqual(sorted(calls), ["/api/v1/command/7", "/api/v1/history", "/api/v1/queue"])
+
+    def test_a_search_makes_no_lidarr_check_under_its_locks(self):
+        """Round 14, T1: an already claimed group is skipped from the claim
+        file alone; no claim check runs while the group locks are held."""
+        acq = _acq()
+        acq._claim_checks.clear()
+        self.addCleanup(acq._claim_checks.clear)
+        registry = self._fresh_locks()
+        registry.claim(acq.release_group_claim_key(self.RG), acq.LIDARR_SEARCH_CLAIM_OWNER + ":x", ttl=600,
+                       reason="lidarr_search_pending", data={"lidarr_album_ids": [5], "command_id": 3})
+        sent = []
+        get, calls = self._lidarr_answers()
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=get), \
+                mock.patch.object(acq, "acq_retry_library_state", return_value=self._state("queue")):
+            body, status = acq.lidarr_album_search([5], lambda a: {"foreignAlbumId": self.RG}, sent.append)
+        self.assertEqual((status, sent, body["reason_code"], calls), (409, [], "already_downloading", []))
+
+    def test_only_a_refusal_proves_lidarr_did_not_take_a_command(self):
+        """Round 14, R3: 408, 429, 499 and 5xx may follow a command Lidarr
+        took, so they keep the claims."""
+        import urllib.error
+        acq = _acq()
+        for code in (400, 401, 403, 404, 405, 409, 413, 415, 422):
+            self.assertTrue(acq._lidarr_send_not_accepted(urllib.error.HTTPError("u", code, "x", {}, None)), code)
+        for code in (402, 408, 410, 429, 499, 500, 502, 503, 504):
+            self.assertFalse(acq._lidarr_send_not_accepted(urllib.error.HTTPError("u", code, "x", {}, None)), code)
 
     def test_a_finished_search_frees_the_group_and_checks_are_cached(self):
         """Round 13 K4: a download's gate (via release_group_claim) releases a
@@ -1924,7 +2053,9 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         self.assertEqual([c["key"] for c in registry.active_claims("rg:")], [acq.release_group_claim_key(self.OTHER)])
         src = Path(acq.__file__).read_text(encoding="utf-8")
         build = src[src.index("def _build_acquisition_queue_payload("):]
-        self.assertIn("settle_lidarr_search_claims()", build[:build.index("\ndef ")])
+        build = build[:build.index("\ndef ")]
+        # Round 14, T1: after the UI shows the Lidarr phase, not before.
+        self.assertLess(build.index('phase(phase="lidarr")'), build.index("settle_lidarr_search_claims()"))
 
     def test_a_failed_album_lookup_logs_no_provider_text(self):
         """Round 13 C5: the warning names the error type and status only."""
