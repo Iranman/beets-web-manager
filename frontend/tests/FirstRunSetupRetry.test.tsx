@@ -18,6 +18,7 @@ vi.mock('../src/api/client', async (importActual) => ({
 const mocked = vi.mocked(client);
 
 beforeEach(() => {
+  mocked.getSetupStatus.mockResolvedValue({ beets: { version: '2.14.1' } } as never);
   mocked.getAuthMe.mockResolvedValue({ ok: true, authenticated: false, username: '', first_run_required: true });
 });
 
@@ -51,6 +52,29 @@ describe('first-run Finish after a reload (#892 QA R1)', () => {
     expect(await screen.findByText('Setup Complete!')).toBeTruthy();
     expect(mocked.submitFirstRunSetup).not.toHaveBeenCalled();
     expect(mocked.completeSetup).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('first-run plugins that could not be verified (#892 G6)', () => {
+  it('never shows the plugins as ready', async () => {
+    mocked.getAuthMe.mockResolvedValue({ ok: true, authenticated: true, username: 'admin', first_run_required: false, setup_complete: false });
+    mocked.getSetupStatus.mockResolvedValue({
+      beets: { version: '2.14.1' },
+      plugins: {
+        ok: false, all_required_healthy: false, verification_failed: true, required_count: 0, required_healthy_count: 0,
+        plugins: [], categories: { required: [], optional: [], integration: [] },
+      },
+    } as never);
+    render(<FirstRunSetup />);
+    await waitFor(() => expect(mocked.getAuthMe).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /Get Started/ }));
+    await screen.findByText(/administrator account already exists/);
+    await walkToReview();
+    expect(screen.getByText('Could not verify')).toBeTruthy();
+    expect(screen.queryByText(/required plugins ready/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Step 8: Plugins' }));
+    expect(screen.getByText('Beets plugins could not be verified')).toBeTruthy();
+    expect(screen.queryByText(/required plugins (healthy|ready)/)).toBeNull();
   });
 });
 

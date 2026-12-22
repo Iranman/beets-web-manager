@@ -108,7 +108,8 @@ export function healthProblems(
     const badge = integrationBadge(integration, shownTest(integration, tests[name as IntegrationKey]), false);
     if (badge.tone === 'warn') problems.push(`${SERVICE_NAMES[name] ?? name}: ${badge.label}.`);
   }
-  if (plugins && !plugins.all_required_healthy) {
+  // Verification that could not run is already a blocking reason, not "0 of 0" (#892 G6).
+  if (plugins && !plugins.all_required_healthy && !plugins.verification_failed) {
     const unhealthy = plugins.required_count - plugins.required_healthy_count;
     problems.push(`${unhealthy} of ${plugins.required_count} required Beets plugins report a problem. Open Beets plugins below.`);
   }

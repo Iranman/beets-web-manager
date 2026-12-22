@@ -151,6 +151,42 @@ class V0110UpgradeAndMatchedStackTests(unittest.TestCase):
         self.assertEqual(mb["state"], "plugin_loader_failed")
         self.assertIn("verification could not run", mb["note"])  # #892 QA N-3
 
+    def test_status_plugins_are_not_ready_when_their_verification_crashes(self):
+        # #892 G6: the status payload's own verify_all_plugins call fell back to
+        # all_required_healthy True, so the wizard showed green ticks.
+        self.beets_config_path.parent.mkdir(parents=True, exist_ok=True)
+        self.beets_config_path.write_text("plugins: [musicbrainz]\n", encoding="utf-8")
+        with mock.patch("backend.beets_adapter.beets_adapter.get_plugin_status", return_value=self._sample_plugin_status()), \
+             mock.patch("backend.beets_adapter.beets_adapter.get_stats", return_value={"items": 0, "albums": 0}), \
+             mock.patch("backend.beets_plugins.verify_all_plugins",
+                        side_effect=[self._plugins_report(), RuntimeError("SECRETBOOM")]), \
+             mock.patch.object(routes_setup, "_checked_beets_config_path", return_value=(self.beets_config_path, "")):
+            payload = routes_setup._build_setup_status_payload()
+        self.assertIs(payload["plugins_ready"], False)
+        self.assertIs(payload["plugins"]["all_required_healthy"], False)
+        self.assertIs(payload["plugins"]["ok"], False)
+        self.assertIs(payload["plugins"]["verification_failed"], True)
+        self.assertNotEqual(payload["status"], "ready")
+        self.assertTrue(any("plugin verification could not run" in r for r in payload["blocking_reasons"]))
+
+    def test_plugins_status_and_verify_log_only_the_exception_type(self):
+        # #892 G7: no exception text or traceback in the log.
+        self.beets_config_path.parent.mkdir(parents=True, exist_ok=True)
+        self.beets_config_path.write_text("", encoding="utf-8")
+        headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
+        with mock.patch("backend.beets_plugins.verify_all_plugins", side_effect=RuntimeError("SECRETBOOM")), \
+             mock.patch.object(routes_setup, "_checked_beets_config_path", return_value=(self.beets_config_path, "")), \
+             self.assertLogs(routes_setup.app.logger, level="ERROR") as logs:
+            with app_module.app.test_request_context("/api/plugins/status"):
+                routes_setup.plugins_status()
+            with app_module.app.test_request_context("/api/plugins/verify", method="POST", headers=headers):
+                routes_setup.plugins_verify()
+        self.assertEqual(len(logs.records), 2)
+        for record in logs.records:
+            self.assertIn("RuntimeError", record.getMessage())
+            self.assertNotIn("SECRETBOOM", record.getMessage())
+            self.assertIsNone(record.exc_info)
+
     def test_setup_status_says_plugin_verification_could_not_run(self):
         # #892 QA N-3: not "the plugin loader did not complete".
         self.beets_config_path.parent.mkdir(parents=True, exist_ok=True)

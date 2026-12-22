@@ -1040,6 +1040,8 @@ export interface RecommendedPluginsApplyResponse {
 export interface BeetsPluginsReport {
   ok: boolean;
   all_required_healthy: boolean;
+  /** Verification itself could not run: plugin state is unknown, never ready (#892 G6). */
+  verification_failed?: boolean;
   required_count: number;
   required_healthy_count: number;
   plugins: PluginHealthStatus[];

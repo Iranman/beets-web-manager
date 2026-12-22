@@ -194,6 +194,12 @@ describe('System diagnostics page', () => {
     expect(healthProblems(status(), null)).toEqual([]);
   });
 
+  it('plugins that could not be verified are not counted as "0 of 0" (#892 G6)', () => {
+    const reason = 'Beets plugin verification could not run, so plugin state is unknown — see the log.';
+    const plugins = { all_required_healthy: false, verification_failed: true, required_count: 0, required_healthy_count: 0 } as never;
+    expect(healthProblems(status({ blocking_reasons: [reason] }), plugins)).toEqual([reason]);
+  });
+
   it('does not double-count a beets-plugin integration or repeat an identical reason', () => {
     const s = status({
       // The backend already phrased the MusicBrainz failure as a blocking reason.

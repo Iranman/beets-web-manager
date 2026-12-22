@@ -986,12 +986,16 @@ export default function FirstRunSetup() {
                     </span>
                     <div>
                       <div className="text-sm font-bold">
-                        {pluginsReport.all_required_healthy
+                        {pluginsReport.verification_failed
+                          ? 'Beets plugins could not be verified'
+                          : pluginsReport.all_required_healthy
                           ? `All ${pluginsReport.required_count} required plugins healthy`
                           : `${pluginsReport.required_healthy_count} of ${pluginsReport.required_count} required plugins ready`}
                       </div>
                       <div className="text-xs opacity-80">
-                        {pluginsReport.all_required_healthy
+                        {pluginsReport.verification_failed
+                          ? 'Their state is unknown. Check the server log, then press Verify again.'
+                          : pluginsReport.all_required_healthy
                           ? 'Beets plugin configuration and runtime dependencies are verified.'
                           : 'See the plugin notes below, fix config.yaml on the server, and restart Web Manager.'}
                       </div>
@@ -1235,7 +1239,9 @@ export default function FirstRunSetup() {
                     <div className="py-2 flex justify-between items-center">
                       <span className="text-zinc-400">Beets Plugins</span>
                       <span className={`font-semibold ${pluginsReport?.all_required_healthy ? 'text-success' : 'text-amber-400'}`}>
-                        {pluginsReport?.all_required_healthy
+                        {pluginsReport?.verification_failed
+                          ? 'Could not verify'
+                          : pluginsReport?.all_required_healthy
                           ? `All ${pluginsReport.required_count} required plugins ready`
                           : `${pluginsReport?.required_healthy_count || 0}/${pluginsReport?.required_count || 0} required plugins ready`}
                       </span>

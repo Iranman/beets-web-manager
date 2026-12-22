@@ -2818,6 +2818,9 @@ def _loader_failed_status(diagnostics: Dict[str, Any], *, required: bool = False
     )
 
 
+_PLUGIN_VERIFICATION_NOT_RUN = "Beets plugin verification could not run, so plugin state is unknown — see the log."
+
+
 def _loader_failed_note(diagnostics: Dict[str, Any]) -> str:
     """#892 QA N-3: say plainly when verification itself could not run."""
     if diagnostics.get("plugin_verification_failed"):
@@ -3289,7 +3292,7 @@ def _build_setup_status_payload() -> Dict[str, Any]:
         if diagnostics.get("plugin_loader_ok") and "musicbrainz" not in (diagnostics.get("loaded_plugins") or []):
             blocking.append(_MUSICBRAINZ_NOT_LOADED)
         if beets_config_exists and diagnostics.get("plugin_verification_failed"):
-            blocking.append("Beets plugin verification could not run, so plugin state is unknown — see the log.")
+            blocking.append(_PLUGIN_VERIFICATION_NOT_RUN)
         elif beets_config_exists and not diagnostics.get("plugin_loader_ok"):
             blocking.append(
                 "Beets plugin loader did not complete successfully — see beets.plugin_loader_error for details."
@@ -3363,15 +3366,20 @@ def _build_setup_status_payload() -> Dict[str, Any]:
         )
     except Exception as ex:
         app.logger.warning("Plugin verification failed in status payload: %s", type(ex).__name__)
+        # #892 G6: unverified is not healthy (as in _beets_plugin_diagnostics, N-c).
         plugins_report = {
-            "ok": True,
-            "all_required_healthy": True,
+            "ok": False,
+            "all_required_healthy": False,
+            "verification_failed": True,
             "required_count": 0,
             "required_healthy_count": 0,
             "plugins": [],
             "categories": {"required": [], "optional": [], "integration": []},
             "summary": {"total": 0, "healthy": 0, "errors": []},
         }
+        if _PLUGIN_VERIFICATION_NOT_RUN not in blocking:
+            blocking.append(_PLUGIN_VERIFICATION_NOT_RUN)
+        ready = False
 
     redacted_plugins_report = _redact_plugins_report(plugins_report)
 
@@ -4655,10 +4663,11 @@ def plugins_status():
         from backend.beets_plugins import verify_all_plugins
         report = verify_all_plugins(beets_config_path.parent, config_file=beets_config_path)
     except Exception as exc:
-        app.logger.error("plugins_status failed: %s", exc, exc_info=True)
+        app.logger.error("plugins_status failed: %s", type(exc).__name__)  # #892 G7
         report = {
             "ok": False,
             "all_required_healthy": False,
+            "verification_failed": True,
             "required_count": 0,
             "required_healthy_count": 0,
             "plugins": [],
@@ -4683,10 +4692,11 @@ def plugins_verify():
         from backend.beets_plugins import verify_all_plugins
         result = verify_all_plugins(beets_config_path.parent, config_file=beets_config_path)
     except Exception as exc:
-        app.logger.error("plugins_verify failed: %s", exc, exc_info=True)
+        app.logger.error("plugins_verify failed: %s", type(exc).__name__)  # #892 G7
         return jsonify({
             "ok": False,
             "all_required_healthy": False,
+            "verification_failed": True,
             "error": "Beets plugin verification failed.",
         }), 500
     return jsonify(_redact_plugins_report(result))
