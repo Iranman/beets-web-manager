@@ -164,6 +164,10 @@ SCENARIOS = {
     "replace_existing_ids_imply_mode": {"payload": dict(RECOVERY, replace_existing_item_ids=[5])},
     "existing_album_without_tracks": {"payload": dict(BASE, existing_album_id=42, mb_albumid=RELEASE, method="ytdlp"),
                                       "album_row": {"id": 42}},
+    # Round 12 B1: the same plain request, the album proven in the group.
+    "existing_album_without_tracks_proven": {"payload": dict(BASE, existing_album_id=42, mb_albumid=RELEASE,
+                                                             method="ytdlp"),
+                                             "album_row": {"id": 42, "mb_releasegroupid": RG}},
     "already_complete_queues_review": {"payload": RECOVERY, "not_in_album": [[]],
                                        "completeness": {"missing": [T3]}},
     "already_complete_completeness_error": {"payload": RECOVERY, "not_in_album": [[]], "completeness": "boom"},
@@ -573,7 +577,7 @@ class World:
                     # A recovery or replacement re-reads its album row (rounds 9-10): still
                     # there, and in the release group its release resolved to.
                     # A replacement re-reads the items it replaces (round 11): still on the album.
-                    mock.patch.object(acq.beets_adapter, "get_item", spy("item_row", lambda iid: {
+                    mock.patch.object(acq.beets_adapter, "get_item_strict", spy("item_row", lambda iid: {
                         "id": iid, "album_id": int(self.cfg["payload"].get("existing_album_id")
                                                    or self.cfg["payload"].get("album_id") or 0)})),
                     mock.patch.object(acq.beets_adapter, "get_album_strict",

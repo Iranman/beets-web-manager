@@ -17,6 +17,7 @@ from app import (  # noqa: E402
     LIDARR_KEY,
     LIDARR_URL,
     _acq_fetch_lidarr_wanted,
+    LIDARR_SEARCH_MAX_ALBUMS,
     lidarr_album_search,
     _s,
     _ur,
@@ -228,16 +229,24 @@ def lidarr_command():
     name = _s(payload.get("name") or "")
     if name != "AlbumSearch":
         return jsonify({"ok": False, "error": "unsupported Lidarr command"}), 400
+    raw_ids = payload.get("albumIds") or []
+    if not isinstance(raw_ids, list):
+        return jsonify({"ok": False, "error": "albumIds must be a list of positive IDs"}), 400
     album_ids = []
-    for raw in payload.get("albumIds") or []:
+    for raw in raw_ids:
+        if isinstance(raw, bool):  # True is not album 1 (security S1)
+            continue
         try:
             value = int(raw)
         except (TypeError, ValueError):
             continue
         if value > 0:
             album_ids.append(value)
+    album_ids = list(dict.fromkeys(album_ids))  # each album once, in the order asked
     if not album_ids:
         return jsonify({"ok": False, "error": "albumIds must include at least one positive ID"}), 400
+    if len(album_ids) > LIDARR_SEARCH_MAX_ALBUMS:
+        return jsonify({"ok": False, "error": f"Search at most {LIDARR_SEARCH_MAX_ALBUMS} albums at a time"}), 400
     try:
         # Invariant I (#889 review round 11): the library is read under each
         # album's release-group lock before anything is sent to Lidarr.

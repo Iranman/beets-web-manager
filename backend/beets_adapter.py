@@ -466,6 +466,17 @@ class BeetsAdapter:
         except BeetsAdapterNotFoundError:
             return None
 
+    def get_item_strict(self, item_id: int) -> Optional[Dict[str, Any]]:
+        """GET /item/<id> for a safety gate: None only when Beets answers "not
+        found"; a malformed answer raises (unlike get_item)."""
+        try:
+            res = self._request("GET", f"/item/{int(item_id)}")
+        except BeetsAdapterNotFoundError:
+            return None
+        if not isinstance(res, dict):
+            raise BeetsAdapterError("Beets returned a malformed item response")
+        return self._rows([res])[0]
+
     def get_albums(self, query: Optional[Union[str, List[str]]] = None) -> List[Dict[str, Any]]:
         """Fetch albums matching query (or all albums) from GET /album/ or /album/query/<queries>."""
         path = self._build_query_path("album", query)
