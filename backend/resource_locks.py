@@ -73,7 +73,10 @@ _UNREADABLE_SEEN: Dict[str, float] = {}  # claim path -> first seen, when its mt
 
 
 def _finite(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    try:  # an int too large for a float is not a time (round 15, F1)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 HOST = socket.gethostname()
@@ -239,10 +242,14 @@ class ResourceLocks:
             _UNREADABLE_SEEN.pop(str(path), None)
             return rec
         try:
-            mtime = min(os.lstat(path).st_mtime, now)
+            mtime: Optional[float] = os.lstat(path).st_mtime
         except FileNotFoundError:
             return None
         except OSError:
+            mtime = None
+        if mtime is None or mtime > now:
+            # No usable mtime (none, or in the future): the bound runs from
+            # when the file was first seen, so it still ends (L3, F2/N4).
             if len(_UNREADABLE_SEEN) > 1024:  # ponytail: crude cap; unreadable claims are rare
                 _UNREADABLE_SEEN.clear()
             mtime = _UNREADABLE_SEEN.setdefault(str(path), now)

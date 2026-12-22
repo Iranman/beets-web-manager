@@ -245,6 +245,7 @@ class ClaimTests(unittest.TestCase):
         good = {"key": "rg:abc", "owner": "x", "reason": "r", "claimed_at": time.time(),
                 "expires_at": time.time() + 60}
         cases = [dict(good, key="rg:other"), {k: v for k, v in good.items() if k != "key"},
+                 dict(good, claimed_at=10 ** 400), dict(good, expires_at=10 ** 400),  # F1: no OverflowError
                  {k: v for k, v in good.items() if k != "claimed_at"}, dict(good, claimed_at="now"),
                  dict(good, claimed_at=True)]
         for rec in cases:
@@ -267,8 +268,11 @@ class ClaimTests(unittest.TestCase):
         path = self._write_claim("{not json")
         future = time.time() + 7 * 24 * 3600
         os.utime(path, (future, future))
-        self.assertLessEqual(self.locks.active_claim("rg:abc")["expires_at"],
-                             time.time() + UNREADABLE_CLAIM_SECONDS + 1)
+        seen = self.locks.active_claim("rg:abc")
+        self.assertLessEqual(seen["expires_at"], time.time() + UNREADABLE_CLAIM_SECONDS + 1)
+        # F2/N4: later reads keep the first-seen start, so the claim ends.
+        with mock.patch.object(resource_locks.time, "time", return_value=time.time() + UNREADABLE_CLAIM_SECONDS + 5):
+            self.assertIsNone(self.locks.active_claim("rg:abc"))
         real = os.lstat
 
         def lstat(p, *a, **kw):

@@ -352,7 +352,9 @@ class _LidarrPass:
     once per pass (a command once per id, the queue and history once), the
     first failure stops the pass, a failure keeps later passes off Lidarr for
     LIDARR_CLAIM_CHECK_SECONDS, and no request runs past the deadline.
-    Every claim left unchecked stays held."""
+    Every claim left unchecked stays held. A 404/410 (one command Lidarr no
+    longer has) fails only its own claim (round 15, F3); errors are cached
+    like answers, so one id is asked once."""
 
     def __init__(self, seconds: float = LIDARR_CHECK_PASS_SECONDS):
         self.deadline = time.monotonic() + seconds
@@ -368,15 +370,19 @@ class _LidarrPass:
     def get(self, path: str, params: Dict[str, Any]) -> Any:
         key = (path, tuple(sorted(params.items())))
         if key in self.answers:
+            if isinstance(self.answers[key], Exception):
+                raise self.answers[key]
             return self.answers[key]
         if self.stopped:
             raise _LidarrPassOver()
         try:
             answer = _lidarr_get(path, params, timeout=max(0.5, min(10.0, self.deadline - time.monotonic())))
-        except Exception:
-            self.failed = True
-            with _claim_checks_lock:
-                _claim_checks[_LIDARR_DOWN] = time.time()
+        except Exception as exc:
+            self.answers[key] = exc
+            if not (isinstance(exc, urllib.error.HTTPError) and exc.code in (404, 410)):
+                self.failed = True
+                with _claim_checks_lock:
+                    _claim_checks[_LIDARR_DOWN] = time.time()
             raise
         self.answers[key] = answer
         return answer
@@ -455,26 +461,30 @@ def _lidarr_search_over(claim: Dict[str, Any], lidarr: Optional[_LidarrPass] = N
                 pending.append(d)
             elif e in _LIDARR_TERMINAL_EVENTS and pending:
                 if d in pending:
-                    pending.remove(d)
-                elif not d:
-                    pending.pop(0)
+                    pending.remove(d)  # an ending without an id ends only a grab without one (N2)
         if pending:
             return False  # grabbed, not imported or failed yet
     return True
 
 
-def _lidarr_claim_over(claim: Dict[str, Any], lidarr: Optional[_LidarrPass] = None) -> bool:
-    """K4, cached: a Lidarr search claim is checked at most once a minute,
-    within one bounded pass; an unreadable Lidarr keeps the claim (fail
-    closed)."""
+def _lidarr_claim_due(claim: Dict[str, Any]) -> bool:
+    """A readable Lidarr search claim not checked in the last minute."""
     if claim.get("unreadable") or not _s(claim.get("owner")).startswith(LIDARR_SEARCH_CLAIM_OWNER + ":"):
         return False
     key = _s(claim.get("key"))
     if not key:
         return False
     with _claim_checks_lock:
-        if time.time() - _claim_checks.get(key, 0.0) < LIDARR_CLAIM_CHECK_SECONDS:
-            return False
+        return time.time() - _claim_checks.get(key, 0.0) >= LIDARR_CLAIM_CHECK_SECONDS
+
+
+def _lidarr_claim_over(claim: Dict[str, Any], lidarr: Optional[_LidarrPass] = None) -> bool:
+    """K4, cached: a Lidarr search claim is checked at most once a minute,
+    within one bounded pass; an unreadable Lidarr keeps the claim (fail
+    closed)."""
+    if not _lidarr_claim_due(claim):
+        return False
+    key = _s(claim.get("key"))
     try:
         over = _lidarr_search_over(claim, lidarr or _LidarrPass())
     except _LidarrPassOver:
@@ -498,7 +508,20 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
     released = 0
     registry = job_contract.resource_locks()
     lidarr = _LidarrPass(seconds)
-    for claim in registry.active_claims("rg:"):
+    claims = [c for c in registry.active_claims("rg:") if _lidarr_claim_due(c)]
+    # Round 15 (B1): every command first, then the queue and history once,
+    # so no claim is judged on a queue or history read older than its
+    # command's answer (a search that grabs in between is still queued).
+    for claim in claims:
+        data = claim.get("data") if isinstance(claim.get("data"), dict) else {}
+        if lidarr.stopped:
+            break
+        if _is_int(data.get("command_id")):
+            try:
+                lidarr.get(f"/api/v1/command/{data['command_id']}", {})
+            except Exception:
+                pass  # cached in the pass; the claim's own check logs it
+    for claim in claims:
         if lidarr.stopped:
             break
         key = _s(claim.get("key"))

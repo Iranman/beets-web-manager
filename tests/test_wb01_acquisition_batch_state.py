@@ -1882,6 +1882,8 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
                                                       (300, "grabbed", 5, "d1")]}, {}, False),
             ("two grabs, one ending, no ids", {"history": [(60, "downloadImported", 5), (200, "grabbed", 5),
                                                             (300, "grabbed", 5)]}, {}, False),
+            ("an id-less ending does not end a grab with an id (N2)",
+             {"history": [(60, "trackFileImported", 5), (300, "grabbed", 5, "X")]}, {}, False),
             ("two grabs, both ended", {"history": [(50, "downloadFailed", 5, "d2"), (60, "downloadImported", 5, "d1"),
                                                     (200, "grabbed", 5, "d2"), (300, "grabbed", 5, "d1")]}, {}, True),
             # Round 14, R2/L2: anything malformed is "not over".
@@ -1981,6 +1983,55 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
                 mock.patch.object(acq, "_lidarr_get", side_effect=get):
             self.assertEqual(acq.settle_lidarr_search_claims(), 6)
         self.assertEqual(sorted(calls), ["/api/v1/command/7", "/api/v1/history", "/api/v1/queue"])
+
+    def test_no_claim_is_judged_on_a_queue_read_before_its_command(self):
+        """Round 15, B1 (QA X1): claim B's search grabs right after the
+        history is read and its command then reads completed. Every command
+        is read before the queue and history, so B is judged on its earlier
+        "started" answer and kept; A, really over, is released."""
+        import datetime
+        acq, registry = self._many_claims(2, command_ids=[1, 2])
+        state = {"b_grabbed": False}
+        order = []
+
+        def get(path, params, timeout=None):
+            order.append(path)
+            if path == "/api/v1/command/1":
+                return {"status": "completed"}
+            if path == "/api/v1/command/2":
+                return {"status": "completed" if state["b_grabbed"] else "started"}
+            if path == "/api/v1/queue":
+                rows = [{"albumId": 101}] if state["b_grabbed"] else []
+                return {"records": rows, "totalRecords": len(rows)}
+            rows = [{"date": datetime.datetime.now(datetime.timezone.utc).isoformat(), "eventType": "grabbed",
+                     "albumId": 101, "downloadId": "X"}] if state["b_grabbed"] else []
+            state["b_grabbed"] = True  # B grabs right after this read
+            return {"records": rows, "totalRecords": len(rows)}
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=get):
+            self.assertEqual(acq.settle_lidarr_search_claims(), 1)
+        self.assertEqual(sorted(order[:2]), ["/api/v1/command/1", "/api/v1/command/2"])
+        left = [c["data"]["command_id"] for c in registry.active_claims("rg:")]
+        self.assertEqual(left, [2])
+
+    def test_a_command_lidarr_no_longer_has_fails_only_its_claim(self):
+        """Round 15, F3: a 404 for one command keeps that claim but neither
+        stops the pass nor trips the breaker."""
+        import urllib.error
+        acq, registry = self._many_claims(3, command_ids=[1, 2, 3])
+        get, calls = self._lidarr_answers()
+
+        def answer(path, params, timeout=None):
+            if path == "/api/v1/command/1":
+                calls.append(path)
+                raise urllib.error.HTTPError("u", 404, "gone", {}, None)
+            return get(path, params)
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=answer):
+            self.assertEqual(acq.settle_lidarr_search_claims(), 2)
+        self.assertEqual(calls.count("/api/v1/command/1"), 1)
+        self.assertEqual([c["data"]["command_id"] for c in registry.active_claims("rg:")], [1])
+        self.assertNotIn(acq._LIDARR_DOWN, acq._claim_checks)
 
     def test_a_search_makes_no_lidarr_check_under_its_locks(self):
         """Round 14, T1: an already claimed group is skipped from the claim
