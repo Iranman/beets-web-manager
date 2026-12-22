@@ -1816,10 +1816,15 @@ def import_preflight():
                  f"{WalkBudget().entries} files and folders, or too deep or slow to read). "
                  "Preview a smaller folder inside it.")
     count_budget = WalkBudget()
+    # Containment again, in a form static analysis recognises, right before
+    # the walks (_resolve_import_source_path already checked it).
+    scan_dir = _contained_real_dir(scan_path)
+    if scan_dir is None:
+        return jsonify({"ok": False, "error": "This folder is not inside an approved import folder."}), 400
     # Informational counts only; the folder rows come from the import units
     # below. Hidden entries are skipped, as discovery and Beets skip them (F4).
     try:
-        for dirpath, dirnames, filenames in count_budget.walk(scan_path):
+        for dirpath, dirnames, filenames in count_budget.walk(scan_dir):
             dirnames[:] = [d for d in dirnames if not is_hidden_entry(d)]
             visible = [f for f in filenames if f and not is_hidden_entry(f)]
             total_audio += sum(1 for f in visible if Path(f).suffix.lower() in AUDIO_EXT)
@@ -1842,18 +1847,13 @@ def import_preflight():
     unit_budget = WalkBudget()
     unreadable: List[str] = []
     try:
-        # Containment again, in a form static analysis recognises, right
-        # before the walk (_resolve_import_source_path already checked it).
-        scan_dir = _contained_real_dir(scan_path)
-        if scan_dir is None:
-            raise RuntimeError("outside the import roots")
         units = _ai_batch_walk_units(scan_dir, unreadable=unreadable, budget=unit_budget)
     except Exception as ex:
         _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
         return jsonify({"ok": False, "path": str(scan_path),
                         "error": "Could not work out the album folders here. Check that the folder "
                                  "can be read, then preview it again."})
-    if unit_budget.incomplete or (scan_dir is not None and str(scan_dir) in unreadable):
+    if unit_budget.incomplete or str(scan_dir) in unreadable:
         return jsonify({"ok": False, "incomplete": True, "path": str(scan_path), "error": too_large
                         if unit_budget.incomplete else "This folder changed while it was previewed. "
                         "Preview it again."})

@@ -274,6 +274,8 @@ def _resolve_import_review_source_path(
         return None, "Invalid source path."
     if resolved == root_resolved or any(resolved == root for root in roots):  # roots are resolved
         return None, "Refusing to operate on an approved root."
+    if not _path_is_under(resolved, root_resolved):
+        return None, "Source path is outside the allowed roots."
     try:
         refused = root_guard_refusal(resolved, guard)
     except Exception:
@@ -282,8 +284,6 @@ def _resolve_import_review_source_path(
         if raise_on_error and refused.startswith("Could not"):
             raise OSError(refused)
         return None, refused
-    if not _path_is_under(resolved, root_resolved):
-        return None, "Source path is outside the allowed roots."
     if expected_type == "file" and resolved.exists() and not resolved.is_file():
         return None, "Source path is not an audio file."
     if expected_type == "dir" and resolved.exists() and not resolved.is_dir():

@@ -4110,13 +4110,13 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         # Containment again, in a form static analysis recognises, right
         # before the walk (the resolver above already checked it).
         real_folder = _contained_real_dir(folder_path)
-        # N-g: a folder present here is never imported unchecked. One this
-        # process cannot see is checked by the engine (require_exists=False).
-        if real_folder is None and os.path.lexists(folder_path):
+        # N-g: never import unchecked. The resolver above already contained
+        # the path (a folder this process cannot see is contained too), so
+        # None means it changed or the roots disagree: refuse.
+        if real_folder is None:
             return {"ok": False, "error": "This folder is not inside an approved import folder, so it was not "
                     "imported.", "conflict": "unverifiable_folder"}, 409
-        if real_folder is not None:
-            layout_conflict = folder_edition_layout(str(real_folder))
+        layout_conflict = folder_edition_layout(str(real_folder))
     if layout_conflict:
         hint = ("" if layout_conflict["conflict"] == "unverifiable_folder" else
                 " To import one part now, import its own folder or select its files.")
