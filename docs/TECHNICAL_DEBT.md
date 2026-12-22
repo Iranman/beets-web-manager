@@ -100,12 +100,6 @@ Each entry: affected area, evidence, current risk, desired state, safe migration
   - 0.6.0 (ACQ-3): the PO token provider URL (`YTDLP_PO_PROVIDER_URL`) is validated with its implicit configured-URL trust and probed through the boundary. A blocked or unreachable provider is dropped, and the result is cached for 300 s. The bgutil yt-dlp plugin then connects to it with its own HTTP stack, outside `secure_urlopen`. With a hostname value that leaves a DNS-rebinding or redirect window within the private floor; loopback and metadata are still refused at validation. Closing it needs address pinning in the plugin.
 - Priority: P2. Status: Open (narrowed).
 
-## ARCH-010 Composite Mutation Workflows Still Call The Retired `backend/beets_client.py`
-
-- Affected area: `app.py`'s composite Plan/Apply/Rollback mutation workflows -- merge-album, merge-artist, Clean All, track replacement, folder/album cleanup, artist-folder reconcile, album maintenance/relocation/metadata-repair, album artwork fetch/embed, genre repair, mbsync-all, and move-all.
-- Status: Closed / Completed (v0.1.25).
-- Resolution: All composite workflows were migrated to `backend/composite_workflows.py` backed by `backend/beets_adapter.py` and `TransactionStore`. `backend/config_manager.py` was introduced for safe atomic configuration updates. `backend/beets_client.py` and all legacy control-agent references were completely eliminated (zero active references). Full 2,675 test suite and architecture invariants verified.
-
 ## ARCH-020 Duplicate Album Rows Need A Working Engine Merge
 
 - Affected area: `composite_workflows.plan/apply_album_duplicate_merge`, the webmanager plugin's `modify` allowlist.
