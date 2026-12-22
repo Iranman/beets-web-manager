@@ -169,6 +169,12 @@ def get_config():
     })
 
 
+# Beets reads config.yaml only when it starts; plugins cannot be reloaded in
+# process (WB-01 Q1b-D01 (d)).
+_CONFIG_RESTART_MESSAGE = ("Beets reads config.yaml only when Web Manager starts: restart Web Manager "
+                           "to apply it (Restart app in the top-right menu, or restart the container).")
+
+
 @app.post("/api/config")
 def save_config():
     payload = request.get_json(silent=True)
@@ -209,7 +215,8 @@ def save_config():
         return jsonify({"ok": False, "error": reason or "Invalid Beets configuration YAML.", "code": "config_invalid_yaml"}), 400
     except ConfigError as exc:
         return jsonify({"ok": False, "error": str(exc), "code": getattr(exc, "error_code", "config_write_failed")}), getattr(exc, "status_code", 502)
-    return jsonify({"ok": True, "backed_up": bool(result.get("backed_up")), "revision": result.get("revision")})
+    return jsonify({"ok": True, "backed_up": bool(result.get("backed_up")), "revision": result.get("revision"),
+                    "restart_required": True, "message": _CONFIG_RESTART_MESSAGE})
 
 
 @app.post("/api/config/revert")
@@ -237,7 +244,8 @@ def revert_config():
         return jsonify({"ok": False, "error": reason or "Invalid Beets configuration YAML.", "code": "config_invalid_yaml"}), 400
     except ConfigError as exc:
         return jsonify({"ok": False, "error": str(exc), "code": getattr(exc, "error_code", "config_revert_failed")}), getattr(exc, "status_code", 502)
-    return jsonify({"ok": True, "revision": result.get("revision")})
+    return jsonify({"ok": True, "revision": result.get("revision"),
+                    "restart_required": True, "message": _CONFIG_RESTART_MESSAGE})
 
 
 @app.get("/api/plugins/install-log")

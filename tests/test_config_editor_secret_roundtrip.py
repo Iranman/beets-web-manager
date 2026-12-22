@@ -75,6 +75,17 @@ class ConfigEditorRoundTripTests(unittest.TestCase):
         saved = self._save(text, lambda s: s + "\n# operator edit\n")
         self.assertEqual(saved, text + "\n# operator edit\n")
 
+    def test_placeholder_refusal_comes_before_the_yaml_error(self):
+        # #896 QA N1: a placeholder the editor cannot restore gets its own,
+        # line-naming refusal, even when it also makes the YAML invalid.
+        with self.assertRaises(ConfigSecretMergeError) as caught:
+            self._save("a: 1\n", lambda s: s + "x: {" + R + ": " + R + "}\n")
+        self.assertEqual(caught.exception.error_code, "config_redacted_placeholder")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "a: 1\n")
+        # Invalid YAML without a placeholder is still the YAML error.
+        with self.assertRaises(config_manager.ConfigValidationError):
+            self._save("a: 1\n", lambda s: s + "x: {[1]: 2}\n")
+
     def test_get_never_leaks_a_value(self):
         shown = _redact_config_content(STORED)
         for secret in SECRETS:
@@ -204,6 +215,9 @@ class ConfigEditorRoundTripTests(unittest.TestCase):
         status, body = post(shown)
         self.assertEqual(status, 200, body)
         self.assertEqual(self.path.read_text(encoding="utf-8"), STORED)
+        # WB-01 (d): Beets reads config.yaml only at start; say so, and how.
+        self.assertTrue(body["restart_required"])
+        self.assertIn("Restart app", body["message"])
 
         status, body = post(shown + f'lastfm:\n    token: "{R}"\n')
         self.assertEqual(status, 400)

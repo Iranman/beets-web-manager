@@ -166,7 +166,9 @@ def _values_equal(old: Any, new: Any, _depth: int = 0, _seen: Optional[set] = No
     old_is_dict, new_is_dict = isinstance(old, dict), isinstance(new, dict)
     old_is_list, new_is_list = isinstance(old, list), isinstance(new, list)
     if not (old_is_dict and new_is_dict) and not (old_is_list and new_is_list):
-        return old == new  # scalar, or mismatched container types -- cheap
+        # Type-strict (#892 security F2): `true == 1 == 1.0` in Python, but Beets
+        # reads them as different strings, so a type change is a change.
+        return type(old) is type(new) and old == new  # scalar, or mismatched container types -- cheap
     if _seen is None:
         _seen = set()
     node = (id(old), id(new))
@@ -221,6 +223,42 @@ def _changed_paths(old: Any, new: Any, path: tuple = (), _seen: Optional[set] = 
     return out
 
 
+def _effective_plugins(doc: Dict[str, Any]) -> Optional[set]:
+    """Plugins Beets would load from ``doc``: `plugins:` (Beets' default list,
+    `musicbrainz`, when the key is absent) minus `disabled_plugins:`. None
+    when `disabled_plugins` is neither a list nor a string (Beets cannot read
+    it, so nothing is known to load)."""
+    listed = _plugin_names(doc.get("plugins")) if "plugins" in doc else {"musicbrainz"}
+    disabled = doc.get("disabled_plugins")
+    if disabled is not None and not isinstance(disabled, (str, list)):
+        return None
+    return listed - _plugin_names(disabled)
+
+
+def _disabled_plugins_refusals(old: Dict[str, Any], new: Dict[str, Any]) -> list:
+    """#892: a `disabled_plugins` edit may disable more plugins, and may
+    un-disable plugins (or replace an invalid value with a list) only when
+    every plugin it makes load is in EMBEDDED_SAFE_PLUGINS. The new value
+    must itself be a list or a string."""
+    new_value = new.get("disabled_plugins")
+    after = _effective_plugins(new)
+    if after is None or (isinstance(new_value, list) and not all(isinstance(p, str) for p in new_value)):
+        # F2: Beets stringifies elements (`true` -> "True"), so only names.
+        return ["disabled_plugins (must be a list of plugin names)"]
+    # F1: an `include:`d file (or Beets' own defaults) can list plugins this
+    # file does not show, so the model below is not enough on its own: a name
+    # outside EMBEDDED_SAFE_PLUGINS never leaves disabled_plugins from the web.
+    refused = set(_plugin_names(old.get("disabled_plugins")) - _plugin_names(new_value)) - EMBEDDED_SAFE_PLUGINS
+    before = _effective_plugins(old)
+    if before is None:  # invalid before: nothing loaded
+        if "include" in old or "include" in new:
+            # The effective set cannot be modelled through included files.
+            return ["disabled_plugins (config.yaml has `include:`; edit it on the server)"]
+        before = set()
+    refused |= (after - before) - EMBEDDED_SAFE_PLUGINS
+    return sorted(f"the {p} plugin" for p in refused)
+
+
 def _edit_allowed(path: tuple) -> bool:
     if not path or not isinstance(path[0], str) or path[0] not in EMBEDDED_EDITABLE_KEYS:
         return False
@@ -260,7 +298,11 @@ def refuse_code_execution_edits(old_text: str, new_text: str) -> None:
         # rather than risk an unverified (possibly code-executing) edit.
         raise ConfigCodeExecutionEditRefused(
             ["a config.yaml too aliased or deeply nested to verify"]) from None
+    if any(path[:1] == ("disabled_plugins",) for path in changed):
+        refused += _disabled_plugins_refusals(old, new)
     for path in changed:
+        if path[:1] == ("disabled_plugins",):
+            continue
         if path == ("plugins",):
             added = _plugin_names(new.get("plugins")) - _plugin_names(old.get("plugins"))
             refused += sorted(f"the {p} plugin" for p in added - EMBEDDED_SAFE_PLUGINS)
@@ -547,7 +589,7 @@ def save_config(
         # owns config.yaml, and Web Manager provisions it at startup.
         raise ConfigNotFoundError()
     valid, err_msg = validate_config_yaml(content)
-    if not valid:
+    if not valid and merge_stored is None:
         raise ConfigValidationError(err_msg)
 
     # #324 F4: the revision check, backup and replace run under one lock, so a
@@ -562,7 +604,11 @@ def save_config(
                 raise ConfigConflictError()
 
         if merge_stored is not None:
+            # First, so a placeholder it cannot restore gets its own line-naming
+            # refusal rather than the YAML error it also causes (#896 QA N1).
             content = merge_stored(current_data["content"])
+            if not valid:  # the submitted text's own error: placeholders, no secrets
+                raise ConfigValidationError(err_msg)
             # The merged text holds real secrets; YAML errors quote the bad line,
             # so this error carries no parser detail.
             if not validate_config_yaml(content)[0]:

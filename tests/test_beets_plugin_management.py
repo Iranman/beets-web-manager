@@ -36,12 +36,15 @@ from tests.test_routes_setup import _load_routes_setup_against_stub_app
 class BeetsPluginManifestTests(unittest.TestCase):
     def test_manifest_contains_all_required_plugins(self):
         # BI-5: only the plugins Web Manager cannot run without are
-        # REQUIRED (auto-added). Everything else is RECOMMENDED and opt-in.
-        self.assertEqual(set(REQUIRED_PLUGIN_NAMES), {"web", "webmanager"})
-        for req in ("web", "webmanager"):
+        # REQUIRED. Everything else is RECOMMENDED and opt-in. musicbrainz is
+        # required (WB-01 Q1b-D02: without it Beets has no metadata source and
+        # every import finds zero candidates) but, unlike web/webmanager, it is
+        # never added in memory: the user lists it in config.yaml.
+        self.assertEqual(set(REQUIRED_PLUGIN_NAMES), {"web", "webmanager", "musicbrainz"})
+        for req in ("web", "webmanager", "musicbrainz"):
             self.assertEqual(BEETS_PLUGIN_MANIFEST[req].category, PluginCategory.REQUIRED)
         for rec in (
-            "musicbrainz", "chroma", "fetchart", "embedart", "scrub",
+            "chroma", "fetchart", "embedart", "scrub",
             "zero", "ftintitle", "fromfilename", "mbsync", "mbsubmit",
             "replaygain", "lastgenre", "discpath",
         ):
@@ -157,7 +160,7 @@ class BeetsPluginVerificationTests(unittest.TestCase):
         self.assertIn("optional", report["categories"])
         self.assertIn("integration", report["categories"])
         self.assertIn("recommended", report["categories"])
-        self.assertEqual(report["required_count"], 2)
+        self.assertEqual(report["required_count"], 3)
 
     def test_required_plugins_healthy_without_on_disk_config(self):
         # Regression (PR #466): the embedded engine force-loads web+webmanager
@@ -166,10 +169,11 @@ class BeetsPluginVerificationTests(unittest.TestCase):
         # though they are absent from the on-disk `plugins:` list.
         missing_config = self.config_dir / "config.yaml"
         self.assertFalse(missing_config.exists())
+        # Beets' own default `plugins: [musicbrainz]` loads it without a file.
         report = verify_all_plugins(
             self.config_dir,
             config_file=missing_config,
-            loaded_plugins={"web", "webmanager"},
+            loaded_plugins={"web", "webmanager", "musicbrainz"},
         )
         self.assertTrue(report["all_required_healthy"], report["summary"])
         required = {p["name"]: p for p in report["categories"]["required"]}
@@ -187,6 +191,140 @@ class BeetsPluginVerificationTests(unittest.TestCase):
         self.assertFalse(report["all_required_healthy"], report["summary"])
         required = {p["name"]: p for p in report["categories"]["required"]}
         self.assertFalse(required["webmanager"]["healthy"])
+
+    def _write_config(self, plugins):
+        path = self.config_dir / "config.yaml"
+        path.write_text("plugins:\n" + "".join(f"  - {p}\n" for p in plugins), encoding="utf-8")
+        return path
+
+    def test_config_without_musicbrainz_is_not_healthy(self):
+        # WB-01 Q1b-D02/(c): a config with no metadata source used to report
+        # all_required_healthy=true and "Recommended ... opt in via preview".
+        path = self._write_config(["web", "webmanager", "fetchart"])
+        report = verify_all_plugins(self.config_dir, config_file=path,
+                                    loaded_plugins={"web", "webmanager", "fetchart"})
+        self.assertFalse(report["all_required_healthy"])
+        mb = {p["name"]: p for p in report["plugins"]}["musicbrainz"]
+        self.assertFalse(mb["healthy"])
+        self.assertIn("imports cannot find matches", mb["note"])
+        self.assertIn("restart Web Manager", mb["note"])
+        self.assertTrue(any(e.startswith("musicbrainz:") for e in report["summary"]["errors"]))
+
+    def _mb_note(self, text, loaded=frozenset({"web", "webmanager"})):
+        path = self.config_dir / "config.yaml"
+        path.write_text(text, encoding="utf-8")
+        report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins=set(loaded))
+        mb = {p["name"]: p for p in report["plugins"]}["musicbrainz"]
+        self.assertFalse(mb["healthy"])
+        return mb["note"]
+
+    def test_musicbrainz_note_names_the_fix_for_each_cause(self):
+        # QA N2: each reason musicbrainz is off gets its own instruction.
+        self.assertIn("Add `musicbrainz` to `plugins:` in config.yaml (Settings › config.yaml)",
+                      self._mb_note("plugins: [web]\n"))
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`",
+                      self._mb_note("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\n"))
+        self.assertIn("musicbrainz.enabled: no",
+                      self._mb_note("plugins: [web]\nmusicbrainz:\n  enabled: no\n"))
+        listed = self._mb_note("plugins: [musicbrainz]\n")
+        self.assertIn("listed in `plugins:`", listed)
+        self.assertIn("Restart app", listed)
+        # No `plugins:` key: Beets' default list already holds musicbrainz.
+        self.assertIn("listed in `plugins:`", self._mb_note("directory: /music\n"))
+
+    def test_musicbrainz_cause_is_machine_readable(self):
+        # #892 contract: the UI reads `cause`, never the note text.
+        cases = (
+            ("plugins: [web]\n", {"web", "webmanager"}, "not_listed"),
+            ("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\n", {"web", "webmanager"}, "disabled_plugins"),
+            ("plugins: [web]\nmusicbrainz:\n  enabled: no\n", {"web", "webmanager"}, "enabled_false"),
+            ("plugins: [musicbrainz]\n", {"web", "webmanager"}, "listed_not_loaded"),
+            ("directory: /music\n", {"web", "webmanager"}, "listed_not_loaded"),  # Beets' default list
+            ("plugins: [musicbrainz]\n", {"web", "webmanager", "musicbrainz"}, None),
+        )
+        path = self.config_dir / "config.yaml"
+        for text, loaded, cause in cases:
+            path.write_text(text, encoding="utf-8")
+            report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins=set(loaded))
+            plugins = {p["name"]: p for p in report["plugins"]}
+            self.assertIn("cause", plugins["musicbrainz"], text)
+            self.assertEqual(plugins["musicbrainz"]["cause"], cause, text)
+            self.assertIsNone(plugins["fetchart"]["cause"])
+
+    def test_musicbrainz_note_lists_every_step_when_causes_combine(self):
+        # QA N6: one note naming every change, not only the first cause.
+        note = self._mb_note("plugins: [web]\ndisabled_plugins: [musicbrainz]\n")
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", note)
+        self.assertIn("add `musicbrainz` to `plugins:`", note)
+        note = self._mb_note("plugins: [musicbrainz]\ndisabled_plugins: [musicbrainz]\nmusicbrainz:\n  enabled: no\n")
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", note)
+        self.assertIn("remove the deprecated `musicbrainz.enabled: no`", note)
+        self.assertNotIn("add `musicbrainz` to `plugins:`", note)
+        self.assertIn("Settings › config.yaml", note)
+
+    def test_invalid_disabled_plugins_does_not_crash_and_has_a_cause(self):
+        # QA N10: `disabled_plugins: true` raised TypeError and broke /api/plugins/status.
+        path = self.config_dir / "config.yaml"
+        for bad in ("true", "5", "{a: 1}"):
+            path.write_text(f"plugins: [musicbrainz]\ndisabled_plugins: {bad}\n", encoding="utf-8")
+            report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins={"web", "webmanager"})
+            mb = {p["name"]: p for p in report["plugins"]}["musicbrainz"]
+            self.assertEqual(mb["cause"], "config_invalid", bad)
+            self.assertIn("`disabled_plugins:`", mb["note"])
+            self.assertIn("not a list", mb["note"])
+
+    def test_invalid_disabled_plugins_advice_can_be_saved_in_settings(self):
+        # #892 QA R2: the suggested value must pass the web config guard, which
+        # refuses turning on a plugin outside EMBEDDED_SAFE_PLUGINS.
+        import re
+        from backend.config_manager import refuse_code_execution_edits
+        path = self.config_dir / "config.yaml"
+        for plugins in ("[musicbrainz]", "[musicbrainz, replaygain, fetchart]", "[musicbrainz, hook, convert]"):
+            with self.subTest(plugins=plugins):
+                old = f"plugins: {plugins}\ndisabled_plugins: true\n"
+                path.write_text(old, encoding="utf-8")
+                report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins={"web", "webmanager"})
+                note = {p["name"]: p for p in report["plugins"]}["musicbrainz"]["note"]
+                value = re.search(r"`disabled_plugins: (\[[^\]]*\])`", note).group(1)
+                refuse_code_execution_edits(old, f"plugins: {plugins}\ndisabled_plugins: {value}\n")
+                self.assertIn("Settings › config.yaml", note)
+        self.assertIn("`disabled_plugins: [convert, hook]`", note)
+
+    def test_disabled_plugins_advice_round_trips_as_strings(self):
+        # #892 QA X2: `yes`, `on`, `123` would not read back as plugin-name strings unquoted.
+        import re
+        import yaml
+        from backend.beets_plugins import disabled_plugins_list_advice
+        names = ["yes", "on", "123", "replaygain", "null"]
+        advice = disabled_plugins_list_advice(names)
+        value = re.search(r"`disabled_plugins: (\[[^\]]*\])`", advice).group(1)
+        self.assertEqual(yaml.safe_load(value), sorted(names))
+        self.assertIn("`disabled_plugins: []`", disabled_plugins_list_advice(["musicbrainz"]))
+
+    def test_invalid_disabled_plugins_with_include_points_to_the_server(self):
+        path = self.config_dir / "config.yaml"
+        path.write_text("include: [extra.yaml]\nplugins: [musicbrainz]\ndisabled_plugins: true\n", encoding="utf-8")
+        report = verify_all_plugins(self.config_dir, config_file=path, loaded_plugins={"web", "webmanager"})
+        note = {p["name"]: p for p in report["plugins"]}["musicbrainz"]["note"]
+        self.assertIn("on the server", note)
+        self.assertNotIn("Settings › config.yaml", note)
+
+    def test_config_with_musicbrainz_is_healthy(self):
+        path = self._write_config(["musicbrainz", "web", "webmanager"])
+        report = verify_all_plugins(self.config_dir, config_file=path,
+                                    loaded_plugins={"musicbrainz", "web", "webmanager"})
+        self.assertTrue(report["all_required_healthy"], report["summary"])
+
+    def test_enabled_but_not_loaded_says_to_restart(self):
+        # (d): saving config.yaml does not reload Beets; the note must say how
+        # to apply it instead of only "not loaded".
+        path = self._write_config(["musicbrainz", "fetchart"])
+        report = verify_all_plugins(self.config_dir, config_file=path,
+                                    loaded_plugins={"web", "webmanager"})
+        notes = {p["name"]: p["note"] for p in report["plugins"]}
+        for name in ("musicbrainz", "fetchart"):
+            self.assertIn("restart Web Manager", notes[name], name)
+            self.assertIn("Restart app", notes[name], name)
 
     def test_unconfigured_integration_does_not_block_health(self):
         pdef = BEETS_PLUGIN_MANIFEST["discogs"]

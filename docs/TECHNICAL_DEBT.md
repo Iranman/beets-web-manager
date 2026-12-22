@@ -348,6 +348,13 @@ Each entry: affected area, evidence, current risk, desired state, safe migration
 - Fix: the plugin walks the import source (no link following, fail closed on errors) right before it starts the import session, and refuses a source with any link below the source root. This changes plugin behaviour, so it needs a `PLUGIN_VERSION` bump and a Beets restart (a MINOR release under the versioning policy).
 - Status: Open. Not a release blocker for 0.7.0.
 
+## SEC-008 A `pluginpath` Module Can Shadow A Safe-Listed Plugin Name (#892 security review F3, pre-existing)
+
+- Scope: `backend/config_manager.py` `EMBEDDED_SAFE_PLUGINS` and the browser config guard; Beets' plugin loader.
+- Risk: the guard allows the browser to add or un-disable a plugin by name when the name is in `EMBEDDED_SAFE_PLUGINS`. Beets resolves a name through `beetsplug.__path__`, which a `pluginpath:` already in `config.yaml` extends. A module with a safe-listed name (for example `fetchart.py`) in such a directory would load in place of Beets' own. Adding or changing `pluginpath` from the browser is refused, so this needs a server-side `pluginpath` and a file written on the server; the image's own `webmanager`/`discpath` are protected by the `operations_shadowed` self-test, the safe-listed Beets plugins are not.
+- Fix: when `config.yaml` has a `pluginpath`, refuse browser edits that make a plugin load (or extend the startup shadow check to every safe-listed name).
+- Status: Open. Not a release blocker.
+
 ## SEC-006 Review Queue Writes After A Failed Load (0.7.1 security review)
 
 - Status: Closed in 0.7.1. Every load-modify-write path loads with `_load_pending_reviews(strict=True)`, which raises `PendingReviewLoadError` on an unreadable or torn queue file instead of returning `[]`; `_add_to_pending`, `DELETE /api/ai-pending-review` and the stale-cleanup route save nothing and answer with fixed text. A `BeetsUnavailableError` during the prune keeps the remaining rows unpruned. All queue saves go through `_save_pending_reviews` (atomic temp file plus replace). List-only readers still get `[]` on a failed load.

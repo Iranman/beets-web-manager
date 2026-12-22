@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -72,7 +73,11 @@ class _Batch(unittest.TestCase):
             (self.tmp / name / "01.flac").write_bytes(b"x")
             self.folders.append(str(self.tmp / name))
         self.roots = [self.tmp]  # the configured import roots (resolved)
-        self.batch_id = f"phase-b-{id(self)}"
+        # Unique, and its Pause/Skip controls dropped afterwards: id(self) is
+        # reused once a test is freed, so a later test (qa394 in the same
+        # worker) inherited a stale "pause" and processed no folder.
+        self.batch_id = f"phase-b-{uuid.uuid4().hex}"
+        self.addCleanup(ai._ai_batch_controls.pop, self.batch_id, None)
         self.cancel = threading.Event()
         self.reimport = {}   # folder -> result (default: imported([7]))
         self.ident = identity(False, ["no_release_group_verified"])

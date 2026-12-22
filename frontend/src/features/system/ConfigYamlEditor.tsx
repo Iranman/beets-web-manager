@@ -8,12 +8,17 @@ import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
 import { useCallback, useEffect, useState } from 'react';
 import { getConfigFile, revertConfigFile, saveConfigFile } from '../../api/client';
-import type { ConfigFileResponse } from '../../api/types';
+import type { ConfigFileResponse, ConfigSaveResponse } from '../../api/types';
 
 // Settings > config.yaml: the Beets config editor, moved unchanged from the System page.
 // Save and Revert still go through the confirmation dialog and the loaded revision.
 
 type ConfigAction = 'save' | 'revert' | null;
+
+/** Beets reads config.yaml only when Web Manager starts, so a saved change needs a restart. */
+export function withRestartNote(done: string, res: ConfigSaveResponse): string {
+  return res.restart_required && res.message ? `${done} ${res.message}` : done;
+}
 
 function formatBackupTime(value?: number | null): string {
   if (!value) return 'No backup';
@@ -107,7 +112,7 @@ export function ConfigYamlEditor() {
       if (!configMeta?.revision) throw new Error('Reload config.yaml before saving.');
       const saved = await saveConfigFile(configText, configMeta.revision);
       await loadConfig();
-      setConfigMsg(saved.backed_up ? 'Saved config.yaml. Backup updated.' : 'Saved config.yaml.');
+      setConfigMsg(withRestartNote(saved.backed_up ? 'Saved config.yaml. Backup updated.' : 'Saved config.yaml.', saved));
     } catch (err) {
       setConfigError(errorMessage(err));
     } finally {
@@ -122,9 +127,9 @@ export function ConfigYamlEditor() {
     setConfigError('');
     try {
       if (!configMeta?.revision) throw new Error('Reload config.yaml before reverting.');
-      await revertConfigFile(configMeta.revision);
+      const reverted = await revertConfigFile(configMeta.revision);
       await loadConfig();
-      setConfigMsg('Reverted config.yaml from backup.');
+      setConfigMsg(withRestartNote('Reverted config.yaml from backup.', reverted));
     } catch (err) {
       setConfigError(errorMessage(err));
     } finally {

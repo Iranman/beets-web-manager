@@ -120,6 +120,119 @@ class AuthAndSetupTests(unittest.TestCase):
         subsequent_first_run = self.client.post("/api/setup/first-run", json={"username": "hacker", "password": "hacker password passphrase"}, headers=headers)
         self.assertEqual(subsequent_first_run.status_code, 409)
 
+    def _complete_with_plugin_report(self, report):
+        """POST /api/setup/complete with the real plugin gate (TESTING off)."""
+        headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
+        self.client.post("/api/setup/first-run", json={"username": "admin", "password": "correct horse battery staple"},
+                         headers=headers)
+        app_module.app.config["TESTING"] = False
+        self.addCleanup(app_module.app.config.__setitem__, "TESTING", True)
+        with mock.patch.object(routes_setup, "_beets_plugin_diagnostics", return_value={"remote_reachable": True}), \
+             mock.patch.object(routes_setup, "_checked_beets_config_path", return_value=(Path("/config/config.yaml"), "")), \
+             mock.patch("backend.beets_plugins.verify_all_plugins", return_value=report):
+            return self.client.post("/api/setup/complete", headers=headers)
+
+    @staticmethod
+    def _report(*unhealthy, cause="not_listed"):
+        note = "Not loaded, so Beets has no metadata source and imports cannot find matches. Add it."
+        plugins = [{"name": n, "category": "REQUIRED", "healthy": n not in unhealthy,
+                    "note": note if n == "musicbrainz" else "broken", "cause": cause if n == "musicbrainz" else None}
+                   for n in ("web", "webmanager", "musicbrainz")]
+        return {"all_required_healthy": not unhealthy, "plugins": plugins}
+
+    def test_setup_completes_with_a_warning_when_only_musicbrainz_is_missing(self):
+        # QA N5: the in-app fix exists only after setup, so a missing
+        # musicbrainz must not dead-end the wizard; it completes and warns.
+        resp = self._complete_with_plugin_report(self._report("musicbrainz"))
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        body = resp.get_json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(self.setup_complete_file.exists())
+        warning = [w for w in body["warnings"] if w["id"] == "musicbrainz_not_loaded"]
+        self.assertEqual(len(warning), 1, body)
+        self.assertIn("won't find candidates", warning[0]["message"])
+        self.assertIn("Enable MusicBrainz", warning[0]["message"])
+
+    def test_setup_warning_names_the_button_only_for_not_listed(self):
+        # QA F2: System's Enable MusicBrainz fixes only `not_listed`; other
+        # causes get Settings › config.yaml and the plugin's own note.
+        report = self._report("musicbrainz", cause="disabled_plugins")
+        report["plugins"][2]["note"] = "Remove `musicbrainz` from `disabled_plugins:` in config.yaml."
+        resp = self._complete_with_plugin_report(report)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        message = resp.get_json()["warnings"][0]["message"]
+        self.assertNotIn("Enable MusicBrainz", message)
+        self.assertIn("Settings › config.yaml", message)
+        self.assertIn("Remove `musicbrainz` from `disabled_plugins:`", message)
+
+    def test_setup_warning_for_listed_not_loaded_is_restart_only(self):
+        # #892 review: a restart is the fix; no config.yaml edit is implied.
+        report = self._report("musicbrainz", cause="listed_not_loaded")
+        report["plugins"][2]["note"] = "It is listed in `plugins:`: restart Web Manager to apply it."
+        message = self._complete_with_plugin_report(report).get_json()["warnings"][0]["message"]
+        self.assertNotIn("Settings › config.yaml", message)
+        self.assertIn("restart Web Manager", message)
+
+    def test_second_first_run_says_the_admin_already_exists(self):
+        # #892 QA R1: before /api/setup/complete, "Setup already completed" was
+        # false; the admin exists but setup does not.
+        headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
+        body = {"username": "admin", "password": "correct horse battery staple"}
+        self.assertEqual(self.client.post("/api/setup/first-run", json=body, headers=headers).status_code, 200)
+        resp = self.client.post("/api/setup/first-run", json=body, headers=headers)
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.get_json()["code"], "admin_already_created")
+        self.assertIn("administrator account was already created", resp.get_json()["error"])
+        self.assertNotIn("Setup already completed", resp.get_json()["error"])
+
+    def _complete_against_files(self, config_file, **patches):
+        headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
+        self.client.post("/api/setup/first-run", json={"username": "admin", "password": "correct horse battery staple"},
+                         headers=headers)
+        app_module.app.config["TESTING"] = False
+        self.addCleanup(app_module.app.config.__setitem__, "TESTING", True)
+        status = {"protocol_version": 1, "loaded_plugins": ["web", "webmanager"]}
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(routes_setup, "_beets_plugin_diagnostics",
+                                                  return_value={"remote_reachable": True}))
+            stack.enter_context(mock.patch.object(routes_setup, "_checked_beets_config_path",
+                                                  return_value=(config_file, "")))
+            stack.enter_context(mock.patch("backend.beets_adapter.beets_adapter.get_plugin_status",
+                                           return_value=status))
+            for target, kw in patches.items():
+                stack.enter_context(mock.patch(target, **kw))
+            return self.client.post("/api/setup/complete", headers=headers)
+
+    def test_completion_checks_the_configured_beets_config_file(self):
+        # #892 review 3: BEETS_CONFIG may name a file other than config.yaml;
+        # completion must check that file, not a stray config.yaml beside it.
+        (self.data_dir / "config.yaml").write_text("plugins: [web]\n", encoding="utf-8")  # not_listed
+        custom = self.data_dir / "beets-custom.yaml"
+        custom.write_text("plugins: [musicbrainz, web]\n", encoding="utf-8")  # listed, not loaded
+        resp = self._complete_against_files(custom)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        message = resp.get_json()["warnings"][0]["message"]
+        self.assertNotIn("Enable MusicBrainz", message)  # the not_listed advice came from config.yaml
+        self.assertIn("listed in `plugins:`", message)
+
+    def test_completion_fails_closed_when_plugin_health_cannot_be_checked(self):
+        # #892 review 6: an error in the check must not complete setup unchecked.
+        custom = self.data_dir / "config.yaml"
+        custom.write_text("plugins: [musicbrainz]\n", encoding="utf-8")
+        resp = self._complete_against_files(
+            custom, **{"backend.beets_plugins.verify_all_plugins": {"side_effect": RuntimeError("boom")}})
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("could not be checked", resp.get_json()["error"])
+        self.assertNotIn("boom", resp.get_json()["error"])
+        self.assertFalse(self.setup_complete_file.exists())
+
+    def test_setup_still_blocks_on_other_required_plugins(self):
+        resp = self._complete_with_plugin_report(self._report("webmanager", "musicbrainz"))
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()["unhealthy_plugins"], ["webmanager"])
+        self.assertFalse(self.setup_complete_file.exists())
+
     def test_login_logout_session_flow(self):
         """User can log in via POST /api/login, receive a session cookie, and log out via POST /api/logout."""
         headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
@@ -790,6 +903,69 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
             self.assertEqual(os.environ.get("BEETS_WEB_PASSWORD"), "")
             self.assertTrue(app_module._check_password_value(new))
             self.assertFalse(app_module._check_password_value(env_pwd))
+
+
+class MusicBrainzConnectionTestTests(unittest.TestCase):
+    """#892 review 8: "Test connections" must not report MusicBrainz ready
+    while Beets has not loaded the musicbrainz plugin."""
+
+    def _call(self, diagnostics):
+        headers = {"Origin": "http://localhost", "X-Beets-CSRF": "1"}
+        with app_module.app.test_request_context("/api/setup/test/musicbrainz", method="POST", headers=headers), \
+             mock.patch.object(routes_setup, "_beets_plugin_diagnostics", return_value=diagnostics), \
+             mock.patch("urllib.request.urlopen") as urlopen:
+            response = routes_setup.setup_test_musicbrainz()
+        data = response.get_json() if hasattr(response, "get_json") else response[0].get_json()
+        return data, urlopen
+
+    def test_plugin_not_loaded_is_plugin_disabled_without_a_network_call(self):
+        note = "Not loaded, so Beets has no metadata source. Add `musicbrainz` to `plugins:`."
+        data, urlopen = self._call({"remote_reachable": True, "loaded_plugins": ["web", "webmanager"],
+                                    "musicbrainz_cause": "not_listed", "musicbrainz_note": note})
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["status"], "plugin_disabled")
+        self.assertEqual(data["cause"], "not_listed")
+        self.assertIn(note, data["error"])
+        urlopen.assert_not_called()
+
+    def test_unknown_plugin_state_is_never_ready(self):
+        # #892 QA R4: engine unreachable, or the plugin loader failed.
+        cases = {
+            "engine unreachable": {"remote_reachable": False, "loaded_plugins": []},
+            "loader failed": {"remote_reachable": True, "plugin_loader_ok": False, "loaded_plugins": []},
+        }
+        for label, diagnostics in cases.items():
+            with self.subTest(label):
+                data, urlopen = self._call(diagnostics)
+                self.assertFalse(data["ok"])
+                self.assertEqual(data["status"], "plugin_unknown")
+                self.assertIn("Couldn't confirm the MusicBrainz plugin is loaded", data["error"])
+                urlopen.assert_not_called()
+
+    def test_loader_failure_is_never_ready_even_with_musicbrainz_loaded(self):
+        # #892 QA X1: the wizard must not say "connection successful" while plugin loading is broken.
+        data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": False,
+                                    "loaded_plugins": ["musicbrainz"]})
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["status"], "plugin_unknown")
+        self.assertIn("plugin loader reported a problem", data["error"])
+        urlopen.assert_not_called()
+
+    def test_verification_that_could_not_run_says_so(self):
+        # #892 QA N-3: not "the loader reported a problem".
+        for loaded in (["musicbrainz"], []):
+            with self.subTest(loaded=loaded):
+                data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": False,
+                                            "plugin_verification_failed": True, "loaded_plugins": loaded})
+                self.assertEqual(data["status"], "plugin_unknown")
+                self.assertIn("plugin verification could not run", data["error"])
+                self.assertNotIn("loader reported", data["error"])
+                urlopen.assert_not_called()
+
+    def test_loaded_plugin_with_a_healthy_loader_reaches_musicbrainz(self):
+        data, urlopen = self._call({"remote_reachable": True, "plugin_loader_ok": True,
+                                    "loaded_plugins": ["musicbrainz"]})
+        urlopen.assert_called_once()
 
 
 if __name__ == "__main__":

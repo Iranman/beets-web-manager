@@ -1,9 +1,10 @@
 import { errorMessage, panelError } from '../lib/errors';
 import { useEngineOffline } from '../components/EngineOfflineBanner';
 import { WarningIcon } from '../components/WarningIcon';
+import { EnableMusicBrainz } from '../components/EnableMusicBrainz';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { RecordRing } from '../components/RecordRing';
 import {
@@ -43,6 +44,15 @@ export function versionLabel(version: string, revision?: string | null): string 
   return `Version ${version}${short ? ` (${short})` : ''}`;
 }
 
+/** States in which Beets cannot confirm the plugin works (#892 review 8, QA R4). */
+const PLUGIN_NOT_CONFIRMED = new Set(['installed_but_disabled', 'unavailable', 'plugin_loader_failed', 'dependency_plugin_missing']);
+
+/** A connection test may only add a problem: `ready` never overrides a backend state that says the
+ * service cannot work or that its plugin state is unknown. */
+function shownTest(integration: IntegrationStatus, test: SetupIntegrationTestResponse | undefined) {
+  return test?.status === 'ready' && PLUGIN_NOT_CONFIRMED.has(integration.state ?? '') ? undefined : test;
+}
+
 function integrationBadge(
   integration: IntegrationStatus,
   test: SetupIntegrationTestResponse | undefined,
@@ -50,6 +60,8 @@ function integrationBadge(
 ): { icon: ReactNode; label: string; tone: 'ok' | 'warn' | 'neutral' } {
   if (testing) return { icon: '…', label: 'testing', tone: 'neutral' };
   if (test) {
+    if (test.status === 'plugin_disabled') return { icon: '○', label: 'Installed but disabled', tone: integration.required ? 'warn' : 'neutral' };
+    if (test.status === 'plugin_unknown') return { icon: <WarningIcon />, label: 'Plugin state unknown', tone: 'warn' };
     if (test.status === 'ready') return { icon: '✓', label: 'Connected', tone: 'ok' };
     if (test.status === 'not_configured') return { icon: '✗', label: 'Not configured', tone: integration.required ? 'warn' : 'neutral' };
     if (test.reason === 'outbound_not_allowlisted') return { icon: <WarningIcon />, label: 'Blocked by outbound policy', tone: 'warn' };
@@ -93,10 +105,11 @@ export function healthProblems(
     // Beets-plugin integrations are summarised by the aggregate plugin line below; counting them
     // here too would show the same failure twice and inflate the "N problems" badge.
     if (integration.category === 'beets_plugin') continue;
-    const badge = integrationBadge(integration, tests[name as IntegrationKey], false);
+    const badge = integrationBadge(integration, shownTest(integration, tests[name as IntegrationKey]), false);
     if (badge.tone === 'warn') problems.push(`${SERVICE_NAMES[name] ?? name}: ${badge.label}.`);
   }
-  if (plugins && !plugins.all_required_healthy) {
+  // Verification that could not run is already a blocking reason, not "0 of 0" (#892 G6).
+  if (plugins && !plugins.all_required_healthy && !plugins.verification_failed) {
     const unhealthy = plugins.required_count - plugins.required_healthy_count;
     problems.push(`${unhealthy} of ${plugins.required_count} required Beets plugins report a problem. Open Beets plugins below.`);
   }
@@ -212,9 +225,10 @@ export default function System() {
     setError('');
     setMessage('');
     try {
-      await completeSetup();
+      const res = await completeSetup();
       setStatus((current) => current ? { ...current, setup_complete: true } : current);
-      setMessage('System readiness marked complete.');
+      // QA N5: setup completes without musicbrainz but says so.
+      setMessage(['System readiness marked complete.', ...(res.warnings ?? []).map((w) => w.message)].join(' '));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -303,7 +317,7 @@ export default function System() {
             <ul className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
               {services.map(([name, integration]) => {
                 const key = name as IntegrationKey;
-                const test = integrationTests[key];
+                const test = shownTest(integration, integrationTests[key]);
                 const badge = integrationBadge(integration, test, Boolean(integrationTesting[key]));
                 const reason = test?.error || (!test && (integration.detail || integration.note)) || (integration.required ? 'Required' : '');
                 return (
@@ -378,9 +392,18 @@ export default function System() {
                     </h3>
                     <ul className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
                       {pluginsReport.categories.required.map((plugin) => (
-                        <Row key={plugin.name} name={plugin.display_name || plugin.name} tone={plugin.healthy ? 'ok' : 'warn'} state={plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Issue</>}>
-                          {plugin.description}
+                        <Fragment key={plugin.name}>
+                        <Row name={plugin.display_name || plugin.name} tone={plugin.healthy ? 'ok' : 'warn'} state={plugin.healthy ? <><span aria-hidden="true">✓</span> Ready</> : <><WarningIcon /> Issue</>}>
+                          {/* An unhealthy plugin's note names the cause and the fix (#892). */}
+                          {!plugin.healthy && plugin.note ? plugin.note : plugin.description}
+                          {plugin.cause === 'listed_not_loaded' && ' Restart needed: Beets loads plugins only when Web Manager starts.'}
                         </Row>
+                        {plugin.name === 'musicbrainz' && (
+                          <li className="list-none px-3 pb-2 empty:hidden">
+                            <EnableMusicBrainz cause={plugin.cause} onApplied={() => void loadStatus()} />
+                          </li>
+                        )}
+                        </Fragment>
                       ))}
                     </ul>
                   </div>
