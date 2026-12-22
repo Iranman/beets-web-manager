@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import backend.provider_boundary as provider_boundary
 from backend import config_layers
-import contextlib, copy, difflib, json, math, os, re, threading, time, uuid
+import contextlib, copy, datetime, difflib, json, math, os, re, socket, threading, time, uuid
 import urllib.error
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -297,11 +298,18 @@ def _acq_request_release_group(payload: Dict[str, Any]) -> str:
 DOWNLOAD_RG_WORKFLOW = "download-import-rg-"
 # Search Lidarr hands an album to Lidarr, which grabs it later on its own. The
 # release group stays claimed meanwhile, so Web Manager does not download it
-# too (#889 round 12, N8). ponytail: expiry only; release on Lidarr's
-# queue/history showing the album done or failed is the upgrade path.
+# too (#889 round 12, N8). Each search owns its claims
+# (``lidarr-album-search:<uuid>``); a claim ends early once Lidarr shows the
+# search over (round 13, K4), else at its expiry.
 LIDARR_SEARCH_CLAIM_SECONDS = 30 * 60
 LIDARR_SEARCH_CLAIM_OWNER = "lidarr-album-search"
 LIDARR_SEARCH_MAX_ALBUMS = 100
+LIDARR_CLAIM_CHECK_SECONDS = 60  # how long one "still in progress" answer is reused
+_LIDARR_COMMAND_DONE = {"completed", "failed", "aborted", "cancelled", "orphaned"}
+_LIDARR_TERMINAL_EVENTS = {"downloadimported", "trackfileimported", "albumimportincomplete", "downloadfailed",
+                           "importfailed", "downloadignored"}
+_claim_checks: Dict[str, float] = {}  # claim key -> when Lidarr last said "still in progress"
+_claim_checks_lock = threading.Lock()
 
 
 def release_group_claim_key(group: str) -> str:
@@ -310,8 +318,119 @@ def release_group_claim_key(group: str) -> str:
 
 
 def release_group_claim(group: str) -> Optional[Dict[str, Any]]:
-    """The claim in force on ``group`` (a pending Lidarr search), or None."""
-    return job_contract.resource_locks().active_claim(release_group_claim_key(group))
+    """The claim in force on ``group`` (a pending Lidarr search), or None. A
+    Lidarr search claim that Lidarr shows is over is released first (K4)."""
+    key = release_group_claim_key(group)
+    claim = job_contract.resource_locks().active_claim(key)
+    if claim and _lidarr_claim_over(claim):
+        job_contract.resource_locks().release_claim(key, _s(claim.get("owner")))
+        return job_contract.resource_locks().active_claim(key)
+    return claim
+
+
+def _lidarr_get(path: str, params: Dict[str, Any]) -> Any:
+    query = urllib.parse.urlencode(params)
+    req = _ur.Request(f"{LIDARR_URL.rstrip('/')}{path}{'?' + query if query else ''}",
+                      headers={"X-Api-Key": LIDARR_KEY, "Accept": "application/json"})
+    with provider_boundary.opened("lidarr", req, timeout=10) as r:
+        return json.loads(r.read())
+
+
+def _lidarr_time(value: Any) -> Optional[float]:
+    try:
+        return datetime.datetime.fromisoformat(_s(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _lidarr_search_over(claim: Dict[str, Any]) -> bool:
+    """True only when Lidarr shows the claimed search over for every album:
+    its command finished, none of the albums is in Lidarr's queue, and every
+    grab since the claim was followed by an import or a failure. Anything
+    Lidarr does not show completely (a paged list, a missing command id)
+    reads as still in progress."""
+    data = claim.get("data") if isinstance(claim.get("data"), dict) else {}
+    command_id = data.get("command_id")
+    albums = {a for a in data.get("lidarr_album_ids") or [] if isinstance(a, int) and not isinstance(a, bool)}
+    if not (LIDARR_URL and LIDARR_KEY) or not albums or isinstance(command_id, bool) \
+            or not isinstance(command_id, int):
+        return False
+    command = _lidarr_get(f"/api/v1/command/{command_id}", {})
+    if not isinstance(command, dict) or _s(command.get("status")).lower() not in _LIDARR_COMMAND_DONE:
+        return False
+    queue = _lidarr_get("/api/v1/queue", {"page": 1, "pageSize": 1000})
+    rows = queue.get("records") if isinstance(queue, dict) else None
+    if not isinstance(rows, list) or not isinstance(queue.get("totalRecords"), int) \
+            or queue["totalRecords"] > len(rows):
+        return False
+    if any(isinstance(r, dict) and r.get("albumId") in albums for r in rows):
+        return False
+    since = float(claim.get("claimed_at") or 0) - 120  # clock skew between hosts
+    history = _lidarr_get("/api/v1/history", {"page": 1, "pageSize": 250, "sortKey": "date",
+                                              "sortDirection": "descending"})
+    rows = history.get("records") if isinstance(history, dict) else None
+    if not isinstance(rows, list) or not isinstance(history.get("totalRecords"), int):
+        return False
+    events = [(_lidarr_time(r.get("date")), _s(r.get("eventType")).lower(), r.get("albumId"))
+              for r in rows if isinstance(r, dict)]
+    if any(t is None for t, _e, _a in events):
+        return False
+    times = [t for t, _e, _a in events]
+    if history["totalRecords"] > len(rows) and not (times == sorted(times, reverse=True) and times
+                                                    and times[-1] < since):
+        return False  # the page does not reach back to the claim
+    for album in albums:
+        last = max(((t, e) for t, e, a in events if a == album and t >= since
+                    and (e == "grabbed" or e in _LIDARR_TERMINAL_EVENTS)), default=None)
+        if last and last[1] == "grabbed":
+            return False  # grabbed, not imported or failed yet
+    return True
+
+
+def _lidarr_claim_over(claim: Dict[str, Any]) -> bool:
+    """K4, cached: a Lidarr search claim is checked at most once a minute;
+    an unreadable Lidarr keeps the claim (fail closed)."""
+    if claim.get("unreadable") or not _s(claim.get("owner")).startswith(LIDARR_SEARCH_CLAIM_OWNER + ":"):
+        return False
+    key = _s(claim.get("key"))
+    with _claim_checks_lock:
+        if time.time() - _claim_checks.get(key, 0.0) < LIDARR_CLAIM_CHECK_SECONDS:
+            return False
+    try:
+        over = _lidarr_search_over(claim)
+    except Exception as exc:
+        _app_logger.warning("Lidarr search claim %s not checked: %s", key, type(exc).__name__)
+        over = False
+    with _claim_checks_lock:
+        if over:
+            _claim_checks.pop(key, None)
+        else:
+            _claim_checks[key] = time.time()
+    return over
+
+
+def settle_lidarr_search_claims() -> int:
+    """Release every Lidarr search claim Lidarr shows is over; the count
+    released. Called when the Find Music list is built."""
+    released = 0
+    registry = job_contract.resource_locks()
+    for claim in registry.active_claims("rg:"):
+        if _lidarr_claim_over(claim) and registry.release_claim(claim["key"], _s(claim.get("owner"))):
+            released += 1
+    return released
+
+
+def _lidarr_send_not_accepted(exc: BaseException) -> bool:
+    """True only when the AlbumSearch command certainly did not reach Lidarr
+    (round 13, K1): Lidarr refused it (HTTP 4xx), or the request failed
+    before a connection existed. A timeout or anything else may have been
+    accepted, so the caller keeps its claims."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return 400 <= exc.code < 500
+    if provider_boundary.outbound_block(exc, "lidarr") or provider_boundary.unresolved_host(exc):
+        return True
+    reason = getattr(exc, "reason", None) if isinstance(exc, urllib.error.URLError) else None
+    return isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
 
 class DownloadRefused(RuntimeError):
@@ -371,11 +490,44 @@ def _with_failure_contract(fn: Callable[..., Any]) -> Callable[..., Any]:
         except Exception as exc:
             record(download_failure_code(exc, cancel_event is not None and cancel_event.is_set()))
             raise
+        _stamp_download_outcome(result)
         if isinstance(result, dict) and result.get("ok") is False:
-            code = _s(result.get("reason_code"))
-            record(code if code in acquisition_batch.ACQUISITION_REASON_CODES else "download_failed")
+            record(result["reason_code"])
         return result
     return _job
+
+
+# Results that end a download without a success (#890 QA F6).
+_OK_FALSE_CODES = {"review_handoff_failed": "review_unavailable", "recovery_carrier_unreadable": "recovery_unreadable"}
+
+
+def _stamp_download_outcome(result: Any) -> Any:
+    """Give a download job's result an explicit ``outcome`` and a canonical
+    ``reason_code`` so no ending reads as a plain success: ``failed`` (ok is
+    False), ``review``, ``already_complete``, ``staged``, ``not_imported`` or
+    ``imported`` (the only one with an empty reason)."""
+    if not isinstance(result, dict):
+        return result
+    code = _s(result.get("reason_code"))
+    if code not in acquisition_batch.ACQUISITION_REASON_CODES:
+        code = ""
+    if result.get("ok") is False:
+        outcome = "failed"
+        code = code or _OK_FALSE_CODES.get(_s(result.get("error")), "download_failed")
+    elif result.get("queued_for_review"):
+        outcome, code = "review", "queued_for_review"
+    elif result.get("already_complete"):
+        outcome, code = "already_complete", "already_complete"
+    elif result.get("staged_for_slot_gate"):
+        outcome, code = "staged", "staged_for_slot_gate"
+    elif not result.get("imported"):
+        outcome, code = "not_imported", code or "not_imported"
+    else:
+        outcome, code = "imported", ""
+    if outcome not in ("imported", "already_complete"):
+        result["imported"] = False
+    result.update(outcome=outcome, reason_code=code)
+    return result
 
 
 def _acq_carrier_identity_matches(req: _AlbumDownloadRequest, carrier: Optional[Dict[str, Any]]) -> bool:
@@ -777,8 +929,9 @@ class _AlbumDownloadRun:
             return None
         claim = release_group_claim(group)  # read under the group's lock
         if claim:
-            raise DownloadRefused("already_downloading", f"Lidarr is already getting this album ({claim['reason']}, "
-                                                         "for up to 30 minutes); nothing was downloaded.")
+            raise DownloadRefused("already_downloading", f"This album is claimed ({_s(claim.get('reason'))}) "
+                                                         "until Lidarr is done or the claim expires; nothing was "
+                                                         "downloaded.")
         existing = int(req.existing_album_id or 0)
         if existing:
             # Every path that names an existing album needs the positive
@@ -1227,8 +1380,8 @@ class _AlbumDownloadRun:
         if not (album_folder and self._queue_requested_tracks_for_review(album_folder, review_reason)):
             # Not proven present and not handed to Review: never "already in
             # your library" (#889 round 12, N4).
-            raise DownloadRefused("identity_unproven", "The requested track(s) are not on the selected release and "
-                                                       "could not be queued for Review; nothing was downloaded.")
+            raise DownloadRefused("review_unavailable", "The requested track(s) are not on the selected release and "
+                                                        "could not be queued for Review; nothing was downloaded.")
         # A decision is pending in Review: a distinct outcome, not "already
         # complete" (#889 round 12, N4).
         return {"aldir": "", "method": req.method, "files": 0, "mb_albumid": self.resolved_mbid,
@@ -2804,6 +2957,10 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
     # Acquisition always includes disk-only folders (as GET /api/library did
     # for /api/acquisition requests); `force` is an explicit Refresh.
     phase = update_state or (lambda **_kw: None)
+    try:
+        settle_lidarr_search_claims()
+    except Exception as exc:  # never blocks the list
+        _app_logger.warning("Lidarr search claims not checked: %s", type(exc).__name__)
     timings: Dict[str, float] = {}
     started = time.monotonic()
     phase(phase="library")
@@ -3700,8 +3857,8 @@ def lidarr_album_search(album_ids: List[int], fetch_album: Callable[[int], Any],
         try:
             record = fetch_album(album_id)
         except Exception as exc:
-            _app_logger.warning("Search Lidarr: album %s could not be read: %s", album_id,
-                                _redact_security_text(_s(exc))[:300])
+            _app_logger.warning("Search Lidarr: album %s could not be read: %s (HTTP %s)", album_id,
+                                type(exc).__name__, getattr(exc, "code", None))
             refuse(album_id, "lidarr_unavailable")
             continue
         group = _s(record.get("foreignAlbumId") if isinstance(record, dict) else "").strip().lower()
@@ -3729,7 +3886,9 @@ def lidarr_album_search(album_ids: List[int], fetch_album: Callable[[int], Any],
                 free.remove(busy)
         locked = {key_of[k] for k in free}
         for album_id, group in groups.items():
-            if group not in locked:
+            # A group another download holds, or one any search (this one
+            # included) already claimed, is not searched again (K2).
+            if group not in locked or release_group_claim(group):
                 refuse(album_id, "already_downloading")
                 continue
             now = acq_retry_library_state("", group)
@@ -3741,17 +3900,39 @@ def lidarr_album_search(album_ids: List[int], fetch_album: Callable[[int], Any],
                 refuse(album_id, "partly_present")
             else:
                 allowed.append(album_id)
-        if allowed:
-            claimed = sorted({groups[a] for a in allowed})
-            for group in claimed:  # under the lock, before Lidarr starts
-                registry.claim(release_group_claim_key(group), LIDARR_SEARCH_CLAIM_OWNER,
-                               ttl=LIDARR_SEARCH_CLAIM_SECONDS, reason="lidarr_search_pending")
-            try:
+        owner = f"{LIDARR_SEARCH_CLAIM_OWNER}:{uuid.uuid4().hex}"
+        created: List[str] = []  # exactly the claims this call made (K1)
+        sending = False
+
+        def albums_of(group: str) -> List[int]:
+            return [a for a in allowed if groups[a] == group]
+        try:
+            for group in sorted({groups[a] for a in allowed}):  # under the lock, before Lidarr starts
+                key = release_group_claim_key(group)
+                rec = registry.claim(key, owner, ttl=LIDARR_SEARCH_CLAIM_SECONDS, reason="lidarr_search_pending",
+                                     data={"lidarr_album_ids": albums_of(group)})
+                if rec.get("owner") != owner:
+                    for album_id in albums_of(group):
+                        allowed.remove(album_id)
+                        refuse(album_id, "already_downloading")
+                    continue
+                created.append(key)
+            if allowed:
+                sending = True
                 sent = send(allowed)
-            except BaseException:
-                for group in claimed:
-                    registry.release_claim(release_group_claim_key(group), LIDARR_SEARCH_CLAIM_OWNER)
-                raise
+        except BaseException as exc:
+            # Release only when Lidarr certainly did not take the command; a
+            # timeout or unknown answer keeps the claims until they expire.
+            if not sending or _lidarr_send_not_accepted(exc):
+                for key in created:
+                    registry.release_claim(key, owner)
+            raise
+        command_id = sent.get("id") if isinstance(sent, dict) else None
+        if isinstance(command_id, int) and not isinstance(command_id, bool):
+            for key in created:  # the command id lets Lidarr's state end the claim early (K4)
+                group = key.split(":", 1)[1]
+                registry.claim(key, owner, ttl=LIDARR_SEARCH_CLAIM_SECONDS, reason="lidarr_search_pending",
+                               data={"lidarr_album_ids": albums_of(group), "command_id": command_id})
     body: Dict[str, Any] = {"ok": bool(allowed) or all(r["reason_code"] == "already_complete" for r in results),
                             "searched": allowed, "skipped": results}
     if allowed:
