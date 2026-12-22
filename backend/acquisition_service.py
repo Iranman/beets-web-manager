@@ -364,6 +364,7 @@ class _LidarrPass:
         self.answers: Dict[Any, Any] = {}
         self.slowest = 0.0  # the longest command request so far
         self.lists = 0.0  # time spent on queue and history requests, failed ones included
+        self.lists_failed = False
 
     @property
     def stopped(self) -> bool:
@@ -384,6 +385,8 @@ class _LidarrPass:
             answer = _lidarr_get(path, params, timeout=max(0.5, min(10.0, self.deadline - time.monotonic())))
         except Exception as exc:
             self.answers[key] = exc
+            if not path.startswith("/api/v1/command/"):
+                self.lists_failed = True
             # Only a command Lidarr no longer has is that claim's own
             # problem; a 404 anywhere else trips the breaker (round 16, N1).
             if not (isinstance(exc, urllib.error.HTTPError) and exc.code in (404, 410)
@@ -570,7 +573,9 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
         key = _s(claim.get("key"))
         if key and _lidarr_claim_over(claim, lidarr) and registry.release_claim(key, _s(claim.get("owner"))):
             released += 1
-    if lidarr.lists:
+    if lidarr.lists_failed:
+        _lidarr_lists_seconds = None  # a stale measurement starved the lists: back to half the budget
+    elif lidarr.lists:
         _lidarr_lists_seconds = lidarr.lists
     return released
 
