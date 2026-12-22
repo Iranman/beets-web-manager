@@ -183,8 +183,9 @@ describe('Find Match provider errors', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
     await screen.findByText(/AI ranking was not used/);
     await settle();
-    // The provider reason appears once (the AI availability evidence row).
-    expect(screen.getAllByText(/HTTP 402/)).toHaveLength(1);
+    // The provider reason appears once, in fixed words (the AI availability evidence row).
+    expect(screen.getAllByText(/out of credit or over its quota/)).toHaveLength(1);
+    expect(screen.queryByText(/HTTP 402/)).toBeNull();
     expect(screen.queryByText(/^AI high$/)).toBeNull();
     expect(screen.queryByText(/Pending AI|Needs AI|pending AI/)).toBeNull();
   });

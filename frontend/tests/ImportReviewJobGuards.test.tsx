@@ -336,7 +336,8 @@ describe('R4: provider and Find Match failures are shown in plain words', () => 
     await screen.findByText(/AI ranking was not used/);
     expect(document.body.textContent).not.toContain(FAKE_KEY);
     expect(document.body.textContent).not.toContain('Insufficient credits');
-    expect(screen.getByText(/out of credit or over its quota \(HTTP 402\)/)).toBeTruthy();
+    expect(screen.getByText(/out of credit or over its quota\./)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('HTTP 402');
   });
 
   it('an unclassified HTTP 503 from Find Match: plain message, raw response text never shown', async () => {
@@ -344,7 +345,8 @@ describe('R4: provider and Find Match failures are shown in plain words', () => 
     await runFindMatch();
     expect(document.body.textContent).not.toContain(FAKE_KEY);
     expect(document.body.textContent).not.toContain('upstream connect error');
-    expect(screen.getByText(/matching service is unavailable \(HTTP 503\)/)).toBeTruthy();
+    expect(screen.getByText(/matching service is unavailable\./)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('HTTP 503');
   });
 
   it('a Find Match HTTP 402 whose message quotes the provider and a key: plain message only', async () => {
@@ -352,7 +354,21 @@ describe('R4: provider and Find Match failures are shown in plain words', () => 
     await runFindMatch();
     expect(document.body.textContent).not.toContain(FAKE_KEY);
     expect(document.body.textContent).not.toContain('provider said');
-    expect(screen.getByText(/AI provider is out of credit \(HTTP 402\)/)).toBeTruthy();
+    expect(screen.getByText(/AI provider is out of credit\./)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('HTTP 402');
+  });
+
+  it('a successful Find Match whose reason quotes a provider body and a key: only fixed sentences are shown', async () => {
+    const reason = `Ranked by provider: {"choices":[{"message":"pick 1"}],"key":"${FAKE_KEY}"} HTTP 503 upstream`;
+    mocked.suggestFolder.mockResolvedValue({
+      ok: true, ai_available: true,
+      suggestion: { mb_valid: true, mb_albumid: REL, mb_releasegroupid: RG, confidence: 'high', ai_available: true, reason },
+    } as never);
+    await runFindMatch();
+    await screen.findByText(/Verify the release-group ID before applying/);
+    expect(document.body.textContent).not.toContain(FAKE_KEY);
+    expect(document.body.textContent).not.toContain('Ranked by provider');
+    expect(document.body.textContent).not.toContain('HTTP 503');
   });
 });
 

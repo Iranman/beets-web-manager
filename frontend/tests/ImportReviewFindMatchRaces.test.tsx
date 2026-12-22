@@ -71,8 +71,11 @@ function libraryAlbum(): ReviewItem {
 /** A Find Match answer that, if applied, would replace the selected match. */
 const MATCH_ANSWER = {
   ok: true,
-  suggestion: { mb_valid: true, mb_albumid: OTHER_REL, mb_releasegroupid: OTHER_RG, confidence: 'high', reason: 'Late match.' },
+  suggestion: { mb_valid: true, mb_albumid: OTHER_REL, mb_releasegroupid: OTHER_RG, confidence: 'high' },
 };
+
+/** The late answer is on the page when its release or Release Group is (text or link). */
+const lateMatchShown = () => [OTHER_RG, OTHER_REL].some((id) => document.body.innerHTML.includes(id));
 
 function deferred() {
   let resolve: (value: unknown) => void = () => undefined;
@@ -137,7 +140,7 @@ describe('F1: a Find Match result never overrides a mutation started meanwhile',
     expect(dismissButton().disabled).toBe(true);
     expect(screen.getByText(/Removing review item/)).toBeTruthy();
     // The late match is not applied to an item that is being removed.
-    expect(screen.queryByText('Late match.')).toBeNull();
+    expect(lateMatchShown()).toBe(false);
   });
 
   it('a Remove that settles first is not undone by a later Find Match result', async () => {
@@ -161,7 +164,7 @@ describe('F1: a Find Match result never overrides a mutation started meanwhile',
     await settle();
     expect(screen.getByRole('heading', { level: 2, name: /Second Album/ })).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 2, name: /First Album/ })).toBeNull();
-    expect(screen.queryByText('Late match.')).toBeNull();
+    expect(lateMatchShown()).toBe(false);
     expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -185,7 +188,7 @@ describe('F1: a Find Match result never overrides a mutation started meanwhile',
     await settle();
     expect(deleteButton().disabled).toBe(true);
     expect(screen.getByText(/Deleting source folder/)).toBeTruthy();
-    expect(screen.queryByText('Late match.')).toBeNull();
+    expect(lateMatchShown()).toBe(false);
   });
 
   it('a running Match album (apply) stays disabled and keeps its match when Find Match settles', async () => {
@@ -295,7 +298,7 @@ describe('Find Match results after a mutation or cursor move', () => {
     expect(dismissButton().disabled).toBe(false);
     await act(async () => { suggest.resolve(MATCH_ANSWER); });
     await settle();
-    expect(screen.getByText('Late match.')).toBeTruthy();
+    expect(lateMatchShown()).toBe(true);
     expect(screen.getByText(/Removing the review item failed/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -312,10 +315,10 @@ describe('Find Match results after a mutation or cursor move', () => {
     expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
     await act(async () => { suggest.resolve(MATCH_ANSWER); });
     await settle();
-    expect(screen.queryByText('Late match.')).toBeNull();
+    expect(lateMatchShown()).toBe(false);
     fireEvent.keyDown(window, { key: '[' });
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /First Album/ })).toBeTruthy());
-    expect(screen.getByText('Late match.')).toBeTruthy();
+    expect(lateMatchShown()).toBe(true);
     expect((screen.getByRole('button', { name: 'Find Match' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

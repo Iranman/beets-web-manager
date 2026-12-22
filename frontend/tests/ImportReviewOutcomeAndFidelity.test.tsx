@@ -1154,3 +1154,91 @@ describe('J1: a legacy record for a recovery folder is never a plain import', ()
     expect(screen.getByText(/can't confirm this automatically/)).toBeTruthy();
   });
 });
+
+describe('Reopen checks belong to the start that asked (QA_INSTALL r2)', () => {
+  async function openDialog() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add MBIDs' }));
+    return screen.findByRole('dialog');
+  }
+  function fill(dialog: HTMLElement) {
+    fireEvent.change(within(dialog).getByLabelText(/Album Artist MBID/), { target: { value: ITS_RG } });
+    fireEvent.change(within(dialog).getByLabelText(/Release Group MBID/), { target: { value: RG } });
+  }
+  async function closeDialog() {
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+
+  it('a stale check that answers late never touches a newer start', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    libraryQueue([bareAlbum()]);
+    mocked.albumAddMbids.mockResolvedValueOnce({ ok: true, job_id: 'job-old' } as never);
+    mocked.getJob.mockResolvedValue({ job_id: 'job-old', status: 'running', log: [] } as never);
+    renderPage('missing_ids');
+    const first = await openDialog();
+    fill(first);
+    fireEvent.click(within(first).getByRole('button', { name: 'Apply MBIDs' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(61000); });
+    await waitFor(() => expect(within(first).getByText(/Still running/)).toBeTruthy());
+    await closeDialog();
+    // Reopen: its check stays pending. Close and reopen: that check says failed.
+    const stale = deferred();
+    mocked.getJob.mockReturnValueOnce(stale.promise as never);
+    await openDialog();
+    await closeDialog();
+    mocked.getJob.mockResolvedValueOnce({ job_id: 'job-old', status: 'failed', log: [] } as never);
+    const third = await openDialog();
+    await waitFor(() => expect(within(third).getByRole('button', { name: 'Apply MBIDs' })).toBeTruthy());
+    // A new start, still running.
+    mocked.albumAddMbids.mockResolvedValueOnce({ ok: true, job_id: 'job-new' } as never);
+    mocked.getJob.mockResolvedValue({ job_id: 'job-new', status: 'running', log: [] } as never);
+    fill(third);
+    fireEvent.click(within(third).getByRole('button', { name: 'Apply MBIDs' }));
+    await waitFor(() => expect(mocked.albumAddMbids).toHaveBeenCalledTimes(2));
+    // The first check answers now.
+    await act(async () => { stale.resolve({ job_id: 'job-old', status: 'success', log: [] }); });
+    await settle();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Apply MBIDs' }) === null
+      || (within(dialog).getByRole('button', { name: 'Apply MBIDs' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(dialog).queryByText(/MBIDs applied and album moved/)).toBeNull();
+    // The album was not dismissed: its row and the dialog for the new start remain.
+    expect(within(dialog).getByText(/The Slaughter Tape|Slaughter/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add MBIDs' })).toBeTruthy();
+  }, 40000);
+
+  it('a check that says running clears an earlier start-again offer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    libraryQueue([bareAlbum()]);
+    mocked.albumAddMbids.mockResolvedValue({ ok: true, job_id: 'job-u' } as never);
+    mocked.getJob.mockResolvedValue({ job_id: 'job-u', status: 'mystery', log: [] } as never);
+    renderPage('missing_ids');
+    const dialog = await openDialog();
+    fill(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply MBIDs' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /start again/ })).toBeTruthy());
+    await closeDialog();
+    mocked.getJob.mockResolvedValue({ job_id: 'job-u', status: 'running', log: [] } as never);
+    const reopened = await openDialog();
+    await waitFor(() => expect(within(reopened).getByText(/Still running/)).toBeTruthy());
+    expect(within(reopened).queryByRole('button', { name: /start again/ })).toBeNull();
+  }, 30000);
+
+  it('a 2xx start with no job_id: may have started, Open Jobs, explicit start again, never getJob("")', async () => {
+    libraryQueue([bareAlbum()]);
+    mocked.albumAddMbids.mockResolvedValue({ ok: true } as never);
+    renderPage('missing_ids');
+    const dialog = await openDialog();
+    fill(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply MBIDs' }));
+    await waitFor(() => expect(within(dialog).getByText(/may have started/)).toBeTruthy());
+    expect(within(dialog).getByRole('link', { name: 'Open Jobs' }).getAttribute('href')).toBe('/jobs');
+    expect(within(dialog).queryByRole('button', { name: 'Apply MBIDs' })).toBeNull();
+    await settle();
+    expect(mocked.getJob).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I checked Jobs — start again' }));
+    expect(within(dialog).getByRole('button', { name: 'Apply MBIDs' })).toBeTruthy();
+    expect(mocked.albumAddMbids).toHaveBeenCalledTimes(1);
+  });
+});

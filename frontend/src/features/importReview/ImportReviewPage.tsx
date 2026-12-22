@@ -990,12 +990,6 @@ function notCheckedMessage(notChecked: string): string {
   return `Not checked: ${notChecked} This is not a "no match"; run Find Match again once the service is back.`;
 }
 
-/** A backend reason that carries raw job-log lines ("WARN: ...") is not shown:
- * the plain-language outcome comes from the structured fields instead. */
-function plainReason(reason?: string | null): string {
-  return reason && !/\bWARN:/.test(reason) ? reason : '';
-}
-
 type RecordingCandidateMetric = {
   label: string;
   value: string;
@@ -2190,13 +2184,13 @@ export function plainAiUnavailableReason(reason?: string | null): string {
     return `AI ranking is not configured. ${fallback} Setting up an AI provider in Settings is optional.`;
   }
   if (/\b402\b|payment|credit|quota|insufficient/i.test(text)) {
-    return `The AI provider refused the request: the account is out of credit or over its quota (HTTP 402). ${fallback} Add credit or change the AI provider in Settings.`;
+    return `The AI provider refused the request: the account is out of credit or over its quota. ${fallback} Add credit or change the AI provider in Settings.`;
   }
   if (/\b40[13]\b|unauthori[sz]ed|forbidden|invalid.{0,20}key/i.test(text)) {
-    return `The AI provider rejected its API key (HTTP 401/403). ${fallback} Check the AI key in Settings.`;
+    return `The AI provider rejected its API key. ${fallback} Check the AI key in Settings.`;
   }
   if (/\b429\b|rate.?limit/i.test(text)) {
-    return `The AI provider is rate limiting requests (HTTP 429). ${fallback} Try Find Match again in a few minutes.`;
+    return `The AI provider is rate limiting requests. ${fallback} Try Find Match again in a few minutes.`;
   }
   if (/\b5\d\d\b|timed? ?out|unavailable|unreachable|connection|network/i.test(text)) {
     return `The AI provider could not be reached or had a server error. ${fallback} Try Find Match again later.`;
@@ -2213,21 +2207,21 @@ export function findMatchFailureMessage(err: unknown): string {
     return `Find Match could not reach the server. ${unchanged} Check your connection and run Find Match again.`;
   }
   if (status === 402) {
-    return `Find Match was refused because the AI provider is out of credit (HTTP 402). ${unchanged} Add credit or change the AI provider in Settings, or enter a MusicBrainz ID by hand.`;
+    return `Find Match was refused because the AI provider is out of credit. ${unchanged} Add credit or change the AI provider in Settings, or enter a MusicBrainz ID by hand.`;
   }
   if (status === 401 || status === 403) {
-    return `Find Match was not allowed (HTTP ${status}). ${unchanged} Sign in again and retry.`;
+    return `Find Match was not allowed. ${unchanged} Sign in again and retry.`;
   }
   if (status === 404) {
-    return `Find Match could not find this folder or album on the server (HTTP 404). ${unchanged} Refresh the queue; it may already have been handled.`;
+    return `Find Match could not find this folder or album on the server. ${unchanged} Refresh the queue; it may already have been handled.`;
   }
   if (status === 429) {
-    return `Find Match is being rate limited (HTTP 429). ${unchanged} Wait a minute and run Find Match again.`;
+    return `Find Match is being rate limited. ${unchanged} Wait a minute and run Find Match again.`;
   }
   if (status >= 500) {
-    return `The matching service is unavailable (HTTP ${status}). ${unchanged} Run Find Match again in a moment; if it keeps failing, check the server log.`;
+    return `The matching service is unavailable. ${unchanged} Run Find Match again in a moment; if it keeps failing, check the server log.`;
   }
-  return `Find Match failed (HTTP ${status}). ${unchanged} Run Find Match again, or enter a MusicBrainz ID by hand.`;
+  return `Find Match failed. ${unchanged} Run Find Match again, or enter a MusicBrainz ID by hand.`;
 }
 
 /** The server refused this Find Match because others are running (503
@@ -2978,14 +2972,11 @@ export function CandidateCarousel({
 
 function AiSuggestionPanel({
   response,
-  hideReason,
   folder,
   onUseCandidate,
   onSelectMatch,
 }: {
   response?: AiSuggestResponse;
-  /** The Find Match outcome is already shown in the action message. */
-  hideReason?: boolean;
   folder?: string;
   onUseCandidate: (mbid: string) => void;
   onSelectMatch?: (match: SelectedMatch) => void;
@@ -3032,7 +3023,6 @@ function AiSuggestionPanel({
               {`Tracklist check: ${suggestion.preflight.matches ?? 0} of ${suggestion.preflight.expected ?? 0} tracks matched — import blocked.`}
             </p>
           ) : null}
-          {!hideReason && plainReason(suggestion.reason) ? <p className="mt-1 text-sm text-graphite-200">{suggestion.reason}</p> : null}
           <EvidenceSummary evidence={evidence} />
         </div>
       ) : null}
@@ -3098,17 +3088,25 @@ function AddMbidsDialog({
 
   // Polling stops when the dialog closes; on reopen, ask the job once how it
   // ended so a finished job never leaves the album locked.
+  // The answer applies only while this dialog is open and the album still
+  // waits on that same job: a newer start (or a closed dialog) owns it then.
   const reopenedWaitingJob = useRef(status === 'waiting' ? jobId : '');
+  const latestState = useRef(state);
+  latestState.current = state;
   useEffect(() => {
     const id = reopenedWaitingJob.current;
     if (!id) return;
+    let alive = true;
+    const owns = () => alive && latestState.current?.status === 'waiting' && latestState.current.jobId === id;
     getJob(id).then((job) => {
-      if (job.status === 'running') onState(albumId, { message: ADD_MBIDS_STILL_RUNNING });
+      if (!owns()) return;
+      if (job.status === 'running') onState(albumId, { message: ADD_MBIDS_STILL_RUNNING, canRestart: false });
       else if (job.status === 'success') { onState(albumId, { status: 'done', message: 'MBIDs applied and album moved.' }); onSuccess(); }
       else if (job.status === 'failed') onState(albumId, { status: 'error', message: JOB_FAILED_MESSAGE });
       else if (job.status === 'cancelled') onState(albumId, { status: 'error', message: ADD_MBIDS_CANCELLED });
       else onState(albumId, { message: ADD_MBIDS_UNCONFIRMED, canRestart: true });
     }).catch(() => { /* Still unknown: keep waiting, Open job stays offered. */ });
+    return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per reopen
 
   const handleSubmit = async () => {
@@ -3124,7 +3122,16 @@ function AddMbidsDialog({
         mb_releasegroupid: rgId.trim().toLowerCase(),
         mb_albumid: releaseId.trim().toLowerCase() || undefined,
       });
-      setJobId(started.job_id || '');
+      if (!started.job_id) {
+        // Accepted but no job to follow: never poll an empty id.
+        onState(albumId, {
+          status: 'waiting',
+          message: 'The server accepted the request but returned no job, so the job may have started. Open Jobs to check; if it is not there, start again.',
+          canRestart: true,
+        });
+        return;
+      }
+      setJobId(started.job_id);
       for (let i = 0; i < 30; i++) {
         await wait(2000);
         const job = await getJob(started.job_id);
@@ -3787,7 +3794,6 @@ export function ReviewCard({
             {!isRecordingReview ? (
               <AiSuggestionPanel
                 response={suggestion}
-                hideReason={Boolean(suggestOutcome?.message)}
                 folder={item.path}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
@@ -5392,9 +5398,11 @@ export function ImportReviewPage({
               ? mbTrackId
                 ? 'Recording evidence ready; AI ranking was not used (see AI availability). Review the recording evidence before attaching.'
                 : 'No confident recording match found; AI ranking was not used (see AI availability).'
-              : plainReason(s?.reason) || plainReason(backendCandidate?.reason) || (mbTrackId
+              // The server's free-text reason can quote provider output, so
+              // only fixed sentences are shown.
+              : mbTrackId
                 ? 'Recording match evidence ready. Review the backend recording evidence before attaching.'
-                : 'No confident recording match found.'),
+                : 'No confident recording match found.',
         });
       } catch (err) {
         const warning = findMatchBusyMessage(err) || optionalAiWarning(errorMessage(err));
@@ -5442,9 +5450,9 @@ export function ImportReviewPage({
             ? matched
               ? 'Matched using MusicBrainz and AcoustID only; AI ranking was not used (see AI availability). Verify the release-group ID before applying.'
               : 'No verified MusicBrainz match was selected; AI ranking was not used (see AI availability). Enter a MusicBrainz ID or try Find Match later.'
-            : plainReason(suggestion?.reason) || (backendSelectedMatch
+            : backendSelectedMatch
               ? 'Match ready. Verify the release-group ID before applying.'
-              : 'Find Match completed. Verify the release-group ID before applying.'),
+              : 'Find Match completed. Verify the release-group ID before applying.',
       });
     } catch (err) {
       const warning = findMatchBusyMessage(err) || optionalAiWarning(errorMessage(err));
