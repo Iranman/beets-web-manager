@@ -1923,6 +1923,9 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         acq = _acq()
         acq._claim_checks.clear()
         self.addCleanup(acq._claim_checks.clear)
+        if hasattr(acq, "_lidarr_lists_seconds"):  # round 17: no measurement carried between tests
+            acq._lidarr_lists_seconds = None
+            self.addCleanup(setattr, acq, "_lidarr_lists_seconds", None)
         registry = self._fresh_locks()
         for i in range(n):
             group = f"{i:08d}-0000-4000-8000-000000000000"
@@ -2055,6 +2058,44 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
                 self.assertTrue(all(r > 0 for r in per_pass), per_pass)
                 self.assertEqual(sum(per_pass), n, per_pass)
                 self.assertEqual(registry.active_claims("rg:"), [])
+
+    def test_slow_lists_are_not_starved_by_fast_commands(self):
+        """Round 17, security S1b: commands take 0.1 s, the queue and
+        history 0.8 s each, the pass 3 s. Time is kept for the list reads
+        (half again what they took last pass, half the budget before), so
+        no list read runs out of time: every pass frees some claims, stays
+        within its budget, never trips the breaker, and all 40 are freed.
+        A request that outlasts its timeout times out, as urlopen would."""
+        acq, registry = self._many_claims(40)
+        tried = getattr(acq, "_claim_tried", {})
+        tried.clear()
+        self.addCleanup(tried.clear)
+        get, calls = self._lidarr_answers()
+        clock = {"t": time.monotonic()}
+
+        def slow(path, params, timeout=None):
+            took = 0.1 if path.startswith("/api/v1/command/") else 0.8
+            if timeout is not None and took > timeout:
+                clock["t"] += timeout
+                raise TimeoutError("timed out")
+            clock["t"] += took
+            return get(path, params)
+        per_pass = []
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=slow), \
+                mock.patch.object(acq.time, "monotonic", side_effect=lambda: clock["t"]):
+            for _ in range(15):
+                if not registry.active_claims("rg:"):
+                    break
+                del calls[:]
+                began = clock["t"]
+                per_pass.append(acq.settle_lidarr_search_claims(seconds=3.0))
+                self.assertLessEqual(clock["t"] - began, 3.0 + 0.1)
+                self.assertNotIn(acq._LIDARR_DOWN, acq._claim_checks)
+                first_list = min(calls.index("/api/v1/queue"), calls.index("/api/v1/history"))
+                self.assertFalse(any(c.startswith("/api/v1/command/") for c in calls[first_list:]))
+        self.assertTrue(all(r > 0 for r in per_pass), per_pass)
+        self.assertEqual(sum(per_pass), 40, per_pass)
 
     def test_a_search_still_running_is_left_out_of_the_pass(self):
         """Round 16 (QA's shortcut): a claim whose command is not finished

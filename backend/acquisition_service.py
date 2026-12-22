@@ -316,6 +316,7 @@ _LIDARR_TERMINAL_EVENTS = {"downloadimported", "trackfileimported", "albumimport
 _claim_checks: Dict[str, float] = {}  # claim key -> when Lidarr last said "still in progress"
 _claim_checks_lock = threading.Lock()
 _claim_tried: Dict[str, float] = {}  # claim key -> when a settle pass last read its command (round 16, S1)
+_lidarr_lists_seconds: Optional[float] = None  # how long the last pass's queue + history reads took (round 17)
 
 
 def release_group_claim_key(group: str) -> str:
@@ -361,7 +362,8 @@ class _LidarrPass:
         self.deadline = time.monotonic() + seconds
         self.failed = False
         self.answers: Dict[Any, Any] = {}
-        self.slowest = 0.0  # the longest request so far, to reserve time for the queue and history
+        self.slowest = 0.0  # the longest command request so far
+        self.lists = 0.0  # time spent on queue and history requests, failed ones included
 
     @property
     def stopped(self) -> bool:
@@ -391,7 +393,11 @@ class _LidarrPass:
                     _claim_checks[_LIDARR_DOWN] = time.time()
             raise
         finally:
-            self.slowest = max(self.slowest, time.monotonic() - started)
+            took = time.monotonic() - started
+            if path.startswith("/api/v1/command/"):
+                self.slowest = max(self.slowest, took)
+            else:
+                self.lists += took
         self.answers[key] = answer
         return answer
 
@@ -530,10 +536,17 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
     # on a queue or history read older than its command's answer. Round 16
     # (S1): commands stop while the time left is under twice the slowest
     # request, which keeps time for the queue and history.
+    # Round 17 (S1b): the time kept for the queue and history is half again
+    # what they took last pass (half the budget before any measurement),
+    # so slow list reads cannot be starved by fast command reads.
+    global _lidarr_lists_seconds
+    reserve = 1.5 * (_lidarr_lists_seconds if _lidarr_lists_seconds is not None else seconds / 2)
     read: List[Dict[str, Any]] = []
     for claim in claims:
         data = claim.get("data") if isinstance(claim.get("data"), dict) else {}
-        if lidarr.stopped or lidarr.deadline - time.monotonic() < 2 * lidarr.slowest:
+        # at least two command-length requests (round 16), plus one command of margin
+        if lidarr.stopped or (read and lidarr.deadline - time.monotonic()
+                              < max(reserve, 2 * lidarr.slowest) + lidarr.slowest):
             break
         path = f"/api/v1/command/{data.get('command_id')}"
         if _is_int(data.get("command_id")):
@@ -557,6 +570,8 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
         key = _s(claim.get("key"))
         if key and _lidarr_claim_over(claim, lidarr) and registry.release_claim(key, _s(claim.get("owner"))):
             released += 1
+    if lidarr.lists:
+        _lidarr_lists_seconds = lidarr.lists
     return released
 
 
