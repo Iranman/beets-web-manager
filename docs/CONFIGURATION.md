@@ -258,6 +258,7 @@ Most installs never need these. They are read only from the container environmen
 | `AI_BATCH_STATE_DIR`, `AI_PENDING_REVIEW_FILE` | `WD/ai_batch_jobs`, `WD/ai_pending_review.json` | AI batch state locations. |
 | `BEETS_SUBMISSION_DRAFTS` | `/config/submission_drafts.json` | Submission drafts file. |
 | `IMPORT_REVIEW_AUTO_IMPORTS_FILE`, `IMPORT_TARGET_PREVIEW_CACHE_TTL` | `/config/import_review_auto_imports.json`, `20` | Import review record file, and import target preview cache seconds. |
+| `IMPORT_SCAN_MAX_ENTRIES`, `IMPORT_SCAN_MAX_SECONDS` | `250000`, `120` | Limits for one import preview or folder check (files and folders read, and seconds). Past either limit the preview stops and says how much it covered instead of guessing; raise them for a larger downloads folder. Minimums 1000 and 5. Read at startup. |
 | `UNMATCHED_DRAFT_DIR`, `METADATA_CACHE_DIR` | `WD/unmatched_drafts`, `/config/.cache/metadata` | Unmatched draft folder and metadata cache folder. |
 | `RELEASE_ART_CACHE_MAX_MB` | `500` | Size cap of the cover-art cache in `METADATA_CACHE_DIR/release-art` (minimum 1). Art from Cover Art Archive or Discogs is downloaded there once per release group and served from disk; the oldest images are removed when the cap is passed. The cache is never written into album folders. |
 | `MB_RELEASE_TRACKLIST_DISK_CACHE_TTL` | `604800` | MusicBrainz tracklist cache seconds. |
