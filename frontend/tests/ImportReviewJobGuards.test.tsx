@@ -400,6 +400,19 @@ describe('R4: provider and Find Match failures are shown in plain words', () => 
     expect(document.body.textContent).not.toContain('possible match exists on Discogs');
   });
 
+  it('MusicBrainz unavailable with a Discogs candidate: only the unavailable notice, no Discogs hint', async () => {
+    const discogs = { artist: '21 Savage', album: 'The Slaughter Tape', discogs_url: 'https://www.discogs.com/release/123' };
+    mocked.suggestFolder.mockResolvedValue({
+      ok: true, ai_available: true, musicbrainz_unavailable: true,
+      suggestion: { candidate_index: -1, mb_valid: false, mb_albumid: '', confidence: 'low', ai_available: true, discogs_candidate: discogs },
+    } as never);
+    await runFindMatch();
+    await screen.findAllByText(/MusicBrainz was unavailable/);
+    expect(screen.queryByText(/Discogs lists a possible one/)).toBeNull();
+    expect(screen.queryByText(/Consider adding it to MusicBrainz/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open on Discogs' })).toBeNull();
+  });
+
   it('a Discogs candidate whose URL is not discogs.com is named but not linked', async () => {
     mocked.suggestFolder.mockResolvedValue({
       ok: true, ai_available: true,

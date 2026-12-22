@@ -3047,7 +3047,10 @@ function AiSuggestionPanel({
               {`Tracklist check: ${suggestion.preflight.matches ?? 0} of ${suggestion.preflight.expected ?? 0} tracks matched — import blocked.`}
             </p>
           ) : null}
-          {!hasSuggestedRelease && suggestion.discogs_candidate ? <DiscogsHint candidate={suggestion.discogs_candidate} /> : null}
+          {/* During a MusicBrainz outage "no match" is unproven: no Discogs hint. */}
+          {!hasSuggestedRelease && suggestion.discogs_candidate && !response.musicbrainz_unavailable
+            ? <DiscogsHint candidate={suggestion.discogs_candidate} />
+            : null}
           <EvidenceSummary evidence={evidence} />
         </div>
       ) : null}

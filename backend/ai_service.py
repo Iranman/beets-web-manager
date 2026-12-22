@@ -1337,6 +1337,10 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
     mb_search_failed = any(
         "failed" in line.lower() or "warn:" in line.lower() for line in mb_search_log
     )
+    if mb_search_failed:
+        # Fixed text only: the lookup lines can quote a provider body.
+        _app_logger.warning("MusicBrainz lookup failed during Find Match (%s)",
+                            "provider unavailable" if mb_unavailable else "search error")
 
     # ── AcoustID winner injection ─────────────────────────────────────────────
     # If 3+ independently fingerprinted tracks agree on a release not yet in
@@ -1499,7 +1503,9 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
             "reason": no_candidates_reason,
             "mb_albumid": "",
             "mb_valid": False,
-            "discogs_candidate": discogs_fallback or None,
+            # During a MusicBrainz failure "MB has no match" is unproven, so no
+            # Discogs fallback is offered (it would invite a duplicate submission).
+            "discogs_candidate": (discogs_fallback or None) if not mb_search_failed else None,
         }
         evidence = _ai_match_evidence_packet(
             "fresh_import",
