@@ -170,5 +170,44 @@ class ResourceLockTests(unittest.TestCase):
                 validate_key(bad)
 
 
+
+class ClaimTests(unittest.TestCase):
+    """Durable, time-bounded claims (#889 round 12, N8)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "locks"
+        self.locks = ResourceLocks(self.root)
+
+    def test_a_claim_survives_a_new_registry_until_it_expires(self):
+        rec = self.locks.claim("rg:abc", "lidarr", ttl=60, reason="lidarr_search_pending")
+        self.assertEqual((rec["owner"], rec["reason"]), ("lidarr", "lidarr_search_pending"))
+        again = ResourceLocks(self.root)  # another process / after a restart
+        self.assertEqual((again.active_claim("rg:abc") or {}).get("owner"), "lidarr")
+        self.assertIsNone(again.active_claim("rg:other"))
+        self.locks.claim("rg:short", "lidarr", ttl=-1, reason="x")
+        self.assertIsNone(self.locks.active_claim("rg:short"))
+
+    def test_another_owners_claim_is_kept(self):
+        self.locks.claim("rg:abc", "a", ttl=60, reason="first")
+        self.assertEqual(self.locks.claim("rg:abc", "b", ttl=60, reason="second")["owner"], "a")
+        self.assertEqual(self.locks.claim("rg:abc", "a", ttl=120, reason="again")["reason"], "again")
+        self.assertFalse(self.locks.release_claim("rg:abc", "b"))
+        self.assertTrue(self.locks.release_claim("rg:abc", "a"))
+        self.assertIsNone(self.locks.active_claim("rg:abc"))
+        self.locks.claim("rg:abc", "a", ttl=-1, reason="expired")
+        self.assertEqual(self.locks.claim("rg:abc", "b", ttl=60, reason="takes over")["owner"], "b")
+
+    def test_claim_keys_are_validated_and_unreadable_files_are_no_claim(self):
+        for bad in ("", "rg", "RG:x", "rg:../x", "rg:a/b", "x" * 50 + ":y"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.locks.active_claim(bad)
+        path = self.root / "claims" / "rg__abc.claim"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("not json", encoding="utf-8")
+        self.assertIsNone(self.locks.active_claim("rg:abc"))
+
+
 if __name__ == "__main__":
     unittest.main()

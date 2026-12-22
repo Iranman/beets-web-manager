@@ -24,6 +24,15 @@ acquiring a key that sorts before one the owner already holds raises
 ``LockOrderError``. Every owner therefore takes locks in one global order,
 which rules out deadlock cycles.
 
+Claims (#889 round 12, N8): a lock lives only while its holder runs. Work
+that continues somewhere else after the holder returns (Lidarr grabs an album
+asynchronously after Search) leaves a durable, time-bounded claim instead:
+``<root>/claims/<key>.claim`` with owner, reason and expiry. Writers check
+``active_claim`` under the matching lock and refuse while one is in force.
+Claim keys are ``<kind>:<id>`` (for example ``rg:<release group id>``).
+
+The lock directory is per host: it must not be shared between hosts.
+
 Liveness: the holder refreshes ``heartbeat_at`` (``hold`` runs a heartbeat
 thread). A lock is reclaimed only when its heartbeat is older than its ttl
 AND its owner process is provably gone: on the same host the recorded pid
@@ -49,6 +58,7 @@ _KEY_RE = re.compile(r"^(library-global|untracked-inventory|album-merge:[0-9a-f-
                      r"|workflow:[a-z0-9][a-z0-9-]{0,79}|album:\d{1,12}|item:\d{1,12})$")
 _LEVELS = {"library-global": 0, "untracked-inventory": 1, "album-merge": 1, "playlist": 1, "workflow": 1,
            "album": 2, "item": 3}
+_CLAIM_KEY_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}:[a-z0-9][a-z0-9._-]{0,127}$")
 HOST = socket.gethostname()
 PID = os.getpid()
 
@@ -157,6 +167,55 @@ class ResourceLocks:
 
     def _file(self, key: str) -> Path:
         return self.root / (key.replace(":", "__") + ".lock")
+
+    # -- claims (see the module docstring) ----------------------------------
+    def _claim_file(self, key: str) -> Path:
+        key = str(key or "")
+        if not _CLAIM_KEY_RE.match(key):
+            raise ValueError(f"invalid claim key: {key!r}")
+        return self.root / "claims" / (key.replace(":", "__") + ".claim")
+
+    @staticmethod
+    def _read_claim(path: Path) -> Optional[Dict[str, Any]]:
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            float(rec["expires_at"])
+            return rec if isinstance(rec, dict) else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def claim(self, key: str, owner: str, *, ttl: float, reason: str) -> Dict[str, Any]:
+        """Record (or extend) ``owner``'s claim on ``key`` for ``ttl``
+        seconds. Returns the claim in force afterwards: this one, or another
+        owner's unexpired claim, which is left unchanged."""
+        path = self._claim_file(key)
+        with self._registry():
+            current = self._read_claim(path)
+            if current and current.get("owner") != owner and float(current["expires_at"]) > time.time():
+                return current
+            now = time.time()
+            rec = {"key": key, "owner": owner, "reason": reason, "claimed_at": now, "expires_at": now + float(ttl),
+                   "host": HOST}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rec), encoding="utf-8")
+            os.replace(tmp, path)
+            return rec
+
+    def active_claim(self, key: str) -> Optional[Dict[str, Any]]:
+        """The unexpired claim on ``key``, or None."""
+        rec = self._read_claim(self._claim_file(key))
+        return rec if rec and float(rec["expires_at"]) > time.time() else None
+
+    def release_claim(self, key: str, owner: str) -> bool:
+        """Drop ``owner``'s claim on ``key`` (an expired one of any owner)."""
+        path = self._claim_file(key)
+        with self._registry():
+            rec = self._read_claim(path)
+            if rec is None or (rec.get("owner") != owner and float(rec["expires_at"]) > time.time()):
+                return False
+            path.unlink(missing_ok=True)
+            return True
 
     def _read_all(self) -> Dict[str, Dict[str, Any]]:
         out = {}
@@ -269,13 +328,18 @@ class ResourceLocks:
         """Release every lock ``owner`` left behind when its job was
         interrupted (job_engine marked it recovery_required after a restart),
         without waiting for the heartbeat ttl. A holder process still alive
-        on this host keeps its locks: only a dead owner's locks go."""
+        on this host keeps its locks: only a dead owner's locks go. A record
+        from another host is released only once its heartbeat has expired
+        (#889 security S3): this host cannot see that process. The lock
+        directory is per host and must not be shared between hosts."""
         released = []
         with self._registry():
             for key, rec in self._read_all().items():
                 if rec.get("owner") != owner:
                     continue
                 if rec.get("host") == HOST and _pid_alive(int(rec.get("pid") or 0), rec.get("pid_start")):
+                    continue
+                if rec.get("host") != HOST and not self.is_stale(rec):
                     continue
                 self._file(key).unlink(missing_ok=True)
                 released.append(key)

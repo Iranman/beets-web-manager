@@ -140,11 +140,20 @@ class RestartReleasesInterruptedLockTests(_Locks):
     def test_recovery_releases_only_the_interrupted_jobs_owner(self):
         self.locks.acquire(["workflow:other"], "job:other:live")
         stale = {"key": KEY, "owner": "job:maintenance-runner:dead", "host": "old-container", "pid": 7,
-                 "pid_start": "1", "acquired_at": time.time(), "heartbeat_at": time.time(), "ttl": 120.0}
+                 "pid_start": "1", "acquired_at": time.time(), "heartbeat_at": time.time() - 121, "ttl": 120.0}
         (self.root / "locks" / "workflow__maintenance-runner.lock").write_text(json.dumps(stale), encoding="utf-8")
         self.assertEqual(jc.release_interrupted({"owner": "job:maintenance-runner:dead"}), [KEY])
         self.assertEqual([r["key"] for r in self.locks.held()], ["workflow:other"])
         self.assertEqual(jc.release_interrupted({}), [])
+
+    def test_another_hosts_fresh_lock_is_not_released(self):
+        """#889 security S3: this host cannot see a process on another host,
+        so a record from there with a live heartbeat stays until it expires."""
+        fresh = {"key": KEY, "owner": "job:maintenance-runner:far", "host": "another-host", "pid": 7,
+                 "pid_start": "1", "acquired_at": time.time(), "heartbeat_at": time.time(), "ttl": 120.0}
+        (self.root / "locks" / "workflow__maintenance-runner.lock").write_text(json.dumps(fresh), encoding="utf-8")
+        self.assertEqual(jc.release_interrupted({"owner": "job:maintenance-runner:far"}), [])
+        self.assertEqual([r["key"] for r in self.locks.held()], [KEY])
 
 
 class CleanAllBusyStartTests(_RouteEnv):
