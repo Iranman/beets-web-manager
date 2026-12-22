@@ -123,7 +123,7 @@ class ModelTests(unittest.TestCase):
 
 
 class _RunnerCase(_CacheCase):
-    def _run(self, entries, waits, completeness=None, cancel=None, mode="start", album_rows=None):
+    def _run(self, entries, waits, completeness=None, cancel=None, mode="start", album_rows=None, review=None):
         """Run the batch body with child jobs faked: ``waits`` yields each
         child's result (or exception); ``completeness`` maps album_id to the
         library read-back."""
@@ -149,7 +149,7 @@ class _RunnerCase(_CacheCase):
                 mock.patch.object(_acq(), "_album_mb_completeness", side_effect=complete), \
                 mock.patch.object(_acq().beets_adapter, "get_album_strict",
                                   side_effect=lambda aid: (album_rows or {}).get(aid)), \
-                mock.patch.object(_acq(), "_acq_pending_review_for", return_value=None), \
+                mock.patch.object(_acq(), "_acq_pending_review_for", return_value=review), \
                 mock.patch.object(_acq(), "_invalidate_lib_cache"), \
                 mock.patch.object(_acq(), "_save_acq_download_all_last"), \
                 mock.patch.object(_acq().job_contract, "enter"):
@@ -807,7 +807,8 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                 mock.patch.object(_acq(), "_album_folder_for_album_id", return_value=folder), \
                 mock.patch.object(_acq()._AlbumDownloadRun, "_queue_requested_tracks_for_review",
                                   review or mock.Mock()), \
-                mock.patch.object(_acq().beets_adapter, "get_item", side_effect=item), \
+                (mock.patch.object(_acq().beets_adapter, "get_item_strict", side_effect=item) if items != "real"
+                 else contextlib.nullcontext()), \
                 mock.patch.object(_acq().beets_adapter, "get_album_strict",
                                   side_effect=album_error, return_value=None if album_error else row), \
                 mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
@@ -915,6 +916,45 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                                                               replace_existing_item_ids=[7])
                 self.assertEqual((job.status, provider, job.state.get("error_code")), ("failed", [], code))
 
+    def test_a_release_group_lidarr_is_getting_is_not_downloaded(self):
+        """#889 round 12 N8: while Search Lidarr's claim on the group is in
+        force, a Web Manager download of it is refused (read under the lock)."""
+        from backend.resource_locks import ResourceLocks, set_locks
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        registry = ResourceLocks(Path(tmp.name) / "locks")
+        set_locks(registry)
+        self.addCleanup(set_locks, None)
+        acq = _acq()
+        registry.claim(acq.release_group_claim_key(self.RG["todo"]), acq.LIDARR_SEARCH_CLAIM_OWNER, ttl=60,
+                       reason="lidarr_search_pending")
+        job, provider = self._existing_album_download(recovery=True, tracks=self.MISSING_3)
+        self.assertEqual((job.status, provider, job.state.get("error_code")), ("failed", [], "already_downloading"))
+        registry.release_claim(acq.release_group_claim_key(self.RG["todo"]), acq.LIDARR_SEARCH_CLAIM_OWNER)
+        job, provider = self._existing_album_download(recovery=True, tracks=self.MISSING_3)
+        self.assertEqual(provider, [13], self._log(job))
+
+    def test_a_malformed_item_answer_is_unreadable_not_gone(self):
+        """#889 round 12 N5: Beets answers GET /item/7 with a non-object.
+        That is an unreadable library, not an item that left the album."""
+        with mock.patch.object(_acq().beets_adapter, "_request", return_value=["not", "an", "object"]):
+            job, provider = self._existing_album_download(recovery=False, tracks=self.COMPLETE, items="real",
+                                                          replace_existing_item_ids=[7])
+        self.assertEqual((job.status, provider, job.state.get("error_code")), ("failed", [], "tracks_unreadable"),
+                         self._log(job))
+
+    def test_the_strict_item_read(self):
+        from backend.beets_adapter import BeetsAdapterNotFoundError
+        adapter = _acq().beets_adapter
+        with mock.patch.object(adapter, "_request", side_effect=BeetsAdapterNotFoundError("no item")):
+            self.assertIsNone(adapter.get_item_strict(7))
+        with mock.patch.object(adapter, "_request", return_value={"id": 7, "album_id": 13}):
+            self.assertEqual(adapter.get_item_strict(7)["album_id"], 13)
+        for bad in (None, [], "x", 7):
+            with self.subTest(bad=bad), mock.patch.object(adapter, "_request", return_value=bad), \
+                    self.assertRaises(Exception):
+                adapter.get_item_strict(7)
+
     def test_a_replacement_without_named_items_reads_the_tracks(self):
         job, provider = self._existing_album_download(recovery=False, tracks_error=RuntimeError("beets down"))
         self.assertEqual((job.status, provider, job.state.get("error_code")),
@@ -945,6 +985,45 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                                                                                       "mb_trackid": "rec-01"}])
         self.assertEqual((job.status, provider), ("success", []))
         review.assert_called_once()
+        # A decision is pending: not "already in your library" (round 12 N4).
+        self.assertTrue(job.result["queued_for_review"])
+        self.assertFalse(job.result["already_complete"])
+        self.assertEqual(job.result["reason_code"], "queued_for_review")
+
+    def test_another_editions_track_that_cannot_reach_review_is_refused(self):
+        """Round 12 N4: no album folder (or the enqueue failed): not present
+        and not in Review, so the job fails closed instead of claiming done."""
+        for folder, review in (("", mock.Mock()), ("/music/112", mock.Mock(return_value=False))):
+            with self.subTest(folder=folder):
+                job, provider = self._existing_album_download(
+                    recovery=True, tracks=self.COMPLETE, folder=folder, review=review,
+                    release_tracks=[{"disc": 1, "track": 1, "mb_trackid": "rec-01"}])
+                self.assertEqual((job.status, provider, job.state.get("error_code")),
+                                 ("failed", [], "identity_unproven"))
+
+    def test_a_plain_download_into_an_unproven_album_downloads_nothing(self):
+        """#889 round 12 B1: Find Music / Download All names album 13 with no
+        wanted list. Its group tag is blank and the strict lookup does not
+        return it, so its identity is unproven: nothing downloads."""
+        job, provider = self._existing_album_download(recovery=True, missing_tracks=[], tracks=self.MISSING_3,
+                                                      album={"id": 13, "mb_releasegroupid": ""}, group_albums=())
+        self.assertEqual((job.status, provider, job.state.get("error_code")), ("failed", [], "identity_unproven"),
+                         self._log(job))
+        job, provider = self._existing_album_download(recovery=True, missing_tracks=[], tracks=self.MISSING_3,
+                                                      album=None)
+        self.assertEqual((provider, job.state.get("error_code")), ([], "album_gone"))
+        job, provider = self._existing_album_download(recovery=True, missing_tracks=[], tracks=self.MISSING_3,
+                                                      group_albums=(13, 14))
+        self.assertEqual((provider, job.state.get("error_code")), ([], "group_conflict"))
+
+    def test_a_plain_download_into_a_proven_album_proceeds(self):
+        """Control for B1: the strict lookup returns album 13 (blank tag), so
+        the plain download of its missing tracks goes ahead."""
+        verified = {"check": "verified", "missing": self.MISSING_3["missing"], "in_library": 13, "expected": 14}
+        with mock.patch.object(_acq(), "_acq_verify_in_library", return_value=verified):
+            job, provider = self._existing_album_download(recovery=True, missing_tracks=[], tracks=self.MISSING_3,
+                                                          album={"id": 13, "mb_releasegroupid": ""})
+        self.assertEqual(provider, [13], self._log(job))
 
     def test_a_readable_recovery_and_a_replacement_of_a_complete_album_still_download(self):
         """Controls: a recovery whose track is still missing downloads; a
@@ -1313,12 +1392,80 @@ class DownloadErrorContractTests(_RunnerCase):
             (RuntimeError("SLSKD could not find a usable candidate after 2 failed candidate(s): No queued "
                           "Soulseek files found"), False, "no_results"),
             (RuntimeError("SLSKD import stopped after one candidate: x"), False, "import_failed"),
+            # Round 12 N1: the real slskd messages (slskd_service).
+            (RuntimeError("No Soulseek results for '112 Room 112'"), False, "no_results"),
+            (RuntimeError("No remaining Soulseek candidates after previous failed attempts"), False, "no_results"),
+            (RuntimeError("No audio files in Soulseek results"), False, "no_results"),
+            # Round 12 N2: an import that went to Review did not fail.
+            (RuntimeError("download 1/1 job failed: ERROR: Import stopped: queued for Review: files match "
+                          "/downloads/112/Room 112 (Japan)"), False, "queued_for_review"),
+            (RuntimeError("Release mismatch; Queued for Review without changing library files."), False,
+             "queued_for_review"),
             (KeyError("x"), False, "download_failed"),
         ]
         for exc, cancelled, code in cases:
             with self.subTest(code=code):
                 self.assertEqual(acq.download_failure_code(exc, cancelled), code)
                 self.assertIn(code, batch_model.ACQUISITION_REASON_CODES)
+
+    def test_the_real_no_results_message_reaches_the_job_state(self):
+        """Round 12 N1, through the failure contract: the most common slskd
+        failure reads as "no results", not "provider failed"."""
+        states = []
+
+        def run(log, cancel_event, update_state):
+            raise RuntimeError("No Soulseek results for '112 Room 112'")
+        with self.assertRaises(RuntimeError):
+            _acq()._with_failure_contract(run)([], None, lambda **kw: states.append(kw))
+        self.assertEqual(states[-1]["error_code"], "no_results")
+        self.assertEqual(states[-1]["error_summary"], batch_model.failure_reason("no_results"))
+
+    def test_a_review_row_carries_the_review_sentence(self):
+        """Round 12 N3: the child failed with another code, but a Review
+        entry exists: the row says it waits in Review, with no raw text."""
+        from backend.job_service import ChildJobFailed
+        exc = ChildJobFailed("download 1/1 job failed: ERROR: Import stopped: files match /downloads/112/Room")
+        own = mock.Mock()
+        child = mock.Mock(state={"error_code": "verification_failed"})
+        with mock.patch.object(_acq().jobs, "get", side_effect=lambda job_id: own if job_id == "b" * 32 else child):
+            result, _ = self._run([_entry("a", "A", 0, 9)], [exc], review={"id": "rv1"})
+        row = result["batch"]["items"][0]
+        sentence = batch_model.failure_reason("queued_for_review")
+        self.assertEqual((row["outcome"], row["reason_code"], row["error"]), ("review", "queued_for_review", sentence))
+        self.assertEqual(result["failures"][0]["error"], sentence)
+        self.assertNotIn("/downloads", json.dumps(row))
+
+    def test_a_review_result_is_its_own_outcome(self):
+        """Round 12 N2/N4: a child that handed its request to Review is not
+        "already in your library"."""
+        result, _ = self._run([_entry("a", "A", 13, 9)], [{"imported": False, "already_complete": False,
+                                                           "queued_for_review": True}])
+        row = result["batch"]["items"][0]
+        self.assertEqual((row["outcome"], row["reason_code"]), ("review", "queued_for_review"))
+
+    def test_no_exception_text_reaches_the_library_or_batch_error(self):
+        """Round 12 N6 / security S2: the row's library.error and the
+        persisted batch error are fixed sentences; the detail is only logged."""
+        secret = "boom at /music/112 apikey=SEKRET123"
+        result, _ = self._run([_entry("a", "A", 13, 9)],
+                              [{"imported": True, "existing_album_id": 13}], completeness={13: RuntimeError(secret)},
+                              album_rows={13: {"id": 13}})
+        row = result["batch"]["items"][0]
+        self.assertTrue(row["library"]["error"])
+        self.assertNotIn("SEKRET", json.dumps(row))
+        self.assertNotIn("/music", row["library"]["error"])
+        records = []
+        real = _acq()._acq_download_all_record
+        with mock.patch.object(_acq(), "_acq_download_all_record",
+                               side_effect=lambda *a, **kw: records.append(kw) or real(*a, **kw)), \
+                mock.patch.object(_acq(), "_acq_classify_result", side_effect=RuntimeError(secret)), \
+                mock.patch.object(_acq(), "_acq_child_failure", side_effect=RuntimeError(secret)):
+            crashed, _ = self._run([_entry("a", "A", 0, 9)], [{"imported": True}])
+        self.assertIsInstance(crashed, RuntimeError)
+        failed = [r for r in records if r.get("status") == "failed"]
+        self.assertEqual(len(failed), 1)
+        self.assertIn(failed[0]["error"], batch_model.REASON_SENTENCES.values())
+        self.assertNotIn("SEKRET", failed[0]["error"])
 
     def test_an_interrupted_row_has_a_plain_reason(self):
         batch = batch_model.new_batch([_entry("a", "A", 0, 9)], method="slskd")
@@ -1460,6 +1607,96 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
     def test_a_missing_album_is_sent_under_the_lock(self):
         body, status, sent, held = self._search(self._state("queue"))
         self.assertEqual((status, body["ok"], body["command_id"], sent, held), (200, True, 77, [[5]], [True]))
+
+    def _two(self, fetch=None, send_answer=None):
+        """Search albums 5 (self.RG) and 6 (OTHER); returns body, status, sent."""
+        acq = _acq()
+        records = {5: {"foreignAlbumId": self.RG}, 6: {"foreignAlbumId": self.OTHER}}
+        sent = []
+        with mock.patch.object(acq, "acq_retry_library_state", return_value=self._state("queue")):
+            body, status = acq.lidarr_album_search(
+                [5, 6], fetch or (lambda album_id: records[album_id]),
+                lambda ids: sent.append(ids) or (send_answer if send_answer is not None
+                                                 else {"id": 77, "status": "queued"}))
+        return body, status, sent
+
+    OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+    def test_a_busy_group_skips_only_its_album(self):
+        """Security S4: another download holds album 5's group; album 6 is
+        still searched."""
+        acq = _acq()
+        with acq.job_contract.held(acq.DOWNLOAD_RG_WORKFLOW + self.RG,
+                                   keys=[acq.job_contract.workflow_key(acq.DOWNLOAD_RG_WORKFLOW + self.RG)]):
+            body, status, sent = self._two()
+        self.assertEqual((status, body["ok"], sent, body["searched"]), (200, True, [[6]], [6]))
+        self.assertEqual([(r["album_id"], r["reason_code"]) for r in body["skipped"]], [(5, "already_downloading")])
+
+    def test_an_album_lidarr_cannot_return_is_skipped(self):
+        """Security S4: one failed album lookup skips that album only, and
+        its error text never reaches the answer."""
+        def fetch(album_id):
+            if album_id == 5:
+                raise RuntimeError("Lidarr 404 at http://lidarr:8686/api/v1/album/5?apikey=SEKRET")
+            return {"foreignAlbumId": self.OTHER}
+        body, status, sent = self._two(fetch=fetch)
+        self.assertEqual((status, sent), (200, [[6]]))
+        self.assertEqual([(r["album_id"], r["reason_code"]) for r in body["skipped"]], [(5, "lidarr_unavailable")])
+        self.assertNotIn("SEKRET", json.dumps(body))
+        self.assertNotIn("lidarr:8686", json.dumps(body))
+
+    def test_only_well_formed_command_fields_reach_the_client(self):
+        for answer in ({"id": "7; drop", "status": "<b>queued</b>" * 10}, {"id": True, "status": 5}, ["x"], None):
+            with self.subTest(answer=answer):
+                body, status, _ = self._two(send_answer=answer if answer is not None else "")
+                self.assertEqual((status, body["command_id"], body["status"]), (200, None, "queued"))
+        body, _, _ = self._two(send_answer={"id": 12, "status": "started"})
+        self.assertEqual((body["command_id"], body["status"]), (12, "started"))
+
+    def test_a_sent_search_claims_the_release_group(self):
+        """#889 round 12 N8: Lidarr grabs asynchronously, so the group stays
+        claimed after the search returns; a failed send leaves no claim."""
+        acq = _acq()
+        body, status, sent = self._search(self._state("queue"))[:3]
+        claim = acq.release_group_claim(self.RG)
+        self.assertEqual((claim or {}).get("reason"), "lidarr_search_pending")
+        self.assertAlmostEqual(claim["expires_at"] - claim["claimed_at"], acq.LIDARR_SEARCH_CLAIM_SECONDS, places=3)
+
+        def fail(ids):
+            raise RuntimeError("Lidarr down")
+        with mock.patch.object(acq, "acq_retry_library_state", return_value=self._state("queue")), \
+                self.assertRaises(RuntimeError):
+            acq.lidarr_album_search([6], lambda a: {"foreignAlbumId": self.OTHER}, fail)
+        self.assertIsNone(acq.release_group_claim(self.OTHER))
+
+    def test_the_route_validates_album_ids(self):
+        """Security S1: each album once, no booleans, at most 100."""
+        import app as app_module
+        import routes_lidarr
+        calls = []
+
+        def lidarr(path, **kw):
+            calls.append((path, kw.get("method", "GET")))
+            return {"foreignAlbumId": self.RG} if path.startswith("/api/v1/album/") else {"id": 1}
+
+        def post(ids):
+            calls.clear()
+            with mock.patch.object(routes_lidarr, "_lidarr_request_json", side_effect=lidarr), \
+                    mock.patch.object(_acq(), "acq_retry_library_state", return_value=self._state("queue")), \
+                    app_module.app.test_request_context("/api/lidarr/command", method="POST",
+                                                        json={"name": "AlbumSearch", "albumIds": ids}):
+                resp, status = routes_lidarr.lidarr_command()
+            return resp.get_json(), status
+        body, status = post([5, 5, "5", True])
+        self.assertEqual(status, 200)
+        self.assertEqual(calls, [("/api/v1/album/5", "GET"), ("/api/v1/command", "POST")])
+        self.assertEqual(body["searched"], [5])
+        _, status = post(list(range(1, 102)))
+        self.assertEqual((status, calls), (400, []))
+        _, status = post(list(range(1, 101)) * 2)  # 100 distinct after de-duplication
+        self.assertEqual(status, 200)
+        _, status = post("5")
+        self.assertEqual(status, 400)
 
     def test_the_route_sends_nothing_when_refused(self):
         import app as app_module

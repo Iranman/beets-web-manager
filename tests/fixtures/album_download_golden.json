@@ -768,12 +768,14 @@
    {
     "result": {
      "aldir": "",
-     "already_complete": true,
+     "already_complete": false,
      "existing_album_id": 42,
      "files": 0,
-     "imported": true,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "queued_for_review": true,
+     "reason_code": "queued_for_review"
     }
    }
   ]
@@ -914,19 +916,17 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "  MusicBrainz track count: 2",
-   "[import] No requested tracks are still missing for this selected MusicBrainz release; skipping download"
+   "[import] No requested tracks are still missing for this selected MusicBrainz release; skipping download",
+   "[download] Stopped: identity_unproven"
   ],
   "outcomes": [
    {
-    "result": {
-     "aldir": "",
-     "already_complete": true,
-     "existing_album_id": 42,
-     "files": 0,
-     "imported": true,
-     "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
-    }
+    "error": [
+     [
+      "DownloadRefused",
+      "The requested track(s) are not on the selected release and could not be queued for Review; nothing was downloaded."
+     ]
+    ]
    }
   ]
  },
@@ -1191,12 +1191,14 @@
    {
     "result": {
      "aldir": "",
-     "already_complete": true,
+     "already_complete": false,
      "existing_album_id": 42,
      "files": 0,
-     "imported": true,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "queued_for_review": true,
+     "reason_code": "queued_for_review"
     }
    }
   ]
@@ -1447,19 +1449,17 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "  MusicBrainz track count: 2",
-   "[import] No requested tracks are still missing for this selected MusicBrainz release; skipping download"
+   "[import] No requested tracks are still missing for this selected MusicBrainz release; skipping download",
+   "[download] Stopped: identity_unproven"
   ],
   "outcomes": [
    {
-    "result": {
-     "aldir": "",
-     "already_complete": true,
-     "existing_album_id": 42,
-     "files": 0,
-     "imported": true,
-     "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
-    }
+    "error": [
+     [
+      "DownloadRefused",
+      "The requested track(s) are not on the selected release and could not be queued for Review; nothing was downloaded."
+     ]
+    ]
    }
   ]
  },
@@ -3530,13 +3530,6 @@
     {}
    ],
    [
-    "library_by_rg",
-    [
-     "17a64abf-6d31-473f-a740-38ffa548f225"
-    ],
-    {}
-   ],
-   [
     "album_row",
     [
      42
@@ -3544,103 +3537,11 @@
     {}
    ],
    [
-    "not_in_album",
+    "library_by_rg",
     [
-     42,
-     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     [],
-     "<log>"
-    ],
-    {
-     "strict": true
-    }
-   ],
-   [
-    "album_folder",
-    [
-     42
+     "17a64abf-6d31-473f-a740-38ffa548f225"
     ],
     {}
-   ],
-   [
-    "completeness",
-    [
-     42,
-     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "<log>"
-    ],
-    {}
-   ],
-   [
-    "folder_evidence",
-    [
-     "/music/Artist/Album"
-    ],
-    {}
-   ],
-   [
-    "preflight",
-    [
-     "/music/Artist/Album",
-     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    ],
-    {
-     "existing_album_id": 42,
-     "log": null
-    }
-   ],
-   [
-    "evidence",
-    [
-     "missing_track"
-    ],
-    {
-     "folder_evidence": {
-      "folder": true
-     },
-     "folder_path": "/music/Artist/Album",
-     "preflight": {
-      "ok": true
-     },
-     "reason": "Requested missing track(s) are not missing for the selected MusicBrainz release. Verify the release edition before downloading.",
-     "suggestion": {
-      "album": "Album",
-      "albumartist": "Artist",
-      "confidence": "low",
-      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      "mb_url": "https://musicbrainz.org/release/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      "mb_valid": true,
-      "reason": "Requested missing track(s) are not missing for the selected MusicBrainz release. Verify the release edition before downloading.",
-      "year": "2024"
-     },
-     "wanted_tracks": []
-    }
-   ],
-   [
-    "queue_review",
-    [
-     "/music/Artist/Album",
-     {
-      "album": "Album",
-      "albumartist": "Artist",
-      "confidence": "low",
-      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      "mb_url": "https://musicbrainz.org/release/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      "mb_valid": true,
-      "reason": "Requested missing track(s) are not missing for the selected MusicBrainz release. Verify the release edition before downloading.",
-      "year": "2024"
-     },
-     "Requested missing track(s) are not missing for the selected MusicBrainz release. Verify the release edition before downloading.",
-     "<log>"
-    ],
-    {
-     "allow_existing": true,
-     "evidence": {
-      "currently_missing_tracks": [],
-      "packet": true,
-      "requested_tracks": []
-     }
-    }
    ]
   ],
   "guard": {
@@ -3685,8 +3586,123 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "  MusicBrainz track count: 2",
-   "[import] No requested tracks are still missing for this selected MusicBrainz release; skipping download",
-   "[import] Queued existing album for Review with requested-track evidence."
+   "[download] Stopped: identity_unproven"
+  ],
+  "outcomes": [
+   {
+    "error": [
+     [
+      "DownloadRefused",
+      "Album 42 cannot be confirmed as part of release group 17a64abf-6d31-473f-a740-38ffa548f225; nothing was downloaded."
+     ]
+    ]
+   }
+  ]
+ },
+ "existing_album_without_tracks_proven": {
+  "carriers": {},
+  "events": [
+   [
+    "resolve_release",
+    [
+     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+     "Artist",
+     "Album",
+     "2024",
+     0,
+     "<log>"
+    ],
+    {}
+   ],
+   [
+    "tracklist",
+    [
+     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+     "<log>"
+    ],
+    {}
+   ],
+   [
+    "album_row",
+    [
+     42
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
+    "library_by_rg",
+    [
+     "17a64abf-6d31-473f-a740-38ffa548f225"
+    ],
+    {}
+   ],
+   [
+    "album_row",
+    [
+     42
+    ],
+    {}
+   ],
+   [
+    "completeness",
+    [
+     42,
+     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+     null
+    ],
+    {}
+   ]
+  ],
+  "guard": {
+   "fail_fast_in_process": true,
+   "keys": [
+    "workflow:download-import-be47bb99aafe6d61"
+   ],
+   "workflow": "download-import-be47bb99aafe6d61"
+  },
+  "http": [
+   {
+    "job_id": "job-1",
+    "ok": true
+   },
+   200
+  ],
+  "job": {
+   "label": "YouTube Import: Artist – Album",
+   "metadata": {
+    "album": "Album",
+    "albumartist": "Artist",
+    "artist": "Artist",
+    "existing_album_id": 42,
+    "fallback_methods": [
+     "soundcloud",
+     "ytdlp"
+    ],
+    "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "method": "ytdlp",
+    "missing_track_count": 0,
+    "mutating": true,
+    "parent_job_id": "",
+    "recovery_carrier_id": "",
+    "release_group_id": "",
+    "track_count": 0,
+    "try_source_fallback": false,
+    "try_ytdlp_fallback": false,
+    "type": "download-import",
+    "year": "2024"
+   }
+  },
+  "log": [
+   "[import] Resolving MusicBrainz release before download…",
+   "  MusicBrainz track count: 2",
+   "[import] The album is already complete in the library (album 42); nothing to download"
   ],
   "outcomes": [
    {

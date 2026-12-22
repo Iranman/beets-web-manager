@@ -183,6 +183,7 @@ def apply_child_state(item: Dict[str, Any], child_state: Dict[str, Any]) -> bool
 #: log). A row that needs no reason has ``reason_code: ""``.
 REASON_SENTENCES: Dict[str, str] = {
     "already_downloading": "This album is already being downloaded.",
+    "lidarr_unavailable": "Lidarr could not return this album, so it was not searched.",
     "already_complete": "This album is already complete in the library, so nothing was downloaded.",
     "partly_present": ("Part of this album is now in the library, so nothing was downloaded. "
                        "Start the download again to fetch only the missing tracks."),

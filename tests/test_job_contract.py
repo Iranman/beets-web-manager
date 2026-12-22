@@ -201,6 +201,31 @@ class JobContractTests(unittest.TestCase):
         release.set()
         _wait(job)
 
+    def test_the_owner_is_recorded_before_the_lock_exists(self):
+        """#889 round 12 N7: a crash right after the acquire must still leave
+        restart recovery the owner, so it is published first."""
+        published = []
+        real_acquire = self.locks.acquire
+
+        def acquire(keys, owner, **kw):
+            published_owners = [s.get("workflow_lock", {}).get("owner") for s in published]
+            self.assertIn(owner, published_owners, "owner not recorded before the acquire")
+            return real_acquire(keys, owner, **kw)
+        from unittest import mock
+        with mock.patch.object(self.locks, "acquire", side_effect=acquire):
+            with jc.held("clean-all", log=[], cancel_event=None, update_state=lambda d=None, **kw: published.append(
+                    dict(d or {}, **kw))) as owner:
+                self.assertTrue(owner)
+        self.assertEqual(self.locks.held(), [])
+
+    def test_a_block_that_cannot_start_releases_its_lock(self):
+        from unittest import mock
+        with mock.patch.object(jc.threading.Thread, "start", side_effect=RuntimeError("no threads")):
+            with self.assertRaises(RuntimeError):
+                with jc.held("clean-all", log=[], cancel_event=None, update_state=None):
+                    self.fail("the block must not run")
+        self.assertEqual(self.locks.held(), [])
+
 
 def _between(rel, start, end):
     source = (REPO / rel).read_text(encoding="utf-8")

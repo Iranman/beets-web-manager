@@ -131,6 +131,11 @@ def held(workflow: str, *, log: Optional[List[str]] = None, cancel_event: Any = 
     base = {"workflow": workflow, "lock_keys": wanted, "owner": owner}
     deadline = time.time() + max(0.0, wait_seconds)
     announced = False
+    # The owner is in the job state BEFORE the lock exists, so a crash right
+    # after the acquire still leaves restart recovery an owner to release
+    # (#889 round 12, N7). Releasing an owner that never got the lock is a
+    # no-op.
+    _publish(update_state, {**base, "stage": "acquiring", "at": time.time()}, nested)
     while True:
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("cancelled")
@@ -172,9 +177,14 @@ def held(workflow: str, *, log: Optional[List[str]] = None, cancel_event: Any = 
             except Exception:
                 pass
 
-    _publish(update_state, {**base, "stage": "running", "at": time.time()}, nested)
-    thread = threading.Thread(target=beat, daemon=True, name=f"job-contract-{workflow}")
-    thread.start()
+    try:
+        _publish(update_state, {**base, "stage": "running", "at": time.time()}, nested)
+        thread = threading.Thread(target=beat, daemon=True, name=f"job-contract-{workflow}")
+        thread.start()
+    except BaseException:
+        # Never leave the lock behind when the block cannot start (N7).
+        registry.release(wanted, owner)
+        raise
     try:
         yield owner
     finally:
