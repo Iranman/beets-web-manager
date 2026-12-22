@@ -643,9 +643,13 @@ def _url_secrets(value: str) -> List[str]:
             found.append(password)
     try:
         parts = urllib.parse.urlsplit(value.strip())
-        for name, qv in urllib.parse.parse_qsl(parts.query, keep_blank_values=False):
-            if any(word in name.lower() for word in _SECRET_QUERY_KEYS):
-                found.append(qv)
+        for field in parts.query.split("&"):
+            name, _sep, raw = field.partition("=")
+            if raw and any(word in urllib.parse.unquote_plus(name).lower() for word in _SECRET_QUERY_KEYS):
+                # Mask the value as written ("very%73ecret"), not decoded:
+                # the decoded form is not in the text, so masking it left an
+                # encoded secret on show (train-1).
+                found.append(raw)
     except ValueError:
         pass
     return found
