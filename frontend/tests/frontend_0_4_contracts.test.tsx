@@ -207,6 +207,12 @@ describe('a job whose result waits in Review is not "completed" (#889 round 12)'
     expect(jobInReview({ ...base, status: 'failed', result: { queued_for_review: true } })).toBe(false);
     expect(buildJobFeed(base).summary.statusLabel).toBe('Completed');
   });
+
+  it("reads outcome 'review' from the full result or the list summary (#889 round 13)", () => {
+    expect(jobInReview({ ...base, result: { outcome: 'review' } })).toBe(true);
+    expect(jobInReview({ ...base, result_summary: { type: 'dict', scalars: { outcome: 'review' } } } as Job)).toBe(true);
+    expect(jobInReview({ ...base, result: { outcome: 'failed', queued_for_review: true } })).toBe(false);
+  });
 });
 
 describe('not checked is never no match (#252 NF-4)', () => {

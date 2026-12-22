@@ -1,5 +1,5 @@
 import { formatAge, formatShortDateTime, normaliseEpochSeconds } from '../../lib/dates';
-import { errorMessage, failedBecause, knownErrorText, sentences } from '../../lib/errors';
+import { failedBecause, knownErrorText, sentences } from '../../lib/errors';
 import { CleanEmptyState } from '../../components/CleanPanel';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -210,6 +210,18 @@ export function lidarrSearchText(result: LidarrCommandResponse) {
   return reasons.length ? `${queued} Not searched: ${reasons.join(' ')}` : queued;
 }
 
+const DOWNLOAD_OUTCOMES = ['imported', 'already_complete', 'review', 'staged', 'not_imported', 'failed'];
+
+/** A download result's `outcome` (#889 round 13); a legacy result without one is read from its flags. */
+function downloadOutcome(result?: Record<string, unknown>) {
+  if (typeof result?.outcome === 'string' && DOWNLOAD_OUTCOMES.includes(result.outcome)) return result.outcome;
+  if (result?.ok === false) return 'failed';
+  if (result?.queued_for_review === true) return 'review';
+  if (result?.already_complete === true) return 'already_complete';
+  if (result?.staged_for_slot_gate === true) return 'staged';
+  return result?.imported === false ? 'not_imported' : 'imported';
+}
+
 function slskdActionLabel(ytdlpEnabled: boolean) {
   return ytdlpEnabled ? 'SLSKD + sources' : 'SLSKD';
 }
@@ -242,12 +254,13 @@ function AcquisitionRow({
   const busy = running || starting;
   // A download whose match needs a decision ends successfully, waiting in Review (#889 round 12).
   const success = job?.status === 'success' ? job : null;
-  const inReview = success?.result?.queued_for_review === true;
-  const alreadyComplete = !inReview && success?.result?.already_complete === true;
   // A job can end "success" without a download (ok:false) or without an import; never "Job complete" then (#890 QA F6).
-  const notDownloaded = !inReview && !alreadyComplete && success?.result?.ok === false;
-  const notImported = !inReview && !alreadyComplete && !notDownloaded
-    && (success?.result?.imported === false || success?.result?.staged_for_slot_gate === true);
+  const outcome = success ? downloadOutcome(success.result) : '';
+  const resultCode = typeof success?.result?.reason_code === 'string' ? success.result.reason_code : '';
+  const inReview = outcome === 'review';
+  const alreadyComplete = outcome === 'already_complete';
+  const notDownloaded = outcome === 'failed';
+  const notImported = outcome === 'staged' || outcome === 'not_imported';
   const jobLabel = jobError
     ? 'Job status unknown'
     : !job
@@ -279,9 +292,10 @@ function AcquisitionRow({
     onChanged();
   }, [job, onChanged]);
   const failureText = jobError ? ''
-    : job?.status === 'failed' || notDownloaded ? rowFailureText(job ?? {})
-      : notImported ? reasonSentence(success?.result?.staged_for_slot_gate === true ? 'staged_for_slot_gate' : 'not_imported')
-        : '';
+    : job?.status === 'failed' ? rowFailureText(job)
+      : notDownloaded ? knownReason(resultCode) || rowFailureText(job ?? {})
+        : notImported ? knownReason(resultCode) || reasonSentence(outcome === 'staged' ? 'staged_for_slot_gate' : 'not_imported')
+          : '';
 
   async function runDownload(method: DownloadMethod) {
     // 0.5.1: auto_import is on, so a download ends in a Beets import -- ask first.
@@ -321,12 +335,12 @@ function AcquisitionRow({
     try {
       setNotice(lidarrSearchText(await runLidarrAlbumSearch(wanted.lidarr_id)));
     } catch (err) {
-      // 409: the reason nothing was sent (its code or known sentence). 400: too many albums or a malformed
-      // request. Anything else is a fixed sentence plus a client-side cause, never server text (#890 QA F4).
+      // 409: the reason nothing was sent (its code or known sentence). 400: an id Lidarr does not accept.
+      // Anything else (a fixed 502 included) is a fixed sentence plus a client-side cause, never server text.
       const reason = refusalText(err);
       setError(reason ? `Lidarr was not asked to search. ${reason}`
         : (err as { httpStatus?: number } | null)?.httpStatus === 400
-          ? sentences(`Lidarr was not asked to search. The request was not accepted: ${errorMessage(err)}`)
+          ? 'Lidarr was not asked to search. The request was not accepted. Refresh the list and try again.'
           : sentences(failedBecause('The Lidarr search could not be sent', err), 'Nothing was searched. Try again, or check Lidarr on the System page.'));
     } finally {
       setAction(null);

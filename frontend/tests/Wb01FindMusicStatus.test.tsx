@@ -966,6 +966,38 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(screen.queryByText(/Job complete|Downloaded, not imported/)).toBeNull();
   });
 
+  it('#889 round 13: the row label and chip come from result.outcome and its reason_code first', async () => {
+    // ok:false + outcome failed, code only on the result: a failure with the code's sentence.
+    await startRow([() => json({ ...rowJob('success'), result: { ok: false, outcome: 'failed', reason_code: 'review_unavailable', imported: false } })]);
+    expect(await screen.findByText('Download failed')).toBeTruthy();
+    expect(screen.getByText('The requested tracks need a decision in Review, but the Review entry could not be created, so nothing was downloaded.')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { outcome: 'staged', reason_code: 'staged_for_slot_gate', imported: false } })]);
+    expect(await screen.findByText('Downloaded, not imported')).toBeTruthy();
+    expect(screen.getByText('Downloaded; the files wait for track verification before they are imported.')).toBeTruthy();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { outcome: 'not_imported', reason_code: 'tracks_missing', imported: false } })]);
+    expect(await screen.findByText('Downloaded, not imported')).toBeTruthy();
+    expect(screen.getByText('Some tracks were added, but the album is still missing tracks.')).toBeTruthy();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { outcome: 'review', reason_code: 'queued_for_review', imported: false } })]);
+    expect(await screen.findByText('Waiting in Review')).toBeTruthy();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    // outcome wins over a stale legacy flag.
+    await startRow([() => json({ ...rowJob('success'), result: { outcome: 'already_complete', reason_code: 'already_complete', imported: true, staged_for_slot_gate: true } })]);
+    expect(await screen.findByText('Already in your library — nothing downloaded')).toBeTruthy();
+    cleanup();
+    vi.mocked(global.fetch).mockRestore();
+    await startRow([() => json({ ...rowJob('success'), result: { outcome: 'imported', reason_code: '', imported: true } })]);
+    expect(await screen.findByText('Job complete')).toBeTruthy();
+    expect(screen.getByText('Completed')).toBeTruthy();
+  });
+
   it('F7: the row never shows the album folder path', async () => {
     mocked.getAcquisitionQueue.mockResolvedValue(response({ items: [{
       key: 'k1', artist: 'Artist 1', album: 'Album 1', year: '2001', mbid: MBID, sources: ['beets'], sort_key: 'a1',
@@ -1097,13 +1129,23 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
       expect(await screen.findByText('Lidarr search queued: command 9. Not searched: This album is already being downloaded. Lidarr could not return this album, so it was not searched.')).toBeTruthy();
     });
 
-    it('a 400 (too many albums or a bad request) says plainly that nothing was sent', async () => {
+    it('a 400 (an id Lidarr does not accept) says plainly that nothing was sent, without server text', async () => {
       withLidarr();
       mocked.runLidarrAlbumSearch.mockRejectedValue(Object.assign(new Error('Search at most 100 albums at a time'), { httpStatus: 400,
         body: { ok: false, error: 'Search at most 100 albums at a time' } }));
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: 'Search Lidarr' }));
-      expect(await screen.findByText('Lidarr was not asked to search. The request was not accepted: Search at most 100 albums at a time.')).toBeTruthy();
+      expect(await screen.findByText('Lidarr was not asked to search. The request was not accepted. Refresh the list and try again.')).toBeTruthy();
+      expect(screen.queryByText(/albumIds|Search at most/)).toBeNull();
+    });
+
+    it('a 502 (Lidarr failed) is a fixed sentence, never the provider text (#889 round 13)', async () => {
+      withLidarr();
+      mocked.runLidarrAlbumSearch.mockRejectedValue(Object.assign(new Error('Lidarr request failed'), { httpStatus: 502,
+        body: { ok: false, error: 'Lidarr request failed' } }));
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: 'Search Lidarr' }));
+      expect(await screen.findByText('The Lidarr search could not be sent. Nothing was searched. Try again, or check Lidarr on the System page.')).toBeTruthy();
     });
 
     it('a search that was sent says it was queued', async () => {

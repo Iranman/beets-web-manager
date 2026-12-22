@@ -62,8 +62,9 @@ export const IN_REVIEW_LABEL = 'Waiting in Review';
 /** A finished job whose result waits for a decision in the Review queue, for any job type: the full
  * result (GET /api/jobs/<id>) or the list's result_summary scalars (GET /api/jobs). */
 export function jobInReview(job: Pick<Job, 'status' | 'result' | 'result_summary'>) {
-  return job.status === 'success'
-    && (job.result?.queued_for_review === true || job.result_summary?.scalars?.queued_for_review === true);
+  // `outcome` (#889 round 13) decides when present; older results only carry queued_for_review.
+  return job.status === 'success' && [job.result, job.result_summary?.scalars].some((r) => r
+    && (typeof r.outcome === 'string' ? r.outcome === 'review' : r.queued_for_review === true));
 }
 
 export interface JobFeedModel {
