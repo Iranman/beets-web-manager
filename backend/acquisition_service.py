@@ -541,10 +541,18 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
                 lidarr.get(path, {})
             except Exception:
                 pass  # cached in the pass; the claim's own check logs it
-        if lidarr.has(path):
-            read.append(claim)
+        if not lidarr.has(path):
+            continue
+        with _claim_checks_lock:
+            _claim_tried[_s(claim.get("key"))] = time.time()
+        answer = lidarr.answers[(path, ())]
+        if isinstance(answer, dict) and _s(answer.get("status")).lower() not in _LIDARR_COMMAND_DONE:
+            # Still searching, so not over: cached like any "in progress"
+            # answer and left out of the pass (round 16, QA B2).
             with _claim_checks_lock:
-                _claim_tried[_s(claim.get("key"))] = time.time()
+                _claim_checks[_s(claim.get("key"))] = time.time()
+            continue
+        read.append(claim)
     for claim in read:
         key = _s(claim.get("key"))
         if key and _lidarr_claim_over(claim, lidarr) and registry.release_claim(key, _s(claim.get("owner"))):
