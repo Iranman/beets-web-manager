@@ -627,15 +627,31 @@ def is_secret_config_key(key: str) -> bool:
 _MIN_MASKED_SECRET_LEN = 4
 
 
-def _url_secrets(value: str) -> List[str]:
+_QUERY_FIELD_RE = re.compile(r"""(?<=[?&;])([^=\s&;#?/'"]+)=([^\s&;#'"]+)""")
+
+
+def redact_url_query_secrets_in_text(text: str, mask: str) -> str:
+    """``text`` with the value of every secret-named ``?name=value`` query
+    field replaced by ``mask`` where it is written: comments, short values
+    and encoded forms included (train-1)."""
+    def sub(m):
+        name = urllib.parse.unquote_plus(m.group(1)).lower()
+        if any(word in name for word in _SECRET_QUERY_KEYS):
+            return m.group(1) + "=" + mask
+        return m.group(0)
+    return _QUERY_FIELD_RE.sub(sub, text) if "=" in text else text
+
+
+def _url_secrets(value: str) -> Tuple[List[str], List[str]]:
     """Password from URL userinfo and values of secret-named query parameters.
 
     The whole userinfo (``https://TOKEN@host``, ``user:pass@``) is masked by
     position instead (mask_config_secret_values), so a user name that is
     also an ordinary word is not masked everywhere else (#896 QA F1)."""
     found: List[str] = []
+    decoded: List[str] = []
     if "://" not in value:
-        return found
+        return found, decoded
     for start, end in url_userinfo_spans(value):
         # Not urlsplit's password: it stops at a raw "/" (#239 F-3).
         _user, sep, password = value[start:end].partition(":")
@@ -643,12 +659,17 @@ def _url_secrets(value: str) -> List[str]:
             found.append(password)
     try:
         parts = urllib.parse.urlsplit(value.strip())
-        for name, qv in urllib.parse.parse_qsl(parts.query, keep_blank_values=False):
-            if any(word in name.lower() for word in _SECRET_QUERY_KEYS):
-                found.append(qv)
+        for field in re.split(r"[&;]", parts.query):
+            name, _sep, raw = field.partition("=")
+            if raw and any(word in urllib.parse.unquote_plus(name).lower() for word in _SECRET_QUERY_KEYS):
+                # The value as written ("very%73ecret") is the form the text
+                # holds (train-1); the decoded form is masked only where a
+                # copy of it also appears.
+                found.append(raw)
+                decoded.append(urllib.parse.unquote_plus(raw))
     except ValueError:
         pass
-    return found
+    return found, decoded
 
 
 _YAML_NULL_TAG = "tag:yaml.org,2002:null"
@@ -665,6 +686,7 @@ class _ConfigSecrets:
         self.values: set = set()
         self.key_spans: List[Tuple[int, int]] = []
         self.scalars: List[str] = []
+        self.decoded: set = set()  # decoded URL query secrets: extra copies, never "unlocated"
 
 
 def _compose_config(text: str):
@@ -715,7 +737,9 @@ def _walk_config(node, in_secret: bool, out: _ConfigSecrets, seen: set) -> None:
         out.scalars.append(text)
         if in_secret:
             out.values.add(text)
-        out.values.update(s for s in _url_secrets(text) if s)
+        raw, decoded = _url_secrets(text)
+        out.values.update(s for s in raw if s)
+        out.decoded.update(d for d in decoded if d and d not in raw)
 
 
 def _config_secrets(text: str) -> Optional[_ConfigSecrets]:
@@ -920,7 +944,8 @@ def mask_config_secret_values(original: str, shown: str, mask: str) -> str:
     parses so that cannot be checked (#324 F2)."""
     found = _config_secrets(original)
     if found is None:
-        return redact_url_userinfo_in_text(_mask_secret_keys_by_line(shown, mask), mask)
+        return redact_url_query_secrets_in_text(
+            redact_url_userinfo_in_text(_mask_secret_keys_by_line(shown, mask), mask), mask)
     shown = _mask_key_lines(original, shown, found.key_spans, mask)
     secrets = [v for v in found.values if len(v) >= _MIN_MASKED_SECRET_LEN]
     if secrets:
@@ -928,6 +953,9 @@ def mask_config_secret_values(original: str, shown: str, mask: str) -> str:
         # substring of the mask ("EDAC") would turn an untouched secret line
         # into "[R[REDACTED]TED]", which the editor then refuses (#896 N3).
         shown = _replace_spans(shown, _secret_spans(shown, secrets, opaque=mask), mask)
+    copies = [d for d in found.decoded if len(d) >= _MIN_MASKED_SECRET_LEN]
+    if copies:
+        shown = _replace_spans(shown, _secret_spans(shown, copies, opaque=mask), mask)
     shown = redact_url_userinfo_in_text(shown, mask)
     # A secret can survive the masking above only where it is not written
     # verbatim: an escape ("\x58", "\u0058"), a doubled quote ('') or a folded
@@ -941,7 +969,9 @@ def mask_config_secret_values(original: str, shown: str, mask: str) -> str:
                 raise ValueError("config secrets could not be redacted")
         elif unlocated:
             raise ValueError("config secrets could not be redacted")
-    return shown
+    # Last, after the check above: masking half of a folded or escaped
+    # query value here would hide the rest of it from that check.
+    return redact_url_query_secrets_in_text(shown, mask)
 
 
 # ── Private (mode 0600) files ────────────────────────────────────────────────
