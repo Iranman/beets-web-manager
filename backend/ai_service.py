@@ -3655,8 +3655,10 @@ _recent_imports_lock = threading.Lock()
 
 
 def _record_recent_import(artist: str, album: str, year: int,
-                          track_count: int, mb_albumid: str, aldir: str):
-    """Append an album-level entry to the recent imports log."""
+                          track_count: int, mb_albumid: str, aldir: str, *, transaction_id: str = ""):
+    """Append an album-level entry to the recent imports log. ``transaction_id``
+    is the confirmed import that created it, so a rollback removes exactly
+    this row (QA-N4)."""
     entry = {
         "artist": artist,
         "album": album,
@@ -3666,19 +3668,123 @@ def _record_recent_import(artist: str, album: str, year: int,
         "aldir": aldir,
         "imported_at": int(time.time()),
     }
+    if transaction_id:
+        entry["transaction_id"] = transaction_id
     with _recent_imports_lock:
         try:
-            existing = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
-        except Exception:
-            existing = []
+            existing = _load_recent_imports_strict()
+        except RecentImportsUnreadable:
+            existing = _set_aside_corrupt_recent_imports()
         existing.insert(0, entry)
-        _RECENT_IMPORTS_FILE.write_text(json.dumps(existing[:100], indent=2))
+        atomic_write_json(_RECENT_IMPORTS_FILE, existing[:100], indent=2)
 
 
-def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid: str = "", aldir: str = "") -> None:
+class RecentImportsUnreadable(RuntimeError):
+    """The History file is not a readable JSON list; nothing was changed."""
+
+
+def _load_recent_imports_strict() -> List[Any]:
+    """The History rows for a load-modify-write. A torn or malformed file is
+    an error the caller retries, never an empty History it would then save
+    over the original (#893 review F6). Hold ``_recent_imports_lock``."""
+    if not _RECENT_IMPORTS_FILE.exists():
+        return []
+    try:
+        data = json.loads(_RECENT_IMPORTS_FILE.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise RecentImportsUnreadable("the Recently Imported file is not valid JSON") from exc
+    if not isinstance(data, list):
+        raise RecentImportsUnreadable("the Recently Imported file is not a list")
+    return data
+
+
+def _set_aside_corrupt_recent_imports() -> List[Any]:
+    """Move an unreadable History file aside as
+    ``recent_imports.json.corrupt-<ts>`` so recording can go on with a fresh
+    one (#893 N7). Only the recorder does this; a rollback's fenced step
+    still raises on a torn read and retries. Hold ``_recent_imports_lock``."""
+    # A unique name, created without ever replacing an earlier one (N-D):
+    # O_EXCL fails if the name exists. A copy, not a hard link, so a data
+    # folder on a filesystem without hard links works too (R3-10); the
+    # original name goes only once the copy is on disk.
+    aside = _RECENT_IMPORTS_FILE.with_name(
+        f"{_RECENT_IMPORTS_FILE.name}.corrupt-{int(time.time())}-{uuid.uuid4().hex[:8]}")
+    data = _RECENT_IMPORTS_FILE.read_bytes()
+    fd = os.open(aside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.unlink(_RECENT_IMPORTS_FILE)
+    _app_logger.warning("The Recently Imported file was unreadable; kept it as %s and started a new one.", aside.name)
+    return []
+
+
+def _recent_import_fingerprint(entry: Any) -> str:
+    return hashlib.sha256(json.dumps(entry, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _recent_import_target(transaction_id: str, mb_albumid: str = "", aldir: str = "") -> Optional[Dict[str, Any]]:
+    """Which History row a rolled-back import removes, as an exact identity:
+    ``{"fingerprint", "count"}``, the row's content hash and how many rows
+    with that content the file holds now. None when there is no such row.
+
+    The row recorded with ``transaction_id`` (QA-N4); for a transaction from
+    before rows carried the id, the newest legacy row (no id) with this
+    release and folder. A row that names another transaction is never it."""
+    with _recent_imports_lock:
+        existing = _load_recent_imports_strict()
+        row = next((e for e in existing if transaction_id and isinstance(e, dict)
+                    and e.get("transaction_id") == transaction_id), None)
+        if row is None and mb_albumid and aldir:
+            row = next((e for e in existing if isinstance(e, dict)
+                        and not e.get("transaction_id") and e.get("mb_albumid") == mb_albumid
+                        and os.path.normpath(str(e.get("aldir") or "")) == os.path.normpath(aldir)), None)
+        if row is None:
+            return None
+        fingerprint = _recent_import_fingerprint(row)
+        return {"fingerprint": fingerprint, "row": row,
+                "count": sum(1 for e in existing if _recent_import_fingerprint(e) == fingerprint)}
+
+
+def _forget_recent_import_target(target: Dict[str, Any]) -> bool:
+    """Remove the row ``target`` names, once. While the file still holds as
+    many rows with that content as when the target was taken, one goes;
+    fewer means an earlier attempt already removed it, so a retry after a
+    crash never removes a second identical row (#893 review F5). The file is
+    replaced atomically. True when the row is gone."""
+    fingerprint, count = str(target.get("fingerprint") or ""), int(target.get("count") or 0)
+    row = target.get("row")
+    with _recent_imports_lock:
+        existing = _load_recent_imports_strict()
+        # The full row (transaction id included) must match, not only its
+        # hash (N6); a target pinned before rows were kept has none.
+        matches = [i for i, e in enumerate(existing) if _recent_import_fingerprint(e) == fingerprint
+                   and (row is None or e == row)]
+        if len(matches) < count or not matches:
+            return True
+        del existing[matches[0]]
+        atomic_write_json(_RECENT_IMPORTS_FILE, existing, indent=2)
+        return True
+
+
+def _forget_recent_import(transaction_id: str, mb_albumid: str = "", aldir: str = "") -> bool:
+    """Drop the History row of an import that was rolled back (Q1b-D13), in
+    one go. True when a row was removed."""
+    target = _recent_import_target(transaction_id, mb_albumid, aldir)
+    return bool(target) and _forget_recent_import_target(target)
+
+
+def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid: str = "", aldir: str = "",
+                                    transaction_id: str = "") -> None:
     """One History row for an album an import just added. Reads the album
     back from Beets for artist/album/year/tracks; a failed read still records
-    the folder. Never fails the import."""
+    the folder. Never fails the import.
+
+    With ``transaction_id`` the write runs only while that import still
+    stands (``while_import_stands``, #893 review F7); the Beets reads happen
+    before, so the transaction store lock is held only for the file write
+    (N3)."""
     try:
         artist, album, year, tracks = "", Path(aldir).name if aldir else "", 0, 0
         if album_id:
@@ -3695,7 +3801,13 @@ def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid
                 album = _s(row.get("album")) or album or Path(aldir).name
                 year = int(row.get("year") or 0)
                 mb_albumid = mb_albumid or _s(row.get("mb_albumid"))
-        _record_recent_import(artist, album, year, tracks, mb_albumid, aldir)
+        def write() -> None:
+            _record_recent_import(artist, album, year, tracks, mb_albumid, aldir, transaction_id=transaction_id)
+
+        if not transaction_id:
+            write()
+        elif not composite_workflows.while_import_stands(transaction_id, write):
+            log.append("  [recent] The import was rolled back meanwhile; no History row was added.")
     except Exception as ex:
         log.append(f"  [recent] Warning: {ex}")
 
@@ -3815,8 +3927,13 @@ def _ai_import_folder(folder_path: str, mb_albumid: str, suggestion: dict,
         except Exception:
             pass
 
-    _record_recent_import_for_album(aid, log, mb_albumid=mb_albumid)
-    _remove_pending_review_for_path(folder_path, log)
+    # The History row fences itself by the transaction id (#893 F7, N3).
+    _record_recent_import_for_album(aid, log, mb_albumid=mb_albumid,
+                                    transaction_id=_s(atomic_res.get("operation_id")))
+    # #893 review F7: never after a rollback of this import won the race.
+    if not composite_workflows.while_import_stands(_s(atomic_res.get("operation_id")),
+                                                   lambda: _remove_pending_review_for_path(folder_path, log)):
+        log.append("  [bookkeeping] The import was rolled back meanwhile; History and Review were left as the rollback set them.")
     try:
         imported_album = lib.get_album(int(aid))
         if imported_album:

@@ -756,14 +756,13 @@ def _run(op_type: str, check, run, failure_code: str):
             return _error(exc.message, exc.code, exc.status)
         except (TypeError, ValueError, AttributeError):
             return _error("malformed request", "INVALID_REQUEST", 400)
-        op_id, _fp, early = ops._idempotency_precheck(op_type, data)
+        op_id, _fp, early, token = ops._idempotency_precheck(op_type, data, with_token=True)
         if early is not None:
             return early
         try:
             result = {"success": True, **run(lib, *checked)}
         except _Undone:
-            with ops._operations_lock:  # nothing changed: forget the key so a retry runs
-                ops._operations.pop(op_id, None)
+            ops.forget_operation(op_id, token)  # nothing changed: forget the key so a retry runs
             return _error(f"{op_type} failed; every moved file was put back", "UNDONE", 500)
         except Exception:
             ops.log.exception("%s failed", op_type)
