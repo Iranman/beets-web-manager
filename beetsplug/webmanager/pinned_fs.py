@@ -203,15 +203,17 @@ def links_work(root: str, path: str) -> bool:
             os.close(fd)
             fd = nfd
         probe = f".wm-linkprobe-{os.urandom(8).hex()}"
+        made = [probe]  # sec R4-2: only names this call created are removed
         os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd))
         try:
             _link_no_replace(fd, probe, probe + "-2")
+            made.append(probe + "-2")
         except OSError as exc:
             if exc.errno in _NO_LINKS:
                 return False
             raise
         finally:
-            for name in (probe, probe + "-2"):
+            for name in made:
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(name, dir_fd=fd)
         return True

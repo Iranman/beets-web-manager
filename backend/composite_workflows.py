@@ -5559,6 +5559,7 @@ _IMPORT_ROLLBACK_REFUSALS = {
     "ROLLBACK_COMPENSATED": "The rollback failed part-way and put everything back.",
     "PINNED_FS_UNSUPPORTED": "This platform can't move files safely (no pinned directory operations).",
     "LINK_UNSUPPORTED": "A folder the rollback moves files through has no hard links, which the safe move needs.",
+    "LINK_CHECK_FAILED": "A folder the rollback moves files through could not be checked (read-only or no access).",
 }
 
 

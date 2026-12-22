@@ -374,6 +374,7 @@ class NoHardLinksTests(_RollbackBase):
 
     def test_rollback_and_its_dry_run_refuse(self):
         album, paths, art = self._album_with_art(folder="NL/Album", count=2)
+        os.makedirs(self.quarantine, exist_ok=True)  # the dry run probes the quarantine folder only
         before = self._state(album, paths, art)
         with self._no_links(), mock.patch.object(pinned_fs, "supported", return_value=True):
             dry = self._post("/webmanager/import/rollback", dict(self._payload(album), dry_run=True))
@@ -382,8 +383,7 @@ class NoHardLinksTests(_RollbackBase):
             self.assertEqual((r.status_code, r.get_json().get("error_code")), (409, "LINK_UNSUPPORTED"), r.get_json())
             self.assertIn("hard links", r.get_json()["error"])
         self.assertEqual(self._state(self.lib.get_album(album.id), paths, art), before)
-        self.assertFalse(os.path.isdir(self.quarantine) and any(
-            restore_ops._manifest_dir(n) for n in os.listdir(self.quarantine)))
+        self.assertFalse(any(restore_ops._manifest_dir(n) for n in os.listdir(self.quarantine)))
         self.assertEqual(_private(self.music) + _private(self.quarantine), [])
         self.assertIn("LINK_UNSUPPORTED", cw._IMPORT_ROLLBACK_REFUSALS)
         # Links back: the same key runs (the refusal forgot it).
@@ -486,3 +486,102 @@ class PinnedRoundFourUnitTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.src_dir), ["01.wav"])
         self.assertEqual(Path(self.src).read_bytes(), b"original audio")
         self.assertFalse(os.path.exists(self.dst))
+
+
+class RoundFiveTests(_RollbackBase):
+    """#893 round 5: QA R4-1 (the exact-path restore checks hard links
+    first), sec R4-1 (a preview never writes into album folders; a probe
+    that fails for another reason refuses), sec R4-2 (the probe removes only
+    its own names)."""
+
+    def _moved_items(self, folder, count=2):
+        album, paths = self._add_wav_album(count=count, folder=folder)
+        items, moved = sorted(album.items(), key=lambda i: i.id), []
+        for item, path in zip(items, paths):
+            dst = os.path.join(self.music, "Canon", folder, os.path.basename(path))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            os.rename(path, dst)
+            item.path = os.fsencode(dst)
+            item.store()
+            moved.append(dst)
+        self.lib._connection().commit()
+        return items, paths, moved
+
+    def _restore(self, items, paths, moved):
+        return self._post("/webmanager/item-path/restore", {"items": [
+            {"id": i.id, "path": p, "sha256": _sha(m)} for i, p, m in zip(items, paths, moved)]})
+
+    def _unchanged(self, items, paths, moved, hashes):
+        for i, p, m in zip(items, paths, moved):
+            self.assertFalse(os.path.exists(p))
+            self.assertEqual(_sha(m), hashes[m])
+            self.assertEqual(os.fsdecode(self.lib.get_item(i.id).path), m)
+
+    def test_r4_1_exact_path_restore_without_hard_links_refuses_with_nothing_moved(self):
+        items, paths, moved = self._moved_items("XR/Album")
+        hashes = {m: _sha(m) for m in moved}
+
+        def eperm(*_a, **_k):
+            raise OSError(errno.EPERM, "Operation not permitted")
+
+        with mock.patch.object(pinned_fs.os, "link", side_effect=eperm), \
+                mock.patch.object(pinned_fs, "supported", return_value=True):
+            res = self._restore(items, paths, moved)
+        self.assertEqual((res.status_code, res.get_json().get("error_code")), (409, "LINK_UNSUPPORTED"), res.get_json())
+        self._unchanged(items, paths, moved, hashes)
+        self.assertEqual(_private(self.music), [])
+        res = self._restore(items, paths, moved)
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertTrue(res.get_json()["success"])
+
+    def test_r4_1_a_probe_that_cannot_run_refuses_the_exact_path_restore(self):
+        items, paths, moved = self._moved_items("XE/Album")
+        hashes = {m: _sha(m) for m in moved}
+        with mock.patch.object(pinned_fs, "links_work", side_effect=PermissionError(errno.EACCES, "Permission denied")):
+            res = self._restore(items, paths, moved)
+        self.assertEqual((res.status_code, res.get_json().get("error_code")), (409, "LINK_CHECK_FAILED"))
+        self._unchanged(items, paths, moved, hashes)
+
+    def test_sec_r4_1_the_dry_run_never_writes_into_album_folders(self):
+        album, paths, art = self._album_with_art(folder="DR/Album", count=2)
+        os.makedirs(self.quarantine, exist_ok=True)
+        folder = os.path.dirname(paths[0])
+        before = (sorted(os.listdir(folder)), os.stat(folder).st_mtime_ns)
+        probed = []
+        real = pinned_fs.links_work
+
+        def spy(root, path):
+            probed.append(path)
+            return real(root, path)
+
+        with mock.patch.object(pinned_fs, "links_work", side_effect=spy):
+            res = self._post("/webmanager/import/rollback", dict(self._payload(album), dry_run=True))
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertEqual((sorted(os.listdir(folder)), os.stat(folder).st_mtime_ns), before)
+        self.assertTrue(probed)
+        self.assertTrue(all(not p.startswith(self.music + os.sep) for p in probed), probed)
+
+    def test_sec_r4_1_a_probe_that_cannot_run_refuses_the_rollback(self):
+        album, paths, art = self._album_with_art(folder="PE/Album", count=2)
+        hashes = {p: _sha(p) for p in paths + [art]}
+        with mock.patch.object(pinned_fs, "links_work", side_effect=PermissionError(errno.EACCES, "Permission denied")):
+            res = self._post("/webmanager/import/rollback", self._payload(album), key="k_pe")
+        body = res.get_json()
+        self.assertEqual((res.status_code, body.get("error_code")), (409, "LINK_CHECK_FAILED"), body)
+        self.assertIn("nothing was changed", body["error"])
+        self.assertIn("LINK_CHECK_FAILED", cw._IMPORT_ROLLBACK_REFUSALS)
+        for p, h in hashes.items():
+            self.assertEqual(_sha(p), h)
+        self.assertIsNotNone(self.lib.get_album(album.id))
+
+    def test_sec_r4_2_the_probe_removes_only_its_own_names(self):
+        folder = os.path.join(self.music, "PR")
+        os.makedirs(folder)
+        tag = b"\x01" * 8
+        theirs = os.path.join(folder, f".wm-linkprobe-{tag.hex()}-2")
+        Path(theirs).write_bytes(b"not the probe's")
+        with mock.patch.object(pinned_fs.os, "urandom", return_value=tag):
+            with self.assertRaises(FileExistsError):
+                pinned_fs.links_work(self.music, os.path.join(folder, "x"))
+        self.assertEqual(os.listdir(folder), [os.path.basename(theirs)])
+        self.assertEqual(Path(theirs).read_bytes(), b"not the probe's")

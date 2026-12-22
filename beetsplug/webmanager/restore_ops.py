@@ -468,10 +468,14 @@ _UNSUPPORTED = ("This platform can't move files safely: it has no pinned directo
                 "(dir_fd). Run Web Manager in its Linux container.")
 
 
-def _links_missing(paths: List[str]) -> str:
-    """The first folder of ``paths`` (or its nearest existing parent) whose
-    filesystem has no hard links, which every safe move needs (R3-10); ""
-    when they all have them."""
+def _link_refusal(paths: List[str]) -> Optional[Tuple[str, str]]:
+    """``(error_code, message)`` when a folder of ``paths`` (or its nearest
+    existing parent) cannot be shown to have hard links, which every safe
+    move needs (R3-10); None when they all have them. A probe that fails for
+    another reason (read-only, no access) refuses too (sec R4-1). A root
+    that does not exist yet (a first quarantine) is made by the move itself
+    and cannot be probed: there the mover's own link check refuses before
+    the source moves."""
     roots, seen = _pin_roots(), set()
     for path in paths:
         folder = os.path.dirname(path)
@@ -479,19 +483,21 @@ def _links_missing(paths: List[str]) -> str:
             continue
         seen.add(folder)
         root = pinned_fs.root_for(path, roots)
+        if not root or not os.path.isdir(root):
+            continue
         try:
-            if root and not pinned_fs.links_work(root, path):
-                return folder
-        except OSError:
-            continue  # not answerable here (read-only, no access): the move reports its own error
-    return ""
-
-
-def _no_links(folder: str) -> str:
-    return (f"The folder {folder} is on a filesystem without hard links. The rollback and its undo "
-            "need them to move a file without ever replacing another one, so nothing was changed. "
-            "Keep the library and the quarantine folder on a filesystem with hard links "
-            "(for example ext4, XFS, Btrfs, ZFS or NFS).")
+            if not pinned_fs.links_work(root, path):
+                return "LINK_UNSUPPORTED", (
+                    f"The folder {folder} is on a filesystem without hard links. Moving a file "
+                    "without ever replacing another one needs them, so nothing was changed. Keep "
+                    "the library and the quarantine folder on a filesystem with hard links "
+                    "(for example ext4, XFS, Btrfs, ZFS or NFS).")
+        except OSError as exc:
+            return "LINK_CHECK_FAILED", (
+                f"Could not check the folder {folder} before moving files "
+                f"({exc.strerror or exc}); nothing was changed. Make sure Web Manager can write "
+                "to it, then try again.")
+    return None
 
 
 def _import_records():
@@ -638,10 +644,11 @@ def run_import_rollback():
     if dry_run:
         paths = [step["path"] for step in plan]
         art_path = _art_to_quarantine(lib, album, set(paths)) if move_files else ""
-        missing = _links_missing(paths + ([art_path] if art_path else [])
-                                 + [os.path.join(_quarantine_root(), "x")]) if move_files else ""
-        if missing:
-            return fail(_no_links(missing), "LINK_UNSUPPORTED", 409)
+        # Sec R4-1: a preview never writes into the library's folders; only
+        # the quarantine folder is probed here, the album folders on apply.
+        refusal = _link_refusal([os.path.join(_quarantine_root(), "x")]) if move_files else None
+        if refusal:
+            return fail(refusal[1], refusal[0], 409)
         moved = paths + ([art_path] if art_path else [])
         live_ids = {int(i.id) for i in lib.items(f"album_id:{album_id}")}
         return jsonify({"dry_run": True, "album_id": album_id, "files_moved": move_files,
@@ -739,11 +746,11 @@ def run_import_rollback():
                                     or _sha256_file(art["original_path"]) != art["sha256"]):
                 return fail("the album art changed while the rollback was preparing", "ART_CHANGED", 409)
             if move_files:
-                missing = _links_missing([r["original_path"] for r in records]
-                                         + ([art["original_path"]] if art else [])
-                                         + [os.path.join(qdir, "files", "x")])
-                if missing:
-                    return fail(_no_links(missing), "LINK_UNSUPPORTED", 409)
+                refusal = _link_refusal([r["original_path"] for r in records]
+                                        + ([art["original_path"]] if art else [])
+                                        + [os.path.join(qdir, "files", "x")])
+                if refusal:
+                    return fail(refusal[1], refusal[0], 409)
             os.makedirs(os.path.join(qdir, "files"))
             # Written before the first move: a crash now has a record (H2).
             _write_manifest(qdir, manifest)
@@ -932,11 +939,11 @@ def run_import_rollback_undo():
                 # a folder without them refuses before anything changes.
                 entries = [r for r in records if isinstance(r, dict)] + (
                     [manifest["art"]] if isinstance(manifest.get("art"), dict) else [])
-                missing = _links_missing([p for e in entries if e.get("quarantine_path")
-                                          for p in (_fspath(e.get("original_path")),
-                                                    _fspath(e.get("quarantine_path"))) if p])
-                if missing:
-                    return fail(_no_links(missing), "LINK_UNSUPPORTED", 409)
+                refusal = _link_refusal([p for e in entries if e.get("quarantine_path")
+                                         for p in (_fspath(e.get("original_path")),
+                                                   _fspath(e.get("quarantine_path"))) if p])
+                if refusal:
+                    return fail(refusal[1], refusal[0], 409)
                 # F1: a move a crash cut short is finished (the copy is verified
                 # identical) or reversed first, so the preflight sees whole files.
                 for entry in [r for r in records if isinstance(r, dict)] + (
@@ -1218,6 +1225,12 @@ def _run_item_path_restore():
             if not src or not os.path.exists(src):
                 return fail(f"file is missing: {src or dst}", "SOURCE_MISSING", 409)
             p["mode"] = "move"
+
+    # QA R4-1: every folder a move goes through has hard links, checked
+    # before the first one, so no filesystem leaves a partial restore.
+    refusal = _link_refusal([path for p in prepared if p["mode"] == "move" for path in (p["from"], p["to"])])
+    if refusal:
+        return fail(refusal[1], refusal[0], 409)
 
     restored: List[Dict[str, Any]] = []
     failed: List[Dict[str, Any]] = []
