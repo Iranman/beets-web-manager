@@ -16,8 +16,11 @@ The project uses Semantic Versioning.
   - Text that is not YAML at all gets everything after a secret-looking key masked line by line.
   - A secret written both literally and as an escape now fails closed (409).
   - Masking is one pass over the text, however many secrets there are. The viewer refuses configs over 4 MB.
-  - On save, a non-secret line that holds `[REDACTED]` is kept as literal text only if the redacted view never produced an identical line. A real `https://TOKEN@…` line can therefore no longer be overwritten by a literal placeholder line of the same text.
+  - On save, a non-secret line that holds `[REDACTED]` is kept as literal text only if the redacted view never produced an identical line. Only lines outside secret blocks count as literal copies, and the counts are computed once per save. A real `https://TOKEN@…` line can therefore no longer be overwritten by a literal placeholder line of the same text.
   - The refusal now names every line to retype (`line 3, line 5 (plex.token)`).
+  - A secret that is a substring of `[REDACTED]` no longer breaks the placeholder of an unchanged secret line.
+  - Keys on lines that also hold a lone CR, U+0085, U+2028 or U+2029 are masked.
+  - A `'` or `"` inside a URL password no longer ends the userinfo, so the password is masked in the viewer, in the secret-value set and in the preview line masker.
 
   Trade-off: as with URL passwords before, a line whose userinfo or secret key is masked must be retyped before it saves.
 

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _plugin_install_log, _read_beets_plugin_list
 from backend.app_runtime import _REDACTED_SECRET
 from backend.beets_adapter import BeetsError
@@ -203,7 +203,7 @@ def _restore_redacted_config_secrets(submitted: str, stored: str) -> str:
             counts[seg[0]] = counts.get(seg[0], 0) + 1
     out = []
     refused: List[str] = []
-    literal_ok: Dict[str, bool] = {}
+    literal_counts: Optional[Tuple[Dict[str, int], Dict[str, int]]] = None
     line_no = 1
     for path, head, value, ending, cont in segs:
         where = f"line {line_no}"
@@ -214,10 +214,11 @@ def _restore_redacted_config_secrets(submitted: str, stored: str) -> str:
             # never write it, unless the line is literal text of the stored
             # file that the redaction never produced (#896 F5).
             if _REDACTED_SECRET in head:
+                if literal_counts is None:
+                    literal_counts = _literal_line_counts(stored)
+                in_stored, in_shown = literal_counts
                 body = head.rstrip("\r\n")
-                if body not in literal_ok:
-                    literal_ok[body] = _literal_placeholder_line(body, stored)
-                if not literal_ok[body]:
+                if not in_stored.get(body) or in_shown.get(body, 0) != in_stored[body]:
                     refused.append(where)
             out.append(head)
             continue
@@ -247,19 +248,27 @@ def _restore_redacted_config_secrets(submitted: str, stored: str) -> str:
     return "".join(out)
 
 
-def _literal_placeholder_line(body: str, stored: str) -> bool:
-    """True when ``body`` (a non-secret line holding the placeholder) is
-    literal text of ``stored``: it occurs there, and the redacted view of
-    ``stored`` shows it no more often, so no masked line looks the same
-    (#896 F5: matching by text alone wrote [REDACTED] over a real token)."""
-    in_stored = sum(1 for line in stored.splitlines() if line == body)
-    if not in_stored:
-        return False
+def _literal_line_counts(stored: str) -> Tuple[Dict[str, int], Dict[str, int]]:
+    """How often each line occurs in ``stored`` as a NON-secret line (a line
+    inside a secret block does not count, #896 B1), and how often it occurs
+    in the redacted view of ``stored``. A placeholder line is literal text
+    only when both counts agree, so no masked line looks the same (#896 F5:
+    matching by text alone wrote [REDACTED] over a real token). Computed
+    once per save (#896 N5)."""
+    in_stored: Dict[str, int] = {}
+    for path, head, _value, _ending, _cont in _config_secret_segments(stored):
+        if path is None:
+            body = head.rstrip("\r\n")
+            in_stored[body] = in_stored.get(body, 0) + 1
+    in_shown: Dict[str, int] = {}
     try:
         shown = _redact_config_content(stored)
     except ConfigRedactionError:
-        return False
-    return sum(1 for line in shown.splitlines() if line == body) == in_stored
+        return {}, {}  # cannot prove anything: every placeholder line is refused
+    for line in shown.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        in_shown[body] = in_shown.get(body, 0) + 1
+    return in_stored, in_shown
 
 
 # ── Plugin Control Endpoints ─────────────────────────────────────────────────

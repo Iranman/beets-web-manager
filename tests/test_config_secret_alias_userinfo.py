@@ -195,6 +195,66 @@ class RestorePlaceholderTests(unittest.TestCase):
         self.assertIn("line 3", str(ctx.exception))
         self.assertIn("line 5 (plex.token)", str(ctx.exception))
 
+    def test_literal_line_inside_a_secret_block_does_not_count(self):
+        """B1: the literal copy sits in a collapsed secret block, so the counts
+        matched (1 = 1) and an unchanged save wrote [REDACTED] over the token."""
+        stored = "token:\n  - https://" + R + "@host\nlyrics:\n  - https://TOKENXYZ@host\n"
+        shown = _redact_config_content(stored)
+        self.assertNotIn("TOKENXYZ", shown)
+        with self.assertRaises(ConfigSecretMergeError) as ctx:
+            _restore_redacted_config_secrets(shown, stored)
+        self.assertIn("line 3", str(ctx.exception))  # the lyrics URL in the shown text
+
+    def test_many_placeholder_lines_restore_quickly(self):
+        """N5: the counts are computed once per save, not once per line."""
+        stored = "urls:\n" + "".join(f"  - https://TOKEN{i:04d}@host{i}\n" for i in range(200))
+        stored += "notes:\n" + "".join(f"  - n{i} {R}\n" for i in range(200))
+        stored += "".join(f"filler{i}: value {i}\n" for i in range(3000))
+        shown = _redact_config_content(stored)
+        # No secret block collapses here, so line i of shown is line i of stored.
+        retyped = "".join(
+            (s if line.startswith("  - https://") else line) + "\n"
+            for line, s in zip(shown.splitlines(), stored.splitlines())
+        )
+        start = time.monotonic()
+        self.assertEqual(_restore_redacted_config_secrets(retyped, stored), stored)
+        with self.assertRaises(ConfigSecretMergeError):
+            _restore_redacted_config_secrets(shown, stored)
+        self.assertLess(time.monotonic() - start, 8.0)
+
+    def test_secret_inside_the_placeholder_text_keeps_secret_lines_restorable(self):
+        """QA N3: a secret that is a substring of "[REDACTED]" must not break
+        the placeholder of an untouched secret line."""
+        stored = "lyrics:\n  url: https://TOKENXYZ@host\nplex:\n  password: EDAC\n"
+        shown = _redact_config_content(stored)
+        self.assertIn('password: "' + R + '"', shown)
+        retyped = shown.replace("https://" + R + "@host", "https://TOKENXYZ@host")
+        self.assertEqual(_restore_redacted_config_secrets(retyped, stored), stored)
+
+
+class LineBreakAndQuoteTests(unittest.TestCase):
+    def test_key_on_a_line_with_unicode_line_breaks_is_masked(self):
+        """N1: shown was split with splitlines(), the original on "\\n"."""
+        for sep in ("\u2028", "\u2029", "\u0085", "\r"):
+            with self.subTest(sep=repr(sep)):
+                out = _redact_config_content(f"a: 1{sep}x: {{token: {{HIDDNXYZ: 1}}}}\n")
+                self.assertNotIn("HIDDNXYZ", out)
+
+    def test_apostrophe_in_password_is_masked_in_viewer(self):
+        """#892 G5: a quote ended the URL authority, so no userinfo was found."""
+        out = _redact_config_content("lyrics:\n  url: https://user:SE'CRETXYZ@host\n")
+        self.assertNotIn("CRETXYZ", out)
+
+    def test_apostrophe_in_password_is_a_secret_value(self):
+        from backend.config_layers import config_secret_values
+        self.assertIn("SE'CRETXYZ", config_secret_values("url: https://user:SE'CRETXYZ@host\n"))
+
+    def test_apostrophe_in_password_is_masked_by_the_preview_line_masker(self):
+        from backend.beets_plugins import _mask_url_userinfo
+        for body in ("url: https://user:SE'CRETXYZ@host", 'url: https://user:SE"CRETXYZ@host'):
+            with self.subTest(body=body):
+                self.assertNotIn("CRETXYZ", _mask_url_userinfo(body))
+
 
 if __name__ == "__main__":
     unittest.main()

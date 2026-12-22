@@ -534,14 +534,16 @@ def url_has_userinfo(url: str) -> bool:
 
 
 # Where the authority part of a URL in free text can end at the latest.
-_URL_AUTHORITY_END_RE = re.compile(r"[\s\"'<>`]|://")
-_URL_AUTHORITY_END_KEEP_SPACES_RE = re.compile(r"[\r\n\"'<>`]|://")
+# Quotes do not end it: a password may hold ' or " (#892 G5); a quoted URL
+# followed by an "@" before the next space only over-masks (fails closed).
+_URL_AUTHORITY_END_RE = re.compile(r"[\s<>`]|://")
+_URL_AUTHORITY_END_KEEP_SPACES_RE = re.compile(r"[\r\n<>`]|://")
 
 
 def url_userinfo_spans(text: str, *, spaces_end_url: bool = True) -> List[Tuple[int, int]]:
     """(start, end) of every URL userinfo in ``text``: from just after
-    ``scheme://`` to the LAST ``@`` before the next whitespace, quote or
-    ``://``. A raw ``/ ? # @ :`` inside a password, or a user-only token
+    ``scheme://`` to the LAST ``@`` before the next whitespace or
+    ``://``. A raw ``/ ? # @ : ' "`` inside a password, or a user-only token
     (``https://TOKEN@host``), is therefore inside the span (#239 F-3,
     #351 N2). With ``spaces_end_url=False`` (one config line) a space does
     not end the URL either, so a password holding a space is covered too.
@@ -766,10 +768,12 @@ def _alternation(words) -> str:
     return emit(trie)
 
 
-def _secret_spans(text: str, values) -> List[Tuple[int, int]]:
+def _secret_spans(text: str, values, opaque: str = "") -> List[Tuple[int, int]]:
     """Merged (start, end) spans of every occurrence of every value in
-    ``text``, overlapping ones included. Single pass with the trie regex;
-    falls back to str.find per value if the pattern is too deep to compile."""
+    ``text``, overlapping ones included, leaving out any occurrence that
+    touches an ``opaque`` substring (an existing placeholder). Single pass
+    with the trie regex; falls back to str.find per value if the pattern is
+    too deep to compile."""
     values = [v for v in values if v]
     if not values:
         return []
@@ -784,6 +788,13 @@ def _secret_spans(text: str, values) -> List[Tuple[int, int]]:
                 found.append((pos, pos + len(value)))
                 pos = text.find(value, pos + 1)
         found.sort()
+    if opaque and opaque in text:
+        blocked = bytearray(len(text))
+        pos = text.find(opaque)
+        while pos >= 0:
+            blocked[pos:pos + len(opaque)] = b"\x01" * len(opaque)
+            pos = text.find(opaque, pos + len(opaque))
+        found = [(s, e) for s, e in found if 1 not in blocked[s:e]]
     merged: List[Tuple[int, int]] = []
     for start, end in found:
         if merged and start <= merged[-1][1]:
@@ -832,15 +843,18 @@ def _mask_key_lines(original: str, shown: str, key_spans, mask: str) -> str:
     if not masked:
         return shown
     out: List[str] = []
-    for raw in shown.splitlines(keepends=True):
-        body = raw.rstrip("\r\n")
+    # Split on "\n" only, as ``original`` was above: splitlines() also breaks
+    # at a lone CR, U+0085, U+2028 and U+2029, and a key on such a line was
+    # never matched (#896 N1).
+    for raw in shown.split("\n"):
+        body = raw.rstrip("\r")
         ending = raw[len(body):]
         if body in masked:
             raw = masked[body] + ending
         elif body[:1] in ("+", "-", " ") and body[1:] in masked:
             raw = body[:1] + masked[body[1:]] + ending
         out.append(raw)
-    return "".join(out)
+    return "\n".join(out)
 
 
 _LINE_KEY_RE = re.compile(r"""([^\s{}\[\],:"'#]+)["']?[ \t]*:(?=[ \t]|$)""")
@@ -892,7 +906,10 @@ def mask_config_secret_values(original: str, shown: str, mask: str) -> str:
     shown = _mask_key_lines(original, shown, found.key_spans, mask)
     secrets = [v for v in found.values if len(v) >= _MIN_MASKED_SECRET_LEN]
     if secrets:
-        shown = _replace_spans(shown, _secret_spans(shown, secrets), mask)
+        # Never mask inside an existing placeholder: a secret that is a
+        # substring of the mask ("EDAC") would turn an untouched secret line
+        # into "[R[REDACTED]TED]", which the editor then refuses (#896 N3).
+        shown = _replace_spans(shown, _secret_spans(shown, secrets, opaque=mask), mask)
     shown = redact_url_userinfo_in_text(shown, mask)
     # A secret can survive the masking above only where it is not written
     # verbatim: an escape ("\x58", "\u0058"), a doubled quote ('') or a folded
