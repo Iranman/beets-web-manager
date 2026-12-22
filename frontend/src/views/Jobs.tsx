@@ -36,6 +36,7 @@ import {
   friendlyJobTitle,
   isTechnicalLogNoise,
   summarizeJobResult,
+  REVIEW_QUEUE_PATH,
   type JobFeedItem,
   type JobFeedStatus,
   type PathHit,
@@ -2226,6 +2227,9 @@ function JobSummaryHeader({
         <div className={cx('mt-4 border-l-2 pl-3 text-sm', toneRule(summary.status))}>
           <div className="font-semibold text-zinc-100">{summary.resultTitle}</div>
           {summary.friendlyReason ? <div className="mt-1 text-zinc-300">{summary.friendlyReason}</div> : null}
+          {summary.inReview ? (
+            <Link className="mt-1 inline-block text-brass-300 underline underline-offset-4 hover:text-brass-200" to={REVIEW_QUEUE_PATH}>Open Review queue</Link>
+          ) : null}
           {summary.resultBullets.length ? (
             <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-zinc-300">
               {summary.resultBullets.map((bullet) => (

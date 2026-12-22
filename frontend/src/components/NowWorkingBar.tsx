@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink } from 'react-router';
 import { useGlobalJobs } from '../lib/hooks';
-import { buildJobFeed, cleanJobLogLine, friendlyJobTitle, isTechnicalLogNoise } from '../lib/jobFeed';
+import { IN_REVIEW_LABEL, REVIEW_QUEUE_PATH, buildJobFeed, cleanJobLogLine, friendlyJobTitle, isTechnicalLogNoise, jobInReview } from '../lib/jobFeed';
 import type { Job } from '../types/api';
 import { RecordRing } from './RecordRing';
 import { SleeveArt, albumArtSources } from './SleeveArt';
@@ -31,6 +31,7 @@ interface Finished {
   jobId: string;
   title: string;
   ok: boolean;
+  review: boolean;
 }
 
 /** The Jobs page with this exact job selected. */
@@ -74,7 +75,7 @@ export default function NowWorkingBar() {
     if (!cur && prevRunningId.current) {
       const finished = list.find((j) => j.job_id === prevRunningId.current);
       if (finished && finished.status !== 'running' && finished.status !== 'missing') {
-        setDone({ jobId: finished.job_id, title: friendlyJobTitle(finished), ok: finished.status === 'success' });
+        setDone({ jobId: finished.job_id, title: friendlyJobTitle(finished), ok: finished.status === 'success', review: jobInReview(finished) });
       }
     }
     if (cur) {
@@ -188,11 +189,19 @@ export default function NowWorkingBar() {
           <div className="mx-auto flex h-14 max-w-screen-2xl items-center gap-3 px-3 sm:px-4">
             <OutcomeMark ok={done.ok} />
             <div className="min-w-0 flex-1 truncate text-sm">
-              <span className={`font-semibold ${done.ok ? 'text-success' : 'text-danger-text'}`}>
-                {done.ok ? 'Completed' : 'Finished with errors'}
+              <span className={`font-semibold ${done.review ? 'text-warning' : done.ok ? 'text-success' : 'text-danger-text'}`}>
+                {done.review ? IN_REVIEW_LABEL : done.ok ? 'Completed' : 'Finished with errors'}
               </span>
               <span className="ml-2 text-zinc-200">{done.title}</span>
             </div>
+            {done.review ? (
+              <NavLink
+                to={REVIEW_QUEUE_PATH}
+                className="nowbar-btn flex shrink-0 items-center rounded-sm px-2 text-xs font-medium text-brass-300 hover:bg-walnut-800 hover:text-brass-200 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brass-300"
+              >
+                Open Review queue
+              </NavLink>
+            ) : null}
             <NavLink
               to={jobLink(done.jobId)}
               className="nowbar-btn flex shrink-0 items-center rounded-sm px-2 text-xs font-medium text-brass-300 hover:bg-walnut-800 hover:text-brass-200 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brass-300"

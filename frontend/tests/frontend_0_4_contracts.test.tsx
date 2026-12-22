@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiJson, syncPlaylists } from '../src/api/client';
 import { apiPost } from '../src/lib/api';
 import { beginIdempotentRequest, followedJobStart, idempotencyErrorMessage } from '../src/lib/jobStart';
-import { buildJobFeed, formatJobStatus, interruptedJobText, reviewQueueText } from '../src/lib/jobFeed';
+import { buildJobFeed, formatJobStatus, interruptedJobText, jobInReview, reviewQueueText } from '../src/lib/jobFeed';
 import {
   MusicBrainzUnavailableNotice,
   acoustidNotCheckedText,
@@ -188,6 +188,24 @@ describe('a failed job shows its own ERROR line as the reason (#889 fail-closed 
   it('a playlist job still gets its friendly wording', () => {
     expect(buildJobFeed(failed(['ERROR: playlist-pipeline step write_m3u failed'], { type: 'playlist-pipeline', action: 'export', name: 'Gym' }))
       .summary.friendlyReason).toBe('Playlist job step write m3u failed.');
+  });
+});
+
+describe('a job whose result waits in Review is not "completed" (#889 round 12)', () => {
+  const base: Job = { job_id: 'j', label: 'Download', status: 'success', created_at: 1 };
+  it('reads queued_for_review from the full result or the list summary, for any job type', () => {
+    for (const job of [{ ...base, result: { queued_for_review: true } },
+      { ...base, metadata: { type: 'anything-else' }, result_summary: { type: 'dict', scalars: { queued_for_review: true } } }] as Job[]) {
+      expect(jobInReview(job)).toBe(true);
+      const { summary } = buildJobFeed(job);
+      expect(summary.statusLabel).toBe('Waiting in Review');
+      expect(summary.inReview).toBe(true);
+      expect(summary.resultTitle).toMatch(/waiting in Review for a decision/);
+      expect(summary.resultTitle).not.toMatch(/completed/i);
+    }
+    expect(jobInReview({ ...base, result: { queued_for_review: false } })).toBe(false);
+    expect(jobInReview({ ...base, status: 'failed', result: { queued_for_review: true } })).toBe(false);
+    expect(buildJobFeed(base).summary.statusLabel).toBe('Completed');
   });
 });
 

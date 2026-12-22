@@ -52,6 +52,18 @@ export interface JobFeedSummary {
   resultBullets: string[];
   friendlyReason: string;
   needsAttention: boolean;
+  /** The job finished with its result waiting in the Review queue (result.queued_for_review). */
+  inReview: boolean;
+}
+
+export const REVIEW_QUEUE_PATH = '/import?tab=review';
+export const IN_REVIEW_LABEL = 'Waiting in Review';
+
+/** A finished job whose result waits for a decision in the Review queue, for any job type: the full
+ * result (GET /api/jobs/<id>) or the list's result_summary scalars (GET /api/jobs). */
+export function jobInReview(job: Pick<Job, 'status' | 'result' | 'result_summary'>) {
+  return job.status === 'success'
+    && (job.result?.queued_for_review === true || job.result_summary?.scalars?.queued_for_review === true);
 }
 
 export interface JobFeedModel {
@@ -259,12 +271,13 @@ function buildFeedSummary(job: Job, rawLines: string[], groups: JobFeedGroup[]):
   const currentPhase = currentJobPhase(job, groups, attention);
   const progressText = progressFromState(job);
   const resultBullets = resultBulletsForJob(job, rawLines);
-  const resultTitle = resultTitleForJob(job, attention);
+  const inReview = jobInReview(job);
+  const resultTitle = inReview ? `${friendlyDoneSubject(job)} is waiting in Review for a decision.` : resultTitleForJob(job, attention);
   const friendlyReason = friendlyFailureReason(job, rawLines);
   return {
     title: friendlyJobTitle(job),
-    status,
-    statusLabel: formatJobStatus(job.status, attention),
+    status: inReview ? 'warning' : status,
+    statusLabel: inReview ? IN_REVIEW_LABEL : formatJobStatus(job.status, attention),
     currentPhase,
     phaseReported: job.status !== 'running' || groups.some((group) => group.phase !== 'Finished'),
     progressText,
@@ -272,6 +285,7 @@ function buildFeedSummary(job: Job, rawLines: string[], groups: JobFeedGroup[]):
     resultBullets,
     friendlyReason,
     needsAttention: attention,
+    inReview,
   };
 }
 
@@ -323,6 +337,17 @@ function stateFeedItems(job: Job): JobFeedItem[] {
 
 function finalStatusItem(job: Job, rawLines: string[]): JobFeedItem | null {
   if (job.status === 'running') return null;
+  if (jobInReview(job)) {
+    return {
+      id: `final-${job.job_id}`,
+      phase: 'Needs attention',
+      status: 'warning',
+      title: `${friendlyDoneSubject(job)} is waiting in Review for a decision.`,
+      detail: 'Open the Review queue to decide.',
+      time: job.finished_at,
+      paths: [],
+    };
+  }
   if (job.status === 'recovery_required') {
     return {
       id: `final-${job.job_id}`,

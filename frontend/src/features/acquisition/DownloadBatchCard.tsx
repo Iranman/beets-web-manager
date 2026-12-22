@@ -4,7 +4,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import { Link } from 'react-router';
 import type { DownloadBatch, DownloadBatchItem, DownloadBatchOutcome, DownloadBatchStage } from '../../api/types';
 import { formatAge, formatShortDateTime, normaliseEpochSeconds } from '../../lib/dates';
-import { isPlainReason } from '../../lib/jobFeed';
+import { REVIEW_QUEUE_PATH, isPlainReason } from '../../lib/jobFeed';
 
 // One Download All batch, drawn only from that batch's own structured state
 // (backend/acquisition_batch.py, schema 1). Nothing here reads a log line or another batch.
@@ -53,7 +53,7 @@ function retryEligible(row: DownloadBatchItem, mode: 'retry_failed' | 'resume') 
 const OUTCOME_ORDER: DownloadBatchOutcome[] = ['imported', 'partial', 'already_present', 'review', 'transferred', 'failed', 'cancelled', 'interrupted', 'skipped'];
 
 export const jobLink = (jobId: string) => `/jobs?job=${encodeURIComponent(jobId)}`;
-export const REVIEW_QUEUE_PATH = '/import?tab=review';
+export { REVIEW_QUEUE_PATH };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

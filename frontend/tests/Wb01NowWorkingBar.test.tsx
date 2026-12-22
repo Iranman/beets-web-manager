@@ -38,6 +38,15 @@ describe('Now Working bar (WB-01)', () => {
     expect(screen.getByText('+1 more running')).toBeTruthy();
   });
 
+  it('a finished job that waits in Review says so and links the Review queue, not "Completed" (#889 round 12)', () => {
+    const view = renderBar([job({ job_id: 'child-7' })]);
+    state.value = { running: 0, failed: 0, jobs: [job({ job_id: 'child-7', status: 'success', result_summary: { type: 'dict', scalars: { queued_for_review: true } } })], error: false, refresh: () => {} };
+    view.rerender(<MemoryRouter><NowWorkingBar /></MemoryRouter>);
+    expect(screen.getByText('Waiting in Review')).toBeTruthy();
+    expect(screen.queryByText('Completed')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open Review queue' }).getAttribute('href')).toBe('/import?tab=review');
+  });
+
   it('stops claiming running when the job list cannot be refreshed', () => {
     const { container } = renderBar([job({ job_id: 'child-7' })], true);
     expect(screen.getAllByText(/Job status could not be refreshed/).length).toBeGreaterThan(0);

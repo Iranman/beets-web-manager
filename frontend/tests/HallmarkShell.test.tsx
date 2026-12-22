@@ -53,6 +53,20 @@ describe('Hallmark app shell', () => {
     expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(2 running\)\s*\(67 failed\)$/ })).toBeTruthy();
   });
 
+  it('on a phone with running and failed jobs the running pill folds away (the record mark spins) so the failed badge fits the nav (WB-01 Q1-D15 residual)', () => {
+    jobs.running = 2;
+    jobs.failed = 67;
+    renderAt('/library');
+    expect(screen.getByTitle('2 running').className).toContain('max-sm:sr-only');
+    expect(screen.getByTitle('67 failed').className).not.toContain('sr-only');
+    expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(2 running\)\s*\(67 failed\)$/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Library$/ }).className).toMatch(/\bpx-1\.5\b.*\bsm:px-3\b/);
+    cleanup();
+    jobs.failed = 0;
+    renderAt('/library');
+    expect(screen.getByTitle('2 running').className).not.toContain('sr-only');
+  });
+
   it('names running and failed counts on the Jobs tab and in the header status line', () => {
     jobs.running = 2;
     jobs.failed = 1;

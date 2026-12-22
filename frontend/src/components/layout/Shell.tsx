@@ -29,7 +29,7 @@ const TABS: Tab[] = [
 // Pages reached from the System menu; the menu button reads as current on them.
 const SYSTEM_MENU_PATHS = ['/config', '/system'];
 
-const BADGE = 'ml-1.5 rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums';
+const BADGE = 'ml-1 sm:ml-1.5 rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums';
 
 // Colour is never the only signal (DESIGN.md, The Label-With-Colour Rule): each pill carries its word
 // for assistive tech and as a tooltip, and the header status line spells both counts out from `sm` up.
@@ -38,7 +38,9 @@ function JobsBadge({ running, failed }: { running: number; failed: number }) {
   return (
     <>
       {running > 0 && (
-        <span className={`${BADGE} bg-info text-graphite-950`} title={`${running} running`}>
+        // On a phone with failures too, the running pill folds away (still announced; the record mark
+        // spins) so the failed badge fits the nav without scrolling (WB-01 Q1-D15).
+        <span className={`${BADGE} bg-info text-graphite-950${failed > 0 ? ' max-sm:sr-only' : ''}`} title={`${running} running`}>
           <span aria-hidden="true">{running}</span>
           <span className="sr-only"> ({running} running)</span>
         </span>
@@ -148,7 +150,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
                   to={to}
                   className={({ isActive }) =>
                     [
-                      'flex shrink-0 items-center whitespace-nowrap border-b-2 px-2 text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2! sm:px-3',
+                      'flex shrink-0 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2! sm:px-3',
                       isActive
                         ? 'border-brass-400 bg-brass-950/60 text-zinc-50'
                         : 'border-transparent text-zinc-300 hover:border-brass-700 hover:bg-brass-950/40 hover:text-zinc-50 active:bg-brass-950/70',
