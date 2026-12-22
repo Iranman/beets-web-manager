@@ -273,6 +273,9 @@ class ClaimTests(unittest.TestCase):
         # F2/N4: later reads keep the first-seen start, so the claim ends.
         with mock.patch.object(resource_locks.time, "time", return_value=time.time() + UNREADABLE_CLAIM_SECONDS + 5):
             self.assertIsNone(self.locks.active_claim("rg:abc"))
+        # Round 16, N2: still so once the clock passes the future mtime.
+        with mock.patch.object(resource_locks.time, "time", return_value=future + 60):
+            self.assertIsNone(self.locks.active_claim("rg:abc"))
         real = os.lstat
 
         def lstat(p, *a, **kw):
