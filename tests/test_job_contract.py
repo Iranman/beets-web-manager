@@ -218,6 +218,34 @@ class JobContractTests(unittest.TestCase):
                 self.assertTrue(owner)
         self.assertEqual(self.locks.held(), [])
 
+    def test_an_owner_that_cannot_be_recorded_takes_no_lock(self):
+        """#889 round 13 K5: if the owner cannot be published (the update
+        raises, or the job store says the save failed), the lock is never
+        taken and the block never runs."""
+        def raises(*a, **kw):
+            raise OSError("disk full")
+        for update_state in (raises, lambda *a, **kw: False):
+            with self.subTest(update_state=update_state), self.assertRaises(RuntimeError):
+                with jc.held("clean-all", log=[], cancel_event=None, update_state=update_state):
+                    self.fail("the block must not run")
+            self.assertEqual(self.locks.held(), [])
+
+    def test_a_failed_forced_save_is_reported(self):
+        store = JobStore(self.root / "jobs")
+        release = threading.Event()
+        seen = {}
+
+        def work(log, cancel_event=None, update_state=None):
+            seen["ok"] = update_state({"checkpoint": {"x": 1}})
+            with mock.patch.object(job, "_persist", side_effect=OSError("disk full")):
+                seen["failed"] = update_state({"checkpoint": {"x": 2}})
+            release.set()
+        from unittest import mock
+        job = store.start_python(work, label="x")
+        self.assertTrue(release.wait(5))
+        _wait(job)
+        self.assertEqual((seen["ok"], seen["failed"]), (True, False))
+
     def test_a_block_that_cannot_start_releases_its_lock(self):
         from unittest import mock
         with mock.patch.object(jc.threading.Thread, "start", side_effect=RuntimeError("no threads")):

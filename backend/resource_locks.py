@@ -44,9 +44,11 @@ long operation is therefore never stolen.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import socket
+import stat
 import threading
 import time
 import uuid
@@ -58,7 +60,15 @@ _KEY_RE = re.compile(r"^(library-global|untracked-inventory|album-merge:[0-9a-f-
                      r"|workflow:[a-z0-9][a-z0-9-]{0,79}|album:\d{1,12}|item:\d{1,12})$")
 _LEVELS = {"library-global": 0, "untracked-inventory": 1, "album-merge": 1, "playlist": 1, "workflow": 1,
            "album": 2, "item": 3}
-_CLAIM_KEY_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}:[a-z0-9][a-z0-9._-]{0,127}$")
+_CLAIM_KEY_RE = re.compile(r"[a-z][a-z0-9-]{0,40}:[a-z0-9][a-z0-9._-]{0,127}")
+#: The longest a claim may last; a recorded expiry past it is malformed.
+MAX_CLAIM_SECONDS = 24 * 3600
+#: How long a claim file that exists but cannot be read stays in force,
+#: counted from its mtime (fail closed, but not forever).
+UNREADABLE_CLAIM_SECONDS = 30 * 60
+_MAX_CLAIM_BYTES = 64 * 1024
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 HOST = socket.gethostname()
 PID = os.getpid()
 
@@ -83,7 +93,7 @@ def _order(key: str) -> Tuple[int, str]:
 
 def validate_key(key: str) -> str:
     key = str(key or "").strip()
-    if not _KEY_RE.match(key):
+    if not _KEY_RE.fullmatch(key):
         raise ValueError(f"invalid resource lock key: {key!r}")
     return key
 
@@ -169,49 +179,117 @@ class ResourceLocks:
         return self.root / (key.replace(":", "__") + ".lock")
 
     # -- claims (see the module docstring) ----------------------------------
-    def _claim_file(self, key: str) -> Path:
+    def _claims_dir(self, create: bool = False) -> Path:
+        """``<root>/claims``; refused unless it is a real directory (C2)."""
+        path = self.root / "claims"
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            if not create:
+                return path
+            path.mkdir(mode=0o700, exist_ok=True)
+            st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode):
+            raise OSError(f"claim directory is not a real directory: {path}")
+        return path
+
+    def _claim_file(self, key: str, create: bool = False) -> Path:
         key = str(key or "")
-        if not _CLAIM_KEY_RE.match(key):
+        if not _CLAIM_KEY_RE.fullmatch(key):
             raise ValueError(f"invalid claim key: {key!r}")
-        return self.root / "claims" / (key.replace(":", "__") + ".claim")
+        return self._claims_dir(create) / (key.replace(":", "__") + ".claim")
 
     @staticmethod
-    def _read_claim(path: Path) -> Optional[Dict[str, Any]]:
+    def _read_claim(path: Path, key: str) -> Optional[Dict[str, Any]]:
+        """The claim at ``path``; None when there is no file. A file that
+        exists but cannot be read, or is malformed, is an active claim for
+        UNREADABLE_CLAIM_SECONDS from its mtime (C3), never "no claim"."""
         try:
-            rec = json.loads(path.read_text(encoding="utf-8"))
-            float(rec["expires_at"])
-            return rec if isinstance(rec, dict) else None
-        except (OSError, ValueError, KeyError, TypeError):
+            fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK)
+        except FileNotFoundError:
             return None
+        except OSError:
+            fd = None
+        rec: Any = None
+        if fd is not None:
+            try:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    raw = os.read(fd, _MAX_CLAIM_BYTES + 1)
+                    if len(raw) <= _MAX_CLAIM_BYTES:
+                        rec = json.loads(raw.decode("utf-8"))
+            except (OSError, ValueError):
+                rec = None
+            finally:
+                os.close(fd)
+        expires = rec.get("expires_at") if isinstance(rec, dict) else None
+        if (isinstance(rec, dict) and isinstance(expires, (int, float)) and not isinstance(expires, bool)
+                and math.isfinite(expires) and expires <= time.time() + MAX_CLAIM_SECONDS
+                and isinstance(rec.get("owner"), str) and isinstance(rec.get("reason"), str)):
+            return rec
+        try:
+            mtime = os.lstat(path).st_mtime
+        except FileNotFoundError:
+            return None
+        except OSError:
+            mtime = time.time()
+        return {"key": key, "owner": "", "reason": "unreadable_claim", "claimed_at": mtime,
+                "expires_at": mtime + UNREADABLE_CLAIM_SECONDS, "unreadable": True}
 
-    def claim(self, key: str, owner: str, *, ttl: float, reason: str) -> Dict[str, Any]:
+    def claim(self, key: str, owner: str, *, ttl: float, reason: str,
+              data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Record (or extend) ``owner``'s claim on ``key`` for ``ttl``
-        seconds. Returns the claim in force afterwards: this one, or another
-        owner's unexpired claim, which is left unchanged."""
-        path = self._claim_file(key)
+        seconds (at most MAX_CLAIM_SECONDS), with optional JSON ``data``.
+        Returns the claim in force afterwards: this one, or another owner's
+        unexpired (or unreadable) claim, which is left unchanged."""
+        ttl = float(ttl)
+        if not math.isfinite(ttl) or ttl > MAX_CLAIM_SECONDS:
+            raise ValueError(f"claim ttl out of range: {ttl!r}")
+        path = self._claim_file(key, create=True)
         with self._registry():
-            current = self._read_claim(path)
+            current = self._read_claim(path, key)
             if current and current.get("owner") != owner and float(current["expires_at"]) > time.time():
                 return current
             now = time.time()
-            rec = {"key": key, "owner": owner, "reason": reason, "claimed_at": now, "expires_at": now + float(ttl),
-                   "host": HOST}
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rec), encoding="utf-8")
-            os.replace(tmp, path)
+            rec = {"key": key, "owner": str(owner), "reason": str(reason), "claimed_at": now,
+                   "expires_at": now + ttl, "host": HOST, "data": dict(data or {})}
+            # A unique temp file nobody else can have prepared (C2), then
+            # an atomic rename over the claim.
+            tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+            fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | _O_NOFOLLOW, 0o600)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(json.dumps(rec))
+                os.replace(tmp, path)
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
             return rec
 
     def active_claim(self, key: str) -> Optional[Dict[str, Any]]:
-        """The unexpired claim on ``key``, or None."""
-        rec = self._read_claim(self._claim_file(key))
+        """The claim in force on ``key`` (unreadable files included), or None."""
+        rec = self._read_claim(self._claim_file(key), key)
         return rec if rec and float(rec["expires_at"]) > time.time() else None
+
+    def active_claims(self, prefix: str = "") -> List[Dict[str, Any]]:
+        """Every readable claim in force whose key starts with ``prefix``."""
+        out = []
+        folder = self._claims_dir()
+        if not folder.exists():
+            return out
+        for path in folder.glob("*.claim"):
+            key = path.name[:-len(".claim")].replace("__", ":", 1)
+            if not key.startswith(prefix) or not _CLAIM_KEY_RE.fullmatch(key):
+                continue
+            rec = self._read_claim(path, key)
+            if rec and not rec.get("unreadable") and float(rec["expires_at"]) > time.time():
+                out.append(rec)
+        return out
 
     def release_claim(self, key: str, owner: str) -> bool:
         """Drop ``owner``'s claim on ``key`` (an expired one of any owner)."""
         path = self._claim_file(key)
         with self._registry():
-            rec = self._read_claim(path)
+            rec = self._read_claim(path, key)
             if rec is None or (rec.get("owner") != owner and float(rec["expires_at"]) > time.time()):
                 return False
             path.unlink(missing_ok=True)

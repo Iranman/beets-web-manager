@@ -66,27 +66,25 @@ def contract_metadata(workflow: str, metadata: Optional[Dict[str, Any]] = None,
     return out
 
 
-def _publish(update_state: Optional[Callable[..., None]], checkpoint: Dict[str, Any],
-             nested: bool = False) -> None:
+def _publish(update_state: Optional[Callable[..., Any]], checkpoint: Dict[str, Any],
+             nested: bool = False) -> bool:
+    """Record the lock owner in the job state; False when that failed (it
+    raised, or the job store reported the save failed)."""
     if update_state is None:
-        return
-    if nested:
-        # A lock a job takes inside its own contract: recorded on its own
-        # key, so the job's checkpoint and main lock record stay as they are,
-        # and a restart can release this one too (#889 review round 11).
-        try:
-            update_state({"nested_workflow_lock": {"owner": checkpoint["owner"], "keys": checkpoint["lock_keys"]}})
-        except Exception:
-            pass
-        return
+        return True
+    lock = {"owner": checkpoint["owner"], "keys": checkpoint["lock_keys"]}
     try:
+        if nested:
+            # A lock a job takes inside its own contract: recorded on its own
+            # key, so the job's checkpoint and main lock record stay as they
+            # are, and a restart can release this one too (#889 round 11).
+            return update_state({"nested_workflow_lock": lock}) is not False
         # ``workflow_lock`` is kept apart from ``checkpoint``, which the
         # workflow may replace with its own resumable position: after a
         # restart job_engine reads it to release this job's locks (NB-1).
-        update_state({"checkpoint": checkpoint,
-                      "workflow_lock": {"owner": checkpoint["owner"], "keys": checkpoint["lock_keys"]}})
+        return update_state({"checkpoint": checkpoint, "workflow_lock": lock}) is not False
     except Exception:
-        pass
+        return False
 
 
 def release_interrupted(workflow_lock: Dict[str, Any]) -> List[str]:
@@ -135,7 +133,10 @@ def held(workflow: str, *, log: Optional[List[str]] = None, cancel_event: Any = 
     # after the acquire still leaves restart recovery an owner to release
     # (#889 round 12, N7). Releasing an owner that never got the lock is a
     # no-op.
-    _publish(update_state, {**base, "stage": "acquiring", "at": time.time()}, nested)
+    if not _publish(update_state, {**base, "stage": "acquiring", "at": time.time()}, nested):
+        # Unrecorded, a crash would leave a lock restart recovery cannot
+        # name: do not take it at all (#889 round 13, K5).
+        raise RuntimeError(f"{workflow}: the job's lock owner could not be recorded, so it did not start.")
     while True:
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("cancelled")
