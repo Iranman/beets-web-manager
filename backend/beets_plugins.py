@@ -963,7 +963,7 @@ _is_secret_key = is_secret_config_key
 
 
 def _mask_url_userinfo(body: str) -> str:
-    """``scheme://user:pass@host`` -> ``scheme://user:********@host`` (linear).
+    """``scheme://user:pass@host`` -> ``scheme://********@host`` (linear).
 
     The userinfo ends at the LAST ``@`` before the next quote or line end
     (config_layers.url_userinfo_spans), so a password holding a raw ``@`` or
@@ -972,10 +972,9 @@ def _mask_url_userinfo(body: str) -> str:
     out: List[str] = []
     pos = 0
     for start, end in url_userinfo_spans(body, spaces_end_url=False):
-        colon = body.find(":", start, end)
-        if colon >= 0:
-            out.append(body[pos:colon + 1] + _SECRET_MASK)
-            pos = end
+        # The whole span: a user-only userinfo is often a token (#892, from #896).
+        out.append(body[pos:start] + _SECRET_MASK)
+        pos = end
     out.append(body[pos:])
     return "".join(out)
 
@@ -1016,54 +1015,41 @@ _YAML_COMMENT = re.compile(r"(?:^|(?<=[ \t]))#")
 
 
 def _plugin_item_lines(text: str) -> set:
-    """1-based numbers of the lines that are a plugin name in a top-level
+    """1-based numbers of the lines that show a plugin name in a top-level
     block `plugins:` / `disabled_plugins:` list (#892 QA R5): plugin names are
     not secrets, so the preview shows them.
 
-    A line counts only when YAML itself reads that key as a list of strings
-    holding the name (#892 security N1), and the line is a bare ``- name`` at
-    the indent of the list's first item; any other line ends the list. A line
-    with a comment, a quote or anything but a name stays masked."""
+    Decided by YAML's own node tree, not by text (#892 security N1, QA N-1,
+    N-2): the key may be quoted or carry a comment; the last occurrence of a
+    duplicate key wins, as when Beets loads it. A line is shown only when it
+    is exactly ``- name`` for a plain, single-line string item of that block
+    sequence. An item with an anchor, alias, quotes, escape, tag, comment or
+    fold is not shown, and does not hide the items after it."""
     try:
-        doc = yaml.safe_load(text)
-    except Exception:  # unparsable: show nothing unmasked
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except Exception:  # unparsable, or several documents: show nothing unmasked
         return set()
-    if not isinstance(doc, dict):
+    if not isinstance(root, yaml.MappingNode):
         return set()
-    names = {}
-    for key in ("plugins", "disabled_plugins"):
-        value = doc.get(key)
-        if isinstance(value, list) and all(isinstance(p, str) for p in value):
-            names[key] = set(value)
+    lists = {}
+    for key, value in root.value:
+        if isinstance(key, yaml.ScalarNode) and key.value in ("plugins", "disabled_plugins"):
+            lists[key.value] = (key, value)
+    lines = text.splitlines()
     found = set()
-    allowed: Optional[set] = None
-    item_indent: Optional[int] = None
-    for number, line in enumerate(text.splitlines(), 1):
-        body = line.rstrip()
-        if not body or body.lstrip(" \t").startswith("#"):
-            continue  # blank or comment-only: masked, never ends the list
-        indent = len(body) - len(body.lstrip(" "))
-        if indent == 0 and not body.startswith("- "):
-            allowed = names.get(body[:-1]) if body in ("plugins:", "disabled_plugins:") else None
-            item_indent = None
+    for key, seq in lists.values():
+        # A block sequence written under this key (an alias's node sits elsewhere).
+        if (not isinstance(seq, yaml.SequenceNode) or seq.flow_style
+                or seq.start_mark.line <= key.start_mark.line):
             continue
-        if allowed is None:
-            continue
-        item = body[indent:]
-        name = item[2:] if item.startswith("- ") else ""
-        if item_indent is None:
-            item_indent = indent
-        if indent == item_indent and name:
-            value = _YAML_COMMENT.split(name, 1)[0].strip()
-            if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
-                value = value[1:-1]
-            if value != name and value in allowed:
-                continue  # a commented or quoted listed name: masked, the list goes on (#892 QA N-a)
-        if (indent != item_indent or not name or name not in allowed
-                or not all(c.isalnum() or c in "_-" for c in name)):
-            allowed = None  # anything else at or under the list ends it
-            continue
-        found.add(number)
+        for item in seq.value:
+            line = item.start_mark.line
+            if (isinstance(item, yaml.ScalarNode) and item.tag == "tag:yaml.org,2002:str"
+                    and item.style is None and item.end_mark.line == line
+                    and seq.start_mark.line <= line < len(lines)
+                    and item.value and all(c.isalnum() or c in "_-" for c in item.value)
+                    and lines[line].strip() == f"- {item.value}"):
+                found.add(line + 1)
     return found
 
 

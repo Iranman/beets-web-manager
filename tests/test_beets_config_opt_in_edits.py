@@ -330,10 +330,42 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
         diff = _preview_diff(old, "plugins:\n  - web\n  - 'SECRETQ'\n  - fetchart\n")
         self.assertNotIn("SECRETQ", diff)
         self.assertIn("+  - fetchart\n", diff)
-        # A quoted value whose raw text is not a listed name (an escape) ends the list.
+        # An escaped quoted item stays masked; the list goes on (#892 QA N-2).
         diff = _preview_diff(old, 'plugins:\n  - web\n  - "SECRET\\x51"\n  - fetchart\n')
         self.assertNotIn("SECRET", diff)
-        self.assertNotIn("fetchart", diff)
+        self.assertIn("+  - fetchart\n", diff)
+
+    def test_preview_diff_plugin_list_forms_yaml_accepts(self):
+        # #892 QA N-1/N-2: a header comment, a quoted key, and anchored, alias or
+        # escaped items must not mask the rest of the list; those items stay masked.
+        from backend.beets_plugins import _preview_diff
+        cases = {
+            "header comment": ("plugins:  # mine\n  - web\n", "plugins:  # mine\n  - web\n  - musicbrainz\n"),
+            "double-quoted key": ('"plugins":\n  - web\n', '"plugins":\n  - web\n  - musicbrainz\n'),
+            "single-quoted key": ("'plugins':\n  - web\n", "'plugins':\n  - web\n  - musicbrainz\n"),
+            "anchored item": ("plugins:\n  - web\n", "plugins:\n  - web\n  - &c SECRETANCHOR\n  - musicbrainz\n"),
+            "alias item": ("x: &c SECRETALIAS\nplugins:\n  - web\n",
+                           "x: &c SECRETALIAS\nplugins:\n  - web\n  - *c\n  - musicbrainz\n"),
+            "escaped item": ("plugins:\n  - web\n", 'plugins:\n  - web\n  - "SECRET\\x51"\n  - musicbrainz\n'),
+        }
+        for label, (old, new) in cases.items():
+            with self.subTest(label):
+                diff = _preview_diff(old, new)
+                self.assertIn("+  - musicbrainz\n", diff)
+                self.assertNotIn("SECRET", diff)
+                self.assertNotIn("mine", diff)
+
+    def test_preview_diff_masks_the_whole_url_userinfo(self):
+        # #892 follow-up from #896: user-only userinfo and the user part leaked.
+        from backend.beets_plugins import _preview_diff
+        for new in ("plugins: chroma  # see https://TOKENXYZ@example.com/x\n",
+                    "plugins: chroma# https://TOKENXYZ@example.com/x\n",
+                    "plugins: https://USERXYZ:PASSXYZ@example.com\n",
+                    "# https://TOKENXYZ@example.com\n"):
+            with self.subTest(new=new):
+                diff = _preview_diff("plugins: web\n", new)
+                for leaked in ("TOKENXYZ", "USERXYZ", "PASSXYZ"):
+                    self.assertNotIn(leaked, diff)
 
     def test_preview_diff_hides_comments_on_changed_lines(self):
         # #892 review 7 (was N8): a comment is free text and may hold a secret;
@@ -373,7 +405,7 @@ class RecommendedPluginsTests(_TempConfigMixin, unittest.TestCase):
             self.assertNotIn("X1X", _mask_config_diff(["@@ -0,0 +1 @@\n"] + probe_lines), probe)
         for n in range(1, 10):
             self.assertNotIn(f"SECRET0{n}", out)
-        self.assertIn("+url: http://user:********@host:32400/x\n", out)
+        self.assertIn("+url: http://********@host:32400/x\n", out)
         self.assertIn("-plugins: web keyfinder\n", out)
         self.assertIn("+directory: /music\n", out)
         self.assertIn("@@ -1,0 +1,12 @@\n", out)
@@ -910,7 +942,7 @@ class ConfigFollowupTests(_TempConfigMixin, unittest.TestCase):
             out = self._masked(*lines)
             self.assertNotIn("X1X", out, name)
             self.assertNotIn("Y1Y", out, name)
-        self.assertIn("+url: http://user:********@host/x\n", self._masked("+url: http://user:X1X@Y1Y@host/x\n"))
+        self.assertIn("+url: http://********@host/x\n", self._masked("+url: http://user:X1X@Y1Y@host/x\n"))
         # Changed lines with a key stay readable; the two file headers are kept.
         out = self._masked("+plugins: web webmanager fetchart\n")
         self.assertIn("+plugins: web webmanager fetchart\n", out)
