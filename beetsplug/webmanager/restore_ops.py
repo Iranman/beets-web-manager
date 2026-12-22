@@ -48,7 +48,6 @@ only performs the change inside Beets.
 import hashlib
 import json
 import os
-import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -101,6 +100,18 @@ def _write_manifest(folder: str, manifest: Dict[str, Any]) -> None:
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, path)
+    # Security R3-5: the rename itself reaches the disk before the step it
+    # records (a move's private names) runs.
+    try:
+        dfd = os.open(real_folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return  # a platform that cannot open a folder (Windows)
+    try:
+        os.fsync(dfd)
+    except OSError:
+        pass  # a filesystem that cannot fsync a folder
+    finally:
+        os.close(dfd)
 
 
 def _sha256_file(path: str) -> str:
@@ -166,9 +177,6 @@ def _move_no_clobber(src: str, dst: str, sha256: str = "", names: Optional[Dict[
     pinned_fs.move_no_clobber(s_root, src, d_root, dst, expected_sha256=sha256, names=names)
 
 
-_MOVE_NAME = re.compile(r"\.wm-(incoming|moving)-[0-9a-f]{16}")
-
-
 def _recorded_move(folder: str, manifest: Dict[str, Any], entry: Dict[str, Any],
                    src: str, dst: str, sha256: str = "") -> None:
     """A move whose private names (the copy's incoming name, the source's
@@ -188,7 +196,7 @@ def _settle_recorded_move(entry: Dict[str, Any]) -> str:
         return ""
     pair = {_fspath(names.get("from")), _fspath(names.get("to"))}
     own = {_fspath(entry.get("original_path")), _fspath(entry.get("quarantine_path"))}
-    if pair != own or not all(_MOVE_NAME.fullmatch(str(names.get(k) or "")) for k in ("incoming", "aside")):
+    if pair != own or not pinned_fs.valid_move_names(names):
         raise pinned_fs.PinnedPathError(22, "the recorded move does not belong to this record")
     s_root, d_root = pinned_fs.roots_pair(names["from"], names["to"], _pin_roots())
     return pinned_fs.settle(s_root, names["from"], d_root, names["to"], names, str(entry.get("sha256") or ""))
@@ -460,6 +468,32 @@ _UNSUPPORTED = ("This platform can't move files safely: it has no pinned directo
                 "(dir_fd). Run Web Manager in its Linux container.")
 
 
+def _links_missing(paths: List[str]) -> str:
+    """The first folder of ``paths`` (or its nearest existing parent) whose
+    filesystem has no hard links, which every safe move needs (R3-10); ""
+    when they all have them."""
+    roots, seen = _pin_roots(), set()
+    for path in paths:
+        folder = os.path.dirname(path)
+        if not path or folder in seen:
+            continue
+        seen.add(folder)
+        root = pinned_fs.root_for(path, roots)
+        try:
+            if root and not pinned_fs.links_work(root, path):
+                return folder
+        except OSError:
+            continue  # not answerable here (read-only, no access): the move reports its own error
+    return ""
+
+
+def _no_links(folder: str) -> str:
+    return (f"The folder {folder} is on a filesystem without hard links. The rollback and its undo "
+            "need them to move a file without ever replacing another one, so nothing was changed. "
+            "Keep the library and the quarantine folder on a filesystem with hard links "
+            "(for example ext4, XFS, Btrfs, ZFS or NFS).")
+
+
 def _import_records():
     """Every readable import-rollback record: (quarantine id, manifest)."""
     root = _quarantine_root()
@@ -604,6 +638,10 @@ def run_import_rollback():
     if dry_run:
         paths = [step["path"] for step in plan]
         art_path = _art_to_quarantine(lib, album, set(paths)) if move_files else ""
+        missing = _links_missing(paths + ([art_path] if art_path else [])
+                                 + [os.path.join(_quarantine_root(), "x")]) if move_files else ""
+        if missing:
+            return fail(_no_links(missing), "LINK_UNSUPPORTED", 409)
         moved = paths + ([art_path] if art_path else [])
         live_ids = {int(i.id) for i in lib.items(f"album_id:{album_id}")}
         return jsonify({"dry_run": True, "album_id": album_id, "files_moved": move_files,
@@ -700,6 +738,12 @@ def run_import_rollback():
                                     != art["original_path"]
                                     or _sha256_file(art["original_path"]) != art["sha256"]):
                 return fail("the album art changed while the rollback was preparing", "ART_CHANGED", 409)
+            if move_files:
+                missing = _links_missing([r["original_path"] for r in records]
+                                         + ([art["original_path"]] if art else [])
+                                         + [os.path.join(qdir, "files", "x")])
+                if missing:
+                    return fail(_no_links(missing), "LINK_UNSUPPORTED", 409)
             os.makedirs(os.path.join(qdir, "files"))
             # Written before the first move: a crash now has a record (H2).
             _write_manifest(qdir, manifest)
@@ -749,7 +793,9 @@ def run_import_rollback():
                     pass
             return fail(_NOT_STARTED, "ROLLBACK_NOT_STARTED", 409)
         ops.log.exception("import rollback failed; restoring")
-        compensated = True
+        # R3-4: a source left under its aside name is never "put back", even
+        # when another file now has its original name.
+        compensated = not stranded
         try:
             with ops.mutation_lock:
                 # H1: the album row comes back FIRST, so every re-added item
@@ -882,6 +928,15 @@ def run_import_rollback_undo():
                 album = lib.get_album(album_id)
                 if album is not None and not _row_matches(album, album_snapshot):
                     return fail(f"album id {album_id} is taken again", "ALBUM_ID_OCCUPIED", 409)
+                # R3-10: every move below (and settling one) needs hard links;
+                # a folder without them refuses before anything changes.
+                entries = [r for r in records if isinstance(r, dict)] + (
+                    [manifest["art"]] if isinstance(manifest.get("art"), dict) else [])
+                missing = _links_missing([p for e in entries if e.get("quarantine_path")
+                                          for p in (_fspath(e.get("original_path")),
+                                                    _fspath(e.get("quarantine_path"))) if p])
+                if missing:
+                    return fail(_no_links(missing), "LINK_UNSUPPORTED", 409)
                 # F1: a move a crash cut short is finished (the copy is verified
                 # identical) or reversed first, so the preflight sees whole files.
                 for entry in [r for r in records if isinstance(r, dict)] + (

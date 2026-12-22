@@ -18,6 +18,7 @@ import contextlib
 import errno
 import hashlib
 import os
+import re
 import stat
 from typing import Iterator, List, Optional, Sequence, Tuple
 
@@ -156,9 +157,66 @@ class Stranded(SourceChanged):
     """The source could not be put back after a failed move: it is kept
     under its aside name, ``aside_path`` (F3)."""
 
-    def __init__(self, src: str, aside_path: str):
-        super().__init__(errno.EEXIST, f"The file {src} could not be put back; it is kept as {aside_path}.")
+    def __init__(self, src: str, aside_path: str, message: str = ""):
+        # One argument, so the text has no "[Errno 17]" prefix (R3-7).
+        super().__init__(message or (
+            f"The file {src} could not be put back; it is kept as {aside_path}. Move away any "
+            f"file now at {src}, then run the undo again to put this one back."))
         self.src, self.aside_path = src, aside_path
+
+
+class LinkUnsupported(PinnedUnsupported):
+    """The folder's filesystem has no hard links, which the no-replace
+    placement needs (R3-10): refused before anything moves."""
+
+
+# errno values link() gives on a filesystem (or mount) without hard links.
+_NO_LINKS = {errno.EPERM, errno.EXDEV, errno.EMLINK, errno.ENOTSUP, errno.EOPNOTSUPP}
+
+_MOVE_NAME = re.compile(r"\.wm-(incoming|moving)-([0-9a-f]{16})")
+
+
+def valid_move_names(names: object) -> bool:
+    """``names`` is a pair ``new_move_names`` made: the incoming and aside
+    names of one move, with the same tag (R3-1)."""
+    if not isinstance(names, dict):
+        return False
+    inc = _MOVE_NAME.fullmatch(str(names.get("incoming") or ""))
+    aside = _MOVE_NAME.fullmatch(str(names.get("aside") or ""))
+    return bool(inc and aside and inc.group(1) == "incoming" and aside.group(1) == "moving"
+                and inc.group(2) == aside.group(2))
+
+
+def links_work(root: str, path: str) -> bool:
+    """Whether hard links work in the deepest existing folder on ``path``'s
+    way below ``root`` (R3-10). A private probe file is made, linked and
+    removed; any error other than "no links here" is raised."""
+    _require()
+    parts = split_under(root, path)[:-1]
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in parts:
+            try:
+                nfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            except FileNotFoundError:
+                break
+            os.close(fd)
+            fd = nfd
+        probe = f".wm-linkprobe-{os.urandom(8).hex()}"
+        os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd))
+        try:
+            _link_no_replace(fd, probe, probe + "-2")
+        except OSError as exc:
+            if exc.errno in _NO_LINKS:
+                return False
+            raise
+        finally:
+            for name in (probe, probe + "-2"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(name, dir_fd=fd)
+        return True
+    finally:
+        os.close(fd)
 
 
 def new_move_names() -> dict:
@@ -203,11 +261,19 @@ def _link_no_replace(dfd: int, old: str, new: str, *, new_dfd: Optional[int] = N
 
 
 def _put_back(sfd: int, aside: str, name: str, src: str, aside_path: str) -> None:
-    """Undo the aside rename without replacing what appeared at ``name``."""
+    """Undo the aside rename without replacing what appeared at ``name``.
+    ``name`` already being the aside's own file (a put-back cut short
+    between its link and its unlink) is finished, not stranded (R3-6)."""
     try:
         _link_no_replace(sfd, aside, name)
-    except OSError:
-        raise Stranded(src, aside_path) from None
+    except OSError as exc:
+        try:
+            here, there = _lstat(sfd, name), _lstat(sfd, aside)
+        except OSError:
+            here = there = None
+        if not (exc.errno == errno.EEXIST and here is not None and there is not None
+                and _inode(here) == _inode(there)):
+            raise Stranded(src, aside_path) from None
     os.unlink(aside, dir_fd=sfd)
 
 
@@ -288,9 +354,19 @@ def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expecte
                     raise OSError(errno.EIO, f"copy of {src} did not verify")
                 if _identity(os.fstat(in_fd)) != _identity(st):
                     raise SourceChanged(errno.ESTALE, f"{src} changed during the move")
-                _link_no_replace(dfd, inc_name, d_name)
+                try:
+                    _link_no_replace(dfd, inc_name, d_name)
+                except OSError as exc:
+                    if exc.errno in _NO_LINKS:  # R3-10: nothing moved yet
+                        raise LinkUnsupported(exc.errno, f"the folder of {dst} has no hard links") from exc
+                    raise
                 placed = True
                 _unlink_if(dfd, inc_name, ours)
+                # R3-2: the copy already has the source's owner, who could
+                # rewrite it after the check above; check it again now it is
+                # placed, before the source goes.
+                if _digest_fd(out_fd) != copied:
+                    raise SourceChanged(errno.ESTALE, f"the copy of {src} changed during the move")
                 os.fsync(dfd)
                 os.rename(s_name, aside_name, src_dir_fd=sfd, dst_dir_fd=sfd)
                 aside = True  # only once the rename happened (N-B)
@@ -341,6 +417,8 @@ def settle(src_root: str, src: str, dst_root: str, dst: str, names: dict, expect
     ``src``). Raises ``Stranded`` when the aside source can neither be
     proved copied nor put back."""
     _require()
+    if not valid_move_names(names):  # R3-1: only a pair new_move_names made
+        raise PinnedPathError(errno.EINVAL, "the recorded move names are not the engine's own")
     s_parts, d_parts = split_under(src_root, src), split_under(dst_root, dst)
     did = ""
     try:
@@ -358,11 +436,18 @@ def settle(src_root: str, src: str, dst_root: str, dst: str, names: dict, expect
             aside_sha, aside_inode = _sha_of(sfd, names["aside"])
             if aside_sha is None:
                 return did
+            aside_path = os.path.join(os.path.dirname(src), names["aside"])
+            if expected_sha256 and aside_sha != expected_sha256.lower():
+                # R3-5: not the file this move recorded; it stays where it is.
+                raise Stranded(src, aside_path, (
+                    f"{aside_path} is not the file this record moved (its content differs), so it "
+                    f"was left where it is and {src} was not touched. Check that file and move it "
+                    "away, then run the undo again."))
             want = (expected_sha256 or aside_sha).lower()
             if dst_sha is not None and dst_sha == aside_sha == want:
                 _unlink_if(sfd, names["aside"], aside_inode)
                 return "completed"
-            _put_back(sfd, names["aside"], s_parts[-1], src, os.path.join(os.path.dirname(src), names["aside"]))
+            _put_back(sfd, names["aside"], s_parts[-1], src, aside_path)
             return "restored"
     except FileNotFoundError:
         return did

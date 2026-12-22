@@ -3692,10 +3692,17 @@ def _set_aside_corrupt_recent_imports() -> List[Any]:
     one (#893 N7). Only the recorder does this; a rollback's fenced step
     still raises on a torn read and retries. Hold ``_recent_imports_lock``."""
     # A unique name, created without ever replacing an earlier one (N-D):
-    # link fails if the name exists, then the original name goes.
+    # O_EXCL fails if the name exists. A copy, not a hard link, so a data
+    # folder on a filesystem without hard links works too (R3-10); the
+    # original name goes only once the copy is on disk.
     aside = _RECENT_IMPORTS_FILE.with_name(
         f"{_RECENT_IMPORTS_FILE.name}.corrupt-{int(time.time())}-{uuid.uuid4().hex[:8]}")
-    os.link(_RECENT_IMPORTS_FILE, aside)
+    data = _RECENT_IMPORTS_FILE.read_bytes()
+    fd = os.open(aside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
     os.unlink(_RECENT_IMPORTS_FILE)
     _app_logger.warning("The Recently Imported file was unreadable; kept it as %s and started a new one.", aside.name)
     return []
