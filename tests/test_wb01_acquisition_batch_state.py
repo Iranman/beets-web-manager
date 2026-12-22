@@ -2074,11 +2074,16 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
             (500, 0.05, 1.0, 2.0, 10.0, None),  # QA (c) slow lists
             (40, 0.1, 0.8, 0.8, 3.0, None),  # security S1b
             (500, 0.05, 1.0, 2.0, 10.0, 0.5),  # QA UN2: Lidarr got slower than last measured
+            # Round 18 (S1c): lists that need most of the budget. The first
+            # pass may run out of time on the half-budget default; the next
+            # ones must not repeat it.
+            (40, 0.03, 1.2, 1.2, 3.0, "first"),  # security BAND80
+            (500, 0.05, 4.0, 4.0, 10.0, "first"),  # QA SL1
         ]
         for n, cmd, queue, history, seconds, stale in cases:
             with self.subTest(n=n, command=cmd, queue=queue, history=history, stale=stale):
                 acq, registry = self._many_claims(n)
-                acq._lidarr_lists_seconds = stale
+                acq._lidarr_lists_seconds = stale if isinstance(stale, float) else None
                 tried = getattr(acq, "_claim_tried", {})
                 tried.clear()
                 self.addCleanup(tried.clear)
@@ -2099,7 +2104,7 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
                         mock.patch.object(acq, "LIDARR_KEY", "k"), \
                         mock.patch.object(acq, "_lidarr_get", side_effect=slow), \
                         mock.patch.object(acq.time, "monotonic", side_effect=lambda: clock["t"]):
-                    for _ in range(30):
+                    for _ in range(60):
                         if not registry.active_claims("rg:"):
                             break
                         del calls[:]
@@ -2110,8 +2115,8 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
                         self.assertTrue(lists, calls[:5])
                         self.assertFalse(any(c.startswith("/api/v1/command/") for c in calls[lists[0]:]))
                         if stale is not None and len(per_pass) == 1:
-                            # One pass may run out of time on the stale estimate;
-                            # it is forgotten, and the breaker it tripped lapses.
+                            # One pass may run out of time on a stale or default
+                            # estimate; the breaker it tripped lapses.
                             acq._claim_checks.clear()
                         self.assertNotIn(acq._LIDARR_DOWN, acq._claim_checks)
                 progress = per_pass[1:] if stale is not None else per_pass

@@ -541,9 +541,13 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
     # request, which keeps time for the queue and history.
     # Round 17 (S1b): the time kept for the queue and history is half again
     # what they took last pass (half the budget before any measurement),
-    # so slow list reads cannot be starved by fast command reads.
+    # so slow list reads cannot be starved by fast command reads. Round 18
+    # (S1c): the headroom is at most a quarter of the time the lists leave
+    # free (a miss costs one pass, below), so lists that need most of the
+    # budget still leave time for commands.
     global _lidarr_lists_seconds
-    reserve = 1.5 * (_lidarr_lists_seconds if _lidarr_lists_seconds is not None else seconds / 2)
+    lists_estimate = _lidarr_lists_seconds if _lidarr_lists_seconds is not None else seconds / 2
+    reserve = lists_estimate + min(lists_estimate / 2, max(0.0, seconds - lists_estimate) / 4)
     read: List[Dict[str, Any]] = []
     for claim in claims:
         data = claim.get("data") if isinstance(claim.get("data"), dict) else {}
@@ -574,7 +578,10 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
         if key and _lidarr_claim_over(claim, lidarr) and registry.release_claim(key, _s(claim.get("owner"))):
             released += 1
     if lidarr.lists_failed:
-        _lidarr_lists_seconds = None  # a stale measurement starved the lists: back to half the budget
+        # The lists did not fit, so the estimate was too small. Never fall
+        # back to it (round 18, S1c): assume they need nearly the whole
+        # budget, so the next pass reads only its first claim before them.
+        _lidarr_lists_seconds = max(_lidarr_lists_seconds or 0.0, lidarr.lists, seconds * 0.9)
     elif lidarr.lists:
         _lidarr_lists_seconds = lidarr.lists
     return released
