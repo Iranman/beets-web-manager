@@ -1,4 +1,5 @@
 import type { Job, JobLogFeedItem, JobStatus } from '../types/api';
+import { REASON, explicitOutcome, knownReason, reasonSentence } from './acquisitionReasons';
 
 export type JobFeedPhase =
   | 'Preparing'
@@ -65,6 +66,46 @@ export function jobInReview(job: Pick<Job, 'status' | 'result' | 'result_summary
   // `outcome` (#889 round 13) decides when present; older results only carry queued_for_review.
   return job.status === 'success' && [job.result, job.result_summary?.scalars].some((r) => r
     && (typeof r.outcome === 'string' ? r.outcome === 'review' : r.queued_for_review === true));
+}
+
+/** A finished download's outcome (#889 round 13), from the full result or the list's result_summary scalars;
+ * review also from a legacy queued_for_review. '' for any other job, which keeps its own status. */
+export function jobOutcome(job: Pick<Job, 'status' | 'result' | 'result_summary'>) {
+  if (job.status !== 'success') return '';
+  for (const r of [job.result, job.result_summary?.scalars]) {
+    const outcome = explicitOutcome(r);
+    if (outcome) return outcome;
+  }
+  return jobInReview(job) ? 'review' : '';
+}
+
+function jobReasonCode(job: Pick<Job, 'result' | 'result_summary'>) {
+  for (const r of [job.result, job.result_summary?.scalars]) {
+    if (typeof r?.reason_code === 'string' && r.reason_code) return r.reason_code;
+  }
+  return '';
+}
+
+const OUTCOME_VIEW: Record<string, { status: JobFeedStatus; label: string }> = {
+  failed: { status: 'error', label: 'Download failed' },
+  staged: { status: 'warning', label: 'Downloaded, not imported' },
+  not_imported: { status: 'warning', label: 'Downloaded, not imported' },
+  already_complete: { status: 'success', label: 'Already in your library' },
+  review: { status: 'warning', label: IN_REVIEW_LABEL },
+};
+
+/** How a download that ended "success" without importing reads: its status tone, label and plain result
+ * sentence (#890 QA B1). null for an imported download and for every other job. */
+export function outcomeView(job: Job): { status: JobFeedStatus; label: string; title: string; review: boolean } | null {
+  const outcome = jobOutcome(job);
+  const view = OUTCOME_VIEW[outcome];
+  if (!view) return null;
+  const code = jobReasonCode(job);
+  const title = outcome === 'review' ? `${friendlyDoneSubject(job)} is waiting in Review for a decision.`
+    : outcome === 'failed' ? reasonSentence(code)
+      : outcome === 'already_complete' ? knownReason(code) || REASON.already_complete
+        : knownReason(code) || reasonSentence(outcome === 'staged' ? 'staged_for_slot_gate' : 'not_imported');
+  return { ...view, title, review: outcome === 'review' };
 }
 
 export interface JobFeedModel {
@@ -272,13 +313,14 @@ function buildFeedSummary(job: Job, rawLines: string[], groups: JobFeedGroup[]):
   const currentPhase = currentJobPhase(job, groups, attention);
   const progressText = progressFromState(job);
   const resultBullets = resultBulletsForJob(job, rawLines);
-  const inReview = jobInReview(job);
-  const resultTitle = inReview ? `${friendlyDoneSubject(job)} is waiting in Review for a decision.` : resultTitleForJob(job, attention);
+  const view = outcomeView(job);
+  const inReview = Boolean(view?.review);
+  const resultTitle = view ? view.title : resultTitleForJob(job, attention);
   const friendlyReason = friendlyFailureReason(job, rawLines);
   return {
     title: friendlyJobTitle(job),
-    status: inReview ? 'warning' : status,
-    statusLabel: inReview ? IN_REVIEW_LABEL : formatJobStatus(job.status, attention),
+    status: view ? view.status : status,
+    statusLabel: view ? view.label : formatJobStatus(job.status, attention),
     currentPhase,
     phaseReported: job.status !== 'running' || groups.some((group) => group.phase !== 'Finished'),
     progressText,
@@ -338,13 +380,14 @@ function stateFeedItems(job: Job): JobFeedItem[] {
 
 function finalStatusItem(job: Job, rawLines: string[]): JobFeedItem | null {
   if (job.status === 'running') return null;
-  if (jobInReview(job)) {
+  const view = outcomeView(job);
+  if (view) {
     return {
       id: `final-${job.job_id}`,
-      phase: 'Needs attention',
-      status: 'warning',
-      title: `${friendlyDoneSubject(job)} is waiting in Review for a decision.`,
-      detail: 'Open the Review queue to decide.',
+      phase: view.status === 'success' ? 'Finished' : 'Needs attention',
+      status: view.status,
+      title: view.title,
+      detail: view.review ? 'Open the Review queue to decide.' : undefined,
       time: job.finished_at,
       paths: [],
     };

@@ -41,6 +41,7 @@ import {
   downloadMethodLabel,
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
+import { downloadOutcome } from '../../lib/acquisitionReasons';
 import { IN_REVIEW_LABEL, formatJobStatus, interruptedJobText } from '../../lib/jobFeed';
 import { DownloadBatchCard, REVIEW_QUEUE_PATH, RetrySkips, jobLink, knownReason, knownSentence, reasonSentence, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
@@ -208,18 +209,6 @@ export function lidarrSearchText(result: LidarrCommandResponse) {
   if (!searched) return `Lidarr was not asked to search. ${reasons.join(' ') || 'No album was sent to Lidarr.'}`;
   const queued = result.command_id ? `Lidarr search queued: command ${result.command_id}.` : 'Lidarr search queued.';
   return reasons.length ? `${queued} Not searched: ${reasons.join(' ')}` : queued;
-}
-
-const DOWNLOAD_OUTCOMES = ['imported', 'already_complete', 'review', 'staged', 'not_imported', 'failed'];
-
-/** A download result's `outcome` (#889 round 13); a legacy result without one is read from its flags. */
-function downloadOutcome(result?: Record<string, unknown>) {
-  if (typeof result?.outcome === 'string' && DOWNLOAD_OUTCOMES.includes(result.outcome)) return result.outcome;
-  if (result?.ok === false) return 'failed';
-  if (result?.queued_for_review === true) return 'review';
-  if (result?.already_complete === true) return 'already_complete';
-  if (result?.staged_for_slot_gate === true) return 'staged';
-  return result?.imported === false ? 'not_imported' : 'imported';
 }
 
 function slskdActionLabel(ytdlpEnabled: boolean) {

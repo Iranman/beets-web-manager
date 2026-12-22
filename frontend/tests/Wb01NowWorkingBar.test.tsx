@@ -47,6 +47,24 @@ describe('Now Working bar (WB-01)', () => {
     expect(screen.getByRole('link', { name: 'Open Review queue' }).getAttribute('href')).toBe('/import?tab=review');
   });
 
+  it.each([
+    ['failed', 'Download failed', 'text-danger-text'],
+    ['staged', 'Downloaded, not imported', 'text-warning'],
+    ['not_imported', 'Downloaded, not imported', 'text-warning'],
+    ['already_complete', 'Already in your library', 'text-success'],
+    ['review', 'Waiting in Review', 'text-warning'],
+    ['imported', 'Completed', 'text-success'],
+  ])('a finished download with outcome %s reads "%s", in the full result and the list scalars (#890 QA B1)', (outcome, label, tone) => {
+    for (const shape of [{ result: { outcome } }, { result_summary: { type: 'dict', scalars: { outcome } } }]) {
+      const view = renderBar([job({ job_id: 'child-7' })]);
+      state.value = { running: 0, failed: 0, jobs: [job({ job_id: 'child-7', status: 'success', ...shape } as Partial<Job>)], error: false, refresh: () => {} };
+      view.rerender(<MemoryRouter><NowWorkingBar /></MemoryRouter>);
+      expect(screen.getByText(label).className).toContain(tone);
+      if (outcome !== 'imported') expect(screen.queryByText('Completed')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('stops claiming running when the job list cannot be refreshed', () => {
     const { container } = renderBar([job({ job_id: 'child-7' })], true);
     expect(screen.getAllByText(/Job status could not be refreshed/).length).toBeGreaterThan(0);

@@ -213,6 +213,30 @@ describe('a job whose result waits in Review is not "completed" (#889 round 12)'
     expect(jobInReview({ ...base, result_summary: { type: 'dict', scalars: { outcome: 'review' } } } as Job)).toBe(true);
     expect(jobInReview({ ...base, result: { outcome: 'failed', queued_for_review: true } })).toBe(false);
   });
+
+  it.each([
+    ['failed', 'no_results', 'error', 'Download failed', 'No download source had a usable copy of this album.'],
+    ['staged', 'staged_for_slot_gate', 'warning', 'Downloaded, not imported', 'Downloaded; the files wait for track verification before they are imported.'],
+    ['not_imported', 'tracks_missing', 'warning', 'Downloaded, not imported', 'Some tracks were added, but the album is still missing tracks.'],
+    ['already_complete', 'already_complete', 'success', 'Already in your library', 'This album is already complete in the library, so nothing was downloaded.'],
+    ['review', 'queued_for_review', 'warning', 'Waiting in Review', /waiting in Review for a decision/],
+    ['imported', '', 'success', 'Completed', /completed/],
+  ])('a download with outcome %s (%s) has its own status, label and result in both shapes (#890 QA B1)', (outcome, code, tone, label, title) => {
+    for (const job of [{ ...base, result: { outcome, reason_code: code } },
+      { ...base, result_summary: { type: 'dict', scalars: { outcome, reason_code: code } } }] as Job[]) {
+      const { summary, items } = buildJobFeed(job);
+      expect(summary.status).toBe(tone);
+      expect(summary.statusLabel).toBe(label);
+      expect(summary.resultTitle).toMatch(title);
+      const final = items.find((item) => item.id === 'final-j');
+      expect(final?.status).toBe(tone);
+      expect(final?.title).toMatch(title);
+      if (outcome !== 'imported') {
+        expect(summary.statusLabel).not.toBe('Completed');
+        expect(`${summary.resultTitle} ${final?.title}`).not.toMatch(/completed/i);
+      }
+    }
+  });
 });
 
 describe('not checked is never no match (#252 NF-4)', () => {

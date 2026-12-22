@@ -11,7 +11,7 @@ from pathlib import Path
 
 from backend.acquisition_batch import ACQUISITION_REASON_CODES, REASON_SENTENCES
 
-CARD = Path(__file__).resolve().parents[1] / "frontend/src/features/acquisition/DownloadBatchCard.tsx"
+SOURCE = Path(__file__).resolve().parents[1] / "frontend/src/lib/acquisitionReasons.ts"
 ENTRY = re.compile(r'^\s*([a-z_]+):\s*("(?:[^"\\]|\\.)*"|[A-Za-z_.]+),\s*$')
 
 
@@ -30,7 +30,7 @@ def _block(source: str, name: str) -> dict:
 
 class FrontendReasonCodes(unittest.TestCase):
     def setUp(self):
-        source = CARD.read_text(encoding="utf-8")
+        source = SOURCE.read_text(encoding="utf-8")
         self.reason = _block(source, "REASON")
         self.legacy = _block(source, "LEGACY_REASON")
 

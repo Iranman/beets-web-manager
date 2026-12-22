@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink } from 'react-router';
 import { useGlobalJobs } from '../lib/hooks';
-import { IN_REVIEW_LABEL, REVIEW_QUEUE_PATH, buildJobFeed, cleanJobLogLine, friendlyJobTitle, isTechnicalLogNoise, jobInReview } from '../lib/jobFeed';
+import { REVIEW_QUEUE_PATH, buildJobFeed, cleanJobLogLine, friendlyJobTitle, isTechnicalLogNoise, outcomeView, type JobFeedStatus } from '../lib/jobFeed';
 import type { Job } from '../types/api';
 import { RecordRing } from './RecordRing';
 import { SleeveArt, albumArtSources } from './SleeveArt';
@@ -30,7 +30,8 @@ function jobPercent(job: Job): number | null {
 interface Finished {
   jobId: string;
   title: string;
-  ok: boolean;
+  label: string;
+  tone: JobFeedStatus;
   review: boolean;
 }
 
@@ -75,7 +76,16 @@ export default function NowWorkingBar() {
     if (!cur && prevRunningId.current) {
       const finished = list.find((j) => j.job_id === prevRunningId.current);
       if (finished && finished.status !== 'running' && finished.status !== 'missing') {
-        setDone({ jobId: finished.job_id, title: friendlyJobTitle(finished), ok: finished.status === 'success', review: jobInReview(finished) });
+        // A download that ended "success" without importing reads as what happened, not "Completed" (#890 QA B1).
+        const view = outcomeView(finished);
+        const ok = finished.status === 'success';
+        setDone({
+          jobId: finished.job_id,
+          title: friendlyJobTitle(finished),
+          label: view?.label ?? (ok ? 'Completed' : 'Finished with errors'),
+          tone: view?.status ?? (ok ? 'success' : 'error'),
+          review: Boolean(view?.review),
+        });
       }
     }
     if (cur) {
@@ -187,10 +197,10 @@ export default function NowWorkingBar() {
         <div aria-hidden="true" className="h-14 shrink-0" />
         <div className="nowbar fixed inset-x-0 bottom-0 z-30" data-testid="now-working-bar" role="status">
           <div className="mx-auto flex h-14 max-w-screen-2xl items-center gap-3 px-3 sm:px-4">
-            <OutcomeMark ok={done.ok} />
+            <OutcomeMark ok={done.tone === 'success'} />
             <div className="min-w-0 flex-1 truncate text-sm">
-              <span className={`font-semibold ${done.review ? 'text-warning' : done.ok ? 'text-success' : 'text-danger-text'}`}>
-                {done.review ? IN_REVIEW_LABEL : done.ok ? 'Completed' : 'Finished with errors'}
+              <span className={`font-semibold ${done.tone === 'warning' ? 'text-warning' : done.tone === 'success' ? 'text-success' : 'text-danger-text'}`}>
+                {done.label}
               </span>
               <span className="ml-2 text-zinc-200">{done.title}</span>
             </div>
