@@ -145,6 +145,8 @@ def _redact_config_content(text: str) -> str:
     made the editor unable to save its own output."""
     if not text:
         return text or ""
+    if len(text) > _MAX_REDACTED_CONFIG_CHARS:
+        raise ConfigRedactionError(CONFIG_TOO_LARGE_MESSAGE)
     out = []
     for path, head, value, ending, cont in _config_secret_segments(text):
         if path is None or (not cont and _is_empty_config_value(value)):
@@ -162,11 +164,14 @@ def _redact_config_content(text: str) -> str:
 
 
 CONFIG_REDACTION_FAILED_MESSAGE = "config.yaml holds a secret in a form the editor cannot hide; edit the file directly."
+# Sec F5: masking cost grows with the file; real config.yaml files are a few KB.
+_MAX_REDACTED_CONFIG_CHARS = 4_000_000
+CONFIG_TOO_LARGE_MESSAGE = "config.yaml is too large for the editor to show safely (over 4 MB); edit the file directly."
 
 
 class ConfigRedactionError(ConfigError):
-    def __init__(self):
-        super().__init__(CONFIG_REDACTION_FAILED_MESSAGE, error_code="config_redaction_failed", status_code=409)
+    def __init__(self, message: str = CONFIG_REDACTION_FAILED_MESSAGE):
+        super().__init__(message, error_code="config_redaction_failed", status_code=409)
 
 
 def _config_path_label(path: Tuple[Any, ...]) -> str:
@@ -197,39 +202,64 @@ def _restore_redacted_config_secrets(submitted: str, stored: str) -> str:
         if seg[0] is not None:
             counts[seg[0]] = counts.get(seg[0], 0) + 1
     out = []
-    stored_plain = {seg[1] for seg in _config_secret_segments(stored) if seg[0] is None}
+    refused: List[str] = []
+    literal_ok: Dict[str, bool] = {}
+    line_no = 1
     for path, head, value, ending, cont in segs:
+        where = f"line {line_no}"
+        line_no += (head + value + ending + cont).count("\n")
         if path is None:
             # A placeholder outside a secret-key line (flow mapping, anchor,
-            # JSON, #324 F2) cannot be mapped back: refuse, never write it.
-            if _REDACTED_SECRET in head and head not in stored_plain:
-                raise ConfigSecretMergeError(
-                    f"Refusing to save {_REDACTED_SECRET}: it stands for a secret the editor cannot restore on this "
-                    "line. Type the real value there, or edit config.yaml directly.",
-                    error_code="config_redacted_placeholder",
-                )
+            # URL userinfo, JSON, #324 F2) cannot be mapped back: refuse,
+            # never write it, unless the line is literal text of the stored
+            # file that the redaction never produced (#896 F5).
+            if _REDACTED_SECRET in head:
+                body = head.rstrip("\r\n")
+                if body not in literal_ok:
+                    literal_ok[body] = _literal_placeholder_line(body, stored)
+                if not literal_ok[body]:
+                    refused.append(where)
             out.append(head)
             continue
         if cont or value.strip(" \t") not in _REDACTED_VALUE_FORMS:
             if _REDACTED_SECRET in value or _REDACTED_SECRET in cont:
-                raise ConfigSecretMergeError(
-                    f"Refusing to save redacted secret placeholders: {_config_path_label(path)}. Replace the whole "
-                    f"{_REDACTED_SECRET} placeholder with the new value, or leave it unchanged to keep the stored one.",
-                    error_code="config_redacted_placeholder",
-                )
+                refused.append(f"{where} ({_config_path_label(path)})")
             out.append(head + value + ending + cont)
             continue
         found = stored_values.get(path, [])
         if counts[path] != 1 or len(found) != 1:
             raise ConfigSecretMergeError(
-                f"{_config_path_label(path)}: cannot tell which stored secret {_REDACTED_SECRET} stands for "
-                f"(found {len(found)} stored, {counts[path]} submitted). Type the value, or reload the page."
+                f"{where} ({_config_path_label(path)}): cannot tell which stored secret {_REDACTED_SECRET} stands "
+                f"for (found {len(found)} stored, {counts[path]} submitted). Type the value, or reload the page."
             )
         stored_value, stored_cont = found[0]
         if stored_cont and not stored_cont.endswith(("\n", "\r")):
             stored_cont += "\n"
         out.append(head + stored_value + ending + stored_cont)
+    if refused:
+        # #896 F6: name every line the user has to retype.
+        raise ConfigSecretMergeError(
+            f"Refusing to save redacted secret placeholders: {', '.join(refused)}. Replace each whole "
+            f"{_REDACTED_SECRET} placeholder there with the real value, or leave a secret-key line unchanged to "
+            "keep the stored one.",
+            error_code="config_redacted_placeholder",
+        )
     return "".join(out)
+
+
+def _literal_placeholder_line(body: str, stored: str) -> bool:
+    """True when ``body`` (a non-secret line holding the placeholder) is
+    literal text of ``stored``: it occurs there, and the redacted view of
+    ``stored`` shows it no more often, so no masked line looks the same
+    (#896 F5: matching by text alone wrote [REDACTED] over a real token)."""
+    in_stored = sum(1 for line in stored.splitlines() if line == body)
+    if not in_stored:
+        return False
+    try:
+        shown = _redact_config_content(stored)
+    except ConfigRedactionError:
+        return False
+    return sum(1 for line in shown.splitlines() if line == body) == in_stored
 
 
 # ── Plugin Control Endpoints ─────────────────────────────────────────────────

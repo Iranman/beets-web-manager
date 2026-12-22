@@ -8,7 +8,22 @@ The project uses Semantic Versioning.
 
 ### Security
 
-- **The Settings config.yaml viewer no longer shows three kinds of secret it used to miss.** (1) A list or mapping anchored under a non-secret key and aliased under a secret one (`data: &v [s3cret]` then `password: *v`) was walked only once, as non-secret, because the YAML walk de-duplicated containers by identity alone; it now de-duplicates by (container, under-secret), so each container is walked at most twice and billion-laughs input stays linear (time-bounded regression test). (2) A user-only URL userinfo (`https://TOKEN@host`) was never masked; the whole userinfo span is now treated as secret, with or without a password. (3) Mapping keys inside a secret value (`token: [{X: v}]`) were never collected, so X showed wherever else it appeared in the viewer and in the recommended-plugins preview diff; they are now masked too. Trade-off: as with URL passwords already, the editor refuses to save a masked userinfo line until the real value is typed back. The setup preview diff masker (`backend/beets_plugins.py`) is unchanged here and still leaves user-only userinfo visible; it is a separate follow-up. Tests: `tests/test_config_secret_alias_userinfo.py`.
+- **The Settings config.yaml viewer and the recommended-plugins preview no longer show secrets they used to miss, and saving can no longer overwrite a real secret with the placeholder (#896).**
+  - A list or mapping anchored under a non-secret key and aliased under a secret key (`data: &v [s3cret]`, then `password: *v`) is now masked.
+  - Every URL userinfo is now masked by position, a user-only `https://TOKEN@host` included, and so is one in a comment. Only that span is masked, so a user name that is also an ordinary word (`https://music@nas` next to `directory: /music`) stays visible everywhere else.
+  - Mapping keys inside a secret value, of any type, are masked where they are written and nowhere else.
+  - The YAML pass now composes the document instead of constructing it. A valid config with a custom tag (`!foo {token: …}`) or a complex key no longer skips the pass. Merge-key and alias bombs stay linear.
+  - Text that is not YAML at all gets everything after a secret-looking key masked line by line.
+  - A secret written both literally and as an escape now fails closed (409).
+  - Masking is one pass over the text, however many secrets there are. The viewer refuses configs over 4 MB.
+  - On save, a non-secret line that holds `[REDACTED]` is kept as literal text only if the redacted view never produced an identical line. A real `https://TOKEN@…` line can therefore no longer be overwritten by a literal placeholder line of the same text.
+  - The refusal now names every line to retype (`line 3, line 5 (plex.token)`).
+
+  Trade-off: as with URL passwords before, a line whose userinfo or secret key is masked must be retyped before it saves.
+
+  Follow-ups after #892, which holds those files: `backend/beets_plugins.py` line masking, and the route showing the size-specific refusal message.
+
+  Tests: `tests/test_config_secret_alias_userinfo.py`.
 
 ### Fixed
 
