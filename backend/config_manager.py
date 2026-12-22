@@ -589,7 +589,7 @@ def save_config(
         # owns config.yaml, and Web Manager provisions it at startup.
         raise ConfigNotFoundError()
     valid, err_msg = validate_config_yaml(content)
-    if not valid:
+    if not valid and merge_stored is None:
         raise ConfigValidationError(err_msg)
 
     # #324 F4: the revision check, backup and replace run under one lock, so a
@@ -604,7 +604,11 @@ def save_config(
                 raise ConfigConflictError()
 
         if merge_stored is not None:
+            # First, so a placeholder it cannot restore gets its own line-naming
+            # refusal rather than the YAML error it also causes (#896 QA N1).
             content = merge_stored(current_data["content"])
+            if not valid:  # the submitted text's own error: placeholders, no secrets
+                raise ConfigValidationError(err_msg)
             # The merged text holds real secrets; YAML errors quote the bad line,
             # so this error carries no parser detail.
             if not validate_config_yaml(content)[0]:
