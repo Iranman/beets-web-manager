@@ -4,7 +4,7 @@
 // covers the non-recovery renderers migrated off bare <a> tags, plus the
 // handleSuggest success-truth fix (a reachable "no match" is a warning, not a
 // green success).
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReviewItem } from '../src/api/types';
@@ -177,7 +177,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
     // /release-group/{id}, not the dead /release/{rgid}.
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({}), mbid: RG, entity: 'release-group' } as never}
+        intent={{ kind: 'apply', item: applyItem({}), mbid: RG, entity: 'release-group', snapshot: { mbid: RG } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
@@ -197,7 +197,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
     const REL = '22222222-3333-4444-5555-666666666666';
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({}), mbid: REL, entity: 'release' } as never}
+        intent={{ kind: 'apply', item: applyItem({ mb_albumid: REL }), mbid: REL, entity: 'release', snapshot: { mbid: REL } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
@@ -213,7 +213,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
   it('shows the invalid-not-linked marker for a malformed apply MBID', () => {
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({}), mbid: 'not-a-real-mbid', entity: 'release-group' } as never}
+        intent={{ kind: 'apply', item: applyItem({}), mbid: 'not-a-real-mbid', entity: 'release-group', snapshot: { mbid: 'not-a-real-mbid' } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
@@ -228,7 +228,7 @@ describe('apply-confirm dialog routes its MBID through MbidLink', () => {
     const REC = '99999999-8888-7777-6666-555555555555';
     render(
       <ConfirmDialog
-        intent={{ kind: 'apply', item: applyItem({ target_kind: 'item', item_id: 3 }), mbid: REC, entity: 'recording' } as never}
+        intent={{ kind: 'apply', item: applyItem({ target_kind: 'item', item_id: 3 }), mbid: REC, entity: 'recording', snapshot: { mbid: REC } } as never}
         onClose={() => undefined}
         onConfirm={() => undefined}
       />,
@@ -321,7 +321,7 @@ describe('reviewItemStateKey includes the live recovery stage (so the queue poll
 
 describe('handleSuggest success-truth (reachable "no match" is a warning, not success)', () => {
   it('renders a neutral warning — never a green success — when Find Match returns no selected match / no valid MBID', async () => {
-    // A pending item auto-runs Find Match on render.
+    // Find Match runs only when the user clicks it (WB-01 PD-01).
     queueWith({
       id: 'pending:/downloads/Artist/No Match Album',
       type: 'pending_ai',
@@ -332,9 +332,10 @@ describe('handleSuggest success-truth (reachable "no match" is a warning, not su
     // Reachable 200 with no match: no selected_match, mb_valid false, no mb_albumid.
     mocked.suggestFolder.mockResolvedValue({ ok: true, suggestion: { mb_valid: false } } as never);
     renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Find Match' }));
 
     const alert = await waitFor(() => {
-      const el = screen.getByText(/Find Match completed\. Verify the release-group ID before applying\./i)
+      const el = screen.getByText(/No MusicBrainz match was found\. Enter a MusicBrainz ID by hand/i)
         .closest('[role="alert"]') as HTMLElement | null;
       expect(el).toBeTruthy();
       return el as HTMLElement;

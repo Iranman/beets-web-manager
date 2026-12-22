@@ -1337,6 +1337,10 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
     mb_search_failed = any(
         "failed" in line.lower() or "warn:" in line.lower() for line in mb_search_log
     )
+    if mb_search_failed:
+        # Fixed text only: the lookup lines can quote a provider body.
+        _app_logger.warning("MusicBrainz lookup failed during Find Match (%s)",
+                            "provider unavailable" if mb_unavailable else "search error")
 
     # ── AcoustID winner injection ─────────────────────────────────────────────
     # If 3+ independently fingerprinted tracks agree on a release not yet in
@@ -1469,8 +1473,11 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
 
     if not mb_candidates:
         if mb_search_failed:
+            # The stored reason is shown in the Review Queue: fixed words only.
+            # The lookup errors stay in the job log (mb_search_log).
             no_candidates_reason = (
-                "MusicBrainz lookup failed: " + "; ".join(mb_search_log[-2:])
+                "MusicBrainz lookup failed, so no release candidates could be checked. "
+                "Run Find Match again later."
             )
         elif not guessed_artist and not guessed_album:
             no_candidates_reason = (
@@ -1496,7 +1503,9 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
             "reason": no_candidates_reason,
             "mb_albumid": "",
             "mb_valid": False,
-            "discogs_candidate": discogs_fallback or None,
+            # During a MusicBrainz failure "MB has no match" is unproven, so no
+            # Discogs fallback is offered (it would invite a duplicate submission).
+            "discogs_candidate": (discogs_fallback or None) if not mb_search_failed else None,
         }
         evidence = _ai_match_evidence_packet(
             "fresh_import",
@@ -3239,7 +3248,10 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
             failed(ex)
             return
         log.append(f"  Automatic import did not complete: {ex}")
-        suggestion["reason"] = f"Automatic import did not complete: {ex} " + suggestion["reason"]
+        _app_logger.warning("Automatic import did not complete: %s", type(ex).__name__)
+        # The stored reason is shown in the Review Queue: no exception text.
+        suggestion["reason"] = ("Automatic import did not complete; see the job log. "
+                                + suggestion["reason"])
         kept = getattr(ex, "kept_album_ids", None)
         if kept:
             suggestion["kept_album_ids"] = kept

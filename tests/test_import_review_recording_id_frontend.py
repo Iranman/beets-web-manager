@@ -94,7 +94,7 @@ class ImportReviewRecordingIdFrontendTests(unittest.TestCase):
         self.assertNotIn("Math.round(score)}%", metric)
 
     def test_item_ai_suggest_response_is_kept_for_display(self):
-        fn = _source_between(IMPORT_REVIEW_SOURCE, "const handleSuggest = useCallback(", "const startApply = useCallback(")
+        fn = _source_between(IMPORT_REVIEW_SOURCE, "const runSuggest = useCallback(", "const startApply = useCallback(")
         self.assertIn("await suggestItem(item.item_id)", fn)
         self.assertIn("setSuggestions((current) => ({ ...current, [item.id]: response }));", fn)
         self.assertIn("backendSelectedRecordingCandidate(response, item)", fn)
@@ -117,21 +117,23 @@ class ImportReviewRecordingIdFrontendTests(unittest.TestCase):
         self.assertNotIn("candidate: selectedRecordingCandidate", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("candidate: backendSelectedCandidate", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("confirmed_conflicts", IMPORT_REVIEW_SOURCE)
-        run_apply = _source_between(IMPORT_REVIEW_SOURCE, "const runApply = useCallback(", "const requestDismiss = useCallback(")
-        self.assertIn("started = await attachRecording(item.item_id, representativeId);", run_apply)
-        self.assertNotIn("started = await attachRecording(item.item_id, representativeId, {", run_apply)
+        send = _source_between(IMPORT_REVIEW_SOURCE, "function sendSubmission(", "case 'match_album'")
+        self.assertIn("case 'attach_recording': return attachRecording(request.itemId, request.recordingId);", send)
+        self.assertNotIn("attachRecording(request.itemId, request.recordingId, {", send)
 
     def test_recording_rows_stay_out_of_album_match_state(self):
         self.assertIn("if (item.target_kind === 'item') return item.mb_trackid || '';", IMPORT_REVIEW_SOURCE)
-        handler = _source_between(IMPORT_REVIEW_SOURCE, "const handleMbidChange = useCallback(", "const handleUseCandidate = useCallback(")
+        handler = _source_between(IMPORT_REVIEW_SOURCE, "const handleMbidChange = useCallback(", "const applyUseCandidate = useCallback(")
         self.assertNotIn("if (item.target_kind === 'item')", handler)
         self.assertIn("MusicBrainz ID changed. Validate ID before importing.", handler)
         self.assertIn("delete targetPreviewKeysRef.current[item.id];", handler)
-        use_candidate = _source_between(IMPORT_REVIEW_SOURCE, "const handleUseCandidate = useCallback(", "const handleSelectMatch = useCallback(")
+        use_candidate = _source_between(IMPORT_REVIEW_SOURCE, "const applyUseCandidate = useCallback(", "const handleUseCandidate = useCallback(")
         # Defect E fix (PR #813): use-candidate clears stale album match state for ALL
         # target kinds, not only items, so a prior selectedMatch/validation/preview can
         # never strand the album flow. The clear must stay unconditional and must still
         # drop both the selected match and the target preview for the active item.
+        # (The clear lives in applyUseCandidate; handleUseCandidate only defers it
+        # while the item has a mutation or confirmation in flight.)
         self.assertNotIn("if (activeItem.target_kind === 'item')", use_candidate)
         self.assertIn("delete n[item.id];", use_candidate)
         self.assertIn("delete targetPreviewKeysRef.current[item.id];", use_candidate)
