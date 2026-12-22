@@ -2216,7 +2216,9 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
             continue
         loose, kids = tree[d]
         layout = tree_layout(tree, d, totals)
-        if d in blocked or any(d / k in blocked for k in kids):
+        if d in blocked:
+            continue  # unreadable itself: logged and counted, never a unit
+        if any(d / k in blocked for k in kids):
             layout = {**layout, "action": "unit"}
         if layout["action"] == "none":
             continue

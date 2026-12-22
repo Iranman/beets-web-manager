@@ -581,6 +581,17 @@ class UnreadableSiblingTests(_PartIII):
             self.assertEqual(refused["conflict"], "unverifiable_folder", refused)
             self.assertEqual(ii.folder_edition_layout(str(album))["conflict"], "unverifiable_folder")
 
+    def test_unreadable_sibling_disc_in_a_root_refuses_the_readable_disc(self):
+        # The parent is the approved root, so it cannot be the unit: the
+        # readable disc is refused instead of being imported alone.
+        disc1 = _make(self.dl, "Disc 1", 5)
+        bad = _make(self.dl, "Disc 2", 5)
+        with mock.patch("os.walk", _unreadable_walk(bad)):
+            self.assertIn(str(disc1), ai._ai_batch_find_audio_dirs(str(self.dl), []))
+            self.assertNotIn(str(bad), ai._ai_batch_find_audio_dirs(str(self.dl), []))
+            _audio, refused = ai._ai_batch_preimport_check(str(disc1))
+        self.assertEqual(refused["conflict"], "mixed_editions", refused)
+
     def test_unreadable_plain_subfolder_also_keeps_the_parent(self):
         album = self.dl / "Box"
         _make(album, "Part A", 5)
@@ -602,6 +613,8 @@ class RootIdentityTests(ApprovedRootBoundaryTests):
         def fake(path, *args, **kwargs):
             target = mapping.get(Path(os.fspath(path)))
             if isinstance(target, BaseException):
+                if not kwargs.get("follow_symlinks", True):
+                    return real(path, *args, **kwargs)  # lstat still works
                 raise target
             return real(target if target is not None else path, *args, **kwargs)
         p = mock.patch("os.stat", fake)

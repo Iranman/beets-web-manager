@@ -301,8 +301,9 @@ def sibling_media_folders(folder: Any, budget: Optional[WalkBudget] = None) -> L
         if (entry.name == path.name or is_hidden_entry(entry.name) or part_kind(entry.name) == "folder"
                 or not entry.is_dir(follow_symlinks=False)):
             continue
-        tree = audio_tree(entry.path, budget=budget or WalkBudget())
-        if tree.incomplete or tree.unreadable or any(n for n, _k in tree.values()):
+        failed: List[OSError] = []  # an unlistable sibling may hold the other disc
+        tree = audio_tree(entry.path, failed.append, budget=budget or WalkBudget())
+        if failed or tree.incomplete or any(n for n, _k in tree.values()):
             found.append(entry.path)
     return found
 

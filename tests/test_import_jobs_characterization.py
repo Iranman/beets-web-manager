@@ -229,6 +229,9 @@ class World:
             # Nor are the staged folders, which would fail closed to copy;
             # #567 hardlink copies are covered by the same module.
             mock.patch.object(isvc, "_has_hardlinked_file", return_value=False),
+            # The #894 N-g containment re-check is the same boundary as the
+            # stubbed resolver; not traced, so the golden traces are unchanged.
+            mock.patch.object(isvc, "_contained_real_dir", side_effect=Path),
             mock.patch.object(isvc.jobs, "start_python", self.start_python),
             mock.patch.object(isvc.job_contract, "held", self.held),
             mock.patch.object(isvc.recovery_carrier, "load_for_folder", self.spy("carrier.load_for_folder")),
