@@ -28,7 +28,7 @@ from backend.slskd import APP_DOWNLOAD_MARKER, RECOVERY_ORIGINAL_NAMES_SIDECAR, 
 from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_replacement as _mark_music_format_needs_replacement, validate_audio_tree as _validate_audio_tree_preferences, handle_rejected_download as _handle_rejected_audio_download
 from helpers_mb import _mb_release_search, _fetch_mb_release_candidate, acoustid_api_key
 from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
-from backend.import_identity import _recursive_audio, audio_tree, folder_edition_layout, identify_import_folder, is_hidden_entry, tree_layout, tree_totals
+from backend.import_identity import SIBLING_MEDIA_REASON, WalkBudget, _recursive_audio, audio_tree, folder_edition_layout, identify_import_folder, is_hidden_entry, sibling_media_folders, tree_layout, tree_totals
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
@@ -36,7 +36,7 @@ from backend.slskd_service import _normalise_wanted_tracks, _slskd_file_wanted_m
 from backend.matching_service import _ai_api_key, _ai_model_and_endpoint, _album_preflight_folder, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _preflight_match_ratio, _preflight_oversized_subset_complete, _preflight_tracklist_gate_ok
 from backend.app_runtime import jobs
 from backend.musicbrainz_service import _artist_folder_key, _discogs_release_fallback_candidate, _mb_release_search_by_folder_tracks
-from backend.serializers import _compact_mb_candidate, _import_review_cleanup_roots, _resolve_import_review_source_path, _resolve_import_scan_root
+from backend.serializers import _compact_mb_candidate, _import_review_cleanup_roots, _resolve_import_review_source_path, _resolve_import_scan_root, import_root_guard, root_guard_refusal
 from backend.pending_review_store import _import_review_folder_signature, _pending_review_has_path, _pending_review_path_key, _pending_review_path_set
 from backend.plex_service import _trigger_plex_refresh
 
@@ -2135,10 +2135,16 @@ def _ai_batch_discover_units(root: str, log: Optional[List[str]] = None,
 
 
 def _ai_batch_walk_units(base: Path, log: Optional[List[str]] = None,
-                         unreadable: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                         unreadable: Optional[List[str]] = None,
+                         budget: Optional[WalkBudget] = None) -> List[Dict[str, Any]]:
     """Walk an ALREADY VALIDATED folder (``_ai_batch_discover_units`` checks a
     batch scan root; the import preview checks its own source path, which
-    may be the music library) and classify it into INVARIANT D units."""
+    may be the music library) and classify it into INVARIANT D units.
+
+    A walk that did not finish (S3: the folder changed or became a link
+    during it; S4: ``budget`` reached) yields no units: ``base`` is
+    reported unreadable and nothing is guessed. The preview passes a budget;
+    the batch job walks its whole scan root."""
     skipped_unreadable = unreadable if unreadable is not None else []
 
     def _on_walk_error(exc: OSError) -> None:
@@ -2159,7 +2165,13 @@ def _ai_batch_walk_units(base: Path, log: Optional[List[str]] = None,
         return False
 
     linked: List[Path] = []
-    tree = audio_tree(base, _on_walk_error, prune, linked)
+    tree = audio_tree(base, _on_walk_error, prune, linked, budget)
+    if tree.incomplete:
+        skipped_unreadable.append(str(base))
+        if log is not None:
+            log.append(f"folder not checked completely (too large, or it changed during the scan), "
+                       f"nothing imported from it: {base}")
+        return []
     for p in linked:
         if log is not None:
             log.append(f"symlink not followed, never imported: {p}")
@@ -2179,17 +2191,22 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
     holds below it, an approved root (``_import_review_cleanup_roots`` plus
     ``extra_roots``) is never a unit, and neither is a folder the import
     checks refuse as a folder. Their loose files are logged and left in
-    place; their subfolders are decided on their own."""
-    boundaries = []
-    for r in list(_import_review_cleanup_roots(allow_music=True)) + list(extra_roots):
-        try:
-            boundaries.append(Path(r).resolve(strict=False))
-        except (OSError, ValueError):
-            continue
+    place; their subfolders are decided on their own. "Is or holds a root"
+    is decided by folder identity (S1, ``import_root_guard``), built once.
+
+    B1: a folder with an unreadable subfolder (``tree.unreadable``) is the
+    unit, whatever its layout, so Stage 1 refuses it as
+    ``unverifiable_folder`` instead of importing the readable part alone.
+
+    Each unit carries ``validated``: it passed the source-folder checks
+    here, so ``_ai_batch_unit_refusal`` need not repeat them (N-d)."""
     try:
-        base_resolved = base.resolve(strict=False)
-    except (OSError, ValueError):
-        base_resolved = base
+        guard = import_root_guard(allow_music=True, extra_roots=extra_roots)
+    except OSError as exc:
+        if log is not None:
+            log.append(f"approved roots could not be checked, nothing imported ({type(exc).__name__})")
+        return []
+    blocked = getattr(tree, "unreadable", set())
     totals = tree_totals(tree)
     units: List[Dict[str, Any]] = []
     stack = [base]
@@ -2199,18 +2216,23 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
             continue
         loose, kids = tree[d]
         layout = tree_layout(tree, d, totals)
+        if d in blocked or any(d / k in blocked for k in kids):
+            layout = {**layout, "action": "unit"}
         if layout["action"] == "none":
             continue
         if layout["action"] == "unit":
-            # The walk never follows a link, so a folder's resolved form is the
-            # resolved base plus its relative path (no realpath per folder).
-            here = base_resolved / d.relative_to(base)
-            holds_root = any(here == r or here in r.parents for r in boundaries)
-            refused = "it is or holds an approved root" if holds_root else ""
+            refused = root_guard_refusal(d, guard)
             if not refused:
-                _ok, refused = _resolve_import_review_source_path(str(d), allow_music=True, expected_type="dir")
+                _ok, refused = _resolve_import_review_source_path(str(d), allow_music=True, expected_type="dir",
+                                                                  guard=guard)
             if not refused:
-                units.append({"path": str(d), "layout": layout})
+                # N-h: one disc, medium or format folder whose siblings on disk
+                # are the other parts (a torrent owning only "CD1", or discs
+                # loose in a root). Stage 1 refuses it; the preview shows it.
+                if not layout.get("conflict") and sibling_media_folders(d):
+                    layout = {**layout, "conflict": "mixed_editions", "mixed": True,
+                              "reason": SIBLING_MEDIA_REASON}
+                units.append({"path": str(d), "layout": layout, "validated": True})
                 continue
             if loose and log is not None:
                 log.append(f"folder left in place (not importable as a folder: {refused}): {d}")
@@ -2225,13 +2247,16 @@ def _ai_batch_find_audio_dirs(root: str, log: Optional[List[str]] = None,
     (``_ai_batch_unit_refusal``, logged). A unit with a layout conflict is
     kept: Stage 1 refuses it and sends it to Review."""
     return [u["path"] for u in _ai_batch_discover_units(root, log, unreadable)
-            if not _ai_batch_unit_refusal(u["path"], log)]
+            if not _ai_batch_unit_refusal(u["path"], log, validated=u.get("validated", False))]
 
 
-def _ai_batch_unit_refusal(folder: str, log: Optional[List[str]] = None) -> str:
+def _ai_batch_unit_refusal(folder: str, log: Optional[List[str]] = None, validated: bool = False) -> str:
     """Reason code when a discovered album folder must not be queued, else "".
-    Shared by the local walk and the qBittorrent source."""
-    _ok, err = _resolve_import_review_source_path(folder, allow_music=True, expected_type="dir")
+    Shared by the local walk, the qBittorrent source and the import preview.
+    ``validated``: discovery already ran the source-folder checks (N-d)."""
+    err = None
+    if not validated:
+        _ok, err = _resolve_import_review_source_path(folder, allow_music=True, expected_type="dir")
     if err:
         if log is not None:
             log.append(f"folder left in place (not importable as a folder: {err}): {folder}")
@@ -2434,13 +2459,15 @@ def _ai_batch_qbit_units(inventory, log: List[str], cancel_event=None,
     # local walk, over the tree of torrent-owned files only.
     for root, files in owned.items():
         tree: Dict[Path, Tuple[int, List[str]]] = {}
+        known: set = set()  # N-d: folders already linked to their parent
         for path, _ident, _t in files:
             folder = Path(path).parent
             chain = [folder] + [a for a in folder.parents if a == Path(root) or Path(root) in a.parents]
             for child, parent in zip(chain, chain[1:]):
-                kids = tree.setdefault(parent, (0, []))[1]
-                if child.name not in kids:
-                    kids.append(child.name)
+                if child in known:
+                    break  # its ancestors are linked already
+                known.add(child)
+                tree.setdefault(parent, (0, []))[1].append(child.name)
             loose, kids = tree.setdefault(folder, (0, []))
             tree[folder] = (loose + 1, kids)
         unit_paths = {Path(u["path"]) for u in _ai_batch_units_from_tree(tree, Path(root), log, roots)}
@@ -2453,7 +2480,7 @@ def _ai_batch_qbit_units(inventory, log: List[str], cancel_event=None,
     units: Dict[str, List[str]] = {}
     for unit in sorted(found):
         entries = found.pop(unit)
-        refusal = _ai_batch_unit_refusal(unit, log)
+        refusal = _ai_batch_unit_refusal(unit, log, validated=True)  # validated by discovery
         if refusal:
             for path, _ident in entries:
                 exclude(refusal, path, "")
@@ -3014,6 +3041,12 @@ def _ai_batch_preimport_check(folder: str):
         kind = str(layout["conflict"])
         return [], {"conflict": kind, "reason": f"{kind}: {layout['reason']} Import refused.",
                     "paths": list(layout["part_paths"]), "edition_layout": layout}
+    # N-h: a disc or media folder (a torrent owning only "CD1") whose parent
+    # on disk holds other media folders with audio is one part of a release.
+    siblings = sibling_media_folders(path)
+    if siblings:
+        return [], {"conflict": "mixed_editions", "reason": f"mixed_editions: {SIBLING_MEDIA_REASON} Import refused.",
+                    "paths": [str(path), *siblings]}
     return audio_files, None
 
 

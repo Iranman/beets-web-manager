@@ -200,6 +200,20 @@ class DiscoveryTests(_Roots):
         _audio, refused = ai._ai_batch_preimport_check(str(self.dl / "112 - Part III (2001)"))
         self.assertEqual(refused["conflict"], "mixed_editions")
 
+    def test_torrent_owning_one_disc_of_a_mixed_folder_is_refused(self):  # #894 N-h
+        # The torrent owns only "CD 01"; on disk its parent also holds a vinyl rip.
+        self.qbit.add(self.dl, "Part III CD 01", [f"Part III/CD 01/{i:02d}.flac" for i in range(1, 6)],
+                      content=self.dl / "Part III" / "CD 01")
+        for i in range(1, 6):
+            self.audio(f"Part III/CD 01/{i:02d}.flac")
+        for i in range(1, 4):
+            self.audio(f"Part III/12'' Vinyl 01/{i:02d}.flac")
+        units, _report = self.discover()
+        cd = str(self.dl / "Part III" / "CD 01")
+        self.assertEqual(list(units), [cd])
+        _audio, refused = ai._ai_batch_preimport_check(cd)
+        self.assertEqual(refused["conflict"], "mixed_editions", refused)
+
     def test_folder_holding_an_approved_root_is_never_a_unit(self):  # F3
         inner = self.dl / "Box" / "Inbox"
         p = patch_app_family(APP, "TORRENT_SOURCE_ROOTS", [self.dl, inner])

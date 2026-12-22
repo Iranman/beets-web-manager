@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import logging
 import os
+import stat as stat_mod
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -25,7 +27,7 @@ from backend.library_service import _build_folder_evidence
 from backend.matching.folder_identity import (
     HARD_CONFLICTS, confirmed_recording, decide_auto_import, file_conflicts, rank_folder_candidates,
 )
-from backend.matching.edition_layout import classify_unit
+from backend.matching.edition_layout import classify_unit, part_kind
 from backend.matching.normalize import lookup_title, normalize_artist, normalize_title
 from backend.matching.track_alignment import _hit_recording_id
 from backend.matching_service import _compact_preflight, _folder_release_preflight
@@ -132,8 +134,57 @@ def is_hidden_entry(name: str) -> bool:
     return str(name).startswith(".")
 
 
+# S4 / N2: a walk a request can reach stops here and reports itself
+# incomplete; the caller refuses rather than guess.
+WALK_MAX_ENTRIES = 20000
+WALK_MAX_DEPTH = 32
+WALK_MAX_SECONDS = 20.0
+
+
+class WalkBudget:
+    """Entry, depth and time caps for one walk (S4). ``incomplete`` is True
+    once a cap stopped it."""
+
+    def __init__(self) -> None:
+        self.entries, self.depth, self.seconds = WALK_MAX_ENTRIES, WALK_MAX_DEPTH, WALK_MAX_SECONDS
+        self.incomplete = False
+
+    def walk(self, base: Any, onerror: Any = None):
+        """``os.walk(base)`` until a cap is reached."""
+        deadline = time.monotonic() + self.seconds
+        top = len(Path(base).parts)
+        seen = 0
+        for dirpath, dirnames, filenames in os.walk(base, onerror=onerror):
+            seen += 1 + len(dirnames) + len(filenames)
+            if (seen > self.entries or len(Path(dirpath).parts) - top > self.depth
+                    or time.monotonic() > deadline):
+                self.incomplete = True
+                return
+            yield dirpath, dirnames, filenames
+
+
+class AudioTree(dict):
+    """An ``audio_tree`` result. ``unreadable``: folders below the base that
+    could not be listed (B1). ``incomplete``: the walk stopped at a budget
+    cap or its top folder changed during it (S3/S4); callers refuse it."""
+    unreadable: set
+    incomplete: bool
+
+
+def _dir_identity(path: Any) -> Optional[Tuple[int, int]]:
+    """``(st_dev, st_ino)`` of a real folder (not a link or junction), else None."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if not stat_mod.S_ISDIR(st.st_mode) or os.path.isjunction(path):
+        return None
+    return st.st_dev, st.st_ino
+
+
 def audio_tree(base: Any, on_error: Any = None, prune: Any = None,
-               linked: Optional[List[Path]] = None) -> Dict[Path, Tuple[int, List[str]]]:
+               linked: Optional[List[Path]] = None,
+               budget: Optional[WalkBudget] = None) -> AudioTree:
     """F4: ``{folder: (audio files directly in it, [subfolder names])}`` for
     ``base`` and every folder below it, the one walk every layout count uses.
     Hidden entries (``is_hidden_entry``) are skipped. A link (file or folder)
@@ -141,9 +192,30 @@ def audio_tree(base: Any, on_error: Any = None, prune: Any = None,
     audio file of its folder, so that folder stays one unit Stage 1 refuses
     as ``symlinked_audio``; each is appended to ``linked``. ``prune(path)``
     True drops a subfolder (app-managed downloads). ``on_error`` is
-    ``os.walk``'s; a folder that cannot be listed is not in the result."""
-    tree: Dict[Path, Tuple[int, List[str]]] = {}
-    for dirpath, dirnames, filenames in os.walk(base, onerror=on_error):
+    ``os.walk``'s.
+
+    B1: a folder below ``base`` that cannot be listed stays in the tree as
+    one audio file with no subfolders, and is in ``tree.unreadable``, so its
+    parent is never split around it. S3: when ``base`` is a link, or is not
+    the same folder (``st_dev``, ``st_ino``) after the walk, the result is
+    discarded (empty, ``incomplete``). S4: ``budget`` caps the walk."""
+    tree = AudioTree()
+    tree.unreadable, tree.incomplete = set(), False
+    base_path = Path(base)
+
+    def _error(exc: OSError) -> None:
+        if exc.filename is not None:
+            tree.unreadable.add(Path(exc.filename))
+        if on_error is not None:
+            on_error(exc)
+
+    before = _dir_identity(base_path)
+    if before is None:
+        # A link or non-folder top is discarded (S3); a missing one is empty.
+        tree.incomplete = os.path.lexists(base_path)
+        return tree
+    walk = budget.walk(base, onerror=_error) if budget is not None else os.walk(base, onerror=_error)
+    for dirpath, dirnames, filenames in walk:
         here = Path(dirpath)
         kept = [d for d in sorted(dirnames) if not is_hidden_entry(d) and not (prune and prune(here / d))]
         link_dirs = [here / d for d in kept if (here / d).is_symlink() or os.path.isjunction(here / d)]
@@ -152,6 +224,13 @@ def audio_tree(base: Any, on_error: Any = None, prune: Any = None,
             linked.extend(link_dirs + [here / f for f in audio if (here / f).is_symlink()])
         dirnames[:] = [d for d in kept if here / d not in link_dirs]
         tree[here] = (len(audio) + len(link_dirs), list(dirnames))
+    if (budget is not None and budget.incomplete) or _dir_identity(base_path) != before:
+        tree.clear()
+        tree.incomplete = True
+        return tree
+    tree.unreadable = {p for p in tree.unreadable if p != base_path and p.parent in tree}
+    for p in tree.unreadable:
+        tree[p] = (1, [])
     return tree
 
 
@@ -178,10 +257,19 @@ def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
     """Q1b-D06 / INVARIANT D: the layout of ``folder`` as ONE import unit
     (``tree_layout`` over ``audio_tree``, exactly what batch discovery
     uses) when Stage 1 must refuse it (``mixed_editions`` or
-    ``ambiguous_layout``), else None. An unreadable folder reads as None
+    ``ambiguous_layout``), else None. A walk that did not finish (an
+    unreadable subfolder, the S4 budget, or the folder changed during it)
+    is ``unverifiable_folder``; an unreadable top folder reads as None
     (other checks refuse it)."""
     base = Path(folder)
-    tree = audio_tree(base)
+    tree = audio_tree(base, budget=WalkBudget())
+    if tree.incomplete or tree.unreadable:
+        why = ("part of the folder could not be read" if tree.unreadable else
+               "the folder is too large to check, or it changed while it was checked")
+        return {"action": "unit", "conflict": "unverifiable_folder", "mixed": True, "parts": [],
+                "root_audio_files": 0, "kinds": [], "path": str(folder),
+                "part_paths": sorted(str(p) for p in tree.unreadable)[:50],
+                "reason": f"Web Manager could not check this folder ({why}), so it was not imported."}
     if base not in tree:
         return None
     layout = tree_layout(tree, base)
@@ -189,6 +277,34 @@ def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
         return None
     return {**layout, "path": str(folder),
             "part_paths": [str(base / str(p["name"])) for p in layout["parts"]]}
+
+
+SIBLING_MEDIA_REASON = (
+    "This folder is one disc, medium or format of a release whose other parts sit beside it, so "
+    "importing it alone would split the release. Import the folder that holds all of them, or move "
+    "the other parts out, then import it again.")
+
+
+def sibling_media_folders(folder: Any, budget: Optional[WalkBudget] = None) -> List[str]:
+    """N-h: other disc or media folders with audio beside ``folder`` on disk,
+    when ``folder`` is itself one (a torrent owning "CD1" of "Album/{CD1,
+    Vinyl}"). Importing it alone would split the release."""
+    path = Path(folder)
+    if part_kind(path.name) == "folder":
+        return []
+    found: List[str] = []
+    try:
+        siblings = sorted(os.scandir(path.parent), key=lambda e: e.name)
+    except OSError:
+        return [str(path.parent)]  # fail closed: the caller refuses
+    for entry in siblings:
+        if (entry.name == path.name or is_hidden_entry(entry.name) or part_kind(entry.name) == "folder"
+                or not entry.is_dir(follow_symlinks=False)):
+            continue
+        tree = audio_tree(entry.path, budget=budget or WalkBudget())
+        if tree.incomplete or tree.unreadable or any(n for n, _k in tree.values()):
+            found.append(entry.path)
+    return found
 
 
 def _recursive_audio(folder: str) -> Tuple[List[str], bool]:

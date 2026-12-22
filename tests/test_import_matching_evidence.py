@@ -34,6 +34,9 @@ def _load_evidence_namespace():
         "_path_has_symlink_component_under",
         "_path_is_under",
         "_resolve_import_review_source_path",
+        "ImportRootGuard",
+        "import_root_guard",
+        "root_guard_refusal",
     }
     ns = {
         "Any": Any,
@@ -41,6 +44,8 @@ def _load_evidence_namespace():
         "List": List,
         "Optional": Optional,
         "Tuple": Tuple,
+        "FrozenSet": __import__("typing").FrozenSet,
+        "NamedTuple": __import__("typing").NamedTuple,
         "Path": Path,
         "re": __import__("re"),
         "urllib": __import__("urllib"),
@@ -67,7 +72,7 @@ def _load_evidence_namespace():
         node_name = ""
         if isinstance(node, ast.Assign):
             node_name = getattr(node.targets[0], "id", "")
-        elif isinstance(node, ast.FunctionDef):
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
             node_name = node.name
         if node_name in names:
             mod = ast.Module(body=[node], type_ignores=[])

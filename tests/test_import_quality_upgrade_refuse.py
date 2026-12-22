@@ -60,6 +60,7 @@ class QualityUpgradeRowRefusedTests(unittest.TestCase):
             (cw, "apply_confirmed_import", {"new": self.apply}),
             (isvc.jobs, "start_python", {"new": self.start}),
             (isvc, "_resolve_import_review_source_path", {"side_effect": lambda p, **k: (Path(p), None)}),
+            (isvc, "_contained_real_dir", {"side_effect": Path}),  # same boundary (#894 N-g)
             (isvc, "_folder_import_selected_sources", {"return_value": ([], None)}),
             (isvc, "_preserve_torrent_source_path", {"return_value": True}),
             (isvc, "_review_row_is_torrent_source", {"return_value": True}),

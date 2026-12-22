@@ -14,8 +14,8 @@ import backend.composite_workflows as composite_workflows
 import backend.import_reconciliation as _import_reconciliation
 import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
-from backend.import_identity import is_hidden_entry
-from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
+from backend.import_identity import WalkBudget, is_hidden_entry
+from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
 from backend.artwork_service import _ART_EXTS, _album_art_status
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
@@ -1810,10 +1810,16 @@ def import_preflight():
     unsupported = 0
     empty_dirs = 0
 
+    # S4 / N2: both walks below are bounded. Past a cap the preview refuses
+    # (incomplete) instead of reporting a guess.
+    too_large = ("This folder is too large to preview (more than "
+                 f"{WalkBudget().entries} files and folders, or too deep or slow to read). "
+                 "Preview a smaller folder inside it.")
+    count_budget = WalkBudget()
     # Informational counts only; the folder rows come from the import units
     # below. Hidden entries are skipped, as discovery and Beets skip them (F4).
     try:
-        for dirpath, dirnames, filenames in os.walk(scan_path):
+        for dirpath, dirnames, filenames in count_budget.walk(scan_path):
             dirnames[:] = [d for d in dirnames if not is_hidden_entry(d)]
             visible = [f for f in filenames if f and not is_hidden_entry(f)]
             total_audio += sum(1 for f in visible if Path(f).suffix.lower() in AUDIO_EXT)
@@ -1823,6 +1829,8 @@ def import_preflight():
     except Exception as ex:
         _app_logger.warning("Could not scan path: %s", type(ex).__name__)
         return jsonify({"ok": False, "error": "Could not scan path."})
+    if count_budget.incomplete:
+        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path), "error": too_large})
 
     # Q1b-D06 / INVARIANT D (N1): one row per import unit, from the batch's
     # own walk and classification (ai_service._ai_batch_walk_units, over the
@@ -1830,16 +1838,27 @@ def import_preflight():
     # what is a folder and how many files it has.
     # A unit with a layout conflict (several editions or media, or an
     # ambiguous layout) is one Review decision, never several "new folders".
+    # N-f: a grouping failure is an error, never "ok" with no folders.
+    unit_budget = WalkBudget()
+    unreadable: List[str] = []
     try:
         # Containment again, in a form static analysis recognises, right
         # before the walk (_resolve_import_source_path already checked it).
         scan_dir = _contained_real_dir(scan_path)
         if scan_dir is None:
             raise RuntimeError("outside the import roots")
-        units = _ai_batch_walk_units(scan_dir)
-    except Exception as ex:  # refused or unreadable root: the batch refuses it too
+        units = _ai_batch_walk_units(scan_dir, unreadable=unreadable, budget=unit_budget)
+    except Exception as ex:
         _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
-        units = []
+        return jsonify({"ok": False, "path": str(scan_path),
+                        "error": "Could not work out the album folders here. Check that the folder "
+                                 "can be read, then preview it again."})
+    if unit_budget.incomplete or (scan_dir is not None and str(scan_dir) in unreadable):
+        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path), "error": too_large
+                        if unit_budget.incomplete else "This folder changed while it was previewed. "
+                        "Preview it again."})
+    # N-e: the batch's per-folder skip (recovery carriers) applies here too.
+    units = [u for u in units if not _ai_batch_unit_refusal(u["path"], validated=u.get("validated", False))]
     folder_rows: List[Dict[str, Any]] = []
     for unit in units:
         layout = unit["layout"]
@@ -1847,7 +1866,8 @@ def import_preflight():
                "audio_files": int(layout["root_audio_files"]) + sum(int(x["audio_files"]) for x in layout["parts"])}
         if layout.get("conflict"):
             row.update({"edition_group": unit["path"], "conflict": layout["conflict"],
-                        "reason": layout["reason"], "parts": layout["parts"],
+                        "reason": layout["reason"], "parts": layout["parts"][:50],
+                        "parts_total": len(layout["parts"]),
                         "root_audio_files": layout["root_audio_files"]})
         folder_rows.append(row)
     unit_audio = sum(r["audio_files"] for r in folder_rows)
@@ -1904,7 +1924,7 @@ def import_preflight():
         artist_groups = []
 
     edition_groups = [{k: r[k] for k in ("path", "name", "conflict", "reason", "root_audio_files", "parts")}
-                      for r in folder_rows if r.get("conflict")]
+                      for r in folder_rows if r.get("conflict")][:100]
     edition_review_folders = sum(1 for r in folder_rows if r.get("conflict") and not r.get("already_in_library"))
 
     folder_rows = sorted(
