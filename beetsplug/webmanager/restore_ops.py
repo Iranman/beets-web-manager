@@ -809,22 +809,42 @@ def run_import_rollback():
                 # keeps its album instead of becoming a singleton.
                 if lib.get_album(album_id) is None:
                     _restore_album_row(lib, album_id, album_snapshot)
-                if art is not None and art.get("file_moved"):
-                    if os.path.isfile(art["quarantine_path"]) and not os.path.exists(art["original_path"]):
-                        _recorded_move(qdir, manifest, art, art["quarantine_path"], art["original_path"], art["sha256"])
-                    if not os.path.exists(art["original_path"]):
-                        compensated = False
+                # A path counts as restored only when this compensation moved
+                # the quarantined file back to it (the pinned move verifies the
+                # recorded sha256 and never replaces an entry). Something else
+                # at an original path is another writer's file: the quarantined
+                # copy stays, no row is re-added for it, and the record is
+                # left incomplete for recovery (QA_INSTALL review A).
+                def put_back(entry) -> bool:
+                    nonlocal stranded
+                    qpath, original = entry.get("quarantine_path") or "", entry["original_path"]
+                    if not entry.get("file_moved"):
+                        return True
+                    if not qpath or not os.path.isfile(qpath) or os.path.lexists(original):
+                        entry["restore_conflict"] = True
+                        if os.path.lexists(original):
+                            stranded += (f" Another file now exists at {original}; the imported file stays "
+                                         f"in quarantine at {qpath}.")
+                        return False
+                    try:
+                        _recorded_move(qdir, manifest, entry, qpath, original, str(entry.get("sha256") or ""))
+                    except Exception as mexc:
+                        ops.log.exception("import rollback could not put %s back", original)
+                        if isinstance(mexc, pinned_fs.Stranded):
+                            stranded += f" {mexc}"
+                        entry["restore_conflict"] = True
+                        return False
+                    return True
+
+                if art is not None and not put_back(art):
+                    compensated = False
                 for record in reversed(records):
-                    qpath = record.get("quarantine_path") or ""
-                    original = record["original_path"]
-                    if record.get("file_moved") and qpath and os.path.isfile(qpath) \
-                            and not os.path.exists(original):
-                        _recorded_move(qdir, manifest, record, qpath, original, str(record.get("sha256") or ""))
-                    if record.get("file_moved") and not os.path.exists(original):
+                    back = put_back(record)
+                    if not back:
                         compensated = False
-                    if record.get("row_removed") and lib.get_item(record["item_id"]) is None:
+                    if back and record.get("row_removed") and lib.get_item(record["item_id"]) is None:
                         try:
-                            _readd(lib, record["snapshot"], original, album_id=album_id)
+                            _readd(lib, record["snapshot"], record["original_path"], album_id=album_id)
                         except Exception:
                             compensated = False
                 # F3: every original must be back, including one whose own
