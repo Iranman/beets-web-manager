@@ -770,8 +770,9 @@ def _alternation(words) -> str:
 
 def _secret_spans(text: str, values, opaque: str = "") -> List[Tuple[int, int]]:
     """Merged (start, end) spans of every occurrence of every value in
-    ``text``, overlapping ones included, leaving out any occurrence that
-    touches an ``opaque`` substring (an existing placeholder). Single pass
+    ``text``, overlapping ones included, never inside an ``opaque``
+    substring (an existing placeholder): an occurrence that overlaps one is
+    masked only where the placeholder does not cover it. Single pass
     with the trie regex; falls back to str.find per value if the pattern is
     too deep to compile."""
     values = [v for v in values if v]
@@ -794,7 +795,24 @@ def _secret_spans(text: str, values, opaque: str = "") -> List[Tuple[int, int]]:
         while pos >= 0:
             blocked[pos:pos + len(opaque)] = b"\x01" * len(opaque)
             pos = text.find(opaque, pos + len(opaque))
-        found = [(s, e) for s, e in found if 1 not in blocked[s:e]]
+        # Keep the parts of a touching occurrence that the placeholder does
+        # not cover: "abc[REDACTED]xyz" still masks abc and xyz (#896 N7).
+        kept: List[Tuple[int, int]] = []
+        for s, e in found:
+            if 1 not in blocked[s:e]:
+                kept.append((s, e))
+                continue
+            run = None
+            for i in range(s, e):
+                if blocked[i]:
+                    if run is not None:
+                        kept.append((run, i))
+                        run = None
+                elif run is None:
+                    run = i
+            if run is not None:
+                kept.append((run, e))
+        found = sorted(kept)
     merged: List[Tuple[int, int]] = []
     for start, end in found:
         if merged and start <= merged[-1][1]:

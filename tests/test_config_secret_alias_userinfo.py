@@ -232,6 +232,24 @@ class RestorePlaceholderTests(unittest.TestCase):
         self.assertEqual(_restore_redacted_config_secrets(retyped, stored), stored)
 
 
+class PlaceholderTouchingSecretTests(unittest.TestCase):
+    """N7: an occurrence touching an existing placeholder was dropped whole,
+    leaving the secret text outside the placeholder visible (main masked it)."""
+
+    def test_secret_around_a_placeholder_is_masked(self):
+        out = _redact_config_content('a: &v "abc' + R + 'xyz"\ntoken: *v\n')
+        self.assertNotIn("abc", out)
+        self.assertNotIn("xyz", out)
+
+    def test_secret_overlapping_a_placeholder_is_masked(self):
+        out = _redact_config_content('password: "ED]hunter22"\nnote: "' + R + 'hunter22"\n')
+        self.assertNotIn("hunter22", out)
+
+    def test_secret_after_a_placeholder_is_masked(self):
+        out = _redact_config_content('data: &v "' + R + 'SECRETXYZ"\npassword: *v\n')
+        self.assertNotIn("SECRETXYZ", out)
+
+
 class LineBreakAndQuoteTests(unittest.TestCase):
     def test_key_on_a_line_with_unicode_line_breaks_is_masked(self):
         """N1: shown was split with splitlines(), the original on "\\n"."""
