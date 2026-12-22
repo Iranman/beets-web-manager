@@ -212,7 +212,8 @@ class ImportReviewManualIdFrontendTests(unittest.TestCase):
 
     def test_manual_validation_updates_backend_owned_selected_match(self):
         handler = _section(IMPORT_REVIEW_SOURCE, "const handleValidateManualId = useCallback(", "useEffect(() => {")
-        self.assertIn("await validateManualId(activeItem, value);", handler)
+        # A late answer for text the user has typed past is dropped (PR #891 E2).
+        self.assertIn("await validateManualId(activeItem, value, staleInput(activeItem.id, value));", handler)
         fn = _section(IMPORT_REVIEW_SOURCE, "const validateManualId = useCallback(", "const startApply = useCallback(")
         self.assertIn("validateManualMusicBrainzId({", fn)
         self.assertIn("musicbrainz_id: value", fn)

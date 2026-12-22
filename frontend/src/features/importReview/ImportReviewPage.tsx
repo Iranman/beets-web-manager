@@ -219,6 +219,14 @@ function reconcileUnproven(rec: { status: string; handled?: boolean; job_id?: st
   return !jobId || rec.job_id !== jobId || PATH_ONLY_RECONCILE.includes(rec.status);
 }
 
+/** The request kind of a background job. A record saved before kinds were
+ * stored is an import-folder job when its item is a pending folder with no
+ * existing library album; anything else stays unknown. */
+function jobKindOf(job: BgJob): JobKind | undefined {
+  if (job.requestKind) return job.requestKind;
+  return job.item.type === 'pending_ai' && job.item.path && !existingAlbumId(job.item) ? 'import' : undefined;
+}
+
 /** Reconciliation answers that prove the job is not running and did not
  * import; any other answer leaves the outcome unknown. */
 function reconcileReturnsToReview(rec: { status: string }): boolean {
@@ -3043,29 +3051,44 @@ function AiSuggestionPanel({
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export type AddMbidsState = { status: 'idle' | 'running' | 'done' | 'error' | 'waiting'; message: string; jobId: string };
+const ADD_MBIDS_IDLE: AddMbidsState = { status: 'idle', message: '', jobId: '' };
+
+/** A start that is in flight or whose outcome is open: reopening the dialog
+ * must show it, never a fresh Apply. */
+function addMbidsPending(state?: AddMbidsState): boolean {
+  return state?.status === 'running' || state?.status === 'waiting';
+}
+
 function AddMbidsDialog({
   albumId,
   albumTitle,
+  state,
+  onState,
   onClose,
   onSuccess,
 }: {
   albumId: number;
   albumTitle: string;
+  /** Kept by the page per album, so it outlives this dialog. */
+  state?: AddMbidsState;
+  onState: (albumId: number, patch: Partial<AddMbidsState>) => void;
   onClose: () => void;
   onSuccess: () => void;
 }) {
   const [artistId, setArtistId] = useState('');
   const [rgId, setRgId] = useState('');
   const [releaseId, setReleaseId] = useState('');
-  const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'waiting'>('idle');
-  const [message, setMessage] = useState('');
-  const [jobId, setJobId] = useState('');
+  const { status, message, jobId } = state ?? ADD_MBIDS_IDLE;
+  const setStatus = (value: AddMbidsState['status']) => onState(albumId, { status: value });
+  const setMessage = (value: string) => onState(albumId, { message: value });
+  const setJobId = (value: string) => onState(albumId, { jobId: value });
 
   const valid = UUID_RE.test(artistId.trim()) && UUID_RE.test(rgId.trim()) &&
     (releaseId.trim() === '' || UUID_RE.test(releaseId.trim()));
 
   const handleSubmit = async () => {
-    if (!valid) return;
+    if (!valid || addMbidsPending(state)) return;
     setStatus('running');
     setMessage('');
     setJobId('');
@@ -3107,7 +3130,8 @@ function AddMbidsDialog({
   };
 
   return (
-    <Dialog open onClose={onClose}>
+    // Escape or a backdrop click cannot close it while the start is in flight.
+    <Dialog open onClose={() => { if (status !== 'running') onClose(); }}>
       <DialogBackdrop className="fixed inset-0 bg-black/40" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogPanel className="w-full max-w-md rounded-xl bg-graphite-900 p-6 shadow-xl">
@@ -3195,6 +3219,9 @@ export function ReviewCard({
   onSelectMatch,
   onFocusManualEntry,
   onValidateManualId,
+  addMbidsState,
+  onAddMbidsState,
+  onAddMbidsClosed,
   onClearManualId,
   onSuggest,
   onApply,
@@ -3219,6 +3246,9 @@ export function ReviewCard({
   onSelectMatch?: (match: SelectedMatch) => void;
   onFocusManualEntry: () => void;
   onValidateManualId: (overrideValue?: string) => void;
+  addMbidsState?: AddMbidsState;
+  onAddMbidsState: (albumId: number, patch: Partial<AddMbidsState>) => void;
+  onAddMbidsClosed: (albumId: number) => void;
   onClearManualId: () => void;
   onSuggest: () => void;
   onApply: () => void;
@@ -3972,7 +4002,9 @@ export function ReviewCard({
         <AddMbidsDialog
           albumId={item.album_id}
           albumTitle={itemTitle(item)}
-          onClose={() => setAddMbidsOpen(false)}
+          state={addMbidsState}
+          onState={onAddMbidsState}
+          onClose={() => { setAddMbidsOpen(false); onAddMbidsClosed(item.album_id || 0); }}
           onSuccess={() => { setAddMbidsOpen(false); onDismiss(); }}
         />
       ) : null}
@@ -4366,9 +4398,30 @@ export function ImportReviewPage({
   const [selectedMatches, setSelectedMatches] = useState<Record<string, SelectedMatch>>({});
   const [targetPreviews, setTargetPreviews] = useState<Record<string, TargetPreviewState>>({});
   const [manualValidations, setManualValidations] = useState<Record<string, ManualValidationState>>({});
+  // Add MBIDs starts per album: a start in flight or with an open outcome
+  // survives closing and reopening its dialog.
+  const [addMbidsStates, setAddMbidsStates] = useState<Record<number, AddMbidsState>>({});
+  const updateAddMbidsState = useCallback((albumId: number, patch: Partial<AddMbidsState>) => {
+    setAddMbidsStates((current) => ({ ...current, [albumId]: { ...(current[albumId] ?? ADD_MBIDS_IDLE), ...patch } }));
+  }, []);
+  const clearAddMbidsState = useCallback((albumId: number) => {
+    setAddMbidsStates((current) => {
+      if (!current[albumId] || addMbidsPending(current[albumId])) return current;
+      const next = { ...current };
+      delete next[albumId];
+      return next;
+    });
+  }, []);
   // The shown item and its typed IDs, for answers that arrive later.
   const latestInputRef = useRef<{ activeId: string; mbids: Record<string, string> }>({ activeId: '', mbids: {} });
   useEffect(() => { latestInputRef.current.mbids = mbids; }, [mbids]);
+  const validationTokensRef = useRef<Record<string, number>>({});
+  /** A validation answer for `value` is stale once the user left the item or
+   * the field no longer holds that value. */
+  const staleInput = useCallback((itemId: string, value: string) => () => (
+    latestInputRef.current.activeId !== itemId
+    || (latestInputRef.current.mbids[itemId] || '').trim() !== value
+  ), []);
   const [manualFocusToken, setManualFocusToken] = useState(0);
   const [activeItemId, setActiveItemId] = useState('');
   const [queueUpdatesAvailable, setQueueUpdatesAvailable] = useState(false);
@@ -5153,7 +5206,7 @@ export function ImportReviewPage({
     if (toReconnect.length === 0) return;
     reconnectJobsRef.current = [];
     for (const job of toReconnect) {
-      void pollJobBackground(job.jobId, job.item, job.label, job.keepReviewAfterSuccess ?? false, job.requestKind);
+      void pollJobBackground(job.jobId, job.item, job.label, job.keepReviewAfterSuccess ?? false, jobKindOf(job));
     }
   }, [pollJobBackground]);
 
@@ -5175,7 +5228,7 @@ export function ImportReviewPage({
       void reconcileImportJob(existing.jobId, existing.item.path || '', existing.item.id)
         .then((rec) => {
           if (superseded()) return;
-          if (reconcileUnproven(rec, existing.requestKind, existing.jobId)) {
+          if (reconcileUnproven(rec, jobKindOf(existing), existing.jobId)) {
             setJob({ status: 'status_unknown', message: CANNOT_CONFIRM });
             return;
           }
@@ -5195,7 +5248,7 @@ export function ImportReviewPage({
             setJob({ jobId: rec.job_id, status: 'running', message: rec.note || 'Import job is running.' });
             // The new poller claims the guard under its own token, so this
             // reconciliation settling below does not release it.
-            void pollJobBackground(rec.job_id, existing.item, existing.label, existing.keepReviewAfterSuccess ?? false, existing.requestKind);
+            void pollJobBackground(rec.job_id, existing.item, existing.label, existing.keepReviewAfterSuccess ?? false, jobKindOf(existing));
             return;
           }
           if (rec.status === 'failed') {
@@ -5385,9 +5438,16 @@ export function ImportReviewPage({
   const validateManualId = useCallback(async (
     item: ReviewItem, value: string, isStale?: () => boolean,
   ): Promise<ImportReviewManualIdResponse | null> => {
-    // A stale answer (the user moved on or edited the ID) is dropped whole.
+    // Each request owns the item's validation state until a newer one starts.
+    const token = (validationTokensRef.current[item.id] ?? 0) + 1;
+    validationTokensRef.current[item.id] = token;
+    const superseded = () => validationTokensRef.current[item.id] !== token;
+    // A stale answer (the user moved on or edited the ID) is dropped whole;
+    // its "checking" state is cleared only while this request still owns it.
     const dropStale = () => {
-      setManualValidations((current) => { const next = { ...current }; delete next[item.id]; return next; });
+      if (!superseded()) {
+        setManualValidations((current) => { const next = { ...current }; delete next[item.id]; return next; });
+      }
       return null;
     };
     if (!value) {
@@ -5408,6 +5468,7 @@ export function ImportReviewPage({
         existing_album_id: existingAlbumId(item) || undefined,
         item_id: item.item_id || item.first_item_id || undefined,
       });
+      if (superseded()) return null;
       if (isStale?.()) return dropStale();
       // Same rule as Find Match: never swap the identity under a running
       // mutation or an open confirmation for this item.
@@ -5464,6 +5525,7 @@ export function ImportReviewPage({
       // mutations, and writing it here cleared a running mutation's status.
       return response;
     } catch (err) {
+      if (superseded()) return null;
       if (isStale?.()) return dropStale();
       // HTTP 400 is the backend's "not a MusicBrainz ID" answer; its own text
       // is not shown, the meaning is.
@@ -5506,8 +5568,7 @@ export function ImportReviewPage({
       // A typed ID nobody validated: whether it is a Release or a Release
       // Group is unknown until MusicBrainz answers (#580). Validate it first
       // and build the dialog from that answer; a rejected ID opens nothing.
-      const stale = () => latestInputRef.current.activeId !== item.id
-        || (latestInputRef.current.mbids[item.id] || '').trim() !== mbid;
+      const stale = staleInput(item.id, mbid);
       void validateManualId(item, mbid, stale).then((response) => {
         const match = response?.selected_match as SelectedMatch | undefined;
         if (!match || mutationInFlight(item.id)) return;
@@ -5516,7 +5577,7 @@ export function ImportReviewPage({
       return;
     }
     open(mbid, sm, currentTargetPreviewState(item, sm, targetPreviews));
-  }, [mbids, mutationInFlight, selectedMatches, setAction, suggestions, targetPreviews, validateManualId]);
+  }, [mbids, mutationInFlight, selectedMatches, setAction, staleInput, suggestions, targetPreviews, validateManualId]);
 
   // Non-blocking: submit job, remove from queue immediately, poll in background
   const runApply = useCallback(async (item: ReviewItem, snapshot: ApplySnapshot) => {
@@ -5979,8 +6040,8 @@ export function ImportReviewPage({
     // without waiting for the setMbids state update to flush. A click handler
     // can pass a SyntheticEvent here, so only a string override is honoured.
     const value = ((typeof overrideValue === 'string' ? overrideValue : mbids[activeItem.id]) ?? '').trim();
-    await validateManualId(activeItem, value);
-  }, [activeItem, mbids, validateManualId]);
+    await validateManualId(activeItem, value, staleInput(activeItem.id, value));
+  }, [activeItem, mbids, staleInput, validateManualId]);
 
   useEffect(() => {
     // REV-15: the panel stays mounted while another Import tab is shown, so gate on `active`.
@@ -6335,6 +6396,9 @@ export function ImportReviewPage({
               onSelectMatch={handleSelectMatch}
               onFocusManualEntry={handleFocusManualEntry}
               onValidateManualId={handleValidateManualId}
+              addMbidsState={activeItem.album_id ? addMbidsStates[activeItem.album_id] : undefined}
+              onAddMbidsState={updateAddMbidsState}
+              onAddMbidsClosed={clearAddMbidsState}
               onClearManualId={handleClearManualId}
               onSuggest={() => void handleSuggest(activeItem)}
               onApply={() => startApply(activeItem)}
