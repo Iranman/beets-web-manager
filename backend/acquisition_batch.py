@@ -184,6 +184,10 @@ def apply_child_state(item: Dict[str, Any], child_state: Dict[str, Any]) -> bool
 REASON_SENTENCES: Dict[str, str] = {
     "already_downloading": "This album is already being downloaded.",
     "lidarr_unavailable": "Lidarr could not return this album, so it was not searched.",
+    "review_unavailable": ("The requested tracks need a decision in Review, but the Review entry could not be "
+                           "created, so nothing was downloaded."),
+    "recovery_unreadable": ("The download's recovery record could not be read, so nothing was downloaded. "
+                            "Try again shortly."),
     "already_complete": "This album is already complete in the library, so nothing was downloaded.",
     "partly_present": ("Part of this album is now in the library, so nothing was downloaded. "
                        "Start the download again to fetch only the missing tracks."),

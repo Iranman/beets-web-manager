@@ -22156,15 +22156,15 @@
  },
  "sweep_update_fault_1": {
   "outcome": {
-   "error": null,
-   "events": 155,
+   "error": "maintenance-runner: the job's lock owner could not be recorded, so it did not start.",
+   "events": 6,
    "http": 200,
-   "last_run_status": "complete",
-   "ok": true,
+   "last_run_status": null,
+   "ok": null,
    "status": null,
-   "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
+   "tasks": ""
   },
-  "sha256": "befab0a15b873dcf7033da2bbddf34a2ec6931d500d4bce0f9fef902946cd933"
+  "sha256": "8a722745482aa6b62001d1ced6efacc86ea64dff5b4228ec3483fc36b6aa7620"
  },
  "sweep_update_fault_10": {
   "outcome": {
@@ -23116,15 +23116,15 @@
  },
  "sweep_update_fault_sticky_1": {
   "outcome": {
-   "error": "update_state fault 1",
-   "events": 9,
+   "error": "maintenance-runner: the job's lock owner could not be recorded, so it did not start.",
+   "events": 6,
    "http": 200,
    "last_run_status": null,
    "ok": null,
    "status": null,
    "tasks": ""
   },
-  "sha256": "72bad75ffb7e0ff1320e68a1e1970befa7d38ee8c572f69f8b1cada746f6ee6e"
+  "sha256": "8a722745482aa6b62001d1ced6efacc86ea64dff5b4228ec3483fc36b6aa7620"
  },
  "sweep_update_fault_sticky_10": {
   "outcome": {

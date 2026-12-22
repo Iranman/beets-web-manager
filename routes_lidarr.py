@@ -13,6 +13,9 @@ from typing import Any, Dict, List, Tuple
 
 from flask import jsonify, request
 
+from backend.acquisition_batch import failure_reason
+from backend.job_contract import WorkflowBusyError
+
 from app import (  # noqa: E402
     LIDARR_KEY,
     LIDARR_URL,
@@ -75,8 +78,15 @@ def _http_error_message(exc: Exception) -> Tuple[str, int]:
         return f"Lidarr returned HTTP {exc.code}", 502
     if isinstance(exc, ValueError):  # json.JSONDecodeError: not a reachability problem
         return "Lidarr returned an unexpected response", 502
+    if isinstance(exc, WorkflowBusyError):
+        return failure_reason("already_downloading"), 409
     if isinstance(exc, RuntimeError):
-        return str(exc), 503
+        # Only the known configuration message is shown; any other
+        # RuntimeError text stays in the log (QA K6).
+        config_error = _lidarr_config_error()
+        if config_error and str(exc) == config_error:
+            return config_error, 503
+        return "The Lidarr request failed", 502
     if isinstance(exc, TimeoutError):  # read timeout; a connect timeout is wrapped in URLError
         return "Lidarr did not respond in time", 504
     return "Could not reach Lidarr", 502
@@ -230,18 +240,22 @@ def lidarr_command():
     if name != "AlbumSearch":
         return jsonify({"ok": False, "error": "unsupported Lidarr command"}), 400
     raw_ids = payload.get("albumIds") or []
-    if not isinstance(raw_ids, list):
+    # A list of at most 1000 entries, each a positive int or a string of
+    # ASCII digits; anything else (true, 3.7, Infinity, "1e3") is refused
+    # outright (security S1/C6).
+    if not isinstance(raw_ids, list) or len(raw_ids) > 1000:
         return jsonify({"ok": False, "error": "albumIds must be a list of positive IDs"}), 400
     album_ids = []
     for raw in raw_ids:
-        if isinstance(raw, bool):  # True is not album 1 (security S1)
-            continue
+        valid = (isinstance(raw, int) and not isinstance(raw, bool)) or (
+            isinstance(raw, str) and raw.isascii() and raw.isdigit() and len(raw) <= 18)
         try:
-            value = int(raw)
-        except (TypeError, ValueError):
-            continue
-        if value > 0:
-            album_ids.append(value)
+            value = int(raw) if valid else 0
+        except (ValueError, OverflowError):
+            value = 0
+        if not value > 0:
+            return jsonify({"ok": False, "error": "albumIds must be a list of positive IDs"}), 400
+        album_ids.append(value)
     album_ids = list(dict.fromkeys(album_ids))  # each album once, in the order asked
     if not album_ids:
         return jsonify({"ok": False, "error": "albumIds must include at least one positive ID"}), 400

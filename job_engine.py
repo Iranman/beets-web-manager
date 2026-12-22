@@ -310,24 +310,27 @@ class PythonJob:
         if kwargs:
             payload.update(kwargs)
         if not payload:
-            return
+            return True
         with self._lock:
             self.state.update(payload)
-        self.save(force="checkpoint" in payload or "nested_workflow_lock" in payload)
+        # False only when a forced save (a checkpoint or lock owner) did not
+        # reach disk, so the caller can fail closed (#889 round 13, K5).
+        return self.save(force="checkpoint" in payload or "nested_workflow_lock" in payload)
 
-    def save(self, force: bool = False) -> None:
+    def save(self, force: bool = False) -> bool:
         """Persist this job (throttled unless ``force``); no-op when the store
-        has no persistence directory."""
+        has no persistence directory. False when the write failed."""
         if self._persist is None:
-            return
+            return True
         now = time.time()
         if not force and now - self._last_persist < PERSIST_INTERVAL_SECONDS:
-            return
+            return True
         self._last_persist = now
         try:
             self._persist(self)
+            return True
         except Exception:
-            pass
+            return False
 
     def _state_snapshot(self) -> Dict[str, Any]:
         with self._lock:

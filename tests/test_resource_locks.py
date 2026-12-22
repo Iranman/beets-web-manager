@@ -199,15 +199,86 @@ class ClaimTests(unittest.TestCase):
         self.locks.claim("rg:abc", "a", ttl=-1, reason="expired")
         self.assertEqual(self.locks.claim("rg:abc", "b", ttl=60, reason="takes over")["owner"], "b")
 
-    def test_claim_keys_are_validated_and_unreadable_files_are_no_claim(self):
-        for bad in ("", "rg", "RG:x", "rg:../x", "rg:a/b", "x" * 50 + ":y"):
+    def test_claim_keys_are_validated(self):
+        # fullmatch: a trailing newline is not a valid key (round 13, C6).
+        for bad in ("", "rg", "RG:x", "rg:../x", "rg:a/b", "x" * 50 + ":y", "rg:abc\n", "workflow:x\n"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.locks.active_claim(bad)
+
+    def _write_claim(self, content):
         path = self.root / "claims" / "rg__abc.claim"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("not json", encoding="utf-8")
-        self.assertIsNone(self.locks.active_claim("rg:abc"))
+        path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        return path
 
+    def test_an_unreadable_or_malformed_claim_fails_closed_for_a_bounded_time(self):
+        """Round 13 (C3/K3): a claim file that exists but is not a valid
+        claim blocks, counted from its mtime, until UNREADABLE_CLAIM_SECONDS."""
+        from backend.resource_locks import UNREADABLE_CLAIM_SECONDS
+        far = time.time() + 10 * 24 * 3600
+        cases = ["{not json", "[]", '{"expires_at": "soon"}', '{"owner": "x"}',
+                 json.dumps({"owner": "x", "reason": "r", "expires_at": far}),
+                 '{"owner": "x", "reason": "r", "expires_at": Infinity}',
+                 json.dumps({"owner": "x", "reason": "r", "expires_at": True}),
+                 json.dumps({"owner": 5, "reason": "r", "expires_at": time.time() + 60}),
+                 json.dumps({"owner": "x", "reason": None, "expires_at": time.time() + 60}),
+                 bytes([255, 254]), b" " * (64 * 1024 + 1)]
+        for content in cases:
+            with self.subTest(content=content[:40]):
+                path = self._write_claim(content)
+                rec = self.locks.active_claim("rg:abc")
+                self.assertTrue(rec and rec["unreadable"], rec)
+                self.assertLessEqual(rec["expires_at"], time.time() + UNREADABLE_CLAIM_SECONDS + 1)
+                # Another owner cannot claim over it either.
+                self.assertEqual(self.locks.claim("rg:abc", "b", ttl=60, reason="r")["owner"], "")
+                old = time.time() - UNREADABLE_CLAIM_SECONDS - 5
+                os.utime(path, (old, old))
+                self.assertIsNone(self.locks.active_claim("rg:abc"))
+                self.assertEqual(self.locks.claim("rg:abc", "b", ttl=60, reason="r")["owner"], "b")
+                path.unlink()
+
+    def test_a_directory_in_place_of_the_claim_file_fails_closed(self):
+        (self.root / "claims" / "rg__abc.claim").mkdir(parents=True)
+        self.assertTrue(self.locks.active_claim("rg:abc")["unreadable"])
+
+    def test_the_claims_directory_must_be_a_real_directory(self):
+        """Round 13 (C2): a claims path that is a file (or a link) is refused."""
+        (self.root / "claims").write_text("x", encoding="utf-8")
+        with self.assertRaises(OSError):
+            self.locks.claim("rg:abc", "a", ttl=60, reason="r")
+        with self.assertRaises(OSError):
+            self.locks.active_claim("rg:abc")
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "symlinks")
+    def test_a_symlinked_claims_directory_is_refused(self):
+        elsewhere = Path(self.root.parent) / "elsewhere"
+        elsewhere.mkdir()
+        os.symlink(elsewhere, self.root / "claims")
+        with self.assertRaises(OSError):
+            self.locks.claim("rg:abc", "a", ttl=60, reason="r")
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "symlinks")
+    def test_a_symlinked_claim_file_is_not_followed(self):
+        target = Path(self.root.parent) / "target.json"
+        target.write_text(json.dumps({"owner": "x", "reason": "r", "expires_at": time.time() - 5}), encoding="utf-8")
+        (self.root / "claims").mkdir()
+        os.symlink(target, self.root / "claims" / "rg__abc.claim")
+        self.assertTrue(self.locks.active_claim("rg:abc")["unreadable"])
+
+    def test_writes_leave_no_temp_files_and_cap_the_ttl(self):
+        self.locks.claim("rg:abc", "a", ttl=60, reason="r", data={"command_id": 4})
+        self.assertEqual(self.locks.active_claim("rg:abc")["data"], {"command_id": 4})
+        self.assertEqual(sorted(p.name for p in (self.root / "claims").iterdir()), ["rg__abc.claim"])
+        for ttl in (24 * 3600 + 1, float("inf"), float("nan")):
+            with self.subTest(ttl=ttl), self.assertRaises(ValueError):
+                self.locks.claim("rg:abc", "a", ttl=ttl, reason="r")
+
+    def test_active_claims_lists_readable_claims(self):
+        self.locks.claim("rg:abc", "a", ttl=60, reason="r")
+        self.locks.claim("rg:def", "a", ttl=-1, reason="r")
+        self.locks.claim("other:abc", "a", ttl=60, reason="r")
+        self.assertEqual([c["key"] for c in self.locks.active_claims("rg:")], ["rg:abc"])
 
 if __name__ == "__main__":
     unittest.main()

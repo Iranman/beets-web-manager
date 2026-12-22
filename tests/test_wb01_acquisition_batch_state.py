@@ -999,7 +999,7 @@ class InterruptedBatchAndRetryTests(_CacheCase):
                     recovery=True, tracks=self.COMPLETE, folder=folder, review=review,
                     release_tracks=[{"disc": 1, "track": 1, "mb_trackid": "rec-01"}])
                 self.assertEqual((job.status, provider, job.state.get("error_code")),
-                                 ("failed", [], "identity_unproven"))
+                                 ("failed", [], "review_unavailable"))
 
     def test_a_plain_download_into_an_unproven_album_downloads_nothing(self):
         """#889 round 12 B1: Find Music / Download All names album 13 with no
@@ -1467,6 +1467,56 @@ class DownloadErrorContractTests(_RunnerCase):
         self.assertIn(failed[0]["error"], batch_model.REASON_SENTENCES.values())
         self.assertNotIn("SEKRET", failed[0]["error"])
 
+    def test_no_download_ending_reads_as_a_plain_success(self):
+        """#890 QA F6: ok false always carries outcome failed, a canonical
+        reason_code and the job's error_code; a staged or not-imported
+        result carries imported false and a reason code; only a real import
+        has an empty reason."""
+        cases = [
+            ({"ok": False, "error": "review_handoff_failed", "queued_for_review": False}, "failed",
+             "review_unavailable"),
+            ({"ok": False, "error": "recovery_carrier_unreadable", "retryable": True}, "failed", "recovery_unreadable"),
+            ({"ok": False, "error": "something new"}, "failed", "download_failed"),
+            ({"imported": False, "staged_for_slot_gate": True}, "staged", "staged_for_slot_gate"),
+            ({"imported": False}, "not_imported", "not_imported"),
+            ({"files": 3}, "not_imported", "not_imported"),
+            ({"imported": False, "queued_for_review": True}, "review", "queued_for_review"),
+            ({"imported": True, "already_complete": True}, "already_complete", "already_complete"),
+            ({"imported": True, "import_result": {}}, "imported", ""),
+        ]
+        for result, outcome, code in cases:
+            with self.subTest(result=result):
+                states = []
+                out = _acq()._with_failure_contract(lambda log, c, u, r=dict(result): r)(
+                    [], None, lambda **kw: states.append(kw))
+                self.assertEqual((out["outcome"], out["reason_code"]), (outcome, code))
+                self.assertIn(code or "already_present", batch_model.ACQUISITION_REASON_CODES)
+                if outcome not in ("imported", "already_complete"):
+                    self.assertIs(out["imported"], False)
+                if out.get("ok") is False:
+                    self.assertEqual(states[-1]["error_code"], code)
+                else:
+                    self.assertEqual(states, [])
+
+    def test_every_golden_download_ending_carries_its_outcome(self):
+        """#890 QA F6 over every recorded download scenario."""
+        golden = json.loads((Path(__file__).parent / "fixtures" / "album_download_golden.json")
+                            .read_text(encoding="utf-8"))
+        seen = 0
+        for name, trace in golden.items():
+            for entry in trace.get("outcomes") or []:
+                result = entry.get("result") if isinstance(entry, dict) else None
+                if not isinstance(result, dict) or "aldir" not in result and "ok" not in result:
+                    continue
+                seen += 1
+                with self.subTest(name=name):
+                    self.assertIn(result.get("outcome"), ("failed", "review", "already_complete", "staged",
+                                                          "not_imported", "imported"))
+                    if result.get("ok") is False or not result.get("imported"):
+                        self.assertTrue(result.get("reason_code"))
+                        self.assertIn(result["reason_code"], batch_model.ACQUISITION_REASON_CODES)
+        self.assertGreater(seen, 10)
+
     def test_an_interrupted_row_has_a_plain_reason(self):
         batch = batch_model.new_batch([_entry("a", "A", 0, 9)], method="slskd")
         view = batch_model.present(batch, job_id="j1", job_status="recovery_required")
@@ -1645,13 +1695,86 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         self.assertNotIn("SEKRET", json.dumps(body))
         self.assertNotIn("lidarr:8686", json.dumps(body))
 
+    def _fresh_locks(self):
+        from backend.resource_locks import ResourceLocks, set_locks
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        registry = ResourceLocks(Path(tmp.name) / "locks")
+        set_locks(registry)
+        return registry
+
     def test_only_well_formed_command_fields_reach_the_client(self):
         for answer in ({"id": "7; drop", "status": "<b>queued</b>" * 10}, {"id": True, "status": 5}, ["x"], None):
             with self.subTest(answer=answer):
+                self._fresh_locks()
                 body, status, _ = self._two(send_answer=answer if answer is not None else "")
                 self.assertEqual((status, body["command_id"], body["status"]), (200, None, "queued"))
+        self._fresh_locks()
         body, _, _ = self._two(send_answer={"id": 12, "status": "started"})
         self.assertEqual((body["command_id"], body["status"]), (12, "started"))
+
+    def test_each_search_owns_its_claims_and_a_claimed_group_is_skipped(self):
+        """Round 13 K1/K2: a search owns its claims; a group any search
+        already claimed is skipped (already_downloading) and the claim is
+        left exactly as it was, not extended."""
+        acq = _acq()
+        body, status, sent = self._search(self._state("queue"))[:3]
+        first = acq.job_contract.resource_locks().active_claim(acq.release_group_claim_key(self.RG))
+        self.assertTrue(first["owner"].startswith(acq.LIDARR_SEARCH_CLAIM_OWNER + ":"))
+        self.assertEqual(first["data"], {"lidarr_album_ids": [5], "command_id": 77})
+        body, status, sent = self._search(self._state("queue"))[:3]
+        self.assertEqual((status, sent, body["reason_code"]), (409, [], "already_downloading"))
+        again = acq.job_contract.resource_locks().active_claim(acq.release_group_claim_key(self.RG))
+        self.assertEqual((again["owner"], again["expires_at"]), (first["owner"], first["expires_at"]))
+
+    def test_a_failed_send_releases_its_claims_only_when_lidarr_did_not_take_it(self):
+        """Round 13 K1: HTTP 4xx or no connection -> this search's claims go;
+        a timeout, 5xx or unknown error keeps them (Lidarr may have the
+        command). Another search's claim is never touched."""
+        import socket
+        import urllib.error
+        acq = _acq()
+        not_taken = [urllib.error.HTTPError("http://lidarr/api/v1/command", 400, "bad", {}, None),
+                     urllib.error.URLError(ConnectionRefusedError("refused")),
+                     urllib.error.URLError(socket.gaierror("no host"))]
+        maybe_taken = [TimeoutError("read timed out"),
+                       urllib.error.HTTPError("http://lidarr/api/v1/command", 500, "oops", {}, None),
+                       RuntimeError("anything"), ValueError("bad json")]
+        for exc in not_taken + maybe_taken:
+            with self.subTest(exc=type(exc).__name__):
+                registry = self._fresh_locks()
+                registry.claim(acq.release_group_claim_key(self.RG), "someone-else", ttl=60, reason="other")
+
+                def send(ids, exc=exc):
+                    raise exc
+                with mock.patch.object(acq, "acq_retry_library_state", return_value=self._state("queue")), \
+                        self.assertRaises(type(exc)):
+                    acq.lidarr_album_search([5, 6], lambda a: {"foreignAlbumId": {5: self.RG, 6: self.OTHER}[a]},
+                                            send)
+                mine = registry.active_claim(acq.release_group_claim_key(self.OTHER))
+                self.assertEqual(mine is None, exc in not_taken)
+                self.assertEqual(registry.active_claim(acq.release_group_claim_key(self.RG))["owner"],
+                                 "someone-else")
+
+    def test_a_failure_while_claiming_releases_exactly_what_was_claimed(self):
+        acq = _acq()
+        registry = self._fresh_locks()
+        real = registry.claim
+        calls = []
+
+        def claim(key, owner, **kw):
+            calls.append(key)
+            if len(calls) == 2:
+                raise OSError("disk full")
+            return real(key, owner, **kw)
+        sent = []
+        with mock.patch.object(registry, "claim", side_effect=claim), \
+                mock.patch.object(acq, "acq_retry_library_state", return_value=self._state("queue")), \
+                self.assertRaises(OSError):
+            acq.lidarr_album_search([5, 6], lambda a: {"foreignAlbumId": {5: self.RG, 6: self.OTHER}[a]},
+                                    lambda ids: sent.append(ids))
+        self.assertEqual(sent, [])
+        self.assertEqual(registry.active_claims("rg:"), [])
 
     def test_a_sent_search_claims_the_release_group(self):
         """#889 round 12 N8: Lidarr grabs asynchronously, so the group stays
@@ -1662,10 +1785,12 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         self.assertEqual((claim or {}).get("reason"), "lidarr_search_pending")
         self.assertAlmostEqual(claim["expires_at"] - claim["claimed_at"], acq.LIDARR_SEARCH_CLAIM_SECONDS, places=3)
 
+        import urllib.error
+
         def fail(ids):
-            raise RuntimeError("Lidarr down")
+            raise urllib.error.HTTPError("http://lidarr/api/v1/command", 400, "bad", {}, None)
         with mock.patch.object(acq, "acq_retry_library_state", return_value=self._state("queue")), \
-                self.assertRaises(RuntimeError):
+                self.assertRaises(urllib.error.HTTPError):
             acq.lidarr_album_search([6], lambda a: {"foreignAlbumId": self.OTHER}, fail)
         self.assertIsNone(acq.release_group_claim(self.OTHER))
 
@@ -1687,16 +1812,146 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
                                                         json={"name": "AlbumSearch", "albumIds": ids}):
                 resp, status = routes_lidarr.lidarr_command()
             return resp.get_json(), status
-        body, status = post([5, 5, "5", True])
+        self._fresh_locks()
+        body, status = post([5, 5, "5"])
         self.assertEqual(status, 200)
         self.assertEqual(calls, [("/api/v1/album/5", "GET"), ("/api/v1/command", "POST")])
         self.assertEqual(body["searched"], [5])
         _, status = post(list(range(1, 102)))
         self.assertEqual((status, calls), (400, []))
+        self._fresh_locks()
         _, status = post(list(range(1, 101)) * 2)  # 100 distinct after de-duplication
         self.assertEqual(status, 200)
-        _, status = post("5")
-        self.assertEqual(status, 400)
+        # Round 13 C6: anything but a positive int or an ASCII digit string
+        # refuses the whole request, before Lidarr is called.
+        for bad in ("5", [True], [5, 3.7], [float("inf")], ["1e3"], ["-5"], [0], ["9" * 5000],
+                    [chr(0xFF11)], [[5]], list(range(1, 1002))):
+            with self.subTest(bad=str(bad)[:30]):
+                _, status = post(bad)
+                self.assertEqual((status, calls), (400, []))
+
+    def _lidarr_answers(self, *, command="completed", queue=(), history=(), total=None, history_total=None):
+        """A fake Lidarr for the claim check: command status, queue album ids,
+        history (seconds-ago, eventType, albumId) newest first."""
+        import datetime
+        calls = []
+
+        def get(path, params):
+            calls.append(path)
+            if path.startswith("/api/v1/command/"):
+                return {"status": command}
+            if path == "/api/v1/queue":
+                rows = [{"albumId": a} for a in queue]
+                return {"records": rows, "totalRecords": len(rows) if total is None else total}
+            rows = [{"date": datetime.datetime.fromtimestamp(time.time() - ago, datetime.timezone.utc)
+                     .isoformat().replace("+00:00", "Z"), "eventType": e, "albumId": a} for ago, e, a in history]
+            return {"records": rows, "totalRecords": len(rows) if history_total is None else history_total}
+        return get, calls
+
+    def _claim(self, **data):
+        return {"key": "rg:" + self.RG, "owner": _acq().LIDARR_SEARCH_CLAIM_OWNER + ":abc", "reason": "r",
+                "claimed_at": time.time() - 600, "expires_at": time.time() + 600,
+                "data": dict({"lidarr_album_ids": [5], "command_id": 77}, **data)}
+
+    def test_lidarr_shows_when_a_search_is_over(self):
+        """Round 13 K4: the claim ends once Lidarr's command finished, the
+        album is not in the queue, and no grab since the claim is still
+        waiting for an import or a failure. Unknown is never "over"."""
+        acq = _acq()
+        cases = [
+            ("search found nothing", {}, {}, True),
+            ("grabbed then imported", {"history": [(60, "downloadImported", 5), (300, "grabbed", 5)]}, {}, True),
+            ("grabbed then failed", {"history": [(60, "downloadFailed", 5), (300, "grabbed", 5)]}, {}, True),
+            ("other album grabbed", {"history": [(60, "grabbed", 9)]}, {}, True),
+            ("command still running", {"command": "started"}, {}, False),
+            ("album in the queue", {"queue": [5]}, {}, False),
+            ("queue not fully read", {"total": 5000}, {}, False),
+            ("grabbed, not imported yet", {"history": [(60, "grabbed", 5)]}, {}, False),
+            ("imported before the claim, grabbed after", {"history": [(60, "grabbed", 5), (5000, "downloadImported", 5)]},
+             {}, False),
+            ("history page does not reach the claim", {"history": [(10, "grabbed", 9)], "history_total": 999}, {},
+             False),
+            ("no command id", {}, {"command_id": None}, False),
+        ]
+        for name, answers, data, over in cases:
+            with self.subTest(name), mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), \
+                    mock.patch.object(acq, "LIDARR_KEY", "k"):
+                get, _ = self._lidarr_answers(**answers)
+                with mock.patch.object(acq, "_lidarr_get", side_effect=get):
+                    self.assertEqual(acq._lidarr_search_over(self._claim(**data)), over)
+
+    def test_a_finished_search_frees_the_group_and_checks_are_cached(self):
+        """Round 13 K4: a download's gate (via release_group_claim) releases a
+        claim Lidarr shows is over; an in-progress answer is reused for a
+        minute; an unreadable Lidarr keeps the claim."""
+        acq = _acq()
+        acq._claim_checks.clear()
+        self.addCleanup(acq._claim_checks.clear)
+        registry = self._fresh_locks()
+        key = acq.release_group_claim_key(self.RG)
+        owner = acq.LIDARR_SEARCH_CLAIM_OWNER + ":abc"
+        registry.claim(key, owner, ttl=600, reason="lidarr_search_pending",
+                       data={"lidarr_album_ids": [5], "command_id": 77})
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"):
+            get, calls = self._lidarr_answers(queue=[5])
+            with mock.patch.object(acq, "_lidarr_get", side_effect=get):
+                self.assertIsNotNone(acq.release_group_claim(self.RG))
+                n = len(calls)
+                self.assertIsNotNone(acq.release_group_claim(self.RG))
+                self.assertEqual(len(calls), n)  # cached
+            acq._claim_checks.clear()
+            with mock.patch.object(acq, "_lidarr_get", side_effect=OSError("down")):
+                self.assertIsNotNone(acq.release_group_claim(self.RG))
+            acq._claim_checks.clear()
+            get, _ = self._lidarr_answers()
+            with mock.patch.object(acq, "_lidarr_get", side_effect=get):
+                self.assertIsNone(acq.release_group_claim(self.RG))
+        self.assertIsNone(registry.active_claim(key))
+
+    def test_the_find_music_build_settles_finished_searches(self):
+        acq = _acq()
+        acq._claim_checks.clear()
+        self.addCleanup(acq._claim_checks.clear)
+        registry = self._fresh_locks()
+        registry.claim(acq.release_group_claim_key(self.RG), acq.LIDARR_SEARCH_CLAIM_OWNER + ":a", ttl=600,
+                       reason="r", data={"lidarr_album_ids": [5], "command_id": 1})
+        registry.claim(acq.release_group_claim_key(self.OTHER), acq.LIDARR_SEARCH_CLAIM_OWNER + ":b", ttl=600,
+                       reason="r", data={"lidarr_album_ids": [6], "command_id": 2})
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"):
+            get, _ = self._lidarr_answers(queue=[6])
+            with mock.patch.object(acq, "_lidarr_get", side_effect=get):
+                self.assertEqual(acq.settle_lidarr_search_claims(), 1)
+        self.assertEqual([c["key"] for c in registry.active_claims("rg:")], [acq.release_group_claim_key(self.OTHER)])
+        src = Path(acq.__file__).read_text(encoding="utf-8")
+        build = src[src.index("def _build_acquisition_queue_payload("):]
+        self.assertIn("settle_lidarr_search_claims()", build[:build.index("\ndef ")])
+
+    def test_a_failed_album_lookup_logs_no_provider_text(self):
+        """Round 13 C5: the warning names the error type and status only."""
+        acq = _acq()
+
+        def fetch(album_id):
+            raise RuntimeError("Lidarr 404 at http://lidarr:8686/?apikey=SEKRET\r\nForged: line")
+        with self.assertLogs(acq._app_logger.name, level="WARNING") as logs:
+            acq.lidarr_album_search([5], fetch, lambda ids: None)
+        text = "\n".join(logs.output)
+        self.assertNotIn("SEKRET", text)
+        self.assertNotIn("Forged", text)
+        self.assertIn("RuntimeError", text)
+
+    def test_route_errors_never_echo_exception_text(self):
+        """Round 13 K6: only the known config message passes through; a busy
+        workflow answers with the already_downloading sentence."""
+        import routes_lidarr
+        acq = _acq()
+        msg, status = routes_lidarr._http_error_message(RuntimeError("boom at /music/x apikey=SEKRET"))
+        self.assertNotIn("SEKRET", msg)
+        self.assertEqual(status, 502)
+        msg, status = routes_lidarr._http_error_message(acq.job_contract.WorkflowBusyError("lock workflow:x"))
+        self.assertEqual((msg, status), (acq.acquisition_batch.failure_reason("already_downloading"), 409))
+        with mock.patch.object(routes_lidarr, "LIDARR_KEY", ""):
+            config = routes_lidarr._lidarr_config_error()
+            self.assertEqual(routes_lidarr._http_error_message(RuntimeError(config)), (config, 503))
 
     def test_the_route_sends_nothing_when_refused(self):
         import app as app_module

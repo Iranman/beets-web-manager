@@ -510,6 +510,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -774,6 +776,7 @@
      "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
+     "outcome": "review",
      "queued_for_review": true,
      "reason_code": "queued_for_review"
     }
@@ -917,7 +920,7 @@
    "[import] Resolving MusicBrainz release before download…",
    "  MusicBrainz track count: 2",
    "[import] No requested tracks are still missing for this selected MusicBrainz release; skipping download",
-   "[download] Stopped: identity_unproven"
+   "[download] Stopped: review_unavailable"
   ],
   "outcomes": [
    {
@@ -1197,6 +1200,7 @@
      "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
+     "outcome": "review",
      "queued_for_review": true,
      "reason_code": "queued_for_review"
     }
@@ -1450,7 +1454,7 @@
    "[import] Resolving MusicBrainz release before download…",
    "  MusicBrainz track count: 2",
    "[import] No requested tracks are still missing for this selected MusicBrainz release; skipping download",
-   "[download] Stopped: identity_unproven"
+   "[download] Stopped: review_unavailable"
   ],
   "outcomes": [
    {
@@ -1830,6 +1834,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -2278,6 +2284,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -2476,8 +2484,11 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024)",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "outcome": "not_imported",
+     "reason_code": "not_imported"
     }
    }
   ]
@@ -2643,6 +2654,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -2809,6 +2822,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "spotiflac",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -3335,6 +3350,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "spotiflac",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -3501,6 +3518,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -3713,7 +3732,9 @@
      "files": 0,
      "imported": true,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "outcome": "already_complete",
+     "reason_code": "already_complete"
     }
    }
   ]
@@ -4288,6 +4309,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "no peers",
      "undelivered_tracks": []
     }
@@ -4553,6 +4576,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "no peers",
      "undelivered_tracks": []
     }
@@ -4941,6 +4966,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "no peers",
      "undelivered_tracks": []
     }
@@ -5619,6 +5646,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -5961,7 +5990,7 @@
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
    "  [recovery] WARN carrier could not be reloaded for review hand-off; failing closed to avoid stranding the folder.",
-   "[download] Stopped: download_failed"
+   "[download] Stopped: review_unavailable"
   ],
   "outcomes": [
    {
@@ -5969,10 +5998,13 @@
      "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "error": "review_handoff_failed",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "ok": false,
+     "outcome": "failed",
      "queued_for_review": false,
+     "reason_code": "review_unavailable",
      "recovery_carrier_id": "ffffffffffffffffffffffffffffffff"
     }
    }
@@ -6319,9 +6351,12 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
-     "queued_for_review": true
+     "outcome": "review",
+     "queued_for_review": true,
+     "reason_code": "queued_for_review"
     }
    }
   ]
@@ -6748,7 +6783,7 @@
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
    "  [recovery] WARN carrier failed-state not recorded: OSError",
-   "[download] Stopped: download_failed"
+   "[download] Stopped: review_unavailable"
   ],
   "outcomes": [
    {
@@ -6756,10 +6791,13 @@
      "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "error": "review_handoff_failed",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "ok": false,
+     "outcome": "failed",
      "queued_for_review": false,
+     "reason_code": "review_unavailable",
      "recovery_carrier_id": "ffffffffffffffffffffffffffffffff"
     }
    }
@@ -7187,7 +7225,7 @@
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
    "  [recovery] WARN review hand-off raised: OSError",
-   "[download] Stopped: download_failed"
+   "[download] Stopped: review_unavailable"
   ],
   "outcomes": [
    {
@@ -7195,10 +7233,13 @@
      "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "error": "review_handoff_failed",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "ok": false,
+     "outcome": "failed",
      "queued_for_review": false,
+     "reason_code": "review_unavailable",
      "recovery_carrier_id": "ffffffffffffffffffffffffffffffff"
     }
    }
@@ -7689,9 +7730,12 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
-     "queued_for_review": true
+     "outcome": "review",
+     "queued_for_review": true,
+     "reason_code": "queued_for_review"
     }
    }
   ]
@@ -8117,7 +8161,7 @@
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
-   "[download] Stopped: download_failed"
+   "[download] Stopped: review_unavailable"
   ],
   "outcomes": [
    {
@@ -8125,10 +8169,13 @@
      "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "error": "review_handoff_failed",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "ok": false,
+     "outcome": "failed",
      "queued_for_review": false,
+     "reason_code": "review_unavailable",
      "recovery_carrier_id": "ffffffffffffffffffffffffffffffff"
     }
    }
@@ -8608,9 +8655,12 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
-     "queued_for_review": true
+     "outcome": "review",
+     "queued_for_review": true,
+     "reason_code": "queued_for_review"
     }
    }
   ]
@@ -8894,6 +8944,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -9282,6 +9334,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -9382,8 +9436,11 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024)",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "outcome": "not_imported",
+     "reason_code": "not_imported"
     }
    }
   ]
@@ -9604,6 +9661,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -9702,8 +9761,11 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024)",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "outcome": "not_imported",
+     "reason_code": "not_imported"
     }
    }
   ]
@@ -9801,8 +9863,11 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024)",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "outcome": "not_imported",
+     "reason_code": "not_imported"
     }
    }
   ]
@@ -10281,6 +10346,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -10698,6 +10765,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -11162,6 +11231,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -11622,6 +11693,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -12078,6 +12151,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -12606,6 +12681,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -13067,6 +13144,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -13531,6 +13610,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -13957,6 +14038,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -14199,6 +14282,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -14409,8 +14494,11 @@
     "result": {
      "aldir": "<TMP>/downloads/Artist/Album (2024)",
      "files": 1,
+     "imported": false,
      "mb_albumid": "",
-     "method": "ytdlp"
+     "method": "ytdlp",
+     "outcome": "not_imported",
+     "reason_code": "not_imported"
     }
    }
   ]
@@ -14577,6 +14665,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -15038,6 +15128,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -15566,6 +15658,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -16111,6 +16205,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -16494,6 +16590,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -17022,6 +17120,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -17188,6 +17288,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -17747,6 +17849,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -18306,6 +18410,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -18865,6 +18971,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -19417,6 +19525,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -19952,6 +20062,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -20335,6 +20447,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -20470,6 +20584,8 @@
      "checkpoint": "PLEX_SYNCED",
      "existing_album_id": 42,
      "imported": true,
+     "outcome": "imported",
+     "reason_code": "",
      "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
      "resumed": true
     }
@@ -20575,6 +20691,8 @@
      "checkpoint": "PLEX_SYNCED",
      "existing_album_id": 42,
      "imported": true,
+     "outcome": "imported",
+     "reason_code": "",
      "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
      "resumed": true
     }
@@ -20666,14 +20784,17 @@
   },
   "log": [
    "[recovery] Could not read carrier to resume (OSError); not re-running -- retry later.",
-   "[download] Stopped: download_failed"
+   "[download] Stopped: recovery_unreadable"
   ],
   "outcomes": [
    {
     "result": {
      "error": "recovery_carrier_unreadable",
      "existing_album_id": 42,
+     "imported": false,
      "ok": false,
+     "outcome": "failed",
+     "reason_code": "recovery_unreadable",
      "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
      "retryable": true
     }
@@ -22926,6 +23047,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "SLSKD could not find a usable candidate after 1 failed candidate(s): No queued Soulseek files found at <TMP>/slskd/bad after download; refusing unrelated fallback folders",
      "undelivered_tracks": []
     }
@@ -23575,6 +23698,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -23929,6 +24054,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "SLSKD could not find a usable candidate after 1 failed candidate(s): no more candidates",
      "undelivered_tracks": []
     }
@@ -27813,6 +27940,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "SLSKD could not import a valid candidate after 1 failed candidate(s): import job failed: Could not resolve a MusicBrainz release ID for import [reason_code=file_unverified]",
      "undelivered_tracks": []
     }
@@ -28190,6 +28319,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share2/Album",
      "undelivered_tracks": [],
      "username": "peer2"
@@ -28548,6 +28679,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share2/Album",
      "undelivered_tracks": [],
      "username": "peer2"
@@ -28881,6 +29014,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "SLSKD could not import a valid candidate after 1 failed candidate(s): import job failed: Could not resolve a MusicBrainz release ID for import [reason_code=acoustid_unavailable]",
      "undelivered_tracks": []
     }
@@ -29490,8 +29625,11 @@
     "result": {
      "aldir": "<TMP>/slskd/peer",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "method": "slskd"
+     "method": "slskd",
+     "outcome": "not_imported",
+     "reason_code": "not_imported"
     }
    }
   ]
@@ -29726,8 +29864,11 @@
      "aldir": "<TMP>/downloads/Artist/Album (2024)",
      "fallback_from": "slskd",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
+     "outcome": "not_imported",
+     "reason_code": "not_imported",
      "slskd_error": "no peers"
     }
    }
@@ -30263,9 +30404,12 @@
     "result": {
      "aldir": "<TMP>/slskd/peer",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
-     "queued_for_review": true
+     "outcome": "review",
+     "queued_for_review": true,
+     "reason_code": "queued_for_review"
     }
    }
   ]
@@ -30490,6 +30634,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -30724,6 +30870,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -31034,6 +31182,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -31326,6 +31476,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share2/Album",
      "undelivered_tracks": [],
      "username": "peer2"
@@ -32538,6 +32690,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -34019,6 +34173,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd+soundcloud",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/one",
      "undelivered_tracks": [],
      "username": "one"
@@ -35216,6 +35372,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/one",
      "undelivered_tracks": [],
      "username": "one"
@@ -36626,6 +36784,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd+soundcloud",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -37175,6 +37335,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "slskd is not configured (SLSKD_API_KEY)",
      "undelivered_tracks": []
     }
@@ -37361,6 +37523,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "slskd_error": "slskd is not configured (SLSKD_API_KEY)",
      "undelivered_tracks": []
     }
@@ -37479,8 +37643,11 @@
      "aldir": "<TMP>/downloads/Artist/Album (2024)",
      "fallback_from": "slskd",
      "files": 2,
+     "imported": false,
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "soundcloud",
+     "outcome": "not_imported",
+     "reason_code": "not_imported",
      "slskd_error": "slskd is not configured (SLSKD_API_KEY)"
     }
    }
@@ -37921,6 +38088,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -38244,6 +38413,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -38778,6 +38949,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -39220,6 +39393,8 @@
      "mb_albumid": "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/short",
      "undelivered_tracks": [],
      "username": "short"
@@ -39241,6 +39416,8 @@
      "mb_albumid": "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/short",
      "undelivered_tracks": [],
      "username": "short"
@@ -39564,6 +39741,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/Album",
      "undelivered_tracks": [],
      "username": "peer"
@@ -39819,6 +39998,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "slskd",
      "missing_track_count": 0,
+     "outcome": "imported",
+     "reason_code": "",
      "remote_dir": "share/short",
      "undelivered_tracks": [],
      "username": "short"
@@ -40652,6 +40833,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -41134,6 +41317,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -41269,6 +41454,8 @@
      "checkpoint": "PLEX_SYNCED",
      "existing_album_id": 42,
      "imported": true,
+     "outcome": "imported",
+     "reason_code": "",
      "recovery_carrier_id": "cccccccccccccccccccccccccccccccc",
      "resumed": true
     }
@@ -41611,6 +41798,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -42093,6 +42282,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -42575,6 +42766,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": []
     }
    }
@@ -43027,6 +43220,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 2,
+     "outcome": "staged",
+     "reason_code": "staged_for_slot_gate",
      "staged_for_slot_gate": true,
      "undelivered_tracks": [
       {
@@ -43496,6 +43691,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "staged",
+     "reason_code": "staged_for_slot_gate",
      "staged_for_slot_gate": true,
      "undelivered_tracks": [
       {
@@ -44038,6 +44235,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": [
       {
        "disc": 1,
@@ -44588,6 +44787,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": [
       {
        "disc": 1,
@@ -45118,6 +45319,8 @@
      "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
      "method": "ytdlp",
      "missing_track_count": 1,
+     "outcome": "imported",
+     "reason_code": "",
      "undelivered_tracks": [
       {
        "disc": 1,
