@@ -138,10 +138,11 @@ def is_hidden_entry(name: str) -> bool:
 
 # S4 / N2: a walk a request can reach stops here and reports itself
 # incomplete; the caller refuses rather than guess.
-def _env_number(name: str, default: float, minimum: float) -> float:
-    """A positive number setting; a missing or invalid value is the default."""
+def _env_number(raw: Optional[str], default: float, minimum: float) -> float:
+    """A positive number setting from its raw environment value; a missing,
+    invalid or non-finite value is the default."""
     try:
-        value = float(os.environ.get(name, "") or default)
+        value = float(raw or default)
     except ValueError:
         return default
     return value if math.isfinite(value) and value >= minimum else default
@@ -150,9 +151,9 @@ def _env_number(name: str, default: float, minimum: float) -> float:
 # #894 QA F1: well above a real downloads root (the owner's is ~19k entries)
 # while still bounded; IMPORT_SCAN_MAX_ENTRIES / IMPORT_SCAN_MAX_SECONDS raise
 # or lower them (docs/CONFIGURATION.md).
-WALK_MAX_ENTRIES = int(_env_number("IMPORT_SCAN_MAX_ENTRIES", 250000, 1000))
+WALK_MAX_ENTRIES = int(_env_number(os.environ.get("IMPORT_SCAN_MAX_ENTRIES"), 250000, 1000))
 WALK_MAX_DEPTH = 32
-WALK_MAX_SECONDS = _env_number("IMPORT_SCAN_MAX_SECONDS", 120.0, 5.0)
+WALK_MAX_SECONDS = _env_number(os.environ.get("IMPORT_SCAN_MAX_SECONDS"), 120.0, 5.0)
 
 
 class WalkBudget:

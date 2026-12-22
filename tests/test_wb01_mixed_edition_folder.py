@@ -964,12 +964,9 @@ class RoundThreeSafetyTests(_PartIII):
         self.assertEqual((body["ok"], body.get("incomplete")), (False, True), body)
 
     def test_scan_limits_come_from_the_environment(self):  # QA F1
-        with mock.patch.dict(os.environ, {"X_LIMIT": "300000"}):
-            self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 300000)
-        with mock.patch.dict(os.environ, {"X_LIMIT": "nonsense"}):
-            self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 250000)
-        with mock.patch.dict(os.environ, {"X_LIMIT": "5"}):
-            self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 250000)
+        self.assertEqual(ii._env_number("300000", 250000, 1000), 300000)
+        self.assertEqual(ii._env_number("nonsense", 250000, 1000), 250000)
+        self.assertEqual(ii._env_number("5", 250000, 1000), 250000)
 
     def test_root_larger_than_25k_entries_reaches_import_all(self):  # QA F1
         for a in range(3600):  # 3600 folders + 21600 files: about 25.2k entries
@@ -1043,8 +1040,7 @@ class RoundFourTests(_PartIII):
 
     def test_non_finite_limits_fall_back(self):  # N5
         for bad in ("inf", "-inf", "nan", "infinity"):
-            with mock.patch.dict(os.environ, {"X_LIMIT": bad}):
-                self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 250000, bad)
+            self.assertEqual(ii._env_number(bad, 250000, 1000), 250000, bad)
 
 
 class WrongMergeTests(_PartIII):
