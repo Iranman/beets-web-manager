@@ -856,7 +856,7 @@ class TitledDiscTests(_PartIII):
         _make(base, "CD2 - Greatest Hits", 3)
         _audio, refused = ai._ai_batch_preimport_check(str(base))
         self.assertEqual(refused["conflict"], "ambiguous_layout")
-        self.assertIn("do not prove it", refused["reason"])
+        self.assertIn("has no disc number", refused["reason"])  # B-1: a titled name is no proof
 
     def test_disc_tag_must_match_the_folder(self):
         base = self.discs(["CD1 - A", "CD2 - B"], disc_tag=lambda d: 1)
@@ -1018,7 +1018,8 @@ class RoundFourTests(_PartIII):
         base, _ = self.disc_set()
         with mock.patch.object(ii, "_read_file_media_tags", return_value={"disc": "\u00b2", "track": "9" * 5000,
                                                                             "album": "Set"}):
-            self.assertEqual(ii.verify_disc_set(base, self.layout(base)), "")
+            # Parsed as "no disc number" (never a crash), which a titled set must have (B-1).
+            self.assertIn("has no disc number", ii.verify_disc_set(base, self.layout(base)))
         with mock.patch.object(ii, "_read_file_media_tags", side_effect=ValueError("bad tag")):
             reason = ii.verify_disc_set(base, self.layout(base))
             self.assertIn("could not be read", reason)
@@ -1044,6 +1045,92 @@ class RoundFourTests(_PartIII):
         for bad in ("inf", "-inf", "nan", "infinity"):
             with mock.patch.dict(os.environ, {"X_LIMIT": bad}):
                 self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 250000, bad)
+
+
+class WrongMergeTests(_PartIII):
+    """#894 QA B-1 / N-1: a disc set is one album only on disc-tag proof;
+    shared album text alone never merges two editions or two artists."""
+
+    def disc(self, base, name, n=3, start=1, **tags):
+        for t in range(start, start + n):
+            _flac(base / name / f"{t:02d}.flac", tracknumber=t, title=f"Song {t}", **tags)
+
+    def check(self, build):
+        base = self.dl / "Set"
+        build(base)
+        units = {u["path"]: u["layout"].get("conflict", "") for u in ai._ai_batch_discover_units(str(self.dl))
+                 if Path(u["path"]) not in (self.part3, self.single)}
+        stage1 = (ai._ai_batch_preimport_check(str(base))[1] or {}).get("conflict", "")
+        self.assertEqual(units.get(str(base)), stage1, units)
+        return stage1
+
+    def import_with_id(self, base):
+        import backend.import_service as isvc
+        with mock.patch.object(isvc, "_folder_import_in_slot", return_value=({"ok": True}, 202)) as slot:
+            body, status = isvc.start_folder_import_with_id(
+                {"path": str(base), "mb_releasegroupid": TitledDiscTests.RG})
+        return status, slot.called
+
+    def test_two_editions_without_disc_tags_go_to_review(self):  # B-1 (a)
+        self.assertEqual(self.check(lambda b: (self.disc(b, "CD1 - Original", album="X", albumartist="A"),
+                                               self.disc(b, "CD2 - Remastered", album="X", albumartist="A"))),
+                         "ambiguous_layout")
+        self.assertEqual(self.import_with_id(self.dl / "Set"), (409, False))
+
+    def test_two_artists_with_one_title_go_to_review(self):  # B-1 (b)
+        self.assertEqual(self.check(lambda b: (self.disc(b, "CD1 - Queen", album="Greatest Hits", artist="Queen"),
+                                               self.disc(b, "CD2 - ABBA", album="Greatest Hits", artist="ABBA"))),
+                         "ambiguous_layout")
+        self.assertEqual(self.import_with_id(self.dl / "Set"), (409, False))
+
+    def test_plain_discs_repeating_songs_without_disc_tags_go_to_review(self):
+        self.assertEqual(self.check(lambda b: (self.disc(b, "CD1", album="X"), self.disc(b, "CD2", album="X"))),
+                         "ambiguous_layout")
+
+    def test_proven_sets_still_import_as_one_album(self):
+        cases = {
+            "titled_good": lambda b: (
+                self.disc(b, "CD1 - Early Years", album="Anthology", albumartist="A", discnumber=1),
+                self.disc(b, "CD2 - Greatest Hits", album="Anthology", albumartist="A", discnumber=2, start=4)),
+            "n_of_m": lambda b: (self.disc(b, "CD1 - Early Years", album="Anthology", discnumber="1/2"),
+                                 self.disc(b, "CD2 - Greatest Hits", album="Anthology", discnumber="2/2", start=4)),
+            "same_track_numbers_with_disc_tags": lambda b: (
+                self.disc(b, "CD1 - A", album="Anthology", discnumber=1),
+                [_flac(b / "CD2 - B" / f"{t:02d}.flac", tracknumber=t, title=f"Other {t}", album="Anthology",
+                       discnumber=2) for t in (1, 2, 3)]),
+            "box_titled_10": lambda b: [self.disc(b, f"Disc {i} - Part {i}", album="Box", discnumber=i, n=2,
+                                                  start=2 * i) for i in range(1, 11)],
+            "the_wall_disc_n": lambda b: (self.disc(b, "CD1", album="The Wall (Disc 1)", albumartist="PF", discnumber=1),
+                                          self.disc(b, "CD2", album="The Wall (Disc 2)", albumartist="PF",
+                                                    discnumber=2, start=4)),
+            "the_wall_no_disc_tags": lambda b: (self.disc(b, "CD1", album="The Wall [CD 1]", albumartist="PF"),
+                                                [_flac(b / "CD2" / f"{t:02d}.flac", tracknumber=t, title=f"Side {t}",
+                                                       album="The Wall [CD 2]", albumartist="PF")
+                                                 for t in (1, 2)]),
+        }
+        for name, build in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.dl / "Set", ignore_errors=True)
+                self.assertEqual(self.check(build), "")
+
+    def test_album_disc_suffix_is_ignored(self):  # N-1
+        for title in ("The Wall (Disc 1)", "The Wall [CD 2]", "The Wall - Disc 2 of 2", "the wall"):
+            self.assertEqual(ii._album_key(title), "the wall", title)
+        self.assertEqual(ii._album_key("CD 100 Hits"), "cd 100 hits")
+        self.assertEqual(self.check(lambda b: (self.disc(b, "CD1", album="Wall (Disc 1)", discnumber=1),
+                                               self.disc(b, "CD2", album="Hall (Disc 2)", discnumber=2, start=4))),
+                         "ambiguous_layout")
+
+    @unittest.skipUnless(importlib.util.find_spec("beets"), "needs beets==2.14.1")
+    def test_real_beets_still_one_album_for_a_proven_titled_set(self):
+        base = self.dl / "Set"
+        self.disc(base, "CD1 - Original", album="X", albumartist="A", discnumber=1)
+        self.disc(base, "CD2 - Bonus", album="X", albumartist="A", discnumber=2, start=4)
+        self.assertEqual(self.check(lambda b: None), "")
+        proc = subprocess.run([sys.executable, str(ROOT / "tests" / "fixtures" / "embedded_layout" / "groups.py"),
+                               json.dumps([str(base)])], capture_output=True, text=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-3000:])
+        self.assertEqual(len(json.loads(proc.stdout.strip().splitlines()[-1])[str(base)]), 1)
 
 
 if __name__ == "__main__":

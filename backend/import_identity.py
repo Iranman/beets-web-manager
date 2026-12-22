@@ -334,8 +334,22 @@ def verify_disc_set(base: Path, layout: Dict[str, Any], budget: Optional[WalkBud
         return f"The disc folders' tags could not be read ({type(ex).__name__}), so the album could not be checked."
 
 
+# N-1: "The Wall (Disc 1)" / "The Wall [CD 2]" / "The Wall - Disc 2 of 2" name one album.
+_ALBUM_DISC_SUFFIX_RE = re.compile(
+    r"[\s\-_:,]*[(\[]?\s*(?:dis[ck]|cd)\s*[0-9]{1,3}(?:\s*of\s*[0-9]{1,3})?\s*[)\]]?\s*$",
+    re.IGNORECASE | re.ASCII)
+
+
+def _album_key(value: Any) -> str:
+    text = str(value or "").strip()
+    return (_ALBUM_DISC_SUFFIX_RE.sub("", text) or text).strip().casefold()
+
+
 def _verify_disc_set(base: Path, layout: Dict[str, Any], budget: WalkBudget) -> str:
     numbers: Dict[str, int] = dict(layout.get("disc_numbers") or {})
+    evidence = layout.get("verify") == "evidence"
+    missing_disc_tag = False
+    title_discs: Dict[str, set] = {}
     albums: set = set()
     album_artists: set = set()
     groups: set = set()
@@ -359,7 +373,7 @@ def _verify_disc_set(base: Path, layout: Dict[str, Any], budget: WalkBudget) -> 
                 return "There were too many files to check these disc folders' tags in time."
             files += 1
             tags = _read_file_media_tags(entry.path)
-            album = str(tags.get("album") or "").strip().casefold()
+            album = _album_key(tags.get("album"))
             album_artist = str(tags.get("albumartist") or "").strip().casefold()
             group = str(tags.get("mb_releasegroupid") or "").strip().lower()
             if album:
@@ -374,11 +388,28 @@ def _verify_disc_set(base: Path, layout: Dict[str, Any], budget: WalkBudget) -> 
             if tag_disc and tag_disc != disc:
                 return (f"The folder {name} is disc {disc} by its name, but its file {entry.name} says disc "
                         f"{tag_disc}, so it is not clear which disc is which.")
+            if not tag_disc:
+                # #894 B-1: a titled folder name alone never proves which disc a
+                # file is ("CD1 - Original" + "CD2 - Remastered" are two editions).
+                if evidence:
+                    return (f"The file {entry.name} in {name} has no disc number, so it is not proven that "
+                            "these folders are discs of one album rather than separate editions. Check them "
+                            "in Review and import the right release.")
+                missing_disc_tag = True
+            title = normalize_title(str(tags.get("title") or ""))
+            if title:
+                title_discs.setdefault(title, set()).add(disc)
             if track:
                 if (disc, track) in positions:
                     return (f"Two files claim disc {disc}, track {track}, so these folders may hold more "
                             "than one copy or edition of a disc.")
                 positions.add((disc, track))
+    # B-1: without disc tags, the same song on two discs means two copies or
+    # editions. Plain disc names restart track numbers on every disc, so only
+    # titles are compared there; titled sets already need every disc tag.
+    if missing_disc_tag and any(len(d) > 1 for d in title_discs.values()):
+        return ("The same song title appears on more than one disc and the files have no disc numbers, so "
+                "these folders may be copies or editions of one disc. Check them in Review.")
     if len(groups) > 1 or len(albums) > 1 or len(album_artists) > 1:
         return ("These disc folders' tags name different albums, so they may be different releases. "
                 "Check them in Review and import the right release.")
