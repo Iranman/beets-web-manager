@@ -48,7 +48,7 @@ import time
 import unicodedata
 import urllib.parse
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 log = logging.getLogger("beets.config_layers")
 
@@ -534,14 +534,16 @@ def url_has_userinfo(url: str) -> bool:
 
 
 # Where the authority part of a URL in free text can end at the latest.
-_URL_AUTHORITY_END_RE = re.compile(r"[\s\"'<>`]|://")
-_URL_AUTHORITY_END_KEEP_SPACES_RE = re.compile(r"[\r\n\"'<>`]|://")
+# Quotes do not end it: a password may hold ' or " (#892 G5); a quoted URL
+# followed by an "@" before the next space only over-masks (fails closed).
+_URL_AUTHORITY_END_RE = re.compile(r"[\s<>`]|://")
+_URL_AUTHORITY_END_KEEP_SPACES_RE = re.compile(r"[\r\n<>`]|://")
 
 
 def url_userinfo_spans(text: str, *, spaces_end_url: bool = True) -> List[Tuple[int, int]]:
     """(start, end) of every URL userinfo in ``text``: from just after
-    ``scheme://`` to the LAST ``@`` before the next whitespace, quote or
-    ``://``. A raw ``/ ? # @ :`` inside a password, or a user-only token
+    ``scheme://`` to the LAST ``@`` before the next whitespace or
+    ``://``. A raw ``/ ? # @ : ' "`` inside a password, or a user-only token
     (``https://TOKEN@host``), is therefore inside the span (#239 F-3,
     #351 N2). With ``spaces_end_url=False`` (one config line) a space does
     not end the URL either, so a password holding a space is covered too.
@@ -626,14 +628,16 @@ _MIN_MASKED_SECRET_LEN = 4
 
 
 def _url_secrets(value: str) -> List[str]:
-    """Password from URL userinfo and values of secret-named query parameters."""
+    """Password from URL userinfo and values of secret-named query parameters.
+
+    The whole userinfo (``https://TOKEN@host``, ``user:pass@``) is masked by
+    position instead (mask_config_secret_values), so a user name that is
+    also an ordinary word is not masked everywhere else (#896 QA F1)."""
     found: List[str] = []
     if "://" not in value:
         return found
     for start, end in url_userinfo_spans(value):
-        # Not urlsplit's password: it stops at a raw "/" (#239 F-3). A
-        # user-only "https://name@host" stays visible here (often a plain
-        # user name; masking it would make the editor refuse the line).
+        # Not urlsplit's password: it stops at a raw "/" (#239 F-3).
         _user, sep, password = value[start:end].partition(":")
         if sep and password:
             found.append(password)
@@ -647,36 +651,82 @@ def _url_secrets(value: str) -> List[str]:
     return found
 
 
-def _walk_config(node, under_secret: bool, out_secret: set, out_all: Optional[list], seen: set) -> None:
-    # Containers are visited once by id(): YAML aliases share objects, so a
-    # "billion laughs" document is walked in linear time.
-    if isinstance(node, (dict, list)):
-        if id(node) in seen:
-            return
-        seen.add(id(node))
-        items = node.items() if isinstance(node, dict) else ((None, v) for v in node)
-        for k, v in items:
-            if k is not None and out_all is not None and isinstance(k, str):
-                out_all.append(k)
-            _walk_config(v, under_secret or (k is not None and is_secret_config_key(k)), out_secret, out_all, seen)
-        return
-    if node is None or isinstance(node, bool):
-        return
-    text = str(node)
-    if out_all is not None:
-        out_all.append(text)
-    if under_secret and text:
-        out_secret.add(text)
-    if isinstance(node, str):
-        out_secret.update(s for s in _url_secrets(node) if s)
+_YAML_NULL_TAG = "tag:yaml.org,2002:null"
+_YAML_BOOL_TAG = "tag:yaml.org,2002:bool"
 
 
-def _load_config_documents(text: str):
+class _ConfigSecrets:
+    """What a config text holds that must not be shown: ``values`` are masked
+    wherever they appear (as before); ``key_spans`` are (start, end) offsets
+    of mapping keys inside a secret value, masked only where they are
+    written; ``scalars`` lists every key and scalar (for the leak check)."""
+
+    def __init__(self):
+        self.values: set = set()
+        self.key_spans: List[Tuple[int, int]] = []
+        self.scalars: List[str] = []
+
+
+def _compose_config(text: str):
+    """The YAML node graph of every document in ``text`` (JSON included), or
+    None when it is not YAML at all. Composing, unlike constructing, accepts
+    unknown tags (``!foo``) and complex keys (``{[a, b]: c}``), never expands
+    merge keys, and keeps aliases as shared nodes, so it is linear in the
+    text and every node knows where it is written (Sec F3/F5)."""
     import yaml  # local: keep this module import-light
     try:
-        return list(yaml.safe_load_all(text))
+        return list(yaml.compose_all(text, Loader=yaml.SafeLoader))
     except Exception:  # yaml.YAMLError, RecursionError on absurd nesting, ...
         return None
+
+
+def _walk_config(node, in_secret: bool, out: _ConfigSecrets, seen: set) -> None:
+    # Nodes are visited at most twice, once per in_secret value: aliases share
+    # nodes, so a "billion laughs" document is walked in linear time, and a
+    # node anchored under a non-secret key but aliased under a secret one is
+    # still collected as secret.
+    import yaml
+    if node is None:
+        return
+    mark = (id(node), in_secret)
+    if mark in seen:
+        return
+    seen.add(mark)
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            child_secret = in_secret
+            if isinstance(k, yaml.ScalarNode):
+                out.scalars.append(k.value)
+                if in_secret and k.value:
+                    # A key inside a secret value is part of it (#892 F3b),
+                    # whatever its type (#896 F3): masked where it is written.
+                    out.key_spans.append((k.start_mark.index, k.end_mark.index))
+                child_secret = in_secret or is_secret_config_key(k.value)
+            else:
+                _walk_config(k, in_secret, out, seen)
+            _walk_config(v, child_secret, out, seen)
+    elif isinstance(node, yaml.SequenceNode):
+        for v in node.value:
+            _walk_config(v, in_secret, out, seen)
+    elif isinstance(node, yaml.ScalarNode):
+        text = node.value
+        if not text or node.tag in (_YAML_NULL_TAG, _YAML_BOOL_TAG):
+            return
+        out.scalars.append(text)
+        if in_secret:
+            out.values.add(text)
+        out.values.update(s for s in _url_secrets(text) if s)
+
+
+def _config_secrets(text: str) -> Optional[_ConfigSecrets]:
+    docs = _compose_config(text)
+    if docs is None:
+        return None
+    out = _ConfigSecrets()
+    seen: set = set()
+    for doc in docs:
+        _walk_config(doc, False, out, seen)
+    return out
 
 
 def config_secret_values(text: str) -> Optional[set]:
@@ -684,50 +734,212 @@ def config_secret_values(text: str) -> Optional[set]:
     included): values under secret keys at any depth (flow mappings, explicit
     ``? key`` entries, anchors read through aliases) plus URL userinfo
     passwords and secret query parameters. None if the text does not parse."""
-    docs = _load_config_documents(text)
-    if docs is None:
-        return None
-    found: set = set()
-    seen: set = set()
-    for doc in docs:
-        _walk_config(doc, False, found, None, seen)
-    return found
+    found = _config_secrets(text)
+    return None if found is None else found.values
 
 
 def config_scalars(text: str) -> Optional[List[str]]:
     """Every key and scalar value in config text as strings; None if it does not parse."""
-    docs = _load_config_documents(text)
-    if docs is None:
-        return None
+    found = _config_secrets(text)
+    return None if found is None else found.scalars
+
+
+def _alternation(words) -> str:
+    """One regex matching any of ``words``, built as a trie so matching
+    costs the length of the text, not text x number of words (Sec F5)."""
+    trie: Dict[str, Any] = {}
+    for word in words:
+        node = trie
+        for ch in word:
+            node = node.setdefault(ch, {})
+        node[""] = True
+
+    def emit(node) -> str:
+        prefix = ""
+        while len(node) == 1 and "" not in node:  # one child: no group needed
+            (ch, node), = node.items()
+            prefix += re.escape(ch)
+        alts = [re.escape(ch) + emit(child) for ch, child in node.items() if ch]
+        if not alts:
+            return prefix
+        body = alts[0] if len(alts) == 1 else "(?:" + "|".join(alts) + ")"
+        return prefix + ("(?:" + body + ")?" if "" in node else body)
+
+    return emit(trie)
+
+
+def _secret_spans(text: str, values, opaque: str = "") -> List[Tuple[int, int]]:
+    """Merged (start, end) spans of every occurrence of every value in
+    ``text``, overlapping ones included, never inside an ``opaque``
+    substring (an existing placeholder): an occurrence that overlaps one is
+    masked only where the placeholder does not cover it. Single pass
+    with the trie regex; falls back to str.find per value if the pattern is
+    too deep to compile."""
+    values = [v for v in values if v]
+    if not values:
+        return []
+    found: List[Tuple[int, int]] = []
+    try:
+        pattern = re.compile("(?=(" + _alternation(values) + "))")
+        found = [(m.start(1), m.end(1)) for m in pattern.finditer(text)]
+    except (RecursionError, re.error, OverflowError):
+        for value in values:
+            pos = text.find(value)
+            while pos >= 0:
+                found.append((pos, pos + len(value)))
+                pos = text.find(value, pos + 1)
+        found.sort()
+    if opaque and opaque in text:
+        blocked = bytearray(len(text))
+        pos = text.find(opaque)
+        while pos >= 0:
+            blocked[pos:pos + len(opaque)] = b"\x01" * len(opaque)
+            pos = text.find(opaque, pos + len(opaque))
+        # Keep the parts of a touching occurrence that the placeholder does
+        # not cover: "abc[REDACTED]xyz" still masks abc and xyz (#896 N7).
+        kept: List[Tuple[int, int]] = []
+        for s, e in found:
+            if 1 not in blocked[s:e]:
+                kept.append((s, e))
+                continue
+            run = None
+            for i in range(s, e):
+                if blocked[i]:
+                    if run is not None:
+                        kept.append((run, i))
+                        run = None
+                elif run is None:
+                    run = i
+            if run is not None:
+                kept.append((run, e))
+        found = sorted(kept)
+    merged: List[Tuple[int, int]] = []
+    for start, end in found:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _replace_spans(text: str, spans, mask: str) -> str:
     out: List[str] = []
-    seen: set = set()
-    for doc in docs:
-        _walk_config(doc, False, set(), out, seen)
-    return out
+    pos = 0
+    for start, end in spans:
+        out.append(text[pos:start] + mask)
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _mask_key_lines(original: str, shown: str, key_spans, mask: str) -> str:
+    """Mask each key span on its own line: every line of ``shown`` that is
+    that line of ``original`` (optionally behind one diff marker) gets the
+    masked line. A line the redaction already changed or left out needs
+    nothing more."""
+    by_line: Dict[int, List[Tuple[int, int]]] = {}
+    for start, end in key_spans:
+        while start < end:
+            line_start = original.rfind("\n", 0, start) + 1
+            line_end = original.find("\n", start)
+            line_end = len(original) if line_end < 0 else line_end
+            by_line.setdefault(line_start, []).append((start, min(end, line_end)))
+            start = line_end + 1
+    masked: Dict[str, str] = {}
+    for line_start, spans in by_line.items():
+        line_end = original.find("\n", line_start)
+        line = original[line_start:len(original) if line_end < 0 else line_end].rstrip("\r")
+        rel = sorted((max(0, s - line_start), min(len(line), e - line_start)) for s, e in spans)
+        merged: List[Tuple[int, int]] = []
+        for s, e in rel:
+            if merged and s <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+            elif s < e:
+                merged.append((s, e))
+        if merged:
+            masked[line] = _replace_spans(line, merged, mask)
+    if not masked:
+        return shown
+    out: List[str] = []
+    # Split on "\n" only, as ``original`` was above: splitlines() also breaks
+    # at a lone CR, U+0085, U+2028 and U+2029, and a key on such a line was
+    # never matched (#896 N1).
+    for raw in shown.split("\n"):
+        body = raw.rstrip("\r")
+        ending = raw[len(body):]
+        if body in masked:
+            raw = masked[body] + ending
+        elif body[:1] in ("+", "-", " ") and body[1:] in masked:
+            raw = body[:1] + masked[body[1:]] + ending
+        out.append(raw)
+    return "\n".join(out)
+
+
+_LINE_KEY_RE = re.compile(r"""([^\s{}\[\],:"'#]+)["']?[ \t]*:(?=[ \t]|$)""")
+
+
+def _mask_secret_keys_by_line(shown: str, mask: str) -> str:
+    """For text that is not YAML at all: mask the rest of every line after
+    a secret-looking ``key:`` (flow mappings included), and the more-indented
+    lines under such a key when it ends its line. Fails closed (Sec F3)."""
+    out: List[str] = []
+    block_indent = None
+    for raw in shown.splitlines(keepends=True):
+        body = raw.rstrip("\r\n")
+        ending = raw[len(body):]
+        stripped = body.lstrip(" \t")
+        indent = len(body) - len(stripped)
+        if block_indent is not None:
+            if not stripped or indent > block_indent:
+                out.append((mask if stripped else "") + ending)
+                continue
+            block_indent = None
+        for m in _LINE_KEY_RE.finditer(body):
+            if is_secret_config_key(m.group(1)):
+                if body[m.end():].strip(" \t"):
+                    body = body[:m.end()] + " " + mask
+                else:
+                    block_indent = indent
+                break
+        out.append(body + ending)
+    return "".join(out)
 
 
 def mask_config_secret_values(original: str, shown: str, mask: str) -> str:
     """Mask, in ``shown`` (the line-redacted form of ``original``), every
-    secret value of ``original`` that is still visible.
+    secret of ``original`` that is still visible: secret values wherever
+    they appear, mapping keys inside a secret value where they are written,
+    and every URL userinfo by position (comments included).
+
+    When ``original`` is not YAML at all, every value after a
+    secret-looking key is masked by line instead (fails closed).
 
     Fails closed (ValueError, no detail) when a secret could not be located:
-    it is not written verbatim in ``original`` (escapes, folding) and it is
-    still present in the parsed masked text, or the masked text no longer
+    it is still present in the parsed masked text (escapes, folding), or it
+    is not written verbatim in ``original`` and the masked text no longer
     parses so that cannot be checked (#324 F2)."""
-    secrets = config_secret_values(original)
-    if not secrets:
-        return shown
-    unlocated = []
-    for value in sorted(secrets, key=len, reverse=True):
-        if len(value) < _MIN_MASKED_SECRET_LEN:
-            continue
-        if value in shown:
-            shown = shown.replace(value, mask)
-        elif value not in original:
-            unlocated.append(value)
-    if unlocated:
+    found = _config_secrets(original)
+    if found is None:
+        return redact_url_userinfo_in_text(_mask_secret_keys_by_line(shown, mask), mask)
+    shown = _mask_key_lines(original, shown, found.key_spans, mask)
+    secrets = [v for v in found.values if len(v) >= _MIN_MASKED_SECRET_LEN]
+    if secrets:
+        # Never mask inside an existing placeholder: a secret that is a
+        # substring of the mask ("EDAC") would turn an untouched secret line
+        # into "[R[REDACTED]TED]", which the editor then refuses (#896 N3).
+        shown = _replace_spans(shown, _secret_spans(shown, secrets, opaque=mask), mask)
+    shown = redact_url_userinfo_in_text(shown, mask)
+    # A secret can survive the masking above only where it is not written
+    # verbatim: an escape ("\x58", "\u0058"), a doubled quote ('') or a folded
+    # line. Re-parse (the costly part) only when that is possible.
+    unlocated = any(v not in original for v in secrets)
+    if unlocated or (secrets and "\\" in original) or any(c in v for v in secrets for c in " \t\r\n'\""):
         remaining = config_scalars(shown)
-        if remaining is None or any(v in r for v in unlocated for r in remaining):
+        if remaining is not None:
+            pattern_hit = _secret_spans("\n".join(r.replace(mask, "\n") for r in remaining), secrets)
+            if pattern_hit:
+                raise ValueError("config secrets could not be redacted")
+        elif unlocated:
             raise ValueError("config secrets could not be redacted")
     return shown
 

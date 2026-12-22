@@ -6,6 +6,28 @@ The project uses Semantic Versioning.
 
 ## Unreleased
 
+### Security
+
+- **The Settings config.yaml viewer and the recommended-plugins preview no longer show secrets they used to miss, and saving can no longer overwrite a real secret with the placeholder (#896).**
+  - A list or mapping anchored under a non-secret key and aliased under a secret key (`data: &v [s3cret]`, then `password: *v`) is now masked.
+  - Every URL userinfo is now masked by position, a user-only `https://TOKEN@host` included, and so is one in a comment. Only that span is masked, so a user name that is also an ordinary word (`https://music@nas` next to `directory: /music`) stays visible everywhere else.
+  - Mapping keys inside a secret value, of any type, are masked where they are written and nowhere else.
+  - The YAML pass now composes the document instead of constructing it. A valid config with a custom tag (`!foo {token: …}`) or a complex key no longer skips the pass. Merge-key and alias bombs stay linear.
+  - Text that is not YAML at all gets everything after a secret-looking key masked line by line.
+  - A secret written both literally and as an escape now fails closed (409).
+  - Masking is one pass over the text, however many secrets there are. The viewer refuses configs over 4 MB.
+  - On save, a non-secret line that holds `[REDACTED]` is kept as literal text only if the redacted view never produced an identical line. Only lines outside secret blocks count as literal copies, and the counts are computed once per save. A real `https://TOKEN@…` line can therefore no longer be overwritten by a literal placeholder line of the same text.
+  - The refusal now names every line to retype (`line 3, line 5 (plex.token)`).
+  - A secret that is a substring of `[REDACTED]` no longer breaks the placeholder of an unchanged secret line. Any part of a secret outside an existing placeholder is still masked.
+  - Keys on lines that also hold a lone CR, U+0085, U+2028 or U+2029 are masked.
+  - A `'` or `"` inside a URL password no longer ends the userinfo, so the password is masked in the viewer, in the secret-value set and in the preview line masker.
+
+  Trade-off: as with URL passwords before, a line whose userinfo or secret key is masked must be retyped before it saves.
+
+  Follow-ups after #892, which holds those files: `backend/beets_plugins.py` line masking, and the route showing the size-specific refusal message.
+
+  Tests: `tests/test_config_secret_alias_userinfo.py`.
+
 ### Fixed
 
 - **Intake and Dedup now warn when the configured downloads folder isn't usable, instead of silently prefilling it and returning an empty scan (#293 F1).** `useDownloadsRoot` ignored the server-reported `paths.downloads.ok` flag from setup status, so on a setup where `DOWNLOADS_ROOT` is configured but not mounted into the container (`ok:false`), the Intake and Dedup panels prefilled the path with no warning and preview then returned 0 folders — a confusing dead end for a new user. `useDownloadsRoot` now surfaces `ok`, and `downloadsRootProblem` warns (in the existing warning Alert both panels already render) when a path is configured but the server reports it unusable, telling the user to fix the mount or enter a path manually. Warns only on an explicit `ok:false`, never on unknown. Frontend-only. (The unsafe-root case — F2, `DOWNLOADS_ROOT` set to `/` or overlapping `MUSIC_ROOT` — needs a separate backend signal and is left as a follow-up on #293.)
