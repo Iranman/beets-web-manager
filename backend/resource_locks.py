@@ -69,7 +69,8 @@ UNREADABLE_CLAIM_SECONDS = 30 * 60
 _MAX_CLAIM_BYTES = 64 * 1024
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
-_UNREADABLE_SEEN: Dict[str, float] = {}  # claim path -> first seen, when its mtime cannot be read
+# claim path -> ((inode, mtime) or None, first seen), when its mtime cannot be used
+_UNREADABLE_SEEN: Dict[str, Tuple[Optional[Tuple[int, float]], float]] = {}
 
 
 def _finite(value: Any) -> bool:
@@ -242,19 +243,28 @@ class ResourceLocks:
             _UNREADABLE_SEEN.pop(str(path), None)
             return rec
         try:
-            mtime: Optional[float] = os.lstat(path).st_mtime
+            st = os.lstat(path)
+            mtime: Optional[float] = st.st_mtime
+            sig: Optional[Tuple[int, float]] = (st.st_ino, st.st_mtime)
         except FileNotFoundError:
             return None
         except OSError:
-            mtime = None
-        # Once first seen with no usable mtime, a file keeps that start even
-        # after the clock passes its future mtime (round 16, N2).
-        if mtime is None or mtime > now or str(path) in _UNREADABLE_SEEN:
+            mtime, sig = None, None
+        seen = _UNREADABLE_SEEN.get(str(path))
+        if seen and sig is not None and seen[0] != sig:
+            seen = None  # another file, or rewritten: its own start (round 16, R4)
+            _UNREADABLE_SEEN.pop(str(path), None)
+        if seen:
+            # Once first seen with no usable mtime, a file keeps that start
+            # even after the clock passes its future mtime (round 16, N2).
+            mtime = seen[1]
+        elif mtime is None or mtime > now:
             # No usable mtime (none, or in the future): the bound runs from
             # when the file was first seen, so it still ends (L3, F2/N4).
             if len(_UNREADABLE_SEEN) > 1024:  # ponytail: crude cap; unreadable claims are rare
                 _UNREADABLE_SEEN.clear()
-            mtime = _UNREADABLE_SEEN.setdefault(str(path), now)
+            _UNREADABLE_SEEN[str(path)] = (sig, now)
+            mtime = now
         return {"key": key, "owner": "", "reason": "unreadable_claim", "claimed_at": mtime,
                 "expires_at": mtime + UNREADABLE_CLAIM_SECONDS, "unreadable": True}
 

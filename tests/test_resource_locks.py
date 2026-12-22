@@ -276,6 +276,10 @@ class ClaimTests(unittest.TestCase):
         # Round 16, N2: still so once the clock passes the future mtime.
         with mock.patch.object(resource_locks.time, "time", return_value=future + 60):
             self.assertIsNone(self.locks.active_claim("rg:abc"))
+        # Round 16, R4: a rewritten file is a new file with its own start.
+        path.write_text("{still not json", encoding="utf-8")
+        os.utime(path, (future + 5, future + 5))
+        self.assertGreater(self.locks.active_claim("rg:abc")["expires_at"], time.time())
         real = os.lstat
 
         def lstat(p, *a, **kw):

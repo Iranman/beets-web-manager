@@ -2015,36 +2015,66 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         self.assertEqual(left, [2])
 
     def test_every_pass_makes_progress_against_a_busy_lidarr(self):
-        """Round 16, S1: 12 finished searches, 0.15 s per request, a 1 s
-        pass. Each pass reads only as many commands as leave time for the
-        queue and history, judges those, and the next pass starts with the
-        claims tried least recently, so all are released within a few
-        passes. In every pass each judged claim's command is read before
-        the queue and history (B1)."""
-        acq, registry = self._many_claims(12)
-        tried = getattr(acq, "_claim_tried", {})
-        tried.clear()
-        self.addCleanup(tried.clear)
+        """Round 16, S1 / QA B2: finished searches against a Lidarr that
+        takes ``delay`` per request. Each pass reads only as many commands as
+        leave time for the queue and history, judges those, and the next
+        pass starts with the claims tried least recently: every pass frees
+        some, stays within its budget, and all are freed in the end. In
+        every pass each judged claim's command is read before the queue and
+        history (B1). A virtual clock keeps the 500-claim cases fast."""
+        full = _acq().LIDARR_CHECK_PASS_SECONDS
+        cases = [(12, 0.15, 1.0), (500, 0.02, full), (500, 0.4, full)]  # security S1, QA ST, QA S2
+        for n, delay, seconds in cases:
+            with self.subTest(n=n, delay=delay):
+                acq, registry = self._many_claims(n)
+                tried = getattr(acq, "_claim_tried", {})
+                tried.clear()
+                self.addCleanup(tried.clear)
+                get, calls = self._lidarr_answers()
+                clock = {"t": time.monotonic()}
+
+                def slow(path, params, timeout=None):
+                    clock["t"] += delay
+                    return get(path, params)
+                per_pass = []
+                with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), \
+                        mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                        mock.patch.object(acq, "_lidarr_get", side_effect=slow), \
+                        mock.patch.object(acq.time, "monotonic", side_effect=lambda: clock["t"]):
+                    for _ in range(40):
+                        if not registry.active_claims("rg:"):
+                            break
+                        del calls[:]
+                        began = clock["t"]
+                        per_pass.append(acq.settle_lidarr_search_claims(seconds=seconds))
+                        self.assertLessEqual(clock["t"] - began, seconds + 0.5)
+                        self.assertIn("/api/v1/queue", calls)
+                        first_list = min(calls.index("/api/v1/queue"), calls.index("/api/v1/history"))
+                        self.assertTrue(all(c.startswith("/api/v1/command/") for c in calls[:first_list]))
+                        self.assertFalse(any(c.startswith("/api/v1/command/") for c in calls[first_list:]))
+                self.assertTrue(all(r > 0 for r in per_pass), per_pass)
+                self.assertEqual(sum(per_pass), n, per_pass)
+                self.assertEqual(registry.active_claims("rg:"), [])
+
+    def test_a_search_still_running_is_left_out_of_the_pass(self):
+        """Round 16 (QA's shortcut): a claim whose command is not finished
+        cannot be over; it is cached as in progress and not judged, so the
+        pass spends its time on the others."""
+        acq, registry = self._many_claims(4, command_ids=[1, 2, 3, 4])
         get, calls = self._lidarr_answers()
 
-        def slow(path, params, timeout=None):
-            time.sleep(0.15)
+        def answer(path, params, timeout=None):
+            if path in ("/api/v1/command/1", "/api/v1/command/3"):
+                calls.append(path)
+                return {"status": "started"}
             return get(path, params)
-        per_pass = []
         with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
-                mock.patch.object(acq, "_lidarr_get", side_effect=slow):
-            for _ in range(5):
-                if not registry.active_claims("rg:"):
-                    break
-                del calls[:]
-                per_pass.append(acq.settle_lidarr_search_claims(seconds=1.0))
-                self.assertIn("/api/v1/queue", calls)
-                first_list = min(calls.index("/api/v1/queue"), calls.index("/api/v1/history"))
-                self.assertTrue(all(c.startswith("/api/v1/command/") for c in calls[:first_list]))
-                self.assertFalse(any(c.startswith("/api/v1/command/") for c in calls[first_list:]))
-        self.assertTrue(all(n > 0 for n in per_pass), per_pass)
-        self.assertEqual(sum(per_pass), 12, per_pass)
-        self.assertEqual(registry.active_claims("rg:"), [])
+                mock.patch.object(acq, "_lidarr_get", side_effect=answer):
+            self.assertEqual(acq.settle_lidarr_search_claims(), 2)
+            self.assertEqual(sorted(c["data"]["command_id"] for c in registry.active_claims("rg:")), [1, 3])
+            del calls[:]
+            self.assertEqual(acq.settle_lidarr_search_claims(), 0)
+        self.assertEqual(calls, [])  # cached for a minute, like any "in progress" answer
 
     def test_a_404_on_the_queue_trips_the_breaker(self):
         """Round 16, N1: only a missing command is exempt from the breaker."""
