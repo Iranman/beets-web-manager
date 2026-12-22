@@ -28,7 +28,7 @@ from backend.slskd import APP_DOWNLOAD_MARKER, RECOVERY_ORIGINAL_NAMES_SIDECAR, 
 from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_replacement as _mark_music_format_needs_replacement, validate_audio_tree as _validate_audio_tree_preferences, handle_rejected_download as _handle_rejected_audio_download
 from helpers_mb import _mb_release_search, _fetch_mb_release_candidate, acoustid_api_key
 from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
-from backend.import_identity import SIBLING_MEDIA_REASON, WalkBudget, _recursive_audio, audio_tree, folder_edition_layout, identify_import_folder, is_hidden_entry, sibling_media_folders, tree_layout, tree_totals
+from backend.import_identity import SIBLING_MEDIA_REASON, WalkBudget, verify_disc_set, _recursive_audio, audio_tree, folder_edition_layout, identify_import_folder, is_hidden_entry, sibling_media_folders, tree_layout, tree_totals
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
@@ -2167,15 +2167,28 @@ def _ai_batch_walk_units(base: Path, log: Optional[List[str]] = None,
     linked: List[Path] = []
     tree = audio_tree(base, _on_walk_error, prune, linked, budget)
     if tree.incomplete:
-        skipped_unreadable.append(str(base))
+        too_large = bool(budget is not None and budget.incomplete)
+        why = ("it holds more than the scan limit of files and folders, or took too long to read"
+               if too_large else "it could not be read completely, or it changed during the scan")
         if log is not None:
-            log.append(f"folder not checked completely (too large, or it changed during the scan), "
-                       f"nothing imported from it: {base}")
-        return []
+            log.append(f"ERROR: folder not checked completely ({why}); nothing imported from it: {base}")
+        raise ScanRootUnreadable(f"The folder {base} was not checked completely ({why}), so nothing was "
+                                 "queued.", too_large=too_large, covered=budget.seen if budget else 0)
     for p in linked:
         if log is not None:
             log.append(f"symlink not followed, never imported: {p}")
     return _ai_batch_units_from_tree(tree, base, log)
+
+
+class ScanRootUnreadable(RuntimeError):
+    """#894 F4/F6: a scan root that could not be walked completely (its top
+    folder cannot be listed or changed during the walk, the walk budget ran
+    out, or the approved roots could not be checked). The batch fails with
+    this message and the preview reports it: never "ok" with 0 folders."""
+
+    def __init__(self, message: str, *, too_large: bool = False, covered: int = 0):
+        super().__init__(message)
+        self.too_large, self.covered = too_large, covered
 
 
 def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Path,
@@ -2204,9 +2217,11 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
         guard = import_root_guard(allow_music=True, extra_roots=extra_roots)
     except OSError as exc:
         if log is not None:
-            log.append(f"approved roots could not be checked, nothing imported ({type(exc).__name__})")
-        return []
+            log.append(f"ERROR: approved roots could not be checked, nothing imported ({type(exc).__name__})")
+        raise ScanRootUnreadable(f"The approved import folders could not be checked ({type(exc).__name__}), "
+                                 "so nothing was queued.") from exc
     blocked = getattr(tree, "unreadable", set())
+    sibling_cache: Dict[Path, Any] = {}  # one scan per parent folder (#894 QA F3)
     totals = tree_totals(tree)
     units: List[Dict[str, Any]] = []
     stack = [base]
@@ -2231,9 +2246,16 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
                 # N-h: one disc, medium or format folder whose siblings on disk
                 # are the other parts (a torrent owning only "CD1", or discs
                 # loose in a root). Stage 1 refuses it; the preview shows it.
-                if not layout.get("conflict") and sibling_media_folders(d):
+                if not layout.get("conflict") and sibling_media_folders(d, sibling_cache):
                     layout = {**layout, "conflict": "mixed_editions", "mixed": True,
                               "reason": SIBLING_MEDIA_REASON}
+                # #894 F2: a multi-disc set is one album only when its tags
+                # agree (as Stage 1 checks again), so the preview says so too.
+                if not layout.get("conflict") and layout.get("verify"):
+                    refused_set = verify_disc_set(d, layout)
+                    if refused_set:
+                        layout = {**layout, "conflict": "ambiguous_layout", "mixed": True,
+                                  "reason": refused_set}
                 units.append({"path": str(d), "layout": layout, "validated": True})
                 continue
             if loose and log is not None:

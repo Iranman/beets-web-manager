@@ -185,12 +185,12 @@ def import_root_guard(*, allow_music: bool = True, extra_roots: Any = ()) -> Imp
 
 def root_guard_refusal(path: Any, guard: ImportRootGuard) -> Optional[str]:
     """Why ``path`` is not an import source by identity (S1), else None. A
-    path that does not exist is not refused here; a stat failure is. Only a
-    path ``_contained_real_dir`` contains is checked (callers pass contained
-    paths; anything else is not this check's business)."""
+    path that does not exist is not refused here; a stat failure is, and so
+    is a path ``_contained_real_dir`` does not contain (#894 security F2:
+    fail closed, never "nothing to refuse")."""
     contained = _contained_real_dir(path)
     if contained is None:
-        return None
+        return "Source path is outside the allowed roots."
     try:
         st = os.stat(contained)
     except FileNotFoundError:

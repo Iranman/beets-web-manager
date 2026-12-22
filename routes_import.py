@@ -15,7 +15,7 @@ import backend.import_reconciliation as _import_reconciliation
 import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
 from backend.import_identity import WalkBudget, is_hidden_entry
-from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
+from backend.ai_service import _AI_BATCH_AI_TIMEOUT, ScanRootUnreadable, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
 from backend.artwork_service import _ART_EXTS, _album_art_status
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
@@ -1812,10 +1812,14 @@ def import_preflight():
 
     # S4 / N2: both walks below are bounded. Past a cap the preview refuses
     # (incomplete) instead of reporting a guess.
-    too_large = ("This folder is too large to preview (more than "
-                 f"{WalkBudget().entries} files and folders, or too deep or slow to read). "
-                 "Preview a smaller folder inside it.")
     count_budget = WalkBudget()
+
+    def too_large(covered: int) -> str:
+        # #894 QA F1: say plainly what the preview covered, and what to do.
+        return (f"The preview stopped after {covered:,} files and folders (the limit is "
+                f"{count_budget.entries:,} entries and {int(count_budget.seconds)} seconds, "
+                "IMPORT_SCAN_MAX_ENTRIES / IMPORT_SCAN_MAX_SECONDS), so it did not see the whole folder "
+                "and nothing was counted. Preview a smaller folder inside it, or raise the limit.")
     # Containment again, in a form static analysis recognises, right before
     # the walks (_resolve_import_source_path already checked it).
     scan_dir = _contained_real_dir(scan_path)
@@ -1835,7 +1839,8 @@ def import_preflight():
         _app_logger.warning("Could not scan path: %s", type(ex).__name__)
         return jsonify({"ok": False, "error": "Could not scan path."})
     if count_budget.incomplete:
-        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path), "error": too_large})
+        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path),
+                        "covered_entries": count_budget.seen, "error": too_large(count_budget.seen)})
 
     # Q1b-D06 / INVARIANT D (N1): one row per import unit, from the batch's
     # own walk and classification (ai_service._ai_batch_walk_units, over the
@@ -1848,15 +1853,17 @@ def import_preflight():
     unreadable: List[str] = []
     try:
         units = _ai_batch_walk_units(scan_dir, unreadable=unreadable, budget=unit_budget)
+    except ScanRootUnreadable as ex:  # #894 F4/F6: never "ok" with 0 folders
+        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path),
+                        "covered_entries": ex.covered,
+                        "error": too_large(ex.covered) if ex.too_large else
+                        "This folder could not be read completely, or it changed while it was previewed, "
+                        "so nothing was counted. Check that it can be read, then preview it again."})
     except Exception as ex:
         _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
         return jsonify({"ok": False, "path": str(scan_path),
                         "error": "Could not work out the album folders here. Check that the folder "
                                  "can be read, then preview it again."})
-    if unit_budget.incomplete or str(scan_dir) in unreadable:
-        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path), "error": too_large
-                        if unit_budget.incomplete else "This folder changed while it was previewed. "
-                        "Preview it again."})
     # N-e: the batch's per-folder skip (recovery carriers) applies here too.
     units = [u for u in units if not _ai_batch_unit_refusal(u["path"], validated=u.get("validated", False))]
     folder_rows: List[Dict[str, Any]] = []

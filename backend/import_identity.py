@@ -21,13 +21,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.acoustid_service import _acoustid_lookup_cached_outcome, acoustid_failure_status
+from backend.acoustid_service import _acoustid_lookup_cached_outcome, _read_file_media_tags, acoustid_failure_status
 from backend.app_runtime import AUDIO_EXT, _MB_UUID_RE, _app_logger, _s
 from backend.library_service import _build_folder_evidence
 from backend.matching.folder_identity import (
     HARD_CONFLICTS, confirmed_recording, decide_auto_import, file_conflicts, rank_folder_candidates,
 )
-from backend.matching.edition_layout import classify_unit, part_kind
+from backend.matching.edition_layout import beets_merge_groups, classify_unit, disc_numbers, part_kind
 from backend.matching.normalize import lookup_title, normalize_artist, normalize_title
 from backend.matching.track_alignment import _hit_recording_id
 from backend.matching_service import _compact_preflight, _folder_release_preflight
@@ -136,28 +136,42 @@ def is_hidden_entry(name: str) -> bool:
 
 # S4 / N2: a walk a request can reach stops here and reports itself
 # incomplete; the caller refuses rather than guess.
-WALK_MAX_ENTRIES = 20000
+def _env_number(name: str, default: float, minimum: float) -> float:
+    """A positive number setting; a missing or invalid value is the default."""
+    try:
+        value = float(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
+# #894 QA F1: well above a real downloads root (the owner's is ~19k entries)
+# while still bounded; IMPORT_SCAN_MAX_ENTRIES / IMPORT_SCAN_MAX_SECONDS raise
+# or lower them (docs/CONFIGURATION.md).
+WALK_MAX_ENTRIES = int(_env_number("IMPORT_SCAN_MAX_ENTRIES", 250000, 1000))
 WALK_MAX_DEPTH = 32
-WALK_MAX_SECONDS = 20.0
+WALK_MAX_SECONDS = _env_number("IMPORT_SCAN_MAX_SECONDS", 120.0, 5.0)
 
 
 class WalkBudget:
-    """Entry, depth and time caps for one walk (S4). ``incomplete`` is True
-    once a cap stopped it."""
+    """Entry, depth and time caps (S4) shared by every walk made with this
+    budget (#894 QA F3: one budget for all siblings of a folder, never one
+    per walk). ``incomplete`` is True once a cap stopped a walk; ``seen``
+    counts the entries covered."""
 
     def __init__(self) -> None:
         self.entries, self.depth, self.seconds = WALK_MAX_ENTRIES, WALK_MAX_DEPTH, WALK_MAX_SECONDS
         self.incomplete = False
+        self.seen = 0
+        self.deadline = time.monotonic() + self.seconds
 
     def walk(self, base: Any, onerror: Any = None):
         """``os.walk(base)`` until a cap is reached."""
-        deadline = time.monotonic() + self.seconds
         top = len(Path(base).parts)
-        seen = 0
         for dirpath, dirnames, filenames in os.walk(base, onerror=onerror):
-            seen += 1 + len(dirnames) + len(filenames)
-            if (seen > self.entries or len(Path(dirpath).parts) - top > self.depth
-                    or time.monotonic() > deadline):
+            self.seen += 1 + len(dirnames) + len(filenames)
+            if (self.seen > self.entries or len(Path(dirpath).parts) - top > self.depth
+                    or time.monotonic() > self.deadline):
                 self.incomplete = True
                 return
             yield dirpath, dirnames, filenames
@@ -198,7 +212,8 @@ def audio_tree(base: Any, on_error: Any = None, prune: Any = None,
     one audio file with no subfolders, and is in ``tree.unreadable``, so its
     parent is never split around it. S3: when ``base`` is a link, or is not
     the same folder (``st_dev``, ``st_ino``) after the walk, the result is
-    discarded (empty, ``incomplete``). S4: ``budget`` caps the walk."""
+    discarded (empty, ``incomplete``); so is a top folder that cannot be
+    listed (#894 F4/F6). S4: ``budget`` caps the walk."""
     tree = AudioTree()
     tree.unreadable, tree.incomplete = set(), False
     base_path = Path(base)
@@ -224,7 +239,8 @@ def audio_tree(base: Any, on_error: Any = None, prune: Any = None,
             linked.extend(link_dirs + [here / f for f in audio if (here / f).is_symlink()])
         dirnames[:] = [d for d in kept if here / d not in link_dirs]
         tree[here] = (len(audio) + len(link_dirs), list(dirnames))
-    if (budget is not None and budget.incomplete) or _dir_identity(base_path) != before:
+    if ((budget is not None and budget.incomplete) or _dir_identity(base_path) != before
+            or base_path in tree.unreadable):
         tree.clear()
         tree.incomplete = True
         return tree
@@ -257,15 +273,17 @@ def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
     """Q1b-D06 / INVARIANT D: the layout of ``folder`` as ONE import unit
     (``tree_layout`` over ``audio_tree``, exactly what batch discovery
     uses) when Stage 1 must refuse it (``mixed_editions`` or
-    ``ambiguous_layout``), else None. A walk that did not finish (an
-    unreadable subfolder, the S4 budget, or the folder changed during it)
-    is ``unverifiable_folder``; an unreadable top folder reads as None
-    (other checks refuse it)."""
+    ``ambiguous_layout``), else None. A walk that did not finish (the folder
+    or a subfolder could not be read, the S4 budget, or the folder changed
+    during it) is ``unverifiable_folder``; a folder that does not exist here
+    reads as None (other checks refuse it). A multi-disc set whose album
+    relationship is not proven (``verify_disc_set``) is ``ambiguous_layout``."""
     base = Path(folder)
     tree = audio_tree(base, budget=WalkBudget())
     if tree.incomplete or tree.unreadable:
         why = ("part of the folder could not be read" if tree.unreadable else
-               "the folder is too large to check, or it changed while it was checked")
+               "the folder could not be read completely, is too large to check, or changed while it was "
+               "checked")
         return {"action": "unit", "conflict": "unverifiable_folder", "mixed": True, "parts": [],
                 "root_audio_files": 0, "kinds": [], "path": str(folder),
                 "part_paths": sorted(str(p) for p in tree.unreadable)[:50],
@@ -273,10 +291,81 @@ def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
     if base not in tree:
         return None
     layout = tree_layout(tree, base)
+    if not layout["mixed"] and layout.get("verify"):
+        refused = verify_disc_set(base, layout)
+        if refused:
+            layout = {**layout, "conflict": "ambiguous_layout", "mixed": True, "reason": refused}
     if not layout["mixed"]:
         return None
     return {**layout, "path": str(folder),
             "part_paths": [str(base / str(p["name"])) for p in layout["parts"]]}
+
+
+def _tag_int(value: Any) -> int:
+    """``3`` from ``3``, ``"3"`` or ``"3/12"``; 0 when absent or not a number."""
+    text = str(value or "").split("/")[0].strip()
+    return int(text) if text.isdigit() else 0
+
+
+def verify_disc_set(base: Path, layout: Dict[str, Any]) -> str:
+    """#894 F2: "" when the disc folders of ``layout`` (``disc_numbers``) are
+    proven to be ONE album, else a plain reason to review it. Every audio
+    file's tags are read (never a network call):
+
+    - the files must not disagree: one album title, one album artist and
+      one MusicBrainz release group among the files that carry them;
+    - a disc number in the tags must match the folder's disc number, and no
+      two files may claim the same disc and track;
+    - titled disc folders (``verify == "evidence"``: "CD1 - Early Years",
+      "Cd 2 Remixes") also need positive proof: every file carries the same
+      album title, or every file the same release group. Plain disc names
+      ("CD1" + "CD2") are proven by their names."""
+    numbers: Dict[str, int] = dict(layout.get("disc_numbers") or {})
+    albums: set = set()
+    album_artists: set = set()
+    groups: set = set()
+    positions: set = set()
+    files = with_album = with_group = 0
+    for name in sorted(numbers):
+        disc = numbers[name]
+        try:
+            entries = sorted(os.scandir(base / name), key=lambda e: e.name)
+        except OSError:
+            return f"The disc folder {name} could not be read, so the album could not be checked."
+        for entry in entries:
+            if is_hidden_entry(entry.name) or Path(entry.name).suffix.lower() not in AUDIO_EXT:
+                continue
+            files += 1
+            tags = _read_file_media_tags(entry.path)
+            album = str(tags.get("album") or "").strip().casefold()
+            album_artist = str(tags.get("albumartist") or "").strip().casefold()
+            group = str(tags.get("mb_releasegroupid") or "").strip().lower()
+            if album:
+                albums.add(album)
+                with_album += 1
+            if album_artist:
+                album_artists.add(album_artist)
+            if group:
+                groups.add(group)
+                with_group += 1
+            tag_disc, track = _tag_int(tags.get("disc")), _tag_int(tags.get("track"))
+            if tag_disc and tag_disc != disc:
+                return (f"The folder {name} is disc {disc} by its name, but its file {entry.name} says disc "
+                        f"{tag_disc}, so it is not clear which disc is which.")
+            if track:
+                if (disc, track) in positions:
+                    return (f"Two files claim disc {disc}, track {track}, so these folders may hold more "
+                            "than one copy or edition of a disc.")
+                positions.add((disc, track))
+    if len(groups) > 1 or len(albums) > 1 or len(album_artists) > 1:
+        return ("These disc folders' tags name different albums, so they may be different releases. "
+                "Check them in Review and import the right release.")
+    if layout.get("verify") == "evidence" and not (
+            (files and with_album == files) or (files and with_group == files)):
+        return ("These folders look like discs of one album, but their tags do not prove it (every file "
+                "needs the same album title or MusicBrainz release group). Check them in Review and "
+                "import the right release.")
+    return ""
 
 
 SIBLING_MEDIA_REASON = (
@@ -285,26 +374,55 @@ SIBLING_MEDIA_REASON = (
     "the other parts out, then import it again.")
 
 
-def sibling_media_folders(folder: Any, budget: Optional[WalkBudget] = None) -> List[str]:
-    """N-h: other disc or media folders with audio beside ``folder`` on disk,
-    when ``folder`` is itself one (a torrent owning "CD1" of "Album/{CD1,
-    Vinyl}"). Importing it alone would split the release."""
+def _holds_audio(path: str, budget: WalkBudget) -> bool:
+    """True as soon as one non-hidden audio file is found below ``path``;
+    also True (fail closed) when part of it cannot be read or ``budget``
+    runs out."""
+    failed: List[OSError] = []
+    for _dirpath, dirnames, filenames in budget.walk(path, onerror=failed.append):
+        dirnames[:] = [d for d in dirnames if not is_hidden_entry(d)]
+        if failed or any(not is_hidden_entry(f) and Path(f).suffix.lower() in AUDIO_EXT for f in filenames):
+            return True
+    return bool(failed) or budget.incomplete
+
+
+def sibling_media_folders(folder: Any, cache: Optional[Dict[Path, Any]] = None) -> List[str]:
+    """N-h / #894 F4: other parts of the same release with audio beside
+    ``folder`` on disk, when ``folder`` is itself a part: a medium or format
+    folder ("CD1" of "Album/{CD1, Vinyl 1}"), or a disc of a set Beets merges
+    ("CD1 - Early Years" beside "CD2 - Greatest Hits"). Importing it alone
+    would split the release.
+
+    One scan per parent folder, with ONE walk budget for all its siblings
+    (#894 QA F3: was a fresh budget and full walk per sibling, O(n^2));
+    ``cache`` (parent -> scan) shares it across a discovery. A parent that
+    cannot be listed fails closed (the parent is returned)."""
     path = Path(folder)
-    if part_kind(path.name) == "folder":
-        return []
+    parent = path.parent
+    scan = cache.get(parent) if cache is not None else None
+    if scan is None:
+        try:
+            names = sorted(e.name for e in os.scandir(parent)
+                           if not is_hidden_entry(e.name) and e.is_dir(follow_symlinks=False))
+            scan = {"names": names, "audio": {}, "budget": WalkBudget()}
+        except OSError:
+            scan = {"names": None}
+        if cache is not None:
+            cache[parent] = scan
+    if scan["names"] is None:
+        return [str(parent)]
+    names = scan["names"]
+    group = next((g for g in beets_merge_groups(names) if path.name in g), [path.name])
+    candidates = set(group) if disc_numbers(group) else set()
+    if part_kind(path.name) != "folder":
+        candidates |= {n for n in names if part_kind(n) != "folder"}
+    candidates.discard(path.name)
     found: List[str] = []
-    try:
-        siblings = sorted(os.scandir(path.parent), key=lambda e: e.name)
-    except OSError:
-        return [str(path.parent)]  # fail closed: the caller refuses
-    for entry in siblings:
-        if (entry.name == path.name or is_hidden_entry(entry.name) or part_kind(entry.name) == "folder"
-                or not entry.is_dir(follow_symlinks=False)):
-            continue
-        failed: List[OSError] = []  # an unlistable sibling may hold the other disc
-        tree = audio_tree(entry.path, failed.append, budget=budget or WalkBudget())
-        if failed or tree.incomplete or any(n for n, _k in tree.values()):
-            found.append(entry.path)
+    for name in sorted(candidates):
+        if name not in scan["audio"]:
+            scan["audio"][name] = _holds_audio(str(parent / name), scan["budget"])
+        if scan["audio"][name]:
+            found.append(str(parent / name))
     return found
 
 

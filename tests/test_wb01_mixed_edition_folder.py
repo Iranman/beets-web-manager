@@ -11,6 +11,7 @@ import os
 import subprocess
 import shutil
 import sys
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -277,6 +278,16 @@ LAYOUTS = {
     "disc2_bonus": ({"DB/Disc 1": 5, "DB/Disc 2": 5, "DB/Disc 2 Bonus": 2}, {"DB": "ambiguous_layout"}),
     # ... and these plain disc sets stay one album (B2 / N-b).
     "cd_dash": ({"Dash/CD-1": 5, "Dash/CD-2": 5}, {"Dash": ""}),
+    # #894 F2: titled disc folders Beets merges. Untagged, nothing proves they
+    # are one album, so Stage 1 sends them to Review (TitledDiscTests prove
+    # the tagged case imports as one album).
+    "merge_titled_cd": ({"Titled/CD1 - Early Years": 4, "Titled/CD2 - Greatest Hits": 4},
+                        {"Titled": "ambiguous_layout"}),
+    "merge_album_paren_disc": ({"Paren/Album (Disc 1)": 4, "Paren/Album (Disc 2)": 4},
+                               {"Paren": "ambiguous_layout"}),
+    "merge_disc_dash_title": ({"Dash2/Disc 1 - Studio": 4, "Dash2/Disc 2 - Live": 4},
+                              {"Dash2": "ambiguous_layout"}),
+    "cd1_to_cd100": ({f"Hundred/CD{i}": 1 for i in range(1, 101)}, {"Hundred": ""}),
     "cd_underscore": ({"Under/CD_1": 5, "Under/CD_2": 5}, {"Under": ""}),
     # N-a: Beets' patterns are bytes (ASCII digits and case only), so these are
     # NOT disc folders to Beets: each is its own album, and its own unit.
@@ -644,7 +655,8 @@ class RootIdentityTests(ApprovedRootBoundaryTests):
         album = _make(self.dl, "Album", 3)
         self.alias({inner.parent: PermissionError(13, "Permission denied")})
         self.assertEqual(_resolve_import_review_source_path(str(album), expected_type="dir")[0], None)
-        self.assertEqual(self.found(), [])
+        with self.assertRaises(ai.ScanRootUnreadable):  # #894 F6: reported, never 0 folders
+            self.found()
 
     @unittest.skipIf(os.name == "nt", "Windows paths compare case-insensitively, like its filesystems")
     def test_case_distinct_roots_are_both_kept(self):  # S2
@@ -670,10 +682,10 @@ class WalkSafetyTests(_PartIII):
     a request reaches are bounded."""
 
     def test_top_folder_swapped_during_the_walk_is_discarded(self):  # S3
-        unreadable = []
-        with mock.patch.object(ii, "_dir_identity", side_effect=[(1, 1), (1, 2)]):
-            self.assertEqual(ai._ai_batch_find_audio_dirs(str(self.dl), [], unreadable), [])
-        self.assertIn(str(self.dl), unreadable)
+        # #894 F6: the batch fails with a message, never "ok" with 0 folders.
+        with mock.patch.object(ii, "_dir_identity", side_effect=[(1, 1), (1, 2)]), \
+                self.assertRaises(ai.ScanRootUnreadable):
+            ai._ai_batch_find_audio_dirs(str(self.dl), [])
         with mock.patch.object(ii, "_dir_identity", side_effect=[(1, 1), (1, 2)]):
             tree = ii.audio_tree(self.dl)
         self.assertEqual((dict(tree), tree.incomplete), ({}, True))
@@ -695,7 +707,9 @@ class WalkSafetyTests(_PartIII):
             self.assertEqual(ai._ai_batch_preimport_check(str(self.single))[1]["conflict"], "unverifiable_folder")
             body = self.preview()
         self.assertEqual((body["ok"], body.get("incomplete")), (False, True), body)
-        self.assertIn("too large to preview", body["error"])
+        self.assertIn("The preview stopped after", body["error"])
+        self.assertIn("IMPORT_SCAN_MAX_ENTRIES", body["error"])
+        self.assertGreater(body["covered_entries"], 5)
 
     def test_depth_cap(self):  # S4
         deep = _make(self.dl, "Deep/a/b/c/d", 2)
@@ -769,6 +783,202 @@ class GuardEdgeTests(ReviewImportLayoutGuardTests):
         (album / "Scans" / "front.jpg").write_bytes(b"x")
         _make(album, "CD2", 0)  # an empty disc folder holds no audio
         self.assertIsNone(ai._ai_batch_preimport_check(str(cd1))[1])
+
+
+def _flac(path, **tags):
+    """A genuine minimal FLAC carrying real Vorbis tags (as
+    test_arch030_recid_position_veto writes them)."""
+    import struct
+    from mutagen.flac import FLAC
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    packed = (44100 << 44) | (1 << 41) | (15 << 36) | 44100
+    streaminfo = (struct.pack(">HH", 4096, 4096) + b"\x00" * 6 + packed.to_bytes(8, "big") + b"\x00" * 16)
+    with open(path, "wb") as fh:
+        fh.write(b"fLaC" + bytes([0x80]) + len(streaminfo).to_bytes(3, "big") + streaminfo)
+    fl = FLAC(str(path))
+    for key, value in tags.items():
+        if value:
+            fl[key] = [str(value)]
+    fl.save()
+    return Path(path)
+
+
+class TitledDiscTests(_PartIII):
+    """#894 QA F2: titled disc folders are ONE album when their tags prove it,
+    and go to Review with a reason when they do not."""
+    RG = "3129a4a4-2c01-4376-ad01-8b10036a8663"
+
+    def discs(self, names, album=lambda d: "Anthology", rg=lambda d: "", disc_tag=lambda d: d,
+              tracks=3, parent="Anthology"):
+        base = self.dl / parent
+        for d, name in enumerate(names, 1):
+            for t in range(1, tracks + 1):
+                _flac(base / name / f"{t:02d}.flac", album=album(d), albumartist="Artist",
+                      musicbrainz_releasegroupid=rg(d), discnumber=disc_tag(d), tracknumber=t)
+        return base
+
+    def conflict(self, folder):
+        return (ai._ai_batch_preimport_check(str(folder))[1] or {}).get("conflict", "")
+
+    def units(self):
+        return {u["path"]: u["layout"].get("conflict", "") for u in ai._ai_batch_discover_units(str(self.dl))
+                if Path(u["path"]) not in (self.part3, self.single)}
+
+    def test_titled_discs_with_one_album_tag_import_as_one_album(self):
+        for names in (["CD1 - Early Years", "CD2 - Greatest Hits"], ["Album (Disc 1)", "Album (Disc 2)"],
+                      ["Disc 1 - Studio", "Disc 2 - Live"]):
+            with self.subTest(names=names):
+                shutil.rmtree(self.dl / "Anthology", ignore_errors=True)
+                base = self.discs(names)
+                self.assertEqual(self.units(), {str(base): ""})
+                audio, refused = ai._ai_batch_preimport_check(str(base))
+                self.assertIsNone(refused)
+                self.assertEqual(len(audio), 6)
+
+    def test_one_release_group_proves_the_set_too(self):
+        base = self.discs(["CD1 - A", "CD2 - B"], album=lambda d: f"Title {d}", rg=lambda d: self.RG)
+        self.assertEqual(self.conflict(base), "ambiguous_layout")  # two album titles disagree
+        shutil.rmtree(base)
+        base = self.discs(["CD1 - A", "CD2 - B"], album=lambda d: "", rg=lambda d: self.RG)
+        self.assertEqual(self.conflict(base), "")
+
+    def test_different_albums_go_to_review_with_a_reason(self):  # "Cd 2 Remixes" + "Cd 3 Remixes"
+        base = self.discs(["Cd 2 Remixes", "Cd 3 Remixes"], album=lambda d: f"Remixes Vol {d}",
+                          disc_tag=lambda d: d + 1)
+        self.assertEqual(self.units(), {str(base): "ambiguous_layout"})
+        _audio, refused = ai._ai_batch_preimport_check(str(base))
+        self.assertEqual(refused["conflict"], "ambiguous_layout")
+        self.assertIn("different albums", refused["reason"])
+
+    def test_untagged_titled_discs_are_not_proven(self):
+        base = self.dl / "Untagged"
+        _make(base, "CD1 - Early Years", 3)
+        _make(base, "CD2 - Greatest Hits", 3)
+        _audio, refused = ai._ai_batch_preimport_check(str(base))
+        self.assertEqual(refused["conflict"], "ambiguous_layout")
+        self.assertIn("do not prove it", refused["reason"])
+
+    def test_disc_tag_must_match_the_folder(self):
+        base = self.discs(["CD1 - A", "CD2 - B"], disc_tag=lambda d: 1)
+        self.assertEqual(self.conflict(base), "ambiguous_layout")
+
+    def test_duplicate_positions_are_refused(self):
+        base = self.discs(["CD1", "CD2"], disc_tag=lambda d: "")
+        _flac(base / "CD1" / "99.flac", album="Anthology", albumartist="Artist", tracknumber=2)
+        self.assertEqual(self.conflict(base), "ambiguous_layout")
+
+    def test_plain_disc_names_with_disagreeing_tags_go_to_review(self):
+        base = self.discs(["CD1", "CD2"], album=lambda d: f"Other {d}")
+        self.assertEqual(self.conflict(base), "ambiguous_layout")
+
+    def test_same_disc_twice_is_refused(self):  # CD1 + "CD1 (Bonus)"
+        base = self.discs(["CD1", "CD1 (Bonus)"], disc_tag=lambda d: "")
+        _audio, refused = ai._ai_batch_preimport_check(str(base))
+        self.assertEqual(refused["conflict"], "ambiguous_layout")
+        self.assertIn("same disc", refused["reason"])
+
+    def test_import_with_id_on_a_verified_titled_set_starts(self):
+        import backend.import_service as isvc
+        base = self.discs(["CD1 - Early Years", "CD2 - Greatest Hits"])
+        with mock.patch.object(isvc, "_folder_import_in_slot", return_value=({"ok": True}, 202)) as slot:
+            body, status = isvc.start_folder_import_with_id({"path": str(base), "mb_releasegroupid": self.RG})
+        self.assertTrue(slot.called, (status, body))
+
+    @unittest.skipUnless(importlib.util.find_spec("beets"), "needs beets==2.14.1")
+    def test_real_beets_makes_one_album_of_a_verified_titled_set(self):
+        base = self.discs(["CD1 - Early Years", "CD2 - Greatest Hits"])
+        self.assertIsNone(ai._ai_batch_preimport_check(str(base))[1])
+        proc = subprocess.run([sys.executable, str(ROOT / "tests" / "fixtures" / "embedded_layout" / "groups.py"),
+                               json.dumps([str(base)])], capture_output=True, text=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-3000:])
+        self.assertEqual(len(json.loads(proc.stdout.strip().splitlines()[-1])[str(base)]), 1)
+
+
+class OneDiscImportWithIdTests(_PartIII):
+    """#894 QA F4: Import with ID on one disc while its other discs sit
+    beside it never starts a job that splits the release."""
+    RG = ReviewImportLayoutGuardTests.RG
+
+    def start_no_job(self, path):
+        import backend.import_service as isvc
+        with mock.patch.object(isvc, "_folder_import_in_slot", side_effect=AssertionError("job started")):
+            return isvc.start_folder_import_with_id({"path": str(path), "mb_releasegroupid": self.RG})
+
+    def test_verified_set_names_the_album_folder(self):
+        album = self.dl / "Album"
+        cd1 = _make(album, "CD1", 5)
+        _make(album, "CD2", 5)
+        body, status = self.start_no_job(cd1)
+        self.assertEqual((status, body["conflict"], body["unit_path"]), (409, "multi_disc_part", str(album)))
+        self.assertIn("Import the album folder Album", body["error"])
+
+    def test_ambiguous_parent_stays_in_review(self):
+        album = self.dl / "Album"
+        cd1 = _make(album, "CD1", 5)
+        _make(album, "Vinyl 1", 4)
+        body, status = self.start_no_job(cd1)
+        self.assertEqual((status, body["conflict"]), (409, "mixed_editions"), body)
+        self.assertNotIn("unit_path", body)
+        self.assertIn("kept in Review", body["error"])
+
+    def test_lone_disc_still_imports(self):
+        import backend.import_service as isvc
+        cd1 = _make(self.dl / "Solo", "CD1", 5)
+        with mock.patch.object(isvc, "_folder_import_in_slot", return_value=({"ok": True}, 202)) as slot:
+            isvc.start_folder_import_with_id({"path": str(cd1), "mb_releasegroupid": self.RG})
+        self.assertTrue(slot.called)
+
+
+class RoundThreeSafetyTests(_PartIII):
+    preview = WalkSafetyTests.preview
+
+    def test_sibling_scan_is_linear(self):  # #894 QA F3 / security F1
+        n = 60
+        for i in range(1, n + 1):
+            _make(self.dl, f"CD{i}", 1)  # discs loose in the root: each is a unit
+        real = os.walk
+        calls = []
+
+        def counting(top, *a, **k):
+            calls.append(top)
+            return real(top, *a, **k)
+        with mock.patch("os.walk", counting):
+            found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
+        self.assertEqual(len([f for f in found if Path(f).name.startswith("CD")]), n)
+        self.assertLess(len(calls), 3 * n, len(calls))  # was n * (n - 1) sibling walks
+
+    def test_guard_refuses_an_uncontained_path(self):  # security F2
+        from backend.serializers import import_root_guard, root_guard_refusal
+        self.assertEqual(root_guard_refusal(self.tmp / "elsewhere", import_root_guard()),
+                         "Source path is outside the allowed roots.")
+
+    def test_unlistable_top_folder_is_unverifiable(self):  # security F4 / QA F6
+        album = _make(self.dl, "Album", 3)
+        with mock.patch("os.walk", _unreadable_walk(album)):
+            layout = ii.folder_edition_layout(str(album))
+            self.assertEqual(layout["conflict"], "unverifiable_folder")
+        with mock.patch("os.walk", _unreadable_walk(self.dl)):
+            with self.assertRaises(ai.ScanRootUnreadable):  # never ok:true with 0 folders
+                ai._ai_batch_find_audio_dirs(str(self.dl), [])
+            body = self.preview()
+        self.assertEqual((body["ok"], body.get("incomplete")), (False, True), body)
+
+    def test_scan_limits_come_from_the_environment(self):  # QA F1
+        with mock.patch.dict(os.environ, {"X_LIMIT": "300000"}):
+            self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 300000)
+        with mock.patch.dict(os.environ, {"X_LIMIT": "nonsense"}):
+            self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 250000)
+        with mock.patch.dict(os.environ, {"X_LIMIT": "5"}):
+            self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 250000)
+
+    def test_root_larger_than_25k_entries_reaches_import_all(self):  # QA F1
+        for a in range(3600):  # 3600 folders + 21600 files: about 25.2k entries
+            _make(self.dl, f"Album {a:04d}", 6)
+        started = time.monotonic()
+        body = self.preview()
+        print(f"preview of about 25.2k entries: {time.monotonic() - started:.1f}s", file=sys.stderr)
+        self.assertTrue(body["ok"], body.get("error"))
+        self.assertGreater(body["audio_folders"] - body["already_in_library_folders"], 3600)
 
 
 if __name__ == "__main__":
