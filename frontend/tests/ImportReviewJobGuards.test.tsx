@@ -284,6 +284,8 @@ describe('K3: held refinements do not outlive their item', () => {
     mocked.getReviewQueue.mockResolvedValue(queue([FIRST, pendingItem('Second Album')]));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText(/2 of 2 shown/);
+    // Let the reload settle first, or the cursor key can land on the old list (CI flake).
+    await settle();
     fireEvent.keyDown(window, { key: '[' });
     await screen.findByRole('heading', { level: 2, name: /First Album/ });
     await settle();
