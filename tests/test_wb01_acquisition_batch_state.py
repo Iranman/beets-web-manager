@@ -2014,6 +2014,54 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         left = [c["data"]["command_id"] for c in registry.active_claims("rg:")]
         self.assertEqual(left, [2])
 
+    def test_every_pass_makes_progress_against_a_busy_lidarr(self):
+        """Round 16, S1: 12 finished searches, 0.15 s per request, a 1 s
+        pass. Each pass reads only as many commands as leave time for the
+        queue and history, judges those, and the next pass starts with the
+        claims tried least recently, so all are released within a few
+        passes. In every pass each judged claim's command is read before
+        the queue and history (B1)."""
+        acq, registry = self._many_claims(12)
+        tried = getattr(acq, "_claim_tried", {})
+        tried.clear()
+        self.addCleanup(tried.clear)
+        get, calls = self._lidarr_answers()
+
+        def slow(path, params, timeout=None):
+            time.sleep(0.15)
+            return get(path, params)
+        per_pass = []
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=slow):
+            for _ in range(5):
+                if not registry.active_claims("rg:"):
+                    break
+                del calls[:]
+                per_pass.append(acq.settle_lidarr_search_claims(seconds=1.0))
+                self.assertIn("/api/v1/queue", calls)
+                first_list = min(calls.index("/api/v1/queue"), calls.index("/api/v1/history"))
+                self.assertTrue(all(c.startswith("/api/v1/command/") for c in calls[:first_list]))
+                self.assertFalse(any(c.startswith("/api/v1/command/") for c in calls[first_list:]))
+        self.assertTrue(all(n > 0 for n in per_pass), per_pass)
+        self.assertEqual(sum(per_pass), 12, per_pass)
+        self.assertEqual(registry.active_claims("rg:"), [])
+
+    def test_a_404_on_the_queue_trips_the_breaker(self):
+        """Round 16, N1: only a missing command is exempt from the breaker."""
+        import urllib.error
+        acq, registry = self._many_claims(2)
+        get, _ = self._lidarr_answers()
+
+        def answer(path, params, timeout=None):
+            if path == "/api/v1/queue":
+                raise urllib.error.HTTPError("u", 404, "no", {}, None)
+            return get(path, params)
+        with mock.patch.object(acq, "LIDARR_URL", "http://lidarr:8686"), mock.patch.object(acq, "LIDARR_KEY", "k"), \
+                mock.patch.object(acq, "_lidarr_get", side_effect=answer):
+            self.assertEqual(acq.settle_lidarr_search_claims(), 0)
+        self.assertIn(acq._LIDARR_DOWN, acq._claim_checks)
+        self.assertEqual(len(registry.active_claims("rg:")), 2)
+
     def test_a_command_lidarr_no_longer_has_fails_only_its_claim(self):
         """Round 15, F3: a 404 for one command keeps that claim but neither
         stops the pass nor trips the breaker."""

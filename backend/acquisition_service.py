@@ -315,6 +315,7 @@ _LIDARR_TERMINAL_EVENTS = {"downloadimported", "trackfileimported", "albumimport
                            "importfailed", "downloadignored"}
 _claim_checks: Dict[str, float] = {}  # claim key -> when Lidarr last said "still in progress"
 _claim_checks_lock = threading.Lock()
+_claim_tried: Dict[str, float] = {}  # claim key -> when a settle pass last read its command (round 16, S1)
 
 
 def release_group_claim_key(group: str) -> str:
@@ -360,6 +361,7 @@ class _LidarrPass:
         self.deadline = time.monotonic() + seconds
         self.failed = False
         self.answers: Dict[Any, Any] = {}
+        self.slowest = 0.0  # the longest request so far, to reserve time for the queue and history
 
     @property
     def stopped(self) -> bool:
@@ -375,17 +377,26 @@ class _LidarrPass:
             return self.answers[key]
         if self.stopped:
             raise _LidarrPassOver()
+        started = time.monotonic()
         try:
             answer = _lidarr_get(path, params, timeout=max(0.5, min(10.0, self.deadline - time.monotonic())))
         except Exception as exc:
             self.answers[key] = exc
-            if not (isinstance(exc, urllib.error.HTTPError) and exc.code in (404, 410)):
+            # Only a command Lidarr no longer has is that claim's own
+            # problem; a 404 anywhere else trips the breaker (round 16, N1).
+            if not (isinstance(exc, urllib.error.HTTPError) and exc.code in (404, 410)
+                    and path.startswith("/api/v1/command/")):
                 self.failed = True
                 with _claim_checks_lock:
                     _claim_checks[_LIDARR_DOWN] = time.time()
             raise
+        finally:
+            self.slowest = max(self.slowest, time.monotonic() - started)
         self.answers[key] = answer
         return answer
+
+    def has(self, path: str) -> bool:
+        return (path, ()) in self.answers
 
 
 def _lidarr_time(value: Any) -> Optional[float]:
@@ -508,22 +519,33 @@ def settle_lidarr_search_claims(seconds: float = LIDARR_CHECK_PASS_SECONDS) -> i
     released = 0
     registry = job_contract.resource_locks()
     lidarr = _LidarrPass(seconds)
-    claims = [c for c in registry.active_claims("rg:") if _lidarr_claim_due(c)]
-    # Round 15 (B1): every command first, then the queue and history once,
-    # so no claim is judged on a queue or history read older than its
-    # command's answer (a search that grabs in between is still queued).
+    active = registry.active_claims("rg:")
+    due = [c for c in active if _lidarr_claim_due(c)]
+    with _claim_checks_lock:  # least recently tried first, so passes rotate (round 16, S1)
+        for gone in set(_claim_tried) - {_s(c.get("key")) for c in active}:
+            _claim_tried.pop(gone, None)
+        claims = sorted(due, key=lambda c: _claim_tried.get(_s(c.get("key")), 0.0))
+    # Round 15 (B1): commands first, then the queue and history once, and
+    # only claims whose command was read are judged, so no claim is judged
+    # on a queue or history read older than its command's answer. Round 16
+    # (S1): commands stop while the time left is under twice the slowest
+    # request, which keeps time for the queue and history.
+    read: List[Dict[str, Any]] = []
     for claim in claims:
         data = claim.get("data") if isinstance(claim.get("data"), dict) else {}
-        if lidarr.stopped:
+        if lidarr.stopped or lidarr.deadline - time.monotonic() < 2 * lidarr.slowest:
             break
+        path = f"/api/v1/command/{data.get('command_id')}"
         if _is_int(data.get("command_id")):
             try:
-                lidarr.get(f"/api/v1/command/{data['command_id']}", {})
+                lidarr.get(path, {})
             except Exception:
                 pass  # cached in the pass; the claim's own check logs it
-    for claim in claims:
-        if lidarr.stopped:
-            break
+        if lidarr.has(path):
+            read.append(claim)
+            with _claim_checks_lock:
+                _claim_tried[_s(claim.get("key"))] = time.time()
+    for claim in read:
         key = _s(claim.get("key"))
         if key and _lidarr_claim_over(claim, lidarr) and registry.release_claim(key, _s(claim.get("owner"))):
             released += 1

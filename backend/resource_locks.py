@@ -247,7 +247,9 @@ class ResourceLocks:
             return None
         except OSError:
             mtime = None
-        if mtime is None or mtime > now:
+        # Once first seen with no usable mtime, a file keeps that start even
+        # after the clock passes its future mtime (round 16, N2).
+        if mtime is None or mtime > now or str(path) in _UNREADABLE_SEEN:
             # No usable mtime (none, or in the future): the bound runs from
             # when the file was first seen, so it still ends (L3, F2/N4).
             if len(_UNREADABLE_SEEN) > 1024:  # ponytail: crude cap; unreadable claims are rare
