@@ -231,17 +231,19 @@ class JobContractTests(unittest.TestCase):
             self.assertEqual(self.locks.held(), [])
 
     def test_a_failed_forced_save_is_reported(self):
+        from unittest import mock
         store = JobStore(self.root / "jobs")
-        release = threading.Event()
+        started, release = threading.Event(), threading.Event()
         seen = {}
 
         def work(log, cancel_event=None, update_state=None):
+            started.wait(5)  # `job` is assigned only once start_python returns
             seen["ok"] = update_state({"checkpoint": {"x": 1}})
             with mock.patch.object(job, "_persist", side_effect=OSError("disk full")):
                 seen["failed"] = update_state({"checkpoint": {"x": 2}})
             release.set()
-        from unittest import mock
         job = store.start_python(work, label="x")
+        started.set()
         self.assertTrue(release.wait(5))
         _wait(job)
         self.assertEqual((seen["ok"], seen["failed"]), (True, False))
