@@ -45,14 +45,40 @@ class EncodedQuerySecretTests(unittest.TestCase):
                 for piece in _fragments(raw) | {decoded}:
                     self.assertNotIn(piece, diff)
 
+    def test_other_query_forms_are_masked_where_written(self):
+        cases = {
+            "decoded copy elsewhere": "u: http://h/?apikey=very%73ecretvalue\nnote: verysecretvalue\n",
+            "semicolon separator": "u: http://h/?page=1;apikey=secretvalue99\n",
+            "in a comment": "u: http://h/ # http://h/?apikey=secretvalue99\n",
+            "short value": "u: http://h/?apikey=abc\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                shown = _redact_config_content(text)
+                diff = beets_plugins._preview_diff(text, text.replace("http://h/", "http://g/"))
+                for out in (shown, diff):
+                    for leaked in ("verysecretvalue", "very%73ecretvalue", "secretvalue99", "=abc"):
+                        self.assertNotIn(leaked, out)
+        self.assertIn("page=1;apikey=[REDACTED]", _redact_config_content(cases["semicolon separator"]))
+
+    def test_non_secret_query_fields_are_kept(self):
+        text = "u: http://h/?page=1&sort=name;view=all\n"
+        self.assertEqual(_redact_config_content(text), text)
+
     def test_encoded_name_is_still_a_secret_name(self):
         shown = _redact_config_content("u: http://h/?ap%69key=hiddenvalue99\n")
         self.assertNotIn("hiddenvalue99", shown)
 
     def test_yaml_escaped_query_secret_fails_closed(self):
-        # Written through a YAML escape the value is not in the text: refuse.
-        with self.assertRaises(ConfigRedactionError):
-            _redact_config_content('u: "http://h/?apikey=very\\x25secretvalue"\n')
+        # Written through a YAML escape or folded over lines, the value is
+        # not in the text as one piece: refuse rather than half-mask it.
+        for text in ('u: "http://h/?apikey=very\\x25secretvalue"\n',
+                     'u: "http://h/?apikey=very\\\n  secretvalue"\n',
+                     "u: >-\n  http://h/?apikey=very\n  secretvalue\n"):
+            with self.subTest(text), self.assertRaises(ConfigRedactionError):
+                _redact_config_content(text)
+            diff = beets_plugins._preview_diff(text, text + "plugins: web\n")
+            self.assertNotIn("secretvalue", diff)
 
     def test_saving_masked_view_never_writes_the_placeholder(self):
         raw, _decoded = ENCODED["%73"]

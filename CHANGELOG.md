@@ -12,7 +12,7 @@ The project uses Semantic Versioning.
 
 ### Security
 
-- **A percent-encoded secret in a URL query (`?apikey=very%73ecret`, `%2B`, `%40`, `+` as space) is now masked in the config.yaml viewer and the recommended-plugins preview.** It used to be shown as written, because only its decoded form was searched for.
+- **A percent-encoded secret in a URL query (`?apikey=very%73ecret`, `%2B`, `%40`, `+` as space) is now masked in the config.yaml viewer and the recommended-plugins preview.** It used to be shown as written, because only its decoded form was searched for. Secret-named query values are now also masked where they are written: after a `;` separator, in comments, and when shorter than 4 characters. A line holding such a masked URL is refused on save, as before, until you retype the value.
 - **The Settings config.yaml viewer and the recommended-plugins preview no longer show secrets they used to miss, and saving can no longer overwrite a real secret with the placeholder (#896).**
   - A list or mapping anchored under a non-secret key and aliased under a secret key (`data: &v [s3cret]`, then `password: *v`) is now masked.
   - Every URL userinfo is now masked by position, a user-only `https://TOKEN@host` included, and so is one in a comment. Only that span is masked, so a user name that is also an ordinary word (`https://music@nas` next to `directory: /music`) stays visible everywhere else.
