@@ -981,5 +981,70 @@ class RoundThreeSafetyTests(_PartIII):
         self.assertGreater(body["audio_folders"] - body["already_in_library_folders"], 3600)
 
 
+class RoundFourTests(_PartIII):
+    """#894 security re-check N1-N5."""
+
+    def disc_set(self, tags=None):
+        base = self.dl / "Set"
+        for d in (1, 2):
+            for t in (1, 2):
+                _flac(base / f"CD{d} - Part" / f"{t:02d}.flac", album="Set", albumartist="Artist",
+                      discnumber=d, tracknumber=t, **(tags or {}))
+        return base, ii.folder_edition_layout  # verified via Stage 1's check
+
+    def layout(self, base):
+        return {"disc_numbers": {"CD1 - Part": 1, "CD2 - Part": 2}, "verify": "evidence"}
+
+    def test_sibling_groups_are_computed_once_per_parent(self):  # N1
+        for a in range(3000):
+            _make(self.dl, f"Album {a:04d}", 1)
+        real = ii.beets_merge_groups
+        calls = []
+
+        def counting(names, *a, **k):
+            calls.append(len(names))
+            return real(names, *a, **k)
+        started = time.monotonic()
+        with mock.patch.object(ii, "beets_merge_groups", counting):
+            found = ai._ai_batch_find_audio_dirs(str(self.dl), [])
+        print(f"discovery of 3000 sibling albums: {time.monotonic() - started:.1f}s", file=sys.stderr)
+        self.assertGreaterEqual(len(found), 3000)
+        self.assertLessEqual(sum(1 for n in calls if n >= 3000), 1, "groups rebuilt per sibling")
+
+    def test_untrusted_numbers_never_crash(self):  # N2
+        for bad in ("\u00b2", "9" * 5000, "-1", "1e3", "\u0663"):
+            self.assertEqual(ii._tag_int(bad), 0, bad)
+        self.assertEqual(ii._tag_int("3/12"), 3)
+        base, _ = self.disc_set()
+        with mock.patch.object(ii, "_read_file_media_tags", return_value={"disc": "\u00b2", "track": "9" * 5000,
+                                                                            "album": "Set"}):
+            self.assertEqual(ii.verify_disc_set(base, self.layout(base)), "")
+        with mock.patch.object(ii, "_read_file_media_tags", side_effect=ValueError("bad tag")):
+            reason = ii.verify_disc_set(base, self.layout(base))
+            self.assertIn("could not be read", reason)
+            _audio, refused = ai._ai_batch_preimport_check(str(base))  # Review, not a crash
+            self.assertEqual(refused["conflict"], "ambiguous_layout")
+            self.assertTrue(any(u["path"] == str(base) and u["layout"]["conflict"] == "ambiguous_layout"
+                                for u in ai._ai_batch_discover_units(str(self.dl))))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs POSIX FIFOs")
+    def test_fifo_is_never_opened(self):  # N3
+        base, _ = self.disc_set()
+        os.mkfifo(base / "CD2 - Part" / "03.flac")
+        self.assertIn("not a regular file", ii.verify_disc_set(base, self.layout(base)))
+
+    def test_tag_reads_are_bounded(self):  # N4
+        base, _ = self.disc_set()
+        budget = ii.WalkBudget()
+        budget.entries = 2
+        self.assertIn("too many files", ii.verify_disc_set(base, self.layout(base), budget))
+        self.assertTrue(budget.incomplete)
+
+    def test_non_finite_limits_fall_back(self):  # N5
+        for bad in ("inf", "-inf", "nan", "infinity"):
+            with mock.patch.dict(os.environ, {"X_LIMIT": bad}):
+                self.assertEqual(ii._env_number("X_LIMIT", 250000, 1000), 250000, bad)
+
+
 if __name__ == "__main__":
     unittest.main()

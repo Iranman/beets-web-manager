@@ -2222,6 +2222,7 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
                                  "so nothing was queued.") from exc
     blocked = getattr(tree, "unreadable", set())
     sibling_cache: Dict[Path, Any] = {}  # one scan per parent folder (#894 QA F3)
+    tag_budget = WalkBudget()  # every disc-set tag read of this discovery (#894 N4)
     totals = tree_totals(tree)
     units: List[Dict[str, Any]] = []
     stack = [base]
@@ -2252,7 +2253,7 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
                 # #894 F2: a multi-disc set is one album only when its tags
                 # agree (as Stage 1 checks again), so the preview says so too.
                 if not layout.get("conflict") and layout.get("verify"):
-                    refused_set = verify_disc_set(d, layout)
+                    refused_set = verify_disc_set(d, layout, tag_budget)
                     if refused_set:
                         layout = {**layout, "conflict": "ambiguous_layout", "mixed": True,
                                   "reason": refused_set}

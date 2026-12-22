@@ -14,7 +14,9 @@ evidence builder there). Only layer-5 workflows and routes may import it.
 from __future__ import annotations
 
 import logging
+import math
 import os
+import re
 import stat as stat_mod
 import time
 from collections import Counter
@@ -142,7 +144,7 @@ def _env_number(name: str, default: float, minimum: float) -> float:
         value = float(os.environ.get(name, "") or default)
     except ValueError:
         return default
-    return value if value >= minimum else default
+    return value if math.isfinite(value) and value >= minimum else default
 
 
 # #894 QA F1: well above a real downloads root (the owner's is ~19k entries)
@@ -304,10 +306,11 @@ def folder_edition_layout(folder: str) -> Optional[Dict[str, Any]]:
 def _tag_int(value: Any) -> int:
     """``3`` from ``3``, ``"3"`` or ``"3/12"``; 0 when absent or not a number."""
     text = str(value or "").split("/")[0].strip()
-    return int(text) if text.isdigit() else 0
+    # #894 N2: tags are untrusted; "²" passes isdigit() and int() rejects it.
+    return int(text) if re.fullmatch(r"[0-9]{1,6}", text) else 0
 
 
-def verify_disc_set(base: Path, layout: Dict[str, Any]) -> str:
+def verify_disc_set(base: Path, layout: Dict[str, Any], budget: Optional[WalkBudget] = None) -> str:
     """#894 F2: "" when the disc folders of ``layout`` (``disc_numbers``) are
     proven to be ONE album, else a plain reason to review it. Every audio
     file's tags are read (never a network call):
@@ -319,7 +322,19 @@ def verify_disc_set(base: Path, layout: Dict[str, Any]) -> str:
     - titled disc folders (``verify == "evidence"``: "CD1 - Early Years",
       "Cd 2 Remixes") also need positive proof: every file carries the same
       album title, or every file the same release group. Plain disc names
-      ("CD1" + "CD2") are proven by their names."""
+      ("CD1" + "CD2") are proven by their names.
+
+    Tags are untrusted: a file that cannot be read or parsed, or running out
+    of ``budget`` (each file read counts as one entry), is a reason to
+    review, never an exception (#894 N2/N4)."""
+    budget = budget or WalkBudget()
+    try:
+        return _verify_disc_set(base, layout, budget)
+    except Exception as ex:  # noqa: BLE001 - untrusted files must never crash discovery
+        return f"The disc folders' tags could not be read ({type(ex).__name__}), so the album could not be checked."
+
+
+def _verify_disc_set(base: Path, layout: Dict[str, Any], budget: WalkBudget) -> str:
     numbers: Dict[str, int] = dict(layout.get("disc_numbers") or {})
     albums: set = set()
     album_artists: set = set()
@@ -335,6 +350,13 @@ def verify_disc_set(base: Path, layout: Dict[str, Any]) -> str:
         for entry in entries:
             if is_hidden_entry(entry.name) or Path(entry.name).suffix.lower() not in AUDIO_EXT:
                 continue
+            if not entry.is_file(follow_symlinks=False):  # N3: never open a FIFO or device
+                return (f"{entry.name} in the disc folder {name} is not a regular file, so the album "
+                        "could not be checked.")
+            budget.seen += 1
+            if budget.seen > budget.entries or time.monotonic() > budget.deadline:
+                budget.incomplete = True
+                return "There were too many files to check these disc folders' tags in time."
             files += 1
             tags = _read_file_media_tags(entry.path)
             album = str(tags.get("album") or "").strip().casefold()
@@ -404,18 +426,23 @@ def sibling_media_folders(folder: Any, cache: Optional[Dict[Path, Any]] = None) 
         try:
             names = sorted(e.name for e in os.scandir(parent)
                            if not is_hidden_entry(e.name) and e.is_dir(follow_symlinks=False))
-            scan = {"names": names, "audio": {}, "budget": WalkBudget()}
+            # #894 N1: the groups and candidate sets once per parent, not per call.
+            group_of: Dict[str, frozenset] = {}
+            for g in beets_merge_groups(names):
+                discs = frozenset(g) if disc_numbers(g) else frozenset()
+                for n in g:
+                    group_of[n] = discs
+            media = frozenset(n for n in names if part_kind(n) != "folder")
+            scan = {"names": names, "group_of": group_of, "media": media, "audio": {}, "budget": WalkBudget()}
         except OSError:
             scan = {"names": None}
         if cache is not None:
             cache[parent] = scan
     if scan["names"] is None:
         return [str(parent)]
-    names = scan["names"]
-    group = next((g for g in beets_merge_groups(names) if path.name in g), [path.name])
-    candidates = set(group) if disc_numbers(group) else set()
+    candidates = set(scan["group_of"].get(path.name, ()))
     if part_kind(path.name) != "folder":
-        candidates |= {n for n in names if part_kind(n) != "folder"}
+        candidates |= scan["media"]
     candidates.discard(path.name)
     found: List[str] = []
     for name in sorted(candidates):
