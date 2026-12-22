@@ -1036,6 +1036,14 @@ class RecentImportRollbackTests(unittest.TestCase):
             self.ai._recent_import_target("txn_1_aaaaaaaaaaaa")
         self.assertEqual(self.file.read_text(), '[{"album": "torn"')
 
+    def test_n_d_a_second_corrupt_history_never_replaces_the_first(self):
+        with mock.patch.object(self.ai.time, "time", return_value=1_800_000_000):
+            for torn in ('[{"album": "first"', '[{"album": "second"'):
+                self.file.write_text(torn)
+                self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B")
+        kept = sorted(p.read_text() for p in self.file.parent.glob("recent_imports.json.corrupt-*"))
+        self.assertEqual(kept, ['[{"album": "first"', '[{"album": "second"'])
+
     def test_n6_the_pinned_row_must_match_in_full(self):
         self.ai._record_recent_import("A", "B", 2020, 1, REL, "/music/A/B", transaction_id="txn_1_aaaaaaaaaaaa")
         target = self.ai._recent_import_target("txn_1_aaaaaaaaaaaa")

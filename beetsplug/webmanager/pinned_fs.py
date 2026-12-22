@@ -30,8 +30,11 @@ class PinnedPathError(OSError):
 
 
 def supported() -> bool:
-    return (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
-            and all(fn in os.supports_dir_fd for fn in (os.open, os.stat, os.unlink, os.mkdir)))
+    """Every ``dir_fd`` / no-follow call the moves use is available (F9)."""
+    return (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_NONBLOCK")
+            and hasattr(os, "fchmod")
+            and all(fn in os.supports_dir_fd for fn in (os.open, os.stat, os.unlink, os.mkdir, os.rename, os.link))
+            and os.stat in os.supports_follow_symlinks and os.link in os.supports_follow_symlinks)
 
 
 def _require() -> None:
@@ -149,38 +152,97 @@ class SourceChanged(OSError):
     """The source changed while it was being moved: refused, source kept."""
 
 
+class Stranded(SourceChanged):
+    """The source could not be put back after a failed move: it is kept
+    under its aside name, ``aside_path`` (F3)."""
+
+    def __init__(self, src: str, aside_path: str):
+        super().__init__(errno.EEXIST, f"The file {src} could not be put back; it is kept as {aside_path}.")
+        self.src, self.aside_path = src, aside_path
+
+
+def new_move_names() -> dict:
+    """The two private names a move uses, independent of the file's own
+    name (N-B): the copy is written as ``incoming`` in the target folder,
+    and the source is renamed to ``aside`` in its own folder before it is
+    removed. A caller records them before the move, so ``settle`` can finish
+    or undo a move a crash interrupted (F1)."""
+    tag = os.urandom(8).hex()
+    return {"incoming": f".wm-incoming-{tag}", "aside": f".wm-moving-{tag}"}
+
+
 def _identity(st: os.stat_result) -> Tuple[int, int, int, int]:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
 
 
-def _put_back(dfd: int, tmp: str, name: str) -> None:
-    """Undo the move-aside rename without replacing anything that appeared
-    at ``name`` meanwhile (link then unlink, never rename over)."""
+def _inode(st: os.stat_result) -> Tuple[int, int]:
+    return st.st_dev, st.st_ino
+
+
+def _lstat(dfd: int, name: str) -> Optional[os.stat_result]:
     try:
-        os.link(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)
+        return os.stat(name, dir_fd=dfd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+
+
+def _unlink_if(dfd: int, name: str, inode: Tuple[int, int]) -> bool:
+    """Unlink ``name`` only while it is still ``inode`` (N-C). True when it
+    was removed. ponytail: a stat/unlink window remains; no unlinkat-by-fd."""
+    st = _lstat(dfd, name)
+    if st is None or _inode(st) != inode:
+        return False
+    os.unlink(name, dir_fd=dfd)
+    return True
+
+
+def _link_no_replace(dfd: int, old: str, new: str, *, new_dfd: Optional[int] = None) -> None:
+    """Give ``old``'s file the name ``new``; fails (EEXIST) rather than
+    replace anything already there."""
+    os.link(old, new, src_dir_fd=dfd, dst_dir_fd=dfd if new_dfd is None else new_dfd, follow_symlinks=False)
+
+
+def _put_back(sfd: int, aside: str, name: str, src: str, aside_path: str) -> None:
+    """Undo the aside rename without replacing what appeared at ``name``."""
+    try:
+        _link_no_replace(sfd, aside, name)
     except OSError:
-        log_name = f"{name} was taken meanwhile; the source stays as {tmp}"
-        raise SourceChanged(errno.EEXIST, log_name) from None
-    os.unlink(tmp, dir_fd=dfd)
+        raise Stranded(src, aside_path) from None
+    os.unlink(aside, dir_fd=sfd)
 
 
-def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expected_sha256: str = "") -> None:
+def _digest_fd(fd: int) -> str:
+    digest = hashlib.sha256()
+    os.lseek(fd, 0, os.SEEK_SET)
+    while True:
+        chunk = os.read(fd, _CHUNK)
+        if not chunk:
+            return digest.hexdigest()
+        digest.update(chunk)
+
+
+def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expected_sha256: str = "",
+                    names: Optional[dict] = None) -> None:
     """Move ``src`` (below ``src_root``) to ``dst`` (below ``dst_root``)
     without following a link anywhere below either root and without ever
     replacing an existing entry.
 
-    - The source must be a regular file (a FIFO or device is refused without
-      opening it for long: ``O_NONBLOCK``), and the descriptor opened must be
-      the file the no-follow stat saw.
-    - The target is created ``O_CREAT|O_EXCL|O_NOFOLLOW`` with mode 0600,
-      filled, given the source's permission bits, and fsynced.
-    - The copied bytes must hash to ``expected_sha256`` (when given) and the
-      source must be unchanged (size, mtime) since it was opened.
-    - The source name is first renamed to a random name in its own pinned
-      folder, that name must still be the copied file, and only then is it
-      unlinked; any failure puts it back and removes the partial copy.
+    1. The source must be a regular file; it is opened ``O_NONBLOCK`` (a FIFO
+       or device never blocks) and must be the file the no-follow stat saw.
+    2. The copy is written to ``names["incoming"]`` in the target folder
+       (created 0600), given the source's owner when allowed and its
+       permission bits without setuid/setgid/sticky, fsynced, checked against
+       ``expected_sha256`` and its own re-read, and the source must be
+       unchanged. Only then is it linked to ``dst`` (never replacing), so the
+       final name only ever holds a complete file (F2).
+    3. The source is renamed to ``names["aside"]``, which must still be the
+       copied file while ``dst`` is still the copy, and is unlinked.
+    A failure puts the source back and removes the copy; a source that cannot
+    be put back raises ``Stranded`` and the copy is kept.
     """
     _require()
+    names = names or new_move_names()
+    inc_name, aside_name = names["incoming"], names["aside"]
     s_parts, d_parts = split_under(src_root, src), split_under(dst_root, dst)
     with pinned_dir(src_root, s_parts[:-1]) as sfd, pinned_dir(dst_root, d_parts[:-1], create=True) as dfd:
         s_name, d_name = s_parts[-1], d_parts[-1]
@@ -195,10 +257,11 @@ def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expecte
             raise
         try:
             st = os.fstat(in_fd)
-            if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (before.st_dev, before.st_ino):
+            if not stat.S_ISREG(st.st_mode) or _inode(st) != _inode(before):
                 raise SourceChanged(errno.ESTALE, f"{src} was replaced before the move")
-            out_fd = os.open(d_name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
-            tmp = None
+            out_fd = os.open(inc_name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+            ours = _inode(os.fstat(out_fd))
+            placed = aside = False
             try:
                 digest = hashlib.sha256()
                 while True:
@@ -209,7 +272,12 @@ def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expecte
                     view = memoryview(chunk)
                     while view:
                         view = view[os.write(out_fd, view):]
-                os.fchmod(out_fd, stat.S_IMODE(st.st_mode))
+                if hasattr(os, "fchown"):
+                    try:  # F8: the owner, when this process may set it
+                        os.fchown(out_fd, st.st_uid, st.st_gid)
+                    except PermissionError:
+                        pass
+                os.fchmod(out_fd, stat.S_IMODE(st.st_mode) & 0o777)  # N-A: no setuid/setgid/sticky
                 if os.utime in os.supports_fd:
                     os.utime(out_fd, ns=(st.st_atime_ns, st.st_mtime_ns))
                 os.fsync(out_fd)
@@ -220,20 +288,29 @@ def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expecte
                     raise OSError(errno.EIO, f"copy of {src} did not verify")
                 if _identity(os.fstat(in_fd)) != _identity(st):
                     raise SourceChanged(errno.ESTALE, f"{src} changed during the move")
-                # P4: take the name aside first, so whatever is unlinked is
-                # provably the file that was copied.
-                tmp = f".{s_name}.wm-moving-{os.urandom(8).hex()}"
-                os.rename(s_name, tmp, src_dir_fd=sfd, dst_dir_fd=sfd)
-                aside = os.stat(tmp, dir_fd=sfd, follow_symlinks=False)
-                if (aside.st_dev, aside.st_ino) != (st.st_dev, st.st_ino) or _identity(aside) != _identity(st):
+                _link_no_replace(dfd, inc_name, d_name)
+                placed = True
+                _unlink_if(dfd, inc_name, ours)
+                os.fsync(dfd)
+                os.rename(s_name, aside_name, src_dir_fd=sfd, dst_dir_fd=sfd)
+                aside = True  # only once the rename happened (N-B)
+                now = _lstat(sfd, aside_name)
+                if now is None or _identity(now) != _identity(st):
                     raise SourceChanged(errno.ESTALE, f"{src} was replaced during the move")
-                os.unlink(tmp, dir_fd=sfd)
-                tmp = None
+                final = _lstat(dfd, d_name)
+                if final is None or _inode(final) != ours:  # N-C
+                    raise SourceChanged(errno.ESTALE, f"the copy of {src} was replaced during the move")
+                os.unlink(aside_name, dir_fd=sfd)
+                aside = False
             except BaseException:
+                if aside:
+                    # Raises Stranded (and keeps the copy) when it cannot.
+                    _put_back(sfd, aside_name, s_name, src, os.path.join(os.path.dirname(src), aside_name))
                 with contextlib.suppress(OSError):
-                    os.unlink(d_name, dir_fd=dfd)
-                if tmp is not None:
-                    _put_back(sfd, tmp, s_name)
+                    _unlink_if(dfd, inc_name, ours)
+                if placed:
+                    with contextlib.suppress(OSError):
+                        _unlink_if(dfd, d_name, ours)
                 raise
             finally:
                 os.close(out_fd)
@@ -241,14 +318,54 @@ def move_no_clobber(src_root: str, src: str, dst_root: str, dst: str, *, expecte
             os.close(in_fd)
 
 
-def _digest_fd(fd: int) -> str:
-    digest = hashlib.sha256()
-    os.lseek(fd, 0, os.SEEK_SET)
-    while True:
-        chunk = os.read(fd, _CHUNK)
-        if not chunk:
-            return digest.hexdigest()
-        digest.update(chunk)
+def _sha_of(dfd: int, name: str) -> Tuple[Optional[str], Optional[Tuple[int, int]]]:
+    """The content hash and inode of a regular file ``name`` (no-follow)."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    except FileNotFoundError:
+        return None, None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, None
+        return _digest_fd(fd), _inode(st)
+    finally:
+        os.close(fd)
+
+
+def settle(src_root: str, src: str, dst_root: str, dst: str, names: dict, expected_sha256: str = "") -> str:
+    """Finish or undo a move a crash interrupted (F1), from the names the
+    caller recorded before it. Returns what it did: "" (nothing left over),
+    "completed" (the copy at ``dst`` is verified identical to the aside
+    source, which is removed), "restored" (the aside source is put back at
+    ``src``). Raises ``Stranded`` when the aside source can neither be
+    proved copied nor put back."""
+    _require()
+    s_parts, d_parts = split_under(src_root, src), split_under(dst_root, dst)
+    did = ""
+    try:
+        with pinned_dir(dst_root, d_parts[:-1]) as dfd:
+            inc = _lstat(dfd, names["incoming"])
+            if inc is not None and stat.S_ISREG(inc.st_mode):
+                # A copy that was never placed, or the placed copy's second
+                # name: either way only ours, by its private name.
+                _unlink_if(dfd, names["incoming"], _inode(inc))
+            dst_sha, _dst_inode = _sha_of(dfd, d_parts[-1])
+    except FileNotFoundError:
+        dst_sha = None
+    try:
+        with pinned_dir(src_root, s_parts[:-1]) as sfd:
+            aside_sha, aside_inode = _sha_of(sfd, names["aside"])
+            if aside_sha is None:
+                return did
+            want = (expected_sha256 or aside_sha).lower()
+            if dst_sha is not None and dst_sha == aside_sha == want:
+                _unlink_if(sfd, names["aside"], aside_inode)
+                return "completed"
+            _put_back(sfd, names["aside"], s_parts[-1], src, os.path.join(os.path.dirname(src), names["aside"]))
+            return "restored"
+    except FileNotFoundError:
+        return did
 
 
 def roots_pair(src: str, dst: str, roots: Sequence[str]) -> Tuple[str, str]:

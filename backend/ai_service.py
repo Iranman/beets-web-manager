@@ -3691,8 +3691,12 @@ def _set_aside_corrupt_recent_imports() -> List[Any]:
     ``recent_imports.json.corrupt-<ts>`` so recording can go on with a fresh
     one (#893 N7). Only the recorder does this; a rollback's fenced step
     still raises on a torn read and retries. Hold ``_recent_imports_lock``."""
-    aside = _RECENT_IMPORTS_FILE.with_name(f"{_RECENT_IMPORTS_FILE.name}.corrupt-{int(time.time())}")
-    os.replace(_RECENT_IMPORTS_FILE, aside)
+    # A unique name, created without ever replacing an earlier one (N-D):
+    # link fails if the name exists, then the original name goes.
+    aside = _RECENT_IMPORTS_FILE.with_name(
+        f"{_RECENT_IMPORTS_FILE.name}.corrupt-{int(time.time())}-{uuid.uuid4().hex[:8]}")
+    os.link(_RECENT_IMPORTS_FILE, aside)
+    os.unlink(_RECENT_IMPORTS_FILE)
     _app_logger.warning("The Recently Imported file was unreadable; kept it as %s and started a new one.", aside.name)
     return []
 

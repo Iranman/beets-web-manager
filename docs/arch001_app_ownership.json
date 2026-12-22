@@ -26950,10 +26950,10 @@
    "module": "backend/ai_service.py",
    "lines": [
     3689,
-    3697
+    3701
    ],
-   "size": 9,
-   "body_lines": 4,
+   "size": 13,
+   "body_lines": 6,
    "route": null,
    "mutation_capable": true,
    "domain": "IMPORT",
@@ -26969,8 +26969,8 @@
    "name": "_recent_import_fingerprint",
    "module": "backend/ai_service.py",
    "lines": [
-    3700,
-    3701
+    3704,
+    3705
    ],
    "size": 2,
    "body_lines": 1,
@@ -26990,8 +26990,8 @@
    "name": "_recent_import_target",
    "module": "backend/ai_service.py",
    "lines": [
-    3704,
-    3724
+    3708,
+    3728
    ],
    "size": 21,
    "body_lines": 13,
@@ -27014,8 +27014,8 @@
    "name": "_forget_recent_import_target",
    "module": "backend/ai_service.py",
    "lines": [
-    3727,
-    3745
+    3731,
+    3749
    ],
    "size": 19,
    "body_lines": 13,
@@ -27038,8 +27038,8 @@
    "name": "_forget_recent_import",
    "module": "backend/ai_service.py",
    "lines": [
-    3748,
-    3752
+    3752,
+    3756
    ],
    "size": 5,
    "body_lines": 2,
@@ -27059,8 +27059,8 @@
    "name": "_record_recent_import_for_album",
    "module": "backend/ai_service.py",
    "lines": [
-    3755,
-    3789
+    3759,
+    3793
    ],
    "size": 35,
    "body_lines": 25,
@@ -27087,8 +27087,8 @@
    "name": "_ai_import_folder",
    "module": "backend/ai_service.py",
    "lines": [
-    3792,
-    3934
+    3796,
+    3938
    ],
    "size": 143,
    "body_lines": 135,
@@ -27121,8 +27121,8 @@
    "name": "_auto_merge_case_duplicate_artist_folder",
    "module": "backend/ai_service.py",
    "lines": [
-    3937,
-    3975
+    3941,
+    3979
    ],
    "size": 39,
    "body_lines": 29,

@@ -387,12 +387,12 @@
       "reviewed_in_pr": null
     },
     {
-      "key": "backend/ai_service.py:_set_aside_corrupt_recent_imports:789ff9ee867c",
+      "key": "backend/ai_service.py:_set_aside_corrupt_recent_imports:799bf82d528c",
       "file": "backend/ai_service.py",
       "function": "_set_aside_corrupt_recent_imports",
-      "line": 3695,
+      "line": 3699,
       "kind": "filesystem",
-      "call_text": "os.replace(_RECENT_IMPORTS_FILE, aside)",
+      "call_text": "os.unlink(_RECENT_IMPORTS_FILE)",
       "classification": "APP_STATE",
       "transaction_family": "",
       "domain": "import_reconciliation",

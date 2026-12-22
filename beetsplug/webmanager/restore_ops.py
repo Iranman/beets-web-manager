@@ -48,6 +48,7 @@ only performs the change inside Beets.
 import hashlib
 import json
 import os
+import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -153,7 +154,7 @@ def _plain_parents(path: str) -> bool:
     return bool(root) and pinned_fs.parents_are_plain(root, path)
 
 
-def _move_no_clobber(src: str, dst: str, sha256: str = "") -> None:
+def _move_no_clobber(src: str, dst: str, sha256: str = "", names: Optional[Dict[str, str]] = None) -> None:
     """Move ``src`` to ``dst`` without ever replacing an existing file and
     without following a link below the configured roots (#893 review F4,
     SEC-008): see ``pinned_fs.move_no_clobber``. The destination is reserved
@@ -162,7 +163,35 @@ def _move_no_clobber(src: str, dst: str, sha256: str = "") -> None:
     the source removed. ``sha256``, when given, is the content the engine
     recorded: a source that no longer has it is refused and kept."""
     s_root, d_root = pinned_fs.roots_pair(src, dst, _pin_roots())
-    pinned_fs.move_no_clobber(s_root, src, d_root, dst, expected_sha256=sha256)
+    pinned_fs.move_no_clobber(s_root, src, d_root, dst, expected_sha256=sha256, names=names)
+
+
+_MOVE_NAME = re.compile(r"\.wm-(incoming|moving)-[0-9a-f]{16}")
+
+
+def _recorded_move(folder: str, manifest: Dict[str, Any], entry: Dict[str, Any],
+                   src: str, dst: str, sha256: str = "") -> None:
+    """A move whose private names (the copy's incoming name, the source's
+    aside name) are in the engine record before it starts, so a crash at any
+    step leaves something the next undo can finish or reverse (#893 F1)."""
+    entry["move_names"] = {"from": src, "to": dst, **pinned_fs.new_move_names()}
+    _write_manifest(folder, manifest)
+    _move_no_clobber(src, dst, sha256, entry["move_names"])
+
+
+def _settle_recorded_move(entry: Dict[str, Any]) -> str:
+    """Finish or reverse the entry's last recorded move if a crash cut it
+    short (pinned_fs.settle). Only the entry's own two paths and names of
+    the engine's own form are touched."""
+    names = entry.get("move_names")
+    if not isinstance(names, dict):
+        return ""
+    pair = {_fspath(names.get("from")), _fspath(names.get("to"))}
+    own = {_fspath(entry.get("original_path")), _fspath(entry.get("quarantine_path"))}
+    if pair != own or not all(_MOVE_NAME.fullmatch(str(names.get(k) or "")) for k in ("incoming", "aside")):
+        raise pinned_fs.PinnedPathError(22, "the recorded move does not belong to this record")
+    s_root, d_root = pinned_fs.roots_pair(names["from"], names["to"], _pin_roots())
+    return pinned_fs.settle(s_root, names["from"], d_root, names["to"], names, str(entry.get("sha256") or ""))
 
 
 def _prune_stops(lib) -> set:
@@ -431,18 +460,13 @@ _UNSUPPORTED = ("This platform can't move files safely: it has no pinned directo
                 "(dir_fd). Run Web Manager in its Linux container.")
 
 
-def _recorded_rollback(key: str, fingerprint: str) -> Optional[Tuple[str, Optional[Dict[str, Any]], str]]:
-    """The outcome the engine's own record keeps for an import rollback run
-    with this idempotency key: ("succeeded", result, "") or ("failed", None,
-    error), or ("collision", None, "") for a different request under the
-    same key (P5); None when no record has one (never ran, or changed
-    nothing). An incomplete rollback stays a failure even after it was
-    undone (N1)."""
+def _import_records():
+    """Every readable import-rollback record: (quarantine id, manifest)."""
     root = _quarantine_root()
     try:
         names = sorted(os.listdir(root))
     except OSError:
-        return None
+        return
     for name in names:
         folder = _manifest_dir(name)
         if folder is None:
@@ -452,8 +476,30 @@ def _recorded_rollback(key: str, fingerprint: str) -> Optional[Tuple[str, Option
                 manifest = json.load(fh)
         except (OSError, ValueError):
             continue
-        if not isinstance(manifest, dict) or manifest.get("kind") != IMPORT_ROLLBACK_KIND \
-                or manifest.get("idempotency_key") != key:
+        if isinstance(manifest, dict) and manifest.get("kind") == IMPORT_ROLLBACK_KIND:
+            yield name, manifest
+
+
+def _recorded_undo(key: str) -> Optional[Dict[str, Any]]:
+    """The outcome any import record keeps for this undo key (F6): a key is
+    global, like the rollback's, so reusing it on another record after the
+    registry forgot it is a collision, not a new undo."""
+    for _name, manifest in _import_records():
+        kept = (manifest.get("undo_results") or {}).get(key) if isinstance(manifest.get("undo_results"), dict) else None
+        if isinstance(kept, dict):
+            return kept
+    return None
+
+
+def _recorded_rollback(key: str, fingerprint: str) -> Optional[Tuple[str, Optional[Dict[str, Any]], str]]:
+    """The outcome the engine's own record keeps for an import rollback run
+    with this idempotency key: ("succeeded", result, "") or ("failed", None,
+    error), or ("collision", None, "") for a different request under the
+    same key (P5); None when no record has one (never ran, or changed
+    nothing). An incomplete rollback stays a failure even after it was
+    undone (N1)."""
+    for name, manifest in _import_records():
+        if manifest.get("idempotency_key") != key:
             continue
         status = manifest.get("status")
         if status == "compensated":
@@ -661,14 +707,14 @@ def run_import_rollback():
             for index, step in enumerate(plan):
                 record = records[index]
                 if move_files:
-                    _move_no_clobber(step["path"], record["quarantine_path"], record["sha256"])
+                    _recorded_move(qdir, manifest, record, step["path"], record["quarantine_path"], record["sha256"])
                     record["file_moved"] = True
                     _write_manifest(qdir, manifest)
                 step["item"].remove(delete=False, with_album=False)
                 record["row_removed"] = True
                 _write_manifest(qdir, manifest)
             if art is not None:
-                _move_no_clobber(art["original_path"], art["quarantine_path"], art["sha256"])
+                _recorded_move(qdir, manifest, art, art["original_path"], art["quarantine_path"], art["sha256"])
                 art["file_moved"] = True
                 _write_manifest(qdir, manifest)
             album.remove(delete=False, with_items=False)
@@ -691,7 +737,9 @@ def run_import_rollback():
             _write_manifest(qdir, manifest)
         ops.update_operation(op_id, "succeeded", result=result)
         return jsonify({"operation_id": op_id, **result})
-    except Exception:
+    except Exception as exc:
+        # F3: name a source the mover could not put back, in plain words.
+        stranded = f" {exc}" if isinstance(exc, pinned_fs.Stranded) else ""
         if not changed:
             ops.log.exception("import rollback failed before it changed anything")
             for leftover in (os.path.join(qdir, "files"), qdir):
@@ -710,7 +758,7 @@ def run_import_rollback():
                     _restore_album_row(lib, album_id, album_snapshot)
                 if art is not None and art.get("file_moved"):
                     if os.path.isfile(art["quarantine_path"]) and not os.path.exists(art["original_path"]):
-                        _move_no_clobber(art["quarantine_path"], art["original_path"], art["sha256"])
+                        _recorded_move(qdir, manifest, art, art["quarantine_path"], art["original_path"], art["sha256"])
                     if not os.path.exists(art["original_path"]):
                         compensated = False
                 for record in reversed(records):
@@ -718,7 +766,7 @@ def run_import_rollback():
                     original = record["original_path"]
                     if record.get("file_moved") and qpath and os.path.isfile(qpath) \
                             and not os.path.exists(original):
-                        _move_no_clobber(qpath, original, str(record.get("sha256") or ""))
+                        _recorded_move(qdir, manifest, record, qpath, original, str(record.get("sha256") or ""))
                     if record.get("file_moved") and not os.path.exists(original):
                         compensated = False
                     if record.get("row_removed") and lib.get_item(record["item_id"]) is None:
@@ -726,16 +774,24 @@ def run_import_rollback():
                             _readd(lib, record["snapshot"], original, album_id=album_id)
                         except Exception:
                             compensated = False
+                # F3: every original must be back, including one whose own
+                # move failed and could not be put back.
+                if move_files and any(not os.path.lexists(r["original_path"]) for r in records):
+                    compensated = False
+                if art is not None and not os.path.lexists(art["original_path"]):
+                    compensated = False
                 manifest["status"] = "compensated" if compensated else "incomplete"
                 if not compensated:
-                    manifest["error"] = _incomplete(quarantine_id)
+                    manifest["error"] = _incomplete(quarantine_id) + stranded
                 _write_manifest(qdir, manifest)
-        except Exception:
+        except Exception as cexc:
             compensated = False
+            if isinstance(cexc, pinned_fs.Stranded):
+                stranded += f" {cexc}"
             ops.log.exception("import rollback restore failed")
             try:
                 manifest["status"] = "incomplete"
-                manifest["error"] = _incomplete(quarantine_id)
+                manifest["error"] = _incomplete(quarantine_id) + stranded
                 _write_manifest(qdir, manifest)
             except Exception:
                 pass
@@ -744,7 +800,7 @@ def run_import_rollback():
             # the same request may retry; the record stays for the audit.
             return fail("The rollback failed part-way and put everything back; nothing was changed "
                         f"(engine record {quarantine_id}).", "ROLLBACK_COMPENSATED", 409)
-        return fail(_incomplete(quarantine_id), "ROLLBACK_FAILED", 500, mutated=True)
+        return fail(_incomplete(quarantine_id) + stranded, "ROLLBACK_FAILED", 500, mutated=True)
 
 
 @ops.webmanager_bp.route("/import/rollback/undo", methods=["POST"])
@@ -776,220 +832,236 @@ def run_import_rollback_undo():
             ops.forget_operation(op_id, token)
         return _error(message, code, status)
 
-    try:
-        with open(os.path.join(folder, MANIFEST_NAME), encoding="utf-8") as fh:
-            manifest = json.load(fh)
-    except (OSError, ValueError):
-        return fail("no engine import record for this id", "IMPORT_RECORD_NOT_FOUND", 404)
-    if not isinstance(manifest, dict) or manifest.get("kind") != IMPORT_ROLLBACK_KIND:
-        return fail("that record is not an import rollback", "WRONG_RECORD_KIND")
-    status = manifest.get("status")
-    # The outcome is kept with the engine's record, so a replayed key returns
-    # it after a restart and after the registry forgot it (#893 review F3).
-    # Every key's outcome is kept (N1), and replayed only for the same
-    # request (P5).
-    outcomes = manifest.get("undo_results") if isinstance(manifest.get("undo_results"), dict) else {}
-    kept = outcomes.get(op_id) if request.headers.get("Idempotency-Key") else None
-    if isinstance(kept, dict):
-        if kept.get("fingerprint") != fingerprint:
-            return fail("Operation ID collision: payload does not match existing operation",
-                        "OPERATION_COLLISION", 409)
-        if kept.get("status") == "succeeded":
-            ops.update_operation(op_id, "succeeded", result=kept.get("result"))
-            return jsonify({"operation_id": op_id, "status": "succeeded", "result": kept.get("result")}), 200
-        error = str(kept.get("error") or "Undo failed part-way.")
-        ops.update_operation(op_id, "failed", error=error, error_code="UNDO_INCOMPLETE")
-        return jsonify({"operation_id": op_id, "status": "failed", "error": error,
-                        "error_code": "UNDO_INCOMPLETE"}), 500
-    if status == "compensated":
-        return fail("That import rollback failed and put everything back; there is nothing to undo.",
-                    "IMPORT_ROLLBACK_INCOMPLETE", 409)
-    if status not in ("applied", "applying", "incomplete", "undo_incomplete"):
-        return fail("that import was already undone", "IMPORT_ALREADY_UNDONE", 409)
-    # ``applying`` is a rollback interrupted after its durable manifest but
-    # before its final status write, ``incomplete`` one whose compensation
-    # did not finish, ``undo_incomplete`` an undo that failed part-way. Every
-    # row/file below is preflighted against the disk and the library before
-    # any change, so undo resumes from whatever partial state is there (H2,
-    # #893 review F1).
-    records = manifest.get("items") or []
-    album_id = manifest.get("album_id")
-    if not isinstance(album_id, int):
-        return fail("the engine import record is malformed", "IMPORT_RECORD_INVALID")
-    changed = album_was_missing = False
-    try:
-        with ops.mutation_lock:
-            album_snapshot = manifest.get("album_snapshot") or {}
-            album = lib.get_album(album_id)
-            if album is not None and not _row_matches(album, album_snapshot):
-                return fail(f"album id {album_id} is taken again", "ALBUM_ID_OCCUPIED", 409)
-
-            # H6: preflight EVERY source before changing anything. A record
-            # whose quarantined file is gone (and whose original is not the
-            # byte-identical one) must refuse, not re-add a row with no media.
-            # The checks run under mutation_lock and the moves use O_EXCL, so
-            # a file that appears later is never clobbered.
-            moves: List[Dict[str, Any]] = []
-            for record in records:
-                if not isinstance(record, dict):
-                    return fail("the engine import record is malformed", "IMPORT_RECORD_INVALID")
-                original = _fspath(record.get("original_path"))
-                qpath = _fspath(record.get("quarantine_path"))
-                if not original or not _inside_allowed(original):
-                    return fail("recorded path is invalid", "RECORD_PATH_INVALID")
-                if qpath and not (_contained(qpath, folder) and _under(qpath, lex_folder)
-                                  and _plain_parents(qpath)):
-                    return fail("recorded path is invalid", "RECORD_PATH_INVALID")
-                if not _plain_parents(original):
-                    return fail("recorded path is invalid", "RECORD_PATH_INVALID")
-                want_sha = str(record.get("sha256") or "")
-                snapshot = record.get("snapshot") or {}
-                # A directory (or a dangling symlink) at the quarantine path is
-                # not a quarantined file; treat it as missing instead of
-                # handing it to the hasher or the mover.
-                q_exists = bool(qpath) and os.path.isfile(qpath)
-                o_exists = os.path.exists(original)
-                if not record.get("file_moved") and q_exists and want_sha \
-                        and os.path.isfile(original) and _sha256_file(original) == want_sha:
-                    # N3: a crash during the copy left a partial quarantine
-                    # file beside the intact original. The original is the
-                    # import's file; the partial copy is left where it is.
-                    ops.log.warning("import rollback undo: %s is intact; leaving the partial "
-                                    "quarantine copy %s in place", original, qpath)
-                    move = False
-                else:
-                    if q_exists and want_sha and _sha256_file(qpath) != want_sha:
-                        return fail(f"quarantined file for item {record.get('item_id')} changed; "
-                                    "nothing was restored", "QUARANTINE_FILE_CHANGED", 409)
-                    if qpath:
-                        if q_exists and o_exists and want_sha and _sha256_file(original) == want_sha:
-                            # A previous undo copied the file back but did not
-                            # remove the quarantine copy.
-                            move = False
-                        elif q_exists and o_exists:
-                            return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
-                        elif q_exists:
-                            move = True
-                        elif o_exists and want_sha and _sha256_file(original) == want_sha:
-                            # A previous partial undo already put this file back.
-                            move = False
-                        elif o_exists:
-                            return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
-                        else:
-                            return fail(f"quarantined file for item {record.get('item_id')} is missing; "
-                                        "nothing was restored", "QUARANTINE_FILE_MISSING", 409)
-                    elif not os.path.isfile(original):
-                        return fail(f"file for item {record.get('item_id')} is missing; nothing was restored",
-                                    "ITEM_PATH_INVALID", 409)
-                    else:
-                        move = False
-
-                # Is the row already back from a previous partial undo?
-                has_row = False
-                for live in (lib.items(f"album_id:{album_id}") if album is not None else []):
-                    if _fspath(live.path) == original:
-                        if not _row_matches(live, snapshot):
-                            return fail(f"an item at {original} changed since the import; "
-                                        "nothing was restored", "ITEM_PATH_OCCUPIED", 409)
-                        has_row = True
-                        break
-                old_id = record.get("item_id")
-                if not has_row and str(old_id).isdigit():
-                    row = lib.get_item(int(old_id))
-                    has_row = row is not None and _row_matches(row, snapshot)
-                moves.append({"record": record, "original": original, "qpath": qpath,
-                              "move": move, "has_row": has_row, "snapshot": snapshot})
-
-            art = manifest.get("art") if isinstance(manifest.get("art"), dict) else None
-            art_move = False
-            a_orig = _fspath((art or {}).get("original_path"))
-            a_q = _fspath((art or {}).get("quarantine_path"))
-            if art is not None and (not a_orig or not _inside_allowed(a_orig)
-                                    or not a_q or not _contained(a_q, folder) or not _under(a_q, lex_folder)
-                                    or not _plain_parents(a_q)
-                                    or not _plain_parents(a_orig)):
-                return fail("recorded path is invalid", "RECORD_PATH_INVALID")
-            # A crash between the cover's move and the manifest write that
-            # records it leaves file_moved false with the file already in
-            # quarantine: the file on disk decides (F2).
-            if art is not None and (art.get("file_moved") or os.path.isfile(a_q)):
-                a_sha = str(art.get("sha256") or "")
-                if not art.get("file_moved") and os.path.isfile(a_q) and a_sha \
-                        and os.path.isfile(a_orig) and _sha256_file(a_orig) == a_sha:
-                    # N3, as for the items: the intact original stays and the
-                    # partial quarantine copy is left in place.
-                    ops.log.warning("import rollback undo: %s is intact; leaving the partial "
-                                    "quarantine copy %s in place", a_orig, a_q)
-                elif os.path.isfile(a_q):
-                    if a_sha and _sha256_file(a_q) != a_sha:
-                        return fail("quarantined album art changed; nothing was restored",
-                                    "QUARANTINE_FILE_CHANGED", 409)
-                    if os.path.exists(a_orig):
-                        # Same rule as the items: a crash mid-copy leaves both;
-                        # a byte-identical original is already back.
-                        if not (a_sha and os.path.isfile(a_orig) and _sha256_file(a_orig) == a_sha):
-                            return fail(f"{a_orig} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
-                    else:
-                        art_move = True
-                elif not (os.path.isfile(a_orig) and a_sha and _sha256_file(a_orig) == a_sha):
-                    return fail("quarantined album art is missing; nothing was restored",
-                                "QUARANTINE_FILE_MISSING", 409)
-
-            # N4: ``changed`` follows the first real write, not the intent.
-            if album is None:
-                album_was_missing = True
-                album = _restore_album_row(lib, album_id, album_snapshot)
-            changed = changed or album_was_missing
-            if art_move:
-                _move_no_clobber(_fspath(art["quarantine_path"]), _fspath(art["original_path"]), a_sha)
-                changed = True
-            restored = []
-            for step in moves:
-                record = step["record"]
-                original = step["original"]
-                if step["move"]:
-                    _move_no_clobber(step["qpath"], original, str(record.get("sha256") or ""))
-                    changed = True
-                item = None
-                if step["has_row"]:
-                    for live in lib.items(f"album_id:{album.id}"):
-                        if _fspath(live.path) == original and _row_matches(live, step["snapshot"]):
-                            item = live
-                            break
-                    if item is None:
-                        raise OSError(f"the restored row for {original} disappeared")
-                else:
-                    item = _readd(lib, step["snapshot"], original, album_id=album.id)
-                    changed = True
-                restored.append({"old_item_id": record.get("item_id"), "new_item_id": item.id,
-                                 "path": original, "album_id": item.album_id})
-            result = {"success": True, "restored": restored, "album_id": album.id}
-            outcomes[op_id] = {"fingerprint": fingerprint, "status": "succeeded", "result": result}
-            manifest.update(status="undone", undo_results=outcomes)
-            _write_manifest(folder, manifest)
-        ops.update_operation(op_id, "succeeded", result=result)
-        return jsonify({"operation_id": op_id, **result})
-    except Exception:
-        if not changed and album_was_missing:
-            try:  # a row half-written by _restore_album_row is a change
-                changed = lib.get_album(album_id) is not None
-            except Exception:
-                changed = True
-        if not changed:
-            ops.log.exception("import rollback undo failed before it changed anything")
-            return fail("The undo could not start; nothing was changed.", "UNDO_NOT_STARTED", 409)
-        ops.log.exception("import rollback undo failed part-way")
-        # Review F1: the record says so, and the next undo resumes from what
-        # is on disk and in the library (every step is preflighted again).
-        message = ("Undo failed part-way. Run the undo again to finish it from the engine record "
-                   f"{data.get('quarantine_id')}.")
+    # F5: one undo at a time reads, checks and writes the record, so two
+    # undos never act on, or save over, each other's view of it.
+    with ops.mutation_lock:
         try:
-            outcomes[op_id] = {"fingerprint": fingerprint, "status": "failed", "error": message}
-            manifest.update(status="undo_incomplete", undo_results=outcomes)
-            _write_manifest(folder, manifest)
+            with open(os.path.join(folder, MANIFEST_NAME), encoding="utf-8") as fh:
+                manifest = json.load(fh)
+        except (OSError, ValueError):
+            return fail("no engine import record for this id", "IMPORT_RECORD_NOT_FOUND", 404)
+        if not isinstance(manifest, dict) or manifest.get("kind") != IMPORT_ROLLBACK_KIND:
+            return fail("that record is not an import rollback", "WRONG_RECORD_KIND")
+        status = manifest.get("status")
+        # The outcome is kept with the engine's record, so a replayed key returns
+        # it after a restart and after the registry forgot it (#893 review F3).
+        # Every key's outcome is kept (N1), and replayed only for the same
+        # request (P5).
+        outcomes = manifest.get("undo_results") if isinstance(manifest.get("undo_results"), dict) else {}
+        kept = _recorded_undo(op_id) if request.headers.get("Idempotency-Key") else None
+        if isinstance(kept, dict):
+            if kept.get("fingerprint") != fingerprint:
+                return fail("Operation ID collision: payload does not match existing operation",
+                            "OPERATION_COLLISION", 409)
+            if kept.get("status") == "succeeded":
+                ops.update_operation(op_id, "succeeded", result=kept.get("result"))
+                return jsonify({"operation_id": op_id, "status": "succeeded", "result": kept.get("result")}), 200
+            error = str(kept.get("error") or "Undo failed part-way.")
+            ops.update_operation(op_id, "failed", error=error, error_code="UNDO_INCOMPLETE")
+            return jsonify({"operation_id": op_id, "status": "failed", "error": error,
+                            "error_code": "UNDO_INCOMPLETE"}), 500
+        if status == "compensated":
+            return fail("That import rollback failed and put everything back; there is nothing to undo.",
+                        "IMPORT_ROLLBACK_INCOMPLETE", 409)
+        if status not in ("applied", "applying", "incomplete", "undo_incomplete"):
+            return fail("that import was already undone", "IMPORT_ALREADY_UNDONE", 409)
+        # ``applying`` is a rollback interrupted after its durable manifest but
+        # before its final status write, ``incomplete`` one whose compensation
+        # did not finish, ``undo_incomplete`` an undo that failed part-way. Every
+        # row/file below is preflighted against the disk and the library before
+        # any change, so undo resumes from whatever partial state is there (H2,
+        # #893 review F1).
+        records = manifest.get("items") or []
+        album_id = manifest.get("album_id")
+        if not isinstance(album_id, int):
+            return fail("the engine import record is malformed", "IMPORT_RECORD_INVALID")
+        changed = album_was_missing = False
+        try:
+            with ops.mutation_lock:
+                album_snapshot = manifest.get("album_snapshot") or {}
+                album = lib.get_album(album_id)
+                if album is not None and not _row_matches(album, album_snapshot):
+                    return fail(f"album id {album_id} is taken again", "ALBUM_ID_OCCUPIED", 409)
+                # F1: a move a crash cut short is finished (the copy is verified
+                # identical) or reversed first, so the preflight sees whole files.
+                for entry in [r for r in records if isinstance(r, dict)] + (
+                        [manifest["art"]] if isinstance(manifest.get("art"), dict) else []):
+                    try:
+                        settled = _settle_recorded_move(entry)
+                    except pinned_fs.Stranded as exc:
+                        return fail(str(exc), "MOVE_STRANDED", 409)
+                    except OSError:
+                        return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+                    if settled:
+                        ops.log.warning("import rollback undo: an interrupted move of %s was %s",
+                                        entry.get("original_path"), settled)
+
+                # H6: preflight EVERY source before changing anything. A record
+                # whose quarantined file is gone (and whose original is not the
+                # byte-identical one) must refuse, not re-add a row with no media.
+                # The checks run under mutation_lock and the moves use O_EXCL, so
+                # a file that appears later is never clobbered.
+                moves: List[Dict[str, Any]] = []
+                for record in records:
+                    if not isinstance(record, dict):
+                        return fail("the engine import record is malformed", "IMPORT_RECORD_INVALID")
+                    original = _fspath(record.get("original_path"))
+                    qpath = _fspath(record.get("quarantine_path"))
+                    if not original or not _inside_allowed(original):
+                        return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+                    if qpath and not (_contained(qpath, folder) and _under(qpath, lex_folder)
+                                      and _plain_parents(qpath)):
+                        return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+                    if not _plain_parents(original):
+                        return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+                    want_sha = str(record.get("sha256") or "")
+                    snapshot = record.get("snapshot") or {}
+                    # A directory (or a dangling symlink) at the quarantine path is
+                    # not a quarantined file; treat it as missing instead of
+                    # handing it to the hasher or the mover.
+                    q_exists = bool(qpath) and os.path.isfile(qpath)
+                    o_exists = os.path.exists(original)
+                    if not record.get("file_moved") and q_exists and want_sha \
+                            and os.path.isfile(original) and _sha256_file(original) == want_sha:
+                        # N3: a crash during the copy left a partial quarantine
+                        # file beside the intact original. The original is the
+                        # import's file; the partial copy is left where it is.
+                        ops.log.warning("import rollback undo: %s is intact; leaving the partial "
+                                        "quarantine copy %s in place", original, qpath)
+                        move = False
+                    else:
+                        if q_exists and want_sha and _sha256_file(qpath) != want_sha:
+                            return fail(f"quarantined file for item {record.get('item_id')} changed; "
+                                        "nothing was restored", "QUARANTINE_FILE_CHANGED", 409)
+                        if qpath:
+                            if q_exists and o_exists and want_sha and _sha256_file(original) == want_sha:
+                                # A previous undo copied the file back but did not
+                                # remove the quarantine copy.
+                                move = False
+                            elif q_exists and o_exists:
+                                return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
+                            elif q_exists:
+                                move = True
+                            elif o_exists and want_sha and _sha256_file(original) == want_sha:
+                                # A previous partial undo already put this file back.
+                                move = False
+                            elif o_exists:
+                                return fail(f"{original} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
+                            else:
+                                return fail(f"quarantined file for item {record.get('item_id')} is missing; "
+                                            "nothing was restored", "QUARANTINE_FILE_MISSING", 409)
+                        elif not os.path.isfile(original):
+                            return fail(f"file for item {record.get('item_id')} is missing; nothing was restored",
+                                        "ITEM_PATH_INVALID", 409)
+                        else:
+                            move = False
+
+                    # Is the row already back from a previous partial undo?
+                    has_row = False
+                    for live in (lib.items(f"album_id:{album_id}") if album is not None else []):
+                        if _fspath(live.path) == original:
+                            if not _row_matches(live, snapshot):
+                                return fail(f"an item at {original} changed since the import; "
+                                            "nothing was restored", "ITEM_PATH_OCCUPIED", 409)
+                            has_row = True
+                            break
+                    old_id = record.get("item_id")
+                    if not has_row and str(old_id).isdigit():
+                        row = lib.get_item(int(old_id))
+                        has_row = row is not None and _row_matches(row, snapshot)
+                    moves.append({"record": record, "original": original, "qpath": qpath,
+                                  "move": move, "has_row": has_row, "snapshot": snapshot})
+
+                art = manifest.get("art") if isinstance(manifest.get("art"), dict) else None
+                art_move = False
+                a_orig = _fspath((art or {}).get("original_path"))
+                a_q = _fspath((art or {}).get("quarantine_path"))
+                if art is not None and (not a_orig or not _inside_allowed(a_orig)
+                                        or not a_q or not _contained(a_q, folder) or not _under(a_q, lex_folder)
+                                        or not _plain_parents(a_q)
+                                        or not _plain_parents(a_orig)):
+                    return fail("recorded path is invalid", "RECORD_PATH_INVALID")
+                # A crash between the cover's move and the manifest write that
+                # records it leaves file_moved false with the file already in
+                # quarantine: the file on disk decides (F2).
+                if art is not None and (art.get("file_moved") or os.path.isfile(a_q)):
+                    a_sha = str(art.get("sha256") or "")
+                    if not art.get("file_moved") and os.path.isfile(a_q) and a_sha \
+                            and os.path.isfile(a_orig) and _sha256_file(a_orig) == a_sha:
+                        # N3, as for the items: the intact original stays and the
+                        # partial quarantine copy is left in place.
+                        ops.log.warning("import rollback undo: %s is intact; leaving the partial "
+                                        "quarantine copy %s in place", a_orig, a_q)
+                    elif os.path.isfile(a_q):
+                        if a_sha and _sha256_file(a_q) != a_sha:
+                            return fail("quarantined album art changed; nothing was restored",
+                                        "QUARANTINE_FILE_CHANGED", 409)
+                        if os.path.exists(a_orig):
+                            # Same rule as the items: a crash mid-copy leaves both;
+                            # a byte-identical original is already back.
+                            if not (a_sha and os.path.isfile(a_orig) and _sha256_file(a_orig) == a_sha):
+                                return fail(f"{a_orig} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
+                        else:
+                            art_move = True
+                    elif not (os.path.isfile(a_orig) and a_sha and _sha256_file(a_orig) == a_sha):
+                        return fail("quarantined album art is missing; nothing was restored",
+                                    "QUARANTINE_FILE_MISSING", 409)
+
+                # N4: ``changed`` follows the first real write, not the intent.
+                if album is None:
+                    album_was_missing = True
+                    album = _restore_album_row(lib, album_id, album_snapshot)
+                changed = changed or album_was_missing
+                if art_move:
+                    _recorded_move(folder, manifest, art, _fspath(art["quarantine_path"]), _fspath(art["original_path"]), a_sha)
+                    changed = True
+                restored = []
+                for step in moves:
+                    record = step["record"]
+                    original = step["original"]
+                    if step["move"]:
+                        _recorded_move(folder, manifest, record, step["qpath"], original, str(record.get("sha256") or ""))
+                        changed = True
+                    item = None
+                    if step["has_row"]:
+                        for live in lib.items(f"album_id:{album.id}"):
+                            if _fspath(live.path) == original and _row_matches(live, step["snapshot"]):
+                                item = live
+                                break
+                        if item is None:
+                            raise OSError(f"the restored row for {original} disappeared")
+                    else:
+                        item = _readd(lib, step["snapshot"], original, album_id=album.id)
+                        changed = True
+                    restored.append({"old_item_id": record.get("item_id"), "new_item_id": item.id,
+                                     "path": original, "album_id": item.album_id})
+                result = {"success": True, "restored": restored, "album_id": album.id}
+                outcomes[op_id] = {"fingerprint": fingerprint, "status": "succeeded", "result": result}
+                manifest.update(status="undone", undo_results=outcomes)
+                _write_manifest(folder, manifest)
+            ops.update_operation(op_id, "succeeded", result=result)
+            return jsonify({"operation_id": op_id, **result})
         except Exception:
-            ops.log.exception("could not record the failed undo")
-        return fail(message, "UNDO_INCOMPLETE", 500, mutated=True)
+            if not changed and album_was_missing:
+                try:  # a row half-written by _restore_album_row is a change
+                    changed = lib.get_album(album_id) is not None
+                except Exception:
+                    changed = True
+            if not changed:
+                ops.log.exception("import rollback undo failed before it changed anything")
+                return fail("The undo could not start; nothing was changed.", "UNDO_NOT_STARTED", 409)
+            ops.log.exception("import rollback undo failed part-way")
+            # Review F1: the record says so, and the next undo resumes from what
+            # is on disk and in the library (every step is preflighted again).
+            message = ("Undo failed part-way. Run the undo again to finish it from the engine record "
+                       f"{data.get('quarantine_id')}.")
+            try:
+                outcomes[op_id] = {"fingerprint": fingerprint, "status": "failed", "error": message}
+                manifest.update(status="undo_incomplete", undo_results=outcomes)
+                _write_manifest(folder, manifest)
+            except Exception:
+                ops.log.exception("could not record the failed undo")
+            return fail(message, "UNDO_INCOMPLETE", 500, mutated=True)
 
 
 @ops.webmanager_bp.route("/item-path/restore", methods=["POST"])

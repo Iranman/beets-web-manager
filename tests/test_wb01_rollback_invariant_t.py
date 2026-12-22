@@ -5,6 +5,7 @@ raced (F2), survives a restart (F3), moves files through pinned directory
 descriptors (F4), and leaves resumable state when it fails part-way (F1).
 """
 
+import errno
 import os
 import stat
 import json
@@ -495,6 +496,99 @@ class PinnedMoveUnitTests(unittest.TestCase):
             self._move()
         self.assertEqual(Path(self.src).read_bytes(), b"someone else's file")
         self.assertEqual(Path(self.dst).read_bytes(), b"original audio")
+
+    # --- #893 round 3 ---------------------------------------------------
+
+    def _src_dir_names(self):
+        return sorted(os.listdir(self.src_dir))
+
+    def test_n_a_setuid_and_setgid_bits_are_dropped(self):
+        os.chmod(self.src, 0o6755)
+        self._move()
+        self.assertEqual(stat.S_IMODE(os.stat(self.dst).st_mode), 0o755)
+
+    def test_n_b_a_250_byte_name_moves(self):
+        name = "a" * 246 + ".wav"
+        src, dst = os.path.join(self.src_dir, name), os.path.join(self.root, "q", "files", name)
+        Path(src).write_bytes(b"long")
+        pinned_fs.move_no_clobber(self.root, src, self.root, dst)
+        self.assertEqual(Path(dst).read_bytes(), b"long")
+        self.assertFalse(os.path.exists(src))
+
+    def test_n_b_a_failed_aside_rename_reports_its_own_error(self):
+        def read_only(*_a, **_k):
+            raise OSError(errno.EROFS, "Read-only file system")
+
+        with mock.patch.object(pinned_fs.os, "rename", side_effect=read_only), \
+                mock.patch.object(pinned_fs, "supported", return_value=True):
+            with self.assertRaises(OSError) as ctx:
+                self._move()
+        self.assertEqual(ctx.exception.errno, errno.EROFS)
+        self.assertNotIsInstance(ctx.exception, pinned_fs.Stranded)
+        self.assertEqual(Path(self.src).read_bytes(), b"original audio")
+        self.assertFalse(os.path.exists(self.dst))
+        self.assertEqual(self._src_dir_names(), ["01.wav"])
+        self.assertEqual(os.listdir(os.path.dirname(self.dst)), [])
+
+    def test_n_c_a_copy_replaced_at_the_target_is_never_removed(self):
+        real_rename = os.rename
+
+        def replace_copy_then_rename(*args, **kwargs):
+            os.unlink(self.dst)
+            Path(self.dst).write_bytes(b"someone else's file")
+            return real_rename(*args, **kwargs)
+
+        with mock.patch.object(pinned_fs.os, "rename", side_effect=replace_copy_then_rename), \
+                mock.patch.object(pinned_fs, "supported", return_value=True):
+            with self.assertRaises(OSError):
+                self._move()
+        self.assertEqual(Path(self.dst).read_bytes(), b"someone else's file")
+        self.assertEqual(Path(self.src).read_bytes(), b"original audio")
+        self.assertEqual(self._src_dir_names(), ["01.wav"])
+
+    def test_f2_the_target_name_only_ever_holds_a_complete_file(self):
+        real_fsync, seen = os.fsync, []
+
+        def fsync_fails(fd):
+            seen.append(os.path.exists(self.dst))
+            raise OSError(errno.EIO, "simulated I/O error")
+
+        with mock.patch.object(pinned_fs.os, "fsync", side_effect=fsync_fails):
+            with self.assertRaises(OSError):
+                self._move()
+        self.assertEqual(seen, [False])  # the copy was written under its private name
+        self.assertFalse(os.path.exists(self.dst))
+        self.assertEqual(os.listdir(os.path.dirname(self.dst)), [])
+        self.assertEqual(Path(self.src).read_bytes(), b"original audio")
+
+    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid() == 0, "needs root (the container)")
+    def test_f8_the_owner_is_kept_when_allowed(self):
+        os.chown(self.src, 1234, 2345)
+        self._move()
+        st = os.stat(self.dst)
+        self.assertEqual((st.st_uid, st.st_gid), (1234, 2345))
+
+    def test_f9_supported_needs_rename_and_link_with_dir_fd(self):
+        for missing in (os.rename, os.link):
+            with self.subTest(missing=missing.__name__), \
+                    mock.patch.object(pinned_fs.os, "supports_dir_fd", os.supports_dir_fd - {missing}):
+                self.assertFalse(pinned_fs.supported())
+        self.assertTrue(pinned_fs.supported())
+
+    def test_settle_finishes_a_move_that_died_after_the_aside_rename(self):
+        names = pinned_fs.new_move_names()
+        os.makedirs(os.path.dirname(self.dst))
+        Path(self.dst).write_bytes(b"original audio")
+        os.rename(self.src, os.path.join(self.src_dir, names["aside"]))
+        self.assertEqual(pinned_fs.settle(self.root, self.src, self.root, self.dst, names), "completed")
+        self.assertEqual(self._src_dir_names(), [])
+        self.assertEqual(Path(self.dst).read_bytes(), b"original audio")
+
+    def test_settle_puts_the_source_back_when_the_copy_is_missing(self):
+        names = pinned_fs.new_move_names()
+        os.rename(self.src, os.path.join(self.src_dir, names["aside"]))
+        self.assertEqual(pinned_fs.settle(self.root, self.src, self.root, self.dst, names), "restored")
+        self.assertEqual(self._src_dir_names(), ["01.wav"])
 
 
 class RoundTwoTests(_RollbackBase):
