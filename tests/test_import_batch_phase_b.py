@@ -468,6 +468,17 @@ class Stage2bTests(_Batch):
         self.assertIn("no confident match", self.evidence(self.queued.call_args)["stage2b_error"])
         self.assertEqual(self.history.call_count, 1)  # folder B only
 
+    def test_stored_review_reason_has_no_exception_text(self):
+        # PR #891 FU-1: the reason is shown in the Review Queue.
+        raw = 'HTTP 503 <html>upstream body token=FAKE-CREDENTIAL-7d1e</html>'
+        self.apply_result = {"ok": False, "code": "not_imported", "error": raw}
+        _, folders = self.run_batch()
+        self.assertEqual(folders[self.folders[0]]["status"], "review_created")
+        reason = self.queued.call_args.args[1]["reason"]
+        self.assertTrue(reason.startswith("Automatic import did not complete; see the job log."), reason)
+        for text in ("HTTP 503", "upstream body", "FAKE-CREDENTIAL"):
+            self.assertNotIn(text, reason)
+
     def test_release_group_post_condition_failure_keeps_rows_for_review(self):
         self.album_rg[9] = OTHER_RG
         _, folders = self.run_batch()

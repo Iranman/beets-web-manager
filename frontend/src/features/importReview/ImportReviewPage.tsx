@@ -2970,6 +2970,30 @@ export function CandidateCarousel({
   );
 }
 
+const NO_MB_MATCH_MESSAGE = 'No MusicBrainz match was found. Enter a MusicBrainz ID by hand, or run Find Match again later.';
+
+/** Only a discogs.com page is linked; any other URL is not shown. */
+function discogsHref(url?: string): string {
+  try {
+    const parsed = new URL(url || '');
+    return parsed.protocol === 'https:' && parsed.hostname === 'www.discogs.com' ? parsed.href : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Fixed wording for a Discogs fallback; the server's reason text is not shown. */
+function DiscogsHint({ candidate }: { candidate: NonNullable<AiSuggestion['discogs_candidate']> }) {
+  const name = [candidate.artist, candidate.album].filter(Boolean).join(' – ');
+  const href = discogsHref(candidate.discogs_url);
+  return (
+    <p className="mt-1 text-sm text-graphite-200">
+      {`MusicBrainz has no match, but Discogs lists a possible one${name ? `: ${name}` : ''}. Consider adding it to MusicBrainz.`}
+      {href ? <> <a href={href} target="_blank" rel="noopener noreferrer" className="underline">Open on Discogs</a></> : null}
+    </p>
+  );
+}
+
 function AiSuggestionPanel({
   response,
   folder,
@@ -3023,6 +3047,7 @@ function AiSuggestionPanel({
               {`Tracklist check: ${suggestion.preflight.matches ?? 0} of ${suggestion.preflight.expected ?? 0} tracks matched — import blocked.`}
             </p>
           ) : null}
+          {!hasSuggestedRelease && suggestion.discogs_candidate ? <DiscogsHint candidate={suggestion.discogs_candidate} /> : null}
           <EvidenceSummary evidence={evidence} />
         </div>
       ) : null}
@@ -5450,9 +5475,11 @@ export function ImportReviewPage({
             ? matched
               ? 'Matched using MusicBrainz and AcoustID only; AI ranking was not used (see AI availability). Verify the release-group ID before applying.'
               : 'No verified MusicBrainz match was selected; AI ranking was not used (see AI availability). Enter a MusicBrainz ID or try Find Match later.'
-            : backendSelectedMatch
-              ? 'Match ready. Verify the release-group ID before applying.'
-              : 'Find Match completed. Verify the release-group ID before applying.',
+            : !matched
+              ? NO_MB_MATCH_MESSAGE
+              : backendSelectedMatch
+                ? 'Match ready. Verify the release-group ID before applying.'
+                : 'Find Match completed. Verify the release-group ID before applying.',
       });
     } catch (err) {
       const warning = findMatchBusyMessage(err) || optionalAiWarning(errorMessage(err));

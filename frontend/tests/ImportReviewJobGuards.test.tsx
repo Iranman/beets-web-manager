@@ -370,6 +370,46 @@ describe('R4: provider and Find Match failures are shown in plain words', () => 
     expect(document.body.textContent).not.toContain('Ranked by provider');
     expect(document.body.textContent).not.toContain('HTTP 503');
   });
+
+  it('nothing matched (AI available): says no match was found, never "verify the release-group ID"', async () => {
+    mocked.suggestFolder.mockResolvedValue({
+      ok: true, ai_available: true,
+      suggestion: { candidate_index: -1, mb_valid: false, mb_albumid: '', confidence: 'low', ai_available: true, reason: `raw reason ${FAKE_KEY}` },
+    } as never);
+    await runFindMatch();
+    await screen.findByText(/No MusicBrainz match was found\. Enter a MusicBrainz ID by hand/);
+    expect(screen.queryByText(/Verify the release-group ID/)).toBeNull();
+    expect(document.body.textContent).not.toContain(FAKE_KEY);
+    expect(screen.queryByRole('link', { name: 'Open on Discogs' })).toBeNull();
+  });
+
+  it('nothing matched with a Discogs candidate: fixed wording with its names and a discogs.com link only', async () => {
+    const reason = `No MusicBrainz release candidates were found, but a possible match exists on Discogs: raw ${FAKE_KEY}`;
+    const discogs = { artist: '21 Savage', album: 'The Slaughter Tape', discogs_url: 'https://www.discogs.com/release/123-The-Slaughter-Tape' };
+    mocked.suggestFolder.mockResolvedValue({
+      ok: true, ai_available: true,
+      suggestion: { candidate_index: -1, mb_valid: false, mb_albumid: '', confidence: 'low', ai_available: true, reason, discogs_candidate: discogs },
+    } as never);
+    await runFindMatch();
+    await screen.findByText(/No MusicBrainz match was found/);
+    expect(screen.getByText(/Discogs lists a possible one: 21 Savage – The Slaughter Tape\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open on Discogs' }).getAttribute('href')).toBe(discogs.discogs_url);
+    expect(document.body.textContent).not.toContain(FAKE_KEY);
+    expect(document.body.textContent).not.toContain('possible match exists on Discogs');
+  });
+
+  it('a Discogs candidate whose URL is not discogs.com is named but not linked', async () => {
+    mocked.suggestFolder.mockResolvedValue({
+      ok: true, ai_available: true,
+      suggestion: {
+        candidate_index: -1, mb_valid: false, mb_albumid: '', confidence: 'low', ai_available: true,
+        discogs_candidate: { artist: 'A', album: 'B', discogs_url: 'javascript:alert(1)' },
+      },
+    } as never);
+    await runFindMatch();
+    await screen.findByText(/Discogs lists a possible one: A – B\./);
+    expect(screen.queryByRole('link', { name: 'Open on Discogs' })).toBeNull();
+  });
 });
 
 describe('Held refinements around a confirmed submission (QA probes 891e, 891f)', () => {

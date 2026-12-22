@@ -1469,8 +1469,11 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
 
     if not mb_candidates:
         if mb_search_failed:
+            # The stored reason is shown in the Review Queue: fixed words only.
+            # The lookup errors stay in the job log (mb_search_log).
             no_candidates_reason = (
-                "MusicBrainz lookup failed: " + "; ".join(mb_search_log[-2:])
+                "MusicBrainz lookup failed, so no release candidates could be checked. "
+                "Run Find Match again later."
             )
         elif not guessed_artist and not guessed_album:
             no_candidates_reason = (
@@ -3239,7 +3242,10 @@ def _ai_batch_process_folder(state: Dict[str, Any], fid: str, log: list, cancel_
             failed(ex)
             return
         log.append(f"  Automatic import did not complete: {ex}")
-        suggestion["reason"] = f"Automatic import did not complete: {ex} " + suggestion["reason"]
+        _app_logger.warning("Automatic import did not complete: %s", type(ex).__name__)
+        # The stored reason is shown in the Review Queue: no exception text.
+        suggestion["reason"] = ("Automatic import did not complete; see the job log. "
+                                + suggestion["reason"])
         kept = getattr(ex, "kept_album_ids", None)
         if kept:
             suggestion["kept_album_ids"] = kept

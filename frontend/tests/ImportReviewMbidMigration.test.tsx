@@ -335,7 +335,7 @@ describe('handleSuggest success-truth (reachable "no match" is a warning, not su
     fireEvent.click(await screen.findByRole('button', { name: 'Find Match' }));
 
     const alert = await waitFor(() => {
-      const el = screen.getByText(/Find Match completed\. Verify the release-group ID before applying\./i)
+      const el = screen.getByText(/No MusicBrainz match was found\. Enter a MusicBrainz ID by hand/i)
         .closest('[role="alert"]') as HTMLElement | null;
       expect(el).toBeTruthy();
       return el as HTMLElement;
