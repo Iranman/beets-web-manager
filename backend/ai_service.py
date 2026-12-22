@@ -36,7 +36,7 @@ from backend.slskd_service import _normalise_wanted_tracks, _slskd_file_wanted_m
 from backend.matching_service import _ai_api_key, _ai_model_and_endpoint, _album_preflight_folder, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _preflight_match_ratio, _preflight_oversized_subset_complete, _preflight_tracklist_gate_ok
 from backend.app_runtime import jobs
 from backend.musicbrainz_service import _artist_folder_key, _discogs_release_fallback_candidate, _mb_release_search_by_folder_tracks
-from backend.serializers import _compact_mb_candidate, _import_review_cleanup_roots, _resolve_import_review_source_path, _resolve_import_scan_root, import_root_guard, root_guard_refusal
+from backend.serializers import _compact_mb_candidate, _import_review_cleanup_roots, _resolve_import_review_source_path, _resolve_import_scan_root, import_root_guard
 from backend.pending_review_store import _import_review_folder_signature, _pending_review_has_path, _pending_review_path_key, _pending_review_path_set
 from backend.plex_service import _trigger_plex_refresh
 
@@ -2223,10 +2223,10 @@ def _ai_batch_units_from_tree(tree: Dict[Path, Tuple[int, List[str]]], base: Pat
         if layout["action"] == "none":
             continue
         if layout["action"] == "unit":
-            refused = root_guard_refusal(d, guard)
-            if not refused:
-                _ok, refused = _resolve_import_review_source_path(str(d), allow_music=True, expected_type="dir",
-                                                                  guard=guard)
+            # One check per unit (N-d): the resolver also refuses a folder that
+            # is or holds an approved root, by identity (S1).
+            _ok, refused = _resolve_import_review_source_path(str(d), allow_music=True, expected_type="dir",
+                                                              guard=guard)
             if not refused:
                 # N-h: one disc, medium or format folder whose siblings on disk
                 # are the other parts (a torrent owning only "CD1", or discs

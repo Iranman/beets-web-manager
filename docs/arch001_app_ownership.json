@@ -3317,10 +3317,9 @@
    "desired_owner": "backend/library_service.py",
    "migration_status": "EXTRACTED_SHARED",
    "callers": [
-    "_ai_batch_units_from_tree",
     "_resolve_import_review_source_path"
    ],
-   "caller_count": 2,
+   "caller_count": 1,
    "dependencies": [
     "_contained_real_dir"
    ]
@@ -26213,8 +26212,7 @@
    "caller_count": 2,
    "dependencies": [
     "_resolve_import_review_source_path",
-    "import_root_guard",
-    "root_guard_refusal"
+    "import_root_guard"
    ]
   },
   {
