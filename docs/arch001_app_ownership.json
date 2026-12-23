@@ -549,7 +549,7 @@
     "_acq_resolve_release_rgid",
     "_acq_row_album_type"
    ],
-   "caller_count": 746,
+   "caller_count": 747,
    "dependencies": []
   },
   {
@@ -5068,17 +5068,19 @@
     "_pipeline_source_from_fetch",
     "_playlist_delete_staged_track_file",
     "_playlist_download_missing_tracks",
+    "_playlist_manifest_state_counts",
     "_playlist_pipeline_counts",
     "_playlist_place_recent_imports_for_tracks",
     "_playlist_run_import_downloaded",
     "_playlist_set_track_status",
     "_playlist_staged_entries",
     "_playlist_state_for_track",
+    "_playlist_state_resolver",
     "_playlist_store_track_state",
     "_plex_pending_match_row",
     "_plex_track_keys_for_items"
    ],
-   "caller_count": 19,
+   "caller_count": 21,
    "dependencies": [
     "_norm"
    ]
@@ -15823,10 +15825,11 @@
     "_playlist_apply_manifest_replacements",
     "_playlist_find_track_row",
     "_playlist_state_for_track",
+    "_playlist_state_resolver",
     "_playlist_track_is_tombstoned",
     "_plex_track_removed_in_web_manager"
    ],
-   "caller_count": 5,
+   "caller_count": 6,
    "dependencies": [
     "_norm",
     "_playlist_track_manifest_payload",
@@ -16155,7 +16158,7 @@
     "_pipeline_import_checkpoint_staged",
     "_playlist_delete_staged_track_file",
     "_playlist_detail_payload",
-    "_playlist_matched_rows_page",
+    "_playlist_partition_rows",
     "_playlist_pipeline_counts",
     "_playlist_reconcile_staged_files",
     "_playlist_staged_entries",
@@ -16416,7 +16419,7 @@
     "_playlist_index_warm_worker",
     "_playlist_library_match_candidates",
     "_playlist_m3u_summary",
-    "_playlist_matched_rows_page",
+    "_playlist_partition_rows",
     "_playlist_run_source_sync",
     "_playlist_sync_all",
     "_playlist_write_local_membership",
@@ -19148,7 +19151,7 @@
    "callers": [
     "_playlist_m3u_track_rows",
     "_playlist_match_reference_tracks",
-    "_playlist_matched_rows_page",
+    "_playlist_partition_rows",
     "_playlist_rows_for_saved_playlist"
    ],
    "caller_count": 4,
@@ -19236,12 +19239,11 @@
     "_playlist_checkpoint_is_actionable",
     "_playlist_checkpoint_list_summary",
     "_playlist_detail_summary_payload",
-    "_playlist_group_known_total",
     "_playlist_manifest_list_summary",
     "_playlist_summary_waiting_count",
     "_playlist_visible_checkpoint_summary"
    ],
-   "caller_count": 8,
+   "caller_count": 7,
    "dependencies": []
   },
   {
@@ -19293,10 +19295,10 @@
    "module": "backend/playlist_service.py",
    "lines": [
     7376,
-    7396
+    7402
    ],
-   "size": 21,
-   "body_lines": 19,
+   "size": 27,
+   "body_lines": 25,
    "route": null,
    "mutation_capable": false,
    "domain": "PLAYLIST",
@@ -19321,8 +19323,8 @@
    "name": "_playlist_summary_waiting_count",
    "module": "backend/playlist_service.py",
    "lines": [
-    7399,
-    7407
+    7405,
+    7413
    ],
    "size": 9,
    "body_lines": 8,
@@ -19343,8 +19345,8 @@
    "name": "_playlist_checkpoint_is_actionable",
    "module": "backend/playlist_service.py",
    "lines": [
-    7410,
-    7424
+    7416,
+    7430
    ],
    "size": 15,
    "body_lines": 13,
@@ -19366,8 +19368,8 @@
    "name": "_playlist_visible_checkpoint_summary",
    "module": "backend/playlist_service.py",
    "lines": [
-    7427,
-    7446
+    7433,
+    7452
    ],
    "size": 20,
    "body_lines": 18,
@@ -19390,8 +19392,8 @@
    "name": "_playlist_apply_checkpoint_summary",
    "module": "backend/playlist_service.py",
    "lines": [
-    7449,
-    7464
+    7455,
+    7470
    ],
    "size": 16,
    "body_lines": 14,
@@ -19415,8 +19417,8 @@
    "name": "_playlist_checkpoint_list_summary",
    "module": "backend/playlist_service.py",
    "lines": [
-    7467,
-    7493
+    7473,
+    7499
    ],
    "size": 27,
    "body_lines": 25,
@@ -19443,8 +19445,8 @@
    "name": "_playlist_engine_m3u_count_summary",
    "module": "backend/playlist_service.py",
    "lines": [
-    7496,
-    7510
+    7502,
+    7516
    ],
    "size": 15,
    "body_lines": 13,
@@ -19467,8 +19469,8 @@
    "name": "_playlist_m3u_summary",
    "module": "backend/playlist_service.py",
    "lines": [
-    7513,
-    7552
+    7519,
+    7558
    ],
    "size": 40,
    "body_lines": 36,
@@ -19501,8 +19503,8 @@
    "name": "_playlist_manifest_name_from_file",
    "module": "backend/playlist_service.py",
    "lines": [
-    7555,
-    7573
+    7561,
+    7579
    ],
    "size": 19,
    "body_lines": 18,
@@ -19525,8 +19527,8 @@
    "name": "_playlist_saved_playlist_records",
    "module": "backend/playlist_service.py",
    "lines": [
-    7576,
-    7645
+    7582,
+    7651
    ],
    "size": 70,
    "body_lines": 69,
@@ -19553,8 +19555,8 @@
    "name": "_playlist_find_track_row",
    "module": "backend/playlist_service.py",
    "lines": [
-    7648,
-    7654
+    7654,
+    7660
    ],
    "size": 7,
    "body_lines": 5,
@@ -19576,8 +19578,8 @@
    "name": "_playlist_write_local_membership",
    "module": "backend/playlist_service.py",
    "lines": [
-    7657,
-    7683
+    7663,
+    7689
    ],
    "size": 27,
    "body_lines": 25,
@@ -19610,8 +19612,8 @@
    "name": "_playlist_delete_staged_track_file",
    "module": "backend/playlist_service.py",
    "lines": [
-    7686,
-    7773
+    7692,
+    7779
    ],
    "size": 88,
    "body_lines": 85,
@@ -19638,8 +19640,8 @@
    "name": "_playlist_apply_track_action",
    "module": "backend/playlist_service.py",
    "lines": [
-    7776,
-    7853
+    7782,
+    7859
    ],
    "size": 78,
    "body_lines": 74,
@@ -19669,8 +19671,8 @@
    "name": "_playlist_state_for_track",
    "module": "backend/playlist_service.py",
    "lines": [
-    7856,
-    7867
+    7862,
+    7873
    ],
    "size": 12,
    "body_lines": 9,
@@ -19693,14 +19695,38 @@
    ]
   },
   {
+   "name": "_playlist_state_resolver",
+   "module": "backend/playlist_service.py",
+   "lines": [
+    7876,
+    7894
+   ],
+   "size": 19,
+   "body_lines": 14,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "DEDUP",
+   "desired_owner": "backend/dedup_service.py",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "_playlist_detail_payload",
+    "_playlist_partition_rows"
+   ],
+   "caller_count": 2,
+   "dependencies": [
+    "_playlist_manifest_match_keys",
+    "_playlist_status_id"
+   ]
+  },
+  {
    "name": "_playlist_track_with_state",
    "module": "backend/playlist_service.py",
    "lines": [
-    7870,
-    7883
+    7897,
+    7916
    ],
-   "size": 14,
-   "body_lines": 10,
+   "size": 20,
+   "body_lines": 15,
    "route": null,
    "mutation_capable": false,
    "domain": "PLAYLIST",
@@ -19708,7 +19734,7 @@
    "migration_status": "EXTRACTED",
    "callers": [
     "_playlist_detail_payload",
-    "_playlist_matched_rows_page"
+    "_playlist_partition_rows"
    ],
    "caller_count": 2,
    "dependencies": [
@@ -19720,11 +19746,11 @@
    "name": "_playlist_manifest_state_counts",
    "module": "backend/playlist_service.py",
    "lines": [
-    7886,
-    7897
+    7923,
+    7938
    ],
-   "size": 12,
-   "body_lines": 11,
+   "size": 16,
+   "body_lines": 14,
    "route": null,
    "mutation_capable": false,
    "domain": "PLAYLIST",
@@ -19736,6 +19762,7 @@
    ],
    "caller_count": 2,
    "dependencies": [
+    "_playlist_status_id",
     "_s"
    ]
   },
@@ -19743,8 +19770,8 @@
    "name": "_playlist_detail_common",
    "module": "backend/playlist_service.py",
    "lines": [
-    7900,
-    7916
+    7941,
+    7957
    ],
    "size": 17,
    "body_lines": 14,
@@ -19768,11 +19795,11 @@
    "name": "_playlist_detail_summary_payload",
    "module": "backend/playlist_service.py",
    "lines": [
-    7919,
-    7956
+    7960,
+    8009
    ],
-   "size": 38,
-   "body_lines": 37,
+   "size": 50,
+   "body_lines": 48,
    "route": null,
    "mutation_capable": false,
    "domain": "PLAYLIST",
@@ -19793,6 +19820,8 @@
     "_playlist_latest_job_state_summary",
     "_playlist_manifest_list_summary",
     "_playlist_manifest_state_counts",
+    "_playlist_partition_counts",
+    "_playlist_partition_rows",
     "_playlist_read_manifest",
     "_s"
    ]
@@ -19801,8 +19830,8 @@
    "name": "_playlist_m3u_reference_track_rows",
    "module": "backend/playlist_service.py",
    "lines": [
-    7959,
-    7982
+    8012,
+    8035
    ],
    "size": 24,
    "body_lines": 23,
@@ -19825,8 +19854,8 @@
    "name": "_playlist_desired_reference_tracks",
    "module": "backend/playlist_service.py",
    "lines": [
-    7985,
-    7989
+    8038,
+    8042
    ],
    "size": 5,
    "body_lines": 4,
@@ -19836,7 +19865,7 @@
    "desired_owner": "backend/playlist_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_playlist_matched_rows_page"
+    "_playlist_partition_rows"
    ],
    "caller_count": 1,
    "dependencies": [
@@ -19849,8 +19878,8 @@
    "name": "_playlist_state_payload",
    "module": "backend/playlist_service.py",
    "lines": [
-    7992,
-    8004
+    8045,
+    8057
    ],
    "size": 13,
    "body_lines": 12,
@@ -19871,8 +19900,8 @@
    "name": "_playlist_row_group",
    "module": "backend/playlist_service.py",
    "lines": [
-    8007,
-    8013
+    8060,
+    8066
    ],
    "size": 7,
    "body_lines": 6,
@@ -19882,7 +19911,7 @@
    "desired_owner": "backend/playlist_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_playlist_matched_rows_page",
+    "_playlist_partition_rows",
     "_playlist_state_rows_page"
    ],
    "caller_count": 2,
@@ -19894,8 +19923,8 @@
    "name": "_playlist_page_slice",
    "module": "backend/playlist_service.py",
    "lines": [
-    8016,
-    8018
+    8069,
+    8071
    ],
    "size": 3,
    "body_lines": 2,
@@ -19905,17 +19934,18 @@
    "desired_owner": "backend/playlist_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
+    "_playlist_rows_page_payload",
     "_playlist_state_rows_page"
    ],
-   "caller_count": 1,
+   "caller_count": 2,
    "dependencies": []
   },
   {
    "name": "_playlist_state_rows_page",
    "module": "backend/playlist_service.py",
    "lines": [
-    8021,
-    8052
+    8074,
+    8105
    ],
    "size": 32,
    "body_lines": 31,
@@ -19938,41 +19968,43 @@
    ]
   },
   {
-   "name": "_playlist_matched_rows_page",
+   "name": "_playlist_partition_rows",
    "module": "backend/playlist_service.py",
    "lines": [
-    8055,
-    8083
+    8108,
+    8128
    ],
-   "size": 29,
-   "body_lines": 28,
+   "size": 21,
+   "body_lines": 14,
    "route": null,
    "mutation_capable": false,
    "domain": "PLAYLIST",
    "desired_owner": "backend/playlist_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
+    "_playlist_detail_summary_payload",
     "_playlist_rows_page_payload"
    ],
-   "caller_count": 1,
+   "caller_count": 2,
    "dependencies": [
     "_playlist_desired_reference_tracks",
     "_playlist_library_index",
     "_playlist_manifest_track_states",
     "_playlist_match_reference_track",
     "_playlist_row_group",
+    "_playlist_state_resolver",
     "_playlist_track_with_state",
     "index"
    ]
   },
   {
-   "name": "_playlist_group_known_total",
+   "name": "_playlist_partition_counts",
    "module": "backend/playlist_service.py",
    "lines": [
-    8086,
-    8101
+    8131,
+    8148
    ],
-   "size": 16,
+   "size": 18,
    "body_lines": 15,
    "route": null,
    "mutation_capable": false,
@@ -19980,22 +20012,22 @@
    "desired_owner": "backend/playlist_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_playlist_rows_page_payload"
+    "_playlist_detail_summary_payload"
    ],
    "caller_count": 1,
    "dependencies": [
-    "_playlist_count_value"
+    "_s"
    ]
   },
   {
    "name": "_playlist_detail_payload",
    "module": "backend/playlist_service.py",
    "lines": [
-    8104,
-    8149
+    8151,
+    8197
    ],
-   "size": 46,
-   "body_lines": 45,
+   "size": 47,
+   "body_lines": 46,
    "route": null,
    "mutation_capable": false,
    "domain": "PLAYLIST",
@@ -20024,6 +20056,7 @@
     "_playlist_pipeline_counts",
     "_playlist_read_manifest",
     "_playlist_rows_for_saved_playlist",
+    "_playlist_state_resolver",
     "_playlist_tombstone_rows",
     "_playlist_track_with_state",
     "_playlist_visible_checkpoint_summary",
@@ -20035,8 +20068,8 @@
    "name": "_playlist_desired_or_m3u_tracks",
    "module": "backend/playlist_service.py",
    "lines": [
-    8152,
-    8157
+    8200,
+    8205
    ],
    "size": 6,
    "body_lines": 4,
@@ -20059,8 +20092,8 @@
    "name": "_playlist_apply_manifest_replacements",
    "module": "backend/playlist_service.py",
    "lines": [
-    8160,
-    8222
+    8208,
+    8270
    ],
    "size": 63,
    "body_lines": 58,
@@ -20092,8 +20125,8 @@
    "name": "_playlist_suggestion_key",
    "module": "backend/playlist_service.py",
    "lines": [
-    8225,
-    8226
+    8273,
+    8274
    ],
    "size": 2,
    "body_lines": 1,
@@ -20115,8 +20148,8 @@
    "name": "_playlist_add_suggestion",
    "module": "backend/playlist_service.py",
    "lines": [
-    8229,
-    8257
+    8277,
+    8305
    ],
    "size": 29,
    "body_lines": 19,
@@ -20138,8 +20171,8 @@
    "name": "_playlist_suggestions_for_track",
    "module": "backend/playlist_service.py",
    "lines": [
-    8260,
-    8385
+    8308,
+    8433
    ],
    "size": 126,
    "body_lines": 117,
@@ -20172,8 +20205,8 @@
    "name": "_playlist_record_pipeline",
    "module": "backend/playlist_service.py",
    "lines": [
-    8388,
-    8397
+    8436,
+    8445
    ],
    "size": 10,
    "body_lines": 9,
@@ -20201,8 +20234,8 @@
    "name": "_playlist_run_source_sync",
    "module": "backend/playlist_service.py",
    "lines": [
-    8400,
-    8453
+    8448,
+    8501
    ],
    "size": 54,
    "body_lines": 53,
@@ -20237,8 +20270,8 @@
    "name": "_playlist_run_reconcile_state",
    "module": "backend/playlist_service.py",
    "lines": [
-    8456,
-    8469
+    8504,
+    8517
    ],
    "size": 14,
    "body_lines": 13,
@@ -20264,8 +20297,8 @@
    "name": "_playlist_staged_entries",
    "module": "backend/playlist_service.py",
    "lines": [
-    8472,
-    8523
+    8520,
+    8571
    ],
    "size": 52,
    "body_lines": 49,
@@ -20293,8 +20326,8 @@
    "name": "_enrich_playlist_file_tags",
    "module": "backend/playlist_service.py",
    "lines": [
-    8526,
-    8564
+    8574,
+    8612
    ],
    "size": 39,
    "body_lines": 37,
@@ -20315,8 +20348,8 @@
    "name": "_playlist_run_import_downloaded",
    "module": "backend/playlist_service.py",
    "lines": [
-    8567,
-    8768
+    8615,
+    8816
    ],
    "size": 202,
    "body_lines": 198,
@@ -20351,8 +20384,8 @@
    "name": "_playlist_sync_items_from_m3u",
    "module": "backend/playlist_service.py",
    "lines": [
-    8771,
-    8795
+    8819,
+    8843
    ],
    "size": 25,
    "body_lines": 24,
@@ -20377,8 +20410,8 @@
    "name": "_playlist_run_plex_sync",
    "module": "backend/playlist_service.py",
    "lines": [
-    8798,
-    8857
+    8846,
+    8905
    ],
    "size": 60,
    "body_lines": 59,
@@ -20405,8 +20438,8 @@
    "name": "_playlist_start_direct_action",
    "module": "backend/playlist_service.py",
    "lines": [
-    8860,
-    8917
+    8908,
+    8965
    ],
    "size": 58,
    "body_lines": 57,
@@ -20437,8 +20470,8 @@
    "name": "_playlist_start_download_action",
    "module": "backend/playlist_service.py",
    "lines": [
-    8920,
-    8981
+    8968,
+    9029
    ],
    "size": 62,
    "body_lines": 59,
@@ -20472,8 +20505,8 @@
    "name": "start_playlist_sync_job",
    "module": "backend/playlist_service.py",
    "lines": [
-    8987,
-    9012
+    9035,
+    9060
    ],
    "size": 26,
    "body_lines": 19,
@@ -20496,8 +20529,8 @@
    "name": "_playlist_auto_sync_tick",
    "module": "backend/playlist_service.py",
    "lines": [
-    9015,
-    9030
+    9063,
+    9078
    ],
    "size": 16,
    "body_lines": 13,
@@ -20520,8 +20553,8 @@
    "name": "_playlist_auto_sync_scheduler",
    "module": "backend/playlist_service.py",
    "lines": [
-    9033,
-    9046
+    9081,
+    9094
    ],
    "size": 14,
    "body_lines": 8,
@@ -20542,8 +20575,8 @@
    "name": "_start_playlist_auto_sync_worker",
    "module": "backend/playlist_service.py",
    "lines": [
-    9052,
-    9056
+    9100,
+    9104
    ],
    "size": 5,
    "body_lines": 4,
@@ -20562,8 +20595,8 @@
    "name": "_playlist_index_warm_worker",
    "module": "backend/playlist_service.py",
    "lines": [
-    9059,
-    9068
+    9107,
+    9116
    ],
    "size": 10,
    "body_lines": 9,
@@ -20585,8 +20618,8 @@
    "name": "_start_playlist_index_warm_worker",
    "module": "backend/playlist_service.py",
    "lines": [
-    9071,
-    9072
+    9119,
+    9120
    ],
    "size": 2,
    "body_lines": 1,
@@ -20605,8 +20638,8 @@
    "name": "playlist_sync_status_payload",
    "module": "backend/playlist_service.py",
    "lines": [
-    9075,
-    9079
+    9123,
+    9127
    ],
    "size": 5,
    "body_lines": 3,
@@ -37463,10 +37496,10 @@
    "module": "routes_playlist.py",
    "lines": [
     765,
-    794
+    795
    ],
-   "size": 30,
-   "body_lines": 29,
+   "size": 31,
+   "body_lines": 30,
    "route": null,
    "mutation_capable": true,
    "domain": "PLAYLIST",
@@ -37478,9 +37511,9 @@
    "caller_count": 1,
    "dependencies": [
     "_playlist_detail_summary_payload",
-    "_playlist_group_known_total",
     "_playlist_int_request_arg",
-    "_playlist_matched_rows_page",
+    "_playlist_page_slice",
+    "_playlist_partition_rows",
     "_playlist_state_rows_page",
     "_s"
    ]

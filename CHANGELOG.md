@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Playlists: the track tabs now agree with the playlist header, and every track appears in exactly one tab.** A playlist showing "60/60 matched" listed only 35 rows under Available and 3 under Failed/Review, so "Body Party" could not be found. Two causes: the rows endpoint (`GET /api/playlists/<name>/tracks?mode=rows`) let an old failed or staged download state override library presence, so tracks Beets already has were dropped from Available; and the Waiting Import and Failed/Review rows came from the raw pipeline-state list, which still held those stale entries and entries for tracks no longer in the playlist. Available, Missing, Waiting Import and Failed/Review are now one partition of the playlist in playlist order, repeats kept: a track Beets has is always Available (its stale failure is not shown), and only tracks Beets lacks are split by their download state. Each rows page returns `group_totals` (the exact count for each of those four tabs, summing to the playlist length), and the tabs show them once a page has loaded. A playlist's summary (`?mode=summary`, which the Workbench Playlist Downloads panel and the Playlists header read) now takes its available/missing figures and every pipeline count from the same partition and returns the same `group_totals`, so the panel's Waiting and Failed figures, the header and the tabs always agree, even on a partly matched playlist with stale states. Opening one playlist's summary therefore matches it against the cached library index. The saved-playlist list stays index-free, and its counts now ignore states for tracks no longer in the playlist and, when nothing is missing, any leftover download state. Failed/Review still adds playable rows that need cleanup, as the tab's note explains. Each track's download state is resolved through an index of the states' match keys built once per pass, so a summary or rows page costs O(tracks + states) instead of rescanning every state for each track (2,000 tracks with 2,000 states: about 0.3 s instead of about 2 minutes). In the browser, a staged download that still carries an earlier failure reason is listed under Waiting Import only, matching the server's groups, instead of also under Failed/Review. Regression tests: `tests/test_playlist_row_partition.py` and `frontend/tests/playlistTrackGroups.test.tsx`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
