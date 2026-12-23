@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Tests
+
+- Library Changes: a regression test now calls `GET /api/transactions?limit=30` on a store of 10,500 transactions. It checks that the request parses only the 30 returned records, that each row still carries its rollback verdict, and that a warm request finishes in under 2 seconds. The slow list (about 2 minutes on production) was fixed in v0.18.0 by the persisted list index. With that index disabled, the same test parses 10,530 records and takes about 120 seconds.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
