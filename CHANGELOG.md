@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Workbench › Submissions no longer makes a failing cover request per row.** Each queue row with a release-group ID asked `/api/release-art-cache/<rgid>` for its sleeve, but nothing on the review path ever caches art, so every view got about 22 404s (one more for the selected release). `GET /api/import/review-queue` now adds `cover_art_url` to a row only when the release-art cache already holds that release group's cover (a local file check, no provider call), and Submissions shows that URL, or the library album's own art when the row has an album, and otherwise the blank sleeve without a request.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

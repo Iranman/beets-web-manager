@@ -18,7 +18,7 @@ from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATC
 from backend.import_identity import WalkBudget, is_hidden_entry
 from backend.ai_service import _AI_BATCH_AI_TIMEOUT, ScanRootUnreadable, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _recent_imports_lock, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
-from backend.artwork_service import _ART_EXTS, _album_art_status
+from backend.artwork_service import _ART_EXTS, _album_art_status, _release_art_cache_info
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
 from backend.import_review_service import _STALE_STORED_SUGGESTION, _UNTRUSTED_STORED_REVIEW_PATH, _pending_item_is_ready_for_backend_auto_import, _candidate_track_comparison_payload, _import_review_payload_from_pending_item, _import_review_stored_item_for_path, _import_review_auto_job_for_submission, _import_review_build_revalidated_match, _import_review_job_last_line, _import_review_revalidation_preflight, _import_review_start_auto_import, _import_review_suggestion_is_stale, _manual_review_validate_album_identifier, _manual_review_validate_recording_identifier, _resolve_import_review_folder_path, _review_blocked_metadata, _review_item_origin_type, _review_queue_status_matches, _run_import_review_auto_enqueue_ready_batch, _run_import_review_revalidation, _compact_revalidation_summary, _update_pending_review_revalidation, serialize_review_alt_candidates, review_ai_availability, REVIEW_PENDING_STATUS_LABEL, IMPORT_REVIEW_REVALIDATE_JOB_TYPE, IMPORT_REVIEW_REVALIDATE_SYNC_MAX
 from backend.import_service import _cached_import_target_preview, _delete_staged_import_folder, _import_review_auto_lock, _import_review_auto_state, _import_review_auto_update, _import_skipped_items, _read_log_tail, _record_import_skips, _resolve_import_source_path, evaluate_import_eligibility, start_folder_import_with_id
@@ -748,9 +748,18 @@ def import_review_queue():
         filtered_rows = [r for r in status_rows if _review_item_origin_type(r) == origin_filter]
 
     counts = Counter(r["type"] for r in filtered_rows)
+    page = filtered_rows[offset:offset + limit]
+    for r in page:
+        # Cover art the release-art cache already holds (local disk only, no
+        # provider call). The Submissions list shows only this URL, so a row
+        # whose art was never cached shows its blank sleeve instead of
+        # requesting /api/release-art-cache/<rgid> and getting a 404.
+        url = _release_art_cache_info(_s(r.get("mb_releasegroupid")).lower()).get("url")
+        if url:
+            r["cover_art_url"] = url
     return jsonify({
         "ok": True,
-        "items": filtered_rows[offset:offset + limit],
+        "items": page,
         "total": len(filtered_rows),
         "offset": offset,
         "limit": limit,

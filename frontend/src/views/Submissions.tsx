@@ -98,6 +98,11 @@ function positiveInt(value: string | number | null | undefined): number {
 function reviewItemId(item: ReviewItem): string { return item.id || (item.path ? `pending:${item.path}` : item.album || item.title || 'review-item'); }
 function itemTitle(item?: ReviewItem | null): string { return item?.album || item?.title || item?.folder_name || item?.path || 'Review item'; }
 function itemArtist(item?: ReviewItem | null): string { return item?.artist || item?.suggestion?.albumartist || ''; }
+/** Only art the server says exists: the cached cover it reports, then the library album's own art.
+ * Never a guessed /api/release-art-cache URL, which 404s for every row whose art was never cached. */
+export function queueArtSources(item?: ReviewItem | null, fallbackAlbumId: number | null = null): string[] {
+  return [...(item?.cover_art_url ? [item.cover_art_url] : []), ...albumArtSources({ albumId: item?.album_id ?? fallbackAlbumId })];
+}
 function itemSourcePath(item?: ReviewItem | null): string { return item?.source_folder || item?.path || item?.folder || ''; }
 function statusTone(status: RunState['status']): 'success' | 'info' | 'error' { return status === 'success' ? 'success' : status === 'error' ? 'error' : 'info'; }
 function runOutput(job: JobResponse): string { return (typeof job.result?.output === 'string' ? job.result.output : '') || (job.log ?? []).join('\n'); }
@@ -602,7 +607,7 @@ export default function Submissions() {
               const trackCount = selected && target && !targetLoading ? tracks.length : (item.tracks || item.evidence?.folder?.track_count || 0);
               return (
                 <button key={id} type="button" aria-pressed={selected} onClick={() => selectItem(item)} className={['ops-ledger-row grid w-full grid-cols-[3rem_minmax(0,1fr)] gap-x-3 border-b border-graphite-800 py-3 pl-1 text-left', selected ? 'is-selected text-zinc-50' : 'text-zinc-300'].join(' ')}>
-                  <SleeveArt size={48} sources={albumArtSources({ albumId: item.album_id ?? null, releaseGroupId: item.mb_releasegroupid ?? null })} />
+                  <SleeveArt size={48} sources={queueArtSources(item)} />
                   <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">{itemTitle(item)}</span>
                   <span className="mt-0.5 block truncate text-sm text-muted">{itemArtist(item) || 'unknown artist'}{item.year ? ` / ${item.year}` : ''}</span>
@@ -632,7 +637,7 @@ export default function Submissions() {
                 alt={target?.summary.cover_art_url ? 'Cover art' : ''}
                 sources={[
                   ...(target?.summary.cover_art_url ? [target.summary.cover_art_url] : []),
-                  ...albumArtSources({ albumId: selectedItem?.album_id ?? (activeAlbumId || null), releaseGroupId: selectedItem?.mb_releasegroupid ?? null }),
+                  ...queueArtSources(selectedItem, activeAlbumId || null),
                 ]}
               />
               <div className="min-w-0 flex-1">
