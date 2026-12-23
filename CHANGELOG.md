@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A slow Lidarr no longer holds a web server thread, and Find Music keeps the last good Lidarr list instead of dropping it.**
+  - *Request thread:* `GET /api/wanted/lidarr` paged Lidarr's whole wanted list on the request thread. That could take up to the `LIDARR_WANTED_DEADLINE_SECONDS` budget (600 s by default) plus one page's retry, and production logged "Lidarr wanted-list fetch exceeded its 600s budget" while waitress was queueing requests. The route now answers from the Find Music snapshot. When the snapshot is missing or stale it starts the existing background build, and it never contacts Lidarr itself. With a 3 s fake Lidarr, the request thread was held 3.00 s before and 0.00-0.01 s after.
+  - *Responses:*
+    - 200 with the rows when a list exists. `stale` is true when the rows come from an older or last good fetch, and `error` gives the fixed reason.
+    - 202 `pending` when nothing has been fetched yet, never an empty list that reads as "nothing wanted".
+    - 502 with the fixed reason when no fetch has ever succeeded.
+    - Every response carries a `lidarr` status block (state, fetch time, last good fetch, build job).
+  - *Find Music list:* a build whose Lidarr fetch timed out, failed or returned bad data used to publish the library side only, so every Lidarr-only album vanished from the list. It now merges the last good Lidarr rows with the fresh library read. Those rows are stored as `lidarr_rows` on the snapshot; snapshots from before this change fall back to their list's Lidarr rows. The Lidarr status stays `unavailable` with `last_good` and its time, and the new `rows_from_last_good: true` flag lets the UI say the rows come from the last good fetch. A cancelled fetch and a Lidarr without an API key never use the cached rows.
+  - *Tests:* `tests/test_lidarr_wanted_request_hold.py`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

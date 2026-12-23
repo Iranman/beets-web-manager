@@ -622,7 +622,7 @@ class LidarrWantedTests(_BoundaryCase):
     def test_wanted_route_passes_the_timeout_text_through(self):  # QA F1
         import routes_lidarr
         reason = "Lidarr did not respond in time (wanted list)"
-        with mock.patch.object(routes_lidarr, "_lidarr_config_error", return_value=""),                 mock.patch.object(routes_lidarr, "_acq_fetch_lidarr_wanted", return_value=([], reason)),                 app_module.app.test_request_context("/api/wanted/lidarr"):
+        with mock.patch.object(routes_lidarr, "_lidarr_config_error", return_value=""),                 mock.patch.object(routes_lidarr, "lidarr_wanted_from_snapshot", return_value=(None, reason, {})),                 app_module.app.test_request_context("/api/wanted/lidarr"):
             response, status = routes_lidarr.wanted_lidarr()
         self.assertEqual(status, 502)
         self.assertEqual(response.get_json()["error"], reason)

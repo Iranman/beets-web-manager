@@ -269,7 +269,7 @@ class LidarrErrorSanitizationTests(unittest.TestCase):
         leak = "LEAK_MARKER /internal/path token=abc123"
         with app_module.app.test_request_context("/api/wanted/lidarr"), \
              mock.patch.object(routes_lidarr, "_lidarr_config_error", return_value=""), \
-             mock.patch.object(routes_lidarr, "_acq_fetch_lidarr_wanted", return_value=([], leak)):
+             mock.patch.object(routes_lidarr, "lidarr_wanted_from_snapshot", return_value=(None, leak, {})):
             response = routes_lidarr.wanted_lidarr()
         data = response[0].get_json()
         self.assertEqual(response[1], 502)
@@ -293,7 +293,7 @@ class LidarrErrorSanitizationTests(unittest.TestCase):
         leak = "Name or service not configured LEAK_MARKER"
         with app_module.app.test_request_context("/api/wanted/lidarr"), \
              mock.patch.object(routes_lidarr, "_lidarr_config_error", return_value=""), \
-             mock.patch.object(routes_lidarr, "_acq_fetch_lidarr_wanted", return_value=([], leak)):
+             mock.patch.object(routes_lidarr, "lidarr_wanted_from_snapshot", return_value=(None, leak, {})):
             response = routes_lidarr.wanted_lidarr()
         data = response[0].get_json()
         self.assertEqual(response[1], 502)
