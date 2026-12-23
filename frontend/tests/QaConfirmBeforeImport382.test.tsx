@@ -50,6 +50,10 @@ describe('Import All confirms first', () => {
     await screen.findByDisplayValue(ROOT);
     fireEvent.click(screen.getByRole('button', { name: 'Preview Import All' }));
     await screen.findByText(/1 new folder eligible for Import All/);
+    // PR #905: once a preview exists, Import All appears once (beside the summary), enabled.
+    const importAll = screen.getAllByRole('button', { name: 'Import All' });
+    expect(importAll).toHaveLength(1);
+    expect((importAll[0] as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Import All' })[0]);
     let dialog = await screen.findByRole('dialog');
