@@ -5603,6 +5603,7 @@ def start_playlist_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             "resumed": True,
         })
         state["log"].append("Resuming previous playlist download checkpoint")
+    jobs.check_admission()  # draining for a deploy: 503 before a "running" download is recorded
     with _PL_DL_LOCK:
         existing = _pl_dl_jobs.get(jid)
         if existing and existing.get("status") == "running":
@@ -5678,19 +5679,29 @@ def start_playlist_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             contract.close()
             runtime_lock.release()
 
-    job = jobs.start_python(
-        _run,
-        label=f"Playlist Download & Sync: {name}",
-        metadata={
-            "type": "playlist-download",
-            "mutating": True,
-            "playlist_job_id": jid,
-            "name": name,
-            "source": parse_source,
-            "track_count": len(all_tracks or tracks or []),
-            "missing_count": len(tracks or []),
-        },
-    )
+    try:
+        job = jobs.start_python(
+            _run,
+            label=f"Playlist Download & Sync: {name}",
+            metadata={
+                "type": "playlist-download",
+                "mutating": True,
+                "playlist_job_id": jid,
+                "name": name,
+                "source": parse_source,
+                "track_count": len(all_tracks or tracks or []),
+                "missing_count": len(tracks or []),
+            },
+        )
+    except BaseException:
+        # No job runs: a "running" entry left here would answer every retry
+        # with resumed=True and no job (QA #925).
+        with _PL_DL_LOCK:
+            if _pl_dl_jobs.get(jid) is state:
+                del _pl_dl_jobs[jid]
+        state["status"] = state["phase"] = "error"
+        _playlist_save_job_state(state)
+        raise
     state["jobs_job_id"] = job.job_id
     _playlist_save_job_state(state)
     return {"ok": True, "job_id": jid, "jobs_job_id": job.job_id}, 200
