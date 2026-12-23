@@ -1,20 +1,37 @@
 import { useEffect, useState } from 'react';
+import type { Job } from '../types/api';
 
-/** Art URLs to try in order, from the existing endpoints only. Empty when the data names no album. */
+/**
+ * Art URLs to try in order, from the existing endpoints only. Empty when the data names no album.
+ * Never a guessed /api/release-art-cache URL: that 404s whenever the art was never cached. Pass the
+ * `coverArtUrl` the API reports for cached art instead; `/api/albums/<id>/art` already falls back
+ * to the release-art cache for a library album.
+ */
 export function albumArtSources({
+  coverArtUrl,
   albumId,
-  releaseGroupId,
   diskArtPath,
 }: {
+  coverArtUrl?: string | null;
   albumId?: number | string | null;
+  /** Ignored (the guess is gone). ponytail: kept only so Import.tsx (held by #909) still compiles; drop with it. */
   releaseGroupId?: string | null;
   diskArtPath?: string | null;
 }) {
   const out: string[] = [];
+  if (coverArtUrl) out.push(coverArtUrl);
   if (albumId !== undefined && albumId !== null && String(albumId).trim() && Number(albumId) > 0) out.push(`/api/albums/${encodeURIComponent(String(albumId))}/art`);
-  if (releaseGroupId && /^[0-9a-f-]{36}$/i.test(releaseGroupId)) out.push(`/api/release-art-cache/${releaseGroupId}`);
   if (diskArtPath) out.push(`/api/disk-art?path=${encodeURIComponent(diskArtPath)}`);
   return out;
+}
+
+/** A job's sleeve: the cached cover GET /api/jobs reports, then its library album's art. */
+export function jobArtSources(job: Job | null | undefined): string[] {
+  const meta = job?.metadata;
+  return albumArtSources({
+    coverArtUrl: job?.cover_art_url,
+    albumId: meta ? ((meta.existing_album_id ?? meta.album_id) as number | string | undefined) : null,
+  });
 }
 
 /**
