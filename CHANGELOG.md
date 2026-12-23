@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Workbench New arrivals: the album that arrived is always readable.** Each sleeve's caption was one two-line "Artist – Album" string, so a long artist name filled both lines and the album never showed. The caption now puts the album first (two lines, then an ellipsis) and the artist on its own muted line, with an ellipsis if it is long. The full "Artist – Album" stays in the hover title, and screen readers read "Album by Artist". Frontend only.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

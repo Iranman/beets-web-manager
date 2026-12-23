@@ -387,7 +387,11 @@ export default function Import() {
                   return (
                     <li key={`${index}-${entry.imported_at ?? ''}-${name}`} title={name}>
                       <SleeveArt size={104} sources={albumArtSources({ albumId: entry.album_id, releaseGroupId: entry.mb_releasegroupid })} />
-                      <span className="ops-arrival-label">{name}</span>
+                      {/* The album is what arrived, so it leads; the artist is a second, quieter line. */}
+                      <span className="ops-arrival-label">
+                        <span className="ops-arrival-album">{entry.album || entry.aldir || 'Imported album'}</span>
+                        {entry.artist ? <><span className="sr-only"> by </span><span className="ops-arrival-artist">{entry.artist}</span></> : null}
+                      </span>
                     </li>
                   );
                 })}
