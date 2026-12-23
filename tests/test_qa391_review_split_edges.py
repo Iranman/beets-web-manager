@@ -127,6 +127,13 @@ class MissingMbIdsRealCompositeTests(_ClientCase):
         status, body = self.get()
         self.assertEqual((status, body["error_code"]), (503, "ENGINE_UNAVAILABLE"))
 
+    def test_beets_down_during_the_singleton_read_is_503(self):
+        # The projected item read worked; the full singleton:true read fails.
+        self.adapter.get_items = mock.Mock(side_effect=BeetsUnavailableError("down"))
+        status, body = self.get()
+        self.assertEqual((status, body["error_code"]), (503, "ENGINE_UNAVAILABLE"))
+        self.adapter.get_items.assert_called()
+
     def test_new_album_row_passes_the_folder_delete_gate(self):
         """The delete gate (_library_no_mb_album_matches_folder) must accept
         the path this endpoint returns for the same album."""
