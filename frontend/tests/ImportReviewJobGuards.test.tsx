@@ -309,7 +309,10 @@ describe('R3: the apply dialog shows what the request submits', () => {
     expect(shown.getByText(/Release ID \(edition imported\)/)).toBeTruthy();
     expect(shown.getByText(/Artist – First Album \(2000\)/)).toBeTruthy();
     expect(shown.getByText(TRACK)).toBeTruthy();
-    expect(shown.getByText(DESTINATION)).toBeTruthy();
+    // preview.album_path is Web Manager's layout, not Beets' paths: config;
+    // the dialog must never present it as where Beets writes.
+    expect(shown.queryByText(DESTINATION)).toBeNull();
+    expect(shown.getByText(/the folder your Beets path template gives this album/)).toBeTruthy();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(mocked.importWithId).toHaveBeenCalledTimes(1));
     const sent = mocked.importWithId.mock.calls[0][0];
