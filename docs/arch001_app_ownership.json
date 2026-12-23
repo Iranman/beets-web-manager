@@ -34071,10 +34071,10 @@
    "module": "backend/import_review_service.py",
    "lines": [
     510,
-    544
+    546
    ],
-   "size": 35,
-   "body_lines": 34,
+   "size": 37,
+   "body_lines": 36,
    "route": null,
    "mutation_capable": false,
    "domain": "IMPORT_REVIEW",
@@ -34097,11 +34097,11 @@
    "name": "_pending_review_audio_file",
    "module": "backend/import_review_service.py",
    "lines": [
-    547,
-    580
+    549,
+    588
    ],
-   "size": 34,
-   "body_lines": 24,
+   "size": 40,
+   "body_lines": 27,
    "route": null,
    "mutation_capable": false,
    "domain": "IMPORT_REVIEW",
@@ -34124,8 +34124,8 @@
    "name": "_candidate_track_build_comparison",
    "module": "backend/import_review_service.py",
    "lines": [
-    583,
-    741
+    591,
+    749
    ],
    "size": 159,
    "body_lines": 150,
@@ -34149,8 +34149,8 @@
    "name": "_candidate_track_release_rank",
    "module": "backend/import_review_service.py",
    "lines": [
-    744,
-    751
+    752,
+    759
    ],
    "size": 8,
    "body_lines": 7,
@@ -34169,8 +34169,8 @@
    "name": "_candidate_track_comparison_payload",
    "module": "backend/import_review_service.py",
    "lines": [
-    754,
-    887
+    762,
+    895
    ],
    "size": 134,
    "body_lines": 128,
@@ -34199,8 +34199,8 @@
    "name": "_manual_review_album_folder",
    "module": "backend/import_review_service.py",
    "lines": [
-    890,
-    895
+    898,
+    903
    ],
    "size": 6,
    "body_lines": 5,
@@ -34222,8 +34222,8 @@
    "name": "_manual_review_wrong_type_response",
    "module": "backend/import_review_service.py",
    "lines": [
-    898,
-    905
+    906,
+    913
    ],
    "size": 8,
    "body_lines": 7,
@@ -34243,8 +34243,8 @@
    "name": "_manual_review_public_comparison_error",
    "module": "backend/import_review_service.py",
    "lines": [
-    908,
-    921
+    916,
+    929
    ],
    "size": 14,
    "body_lines": 13,
@@ -34265,8 +34265,8 @@
    "name": "_manual_review_validate_album_identifier",
    "module": "backend/import_review_service.py",
    "lines": [
-    924,
-    1036
+    932,
+    1044
    ],
    "size": 113,
    "body_lines": 112,
@@ -34297,8 +34297,8 @@
    "name": "_manual_review_validate_recording_identifier",
    "module": "backend/import_review_service.py",
    "lines": [
-    1039,
-    1093
+    1047,
+    1101
    ],
    "size": 55,
    "body_lines": 54,
@@ -34323,8 +34323,8 @@
    "name": "_import_review_job_last_line",
    "module": "backend/import_review_service.py",
    "lines": [
-    1096,
-    1100
+    1104,
+    1108
    ],
    "size": 5,
    "body_lines": 4,
@@ -34346,8 +34346,8 @@
    "name": "_normalised_submission_files",
    "module": "backend/import_review_service.py",
    "lines": [
-    1103,
-    1124
+    1111,
+    1132
    ],
    "size": 22,
    "body_lines": 21,
@@ -34369,8 +34369,8 @@
    "name": "_import_review_auto_job_for_submission",
    "module": "backend/import_review_service.py",
    "lines": [
-    1127,
-    1144
+    1135,
+    1152
    ],
    "size": 18,
    "body_lines": 17,
@@ -34396,8 +34396,8 @@
    "name": "_import_review_start_auto_import",
    "module": "backend/import_review_service.py",
    "lines": [
-    1147,
-    1240
+    1155,
+    1248
    ],
    "size": 94,
    "body_lines": 93,
@@ -34428,8 +34428,8 @@
    "name": "_import_review_payload_from_pending_item",
    "module": "backend/import_review_service.py",
    "lines": [
-    1243,
-    1265
+    1251,
+    1273
    ],
    "size": 23,
    "body_lines": 22,
@@ -34452,8 +34452,8 @@
    "name": "_import_review_stored_item_for_path",
    "module": "backend/import_review_service.py",
    "lines": [
-    1268,
-    1278
+    1276,
+    1286
    ],
    "size": 11,
    "body_lines": 7,
@@ -34477,8 +34477,8 @@
    "name": "_pending_item_is_ready_for_backend_auto_import",
    "module": "backend/import_review_service.py",
    "lines": [
-    1281,
-    1295
+    1289,
+    1303
    ],
    "size": 15,
    "body_lines": 14,
@@ -34500,8 +34500,8 @@
    "name": "_run_import_review_auto_enqueue_ready_batch",
    "module": "backend/import_review_service.py",
    "lines": [
-    1303,
-    1398
+    1311,
+    1406
    ],
    "size": 96,
    "body_lines": 93,
@@ -34533,8 +34533,8 @@
    "name": "_import_review_revalidation_confidence_score",
    "module": "backend/import_review_service.py",
    "lines": [
-    1401,
-    1418
+    1409,
+    1426
    ],
    "size": 18,
    "body_lines": 5,
@@ -34555,8 +34555,8 @@
    "name": "_import_review_confidence_level",
    "module": "backend/import_review_service.py",
    "lines": [
-    1421,
-    1430
+    1429,
+    1438
    ],
    "size": 10,
    "body_lines": 9,
@@ -34575,8 +34575,8 @@
    "name": "_import_review_revalidation_preflight",
    "module": "backend/import_review_service.py",
    "lines": [
-    1433,
-    1457
+    1441,
+    1465
    ],
    "size": 25,
    "body_lines": 21,
@@ -34598,8 +34598,8 @@
    "name": "_revalidated_artist_rejection",
    "module": "backend/import_review_service.py",
    "lines": [
-    1463,
-    1480
+    1471,
+    1488
    ],
    "size": 18,
    "body_lines": 10,
@@ -34621,8 +34621,8 @@
    "name": "_revalidation_has_fresh_acoustid_proof",
    "module": "backend/import_review_service.py",
    "lines": [
-    1483,
-    1503
+    1491,
+    1511
    ],
    "size": 21,
    "body_lines": 9,
@@ -34643,8 +34643,8 @@
    "name": "_import_review_build_revalidated_match",
    "module": "backend/import_review_service.py",
    "lines": [
-    1506,
-    1637
+    1514,
+    1645
    ],
    "size": 132,
    "body_lines": 127,
@@ -34672,8 +34672,8 @@
    "name": "_update_pending_review_revalidation",
    "module": "backend/import_review_service.py",
    "lines": [
-    1640,
-    1705
+    1648,
+    1713
    ],
    "size": 66,
    "body_lines": 60,
@@ -34698,8 +34698,8 @@
    "name": "_redact_unmatched_draft_tracks",
    "module": "backend/import_review_service.py",
    "lines": [
-    1711,
-    1732
+    1719,
+    1740
    ],
    "size": 22,
    "body_lines": 11,
@@ -34720,8 +34720,8 @@
    "name": "_run_import_review_revalidation",
    "module": "backend/import_review_service.py",
    "lines": [
-    1741,
-    1881
+    1749,
+    1889
    ],
    "size": 141,
    "body_lines": 134,
@@ -34753,8 +34753,8 @@
    "name": "_compact_revalidation_summary",
    "module": "backend/import_review_service.py",
    "lines": [
-    1887,
-    1907
+    1895,
+    1915
    ],
    "size": 21,
    "body_lines": 17,
@@ -36540,9 +36540,10 @@
    "migration_status": "EXTRACTED_SHARED",
    "callers": [
     "apply_plex_sync_heal",
-    "filesystem_findings"
+    "filesystem_findings",
+    "import_review_pending_audio"
    ],
-   "caller_count": 2,
+   "caller_count": 3,
    "dependencies": []
   },
   {
@@ -42155,10 +42156,10 @@
    "module": "routes_import.py",
    "lines": [
     845,
-    871
+    894
    ],
-   "size": 27,
-   "body_lines": 20,
+   "size": 50,
+   "body_lines": 43,
    "route": {
     "method": "GET",
     "path": "/api/import-review/pending-audio"
@@ -42171,6 +42172,7 @@
    "caller_count": 0,
    "dependencies": [
     "_pending_review_audio_file",
+    "_stat",
     "query_int_arg"
    ]
   },
@@ -42178,8 +42180,8 @@
    "name": "import_review_manual_id_validate",
    "module": "routes_import.py",
    "lines": [
-    875,
-    890
+    898,
+    913
    ],
    "size": 16,
    "body_lines": 14,
@@ -42204,8 +42206,8 @@
    "name": "import_target_preview",
    "module": "routes_import.py",
    "lines": [
-    894,
-    897
+    917,
+    920
    ],
    "size": 4,
    "body_lines": 2,
@@ -42227,8 +42229,8 @@
    "name": "import_review_decision",
    "module": "routes_import.py",
    "lines": [
-    901,
-    912
+    924,
+    935
    ],
    "size": 12,
    "body_lines": 7,
@@ -42248,8 +42250,8 @@
    "name": "import_review_auto_enqueue_ready",
    "module": "routes_import.py",
    "lines": [
-    916,
-    921
+    939,
+    944
    ],
    "size": 6,
    "body_lines": 5,
@@ -42273,8 +42275,8 @@
    "name": "import_review_auto_enqueue_ready_job",
    "module": "routes_import.py",
    "lines": [
-    925,
-    939
+    948,
+    962
    ],
    "size": 15,
    "body_lines": 14,
@@ -42298,8 +42300,8 @@
    "name": "import_recovery_advance_job",
    "module": "routes_import.py",
    "lines": [
-    943,
-    955
+    966,
+    978
    ],
    "size": 13,
    "body_lines": 7,
@@ -42322,8 +42324,8 @@
    "name": "import_recovery_advance_status",
    "module": "routes_import.py",
    "lines": [
-    959,
-    968
+    982,
+    991
    ],
    "size": 10,
    "body_lines": 3,
@@ -42343,8 +42345,8 @@
    "name": "import_reconciliation_reviews",
    "module": "routes_import.py",
    "lines": [
-    972,
-    978
+    995,
+    1001
    ],
    "size": 7,
    "body_lines": 5,
@@ -42366,8 +42368,8 @@
    "name": "import_reconciliation_resolve",
    "module": "routes_import.py",
    "lines": [
-    982,
-    996
+    1005,
+    1019
    ],
    "size": 15,
    "body_lines": 13,
@@ -42390,8 +42392,8 @@
    "name": "import_review_auto_enqueue",
    "module": "routes_import.py",
    "lines": [
-    1000,
-    1056
+    1023,
+    1079
    ],
    "size": 57,
    "body_lines": 54,
@@ -42425,8 +42427,8 @@
    "name": "import_review_auto_enqueue_reconcile",
    "module": "routes_import.py",
    "lines": [
-    1065,
-    1179
+    1088,
+    1202
    ],
    "size": 115,
    "body_lines": 112,
@@ -42460,8 +42462,8 @@
    "name": "import_reconcile_job",
    "module": "routes_import.py",
    "lines": [
-    1183,
-    1277
+    1206,
+    1300
    ],
    "size": 95,
    "body_lines": 94,
@@ -42489,8 +42491,8 @@
    "name": "import_review_revalidate",
    "module": "routes_import.py",
    "lines": [
-    1281,
-    1324
+    1304,
+    1347
    ],
    "size": 44,
    "body_lines": 43,
@@ -42516,8 +42518,8 @@
    "name": "ai_suggest_folder",
    "module": "routes_import.py",
    "lines": [
-    1329,
-    1337
+    1352,
+    1360
    ],
    "size": 9,
    "body_lines": 4,
@@ -42541,8 +42543,8 @@
    "name": "import_folder_with_id",
    "module": "routes_import.py",
    "lines": [
-    1341,
-    1345
+    1364,
+    1368
    ],
    "size": 5,
    "body_lines": 3,
@@ -42565,8 +42567,8 @@
    "name": "get_ai_pending_review",
    "module": "routes_import.py",
    "lines": [
-    1352,
-    1353
+    1375,
+    1376
    ],
    "size": 2,
    "body_lines": 1,
@@ -42588,8 +42590,8 @@
    "name": "get_ai_review_decisions",
    "module": "routes_import.py",
    "lines": [
-    1357,
-    1370
+    1380,
+    1393
    ],
    "size": 14,
    "body_lines": 13,
@@ -42612,8 +42614,8 @@
    "name": "add_ai_pending_review",
    "module": "routes_import.py",
    "lines": [
-    1378,
-    1402
+    1401,
+    1425
    ],
    "size": 25,
    "body_lines": 24,
@@ -42640,8 +42642,8 @@
    "name": "clear_ai_pending_review",
    "module": "routes_import.py",
    "lines": [
-    1406,
-    1436
+    1429,
+    1459
    ],
    "size": 31,
    "body_lines": 30,
@@ -42667,8 +42669,8 @@
    "name": "ai_batch_reconcile_artwork",
    "module": "routes_import.py",
    "lines": [
-    1440,
-    1534
+    1463,
+    1557
    ],
    "size": 95,
    "body_lines": 77,
@@ -42696,8 +42698,8 @@
    "name": "ai_batch_skip",
    "module": "routes_import.py",
    "lines": [
-    1538,
-    1560
+    1561,
+    1583
    ],
    "size": 23,
    "body_lines": 22,
@@ -42722,8 +42724,8 @@
    "name": "ai_batch_pause",
    "module": "routes_import.py",
    "lines": [
-    1564,
-    1575
+    1587,
+    1598
    ],
    "size": 12,
    "body_lines": 11,
@@ -42750,8 +42752,8 @@
    "name": "ai_batch_stop",
    "module": "routes_import.py",
    "lines": [
-    1579,
-    1603
+    1602,
+    1626
    ],
    "size": 25,
    "body_lines": 24,
@@ -42779,8 +42781,8 @@
    "name": "ai_batch_import_status",
    "module": "routes_import.py",
    "lines": [
-    1607,
-    1633
+    1630,
+    1656
    ],
    "size": 27,
    "body_lines": 26,
@@ -42806,8 +42808,8 @@
    "name": "ai_batch_import_recover",
    "module": "routes_import.py",
    "lines": [
-    1637,
-    1675
+    1660,
+    1698
    ],
    "size": 39,
    "body_lines": 38,
@@ -42837,8 +42839,8 @@
    "name": "start_ai_batch_import",
    "module": "routes_import.py",
    "lines": [
-    1682,
-    1735
+    1705,
+    1758
    ],
    "size": 54,
    "body_lines": 52,
@@ -42867,8 +42869,8 @@
    "name": "start_import",
    "module": "routes_import.py",
    "lines": [
-    1742,
-    1832
+    1765,
+    1855
    ],
    "size": 91,
    "body_lines": 90,
@@ -42898,8 +42900,8 @@
    "name": "import_preflight",
    "module": "routes_import.py",
    "lines": [
-    1836,
-    1996
+    1859,
+    2019
    ],
    "size": 161,
    "body_lines": 160,
@@ -42927,8 +42929,8 @@
    "name": "_ai_batch_reconnect_response",
    "module": "routes_import.py",
    "lines": [
-    1999,
-    2074
+    2022,
+    2097
    ],
    "size": 76,
    "body_lines": 45,
@@ -42954,8 +42956,8 @@
    "name": "_start_ai_batch_job",
    "module": "routes_import.py",
    "lines": [
-    2077,
-    2253
+    2100,
+    2276
    ],
    "size": 177,
    "body_lines": 167,
