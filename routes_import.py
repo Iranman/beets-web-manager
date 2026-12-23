@@ -869,7 +869,17 @@ def import_review_pending_audio():
     except OSError:
         return gone
     st = os.fstat(fd)
-    if not _stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (checked.st_dev, checked.st_ino):
+    # An ancestor folder swapped for a symlink between the realpath check and
+    # the lstat moves both onto the same outside file, so also ask the kernel
+    # where the open file really is: it must be the checked path. Skipped
+    # where /proc is not available.
+    proc = f"/proc/self/fd/{fd}"
+    try:
+        where = os.readlink(proc) if os.path.isdir("/proc/self/fd") else str(path)
+    except OSError:
+        where = ""
+    if (not _stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (checked.st_dev, checked.st_ino)
+            or where != str(path)):
         os.close(fd)
         return gone
     size = st.st_size

@@ -151,7 +151,9 @@ class PendingAudioRouteTests(unittest.TestCase):
         _folder, rid = self._album()
 
         def replace(path):
-            path.unlink()
+            # Renamed aside, not unlinked: the old inode stays in use, so the
+            # new file can never reuse it (ext4 often would) (#928 F6).
+            path.rename(path.with_name(path.name + ".old"))
             path.write_bytes(b"SWAPPED-in")
         self._after_check(replace)
         resp = self._get(rid, 0)
@@ -168,6 +170,30 @@ class PendingAudioRouteTests(unittest.TestCase):
             self._make_symlink(path, secret)
         self._after_check(swap)
         resp = self._get(rid, 0)
+        self.assertEqual(resp.status_code, 404)
+        self.assertNotIn(b"OUTSIDE", resp.get_data())
+
+    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "needs /proc/self/fd")
+    def test_ancestor_swapped_before_the_lstat_is_refused(self):
+        # #928 F1 residual: the album folder becomes a symlink to an outside
+        # folder after the realpath check but before the lstat, so the lstat
+        # and the open agree on the outside file; /proc says where it is.
+        folder, rid = self._album()
+        outside = self.outside / "album"
+        outside.mkdir()
+        (outside / "01 First.flac").write_bytes(b"OUTSIDE")
+        real_lstat = os.lstat
+        swapped = []
+
+        def swap_then_lstat(p, *a, **kw):
+            if not swapped and str(p).endswith("01 First.flac"):
+                swapped.append(1)
+                folder.rename(folder.with_name(folder.name + " aside"))
+                folder.symlink_to(outside, target_is_directory=True)
+            return real_lstat(p, *a, **kw)
+        with mock.patch.object(irs.os, "lstat", side_effect=swap_then_lstat):
+            resp = self._get(rid, 0)
+        self.assertEqual(swapped, [1])
         self.assertEqual(resp.status_code, 404)
         self.assertNotIn(b"OUTSIDE", resp.get_data())
 
