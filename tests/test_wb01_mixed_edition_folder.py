@@ -524,6 +524,33 @@ class PreviewTests(_PartIII):
                          [(str(a), 3, True), (str(b), 2, True)])
         self.assertEqual((body["audio_folders"], body["already_in_library_folders"]), (2, 2))
 
+    def test_preview_in_library_folders_resolve_each_folder_once(self):  # perf/projected-reads
+        # Library paths are resolved per folder, not per file: a "..", a
+        # nested disc folder, a file outside the root and (where the OS
+        # allows it) a symlinked file must give the same flags as before.
+        a = _make(self.music, "Artist/Album One", 3)
+        b = _make(self.music, "Artist/Album Two/CD 01", 2).parent
+        _make(self.music, "Artist/Album Two/CD 02", 1)
+        c = _make(self.music, "Artist/Album Three", 1)
+        d = _make(self.music, "Artist/Album Four", 1)
+        outside = _make(self.tmp, "elsewhere", 1)
+        paths = [str(a / ".." / "Album One" / "02 Song.flac"), str(b / "CD 01" / "01 Song.flac"),
+                 str(b / "CD 01" / "02 Song.flac"), str(outside / "01 Song.flac")]
+        expected_d = False
+        try:
+            os.symlink(outside / "01 Song.flac", d / "linked.flac")
+            # The link lives in Album Four but resolves outside the root.
+            paths.append(str(d / "linked.flac"))
+        except (OSError, NotImplementedError):
+            pass
+        client = APP.app.test_client()
+        with mock.patch("routes_import.composite_workflows.list_distinct_item_paths", return_value=paths), \
+                mock.patch("routes_import._load_pending_reviews", return_value=[]):
+            body = client.post("/api/import/preflight", json={"path": str(self.music)}).get_json()
+        self.assertTrue(body.get("ok"), body)
+        flags = {r["path"]: r["already_in_library"] for r in body["folders"]}
+        self.assertEqual(flags, {str(a): True, str(b): True, str(c): False, str(d): expected_d})
+
     def test_preview_counts_skip_hidden_files_and_report_left_in_place_audio(self):  # F4 / N1
         shutil.rmtree(self.dl)
         self.dl.mkdir()

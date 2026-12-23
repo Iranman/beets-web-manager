@@ -192,7 +192,8 @@ def _artist_local_art_url(artist_name: str) -> str:
     want = _artist_name_key(artist_name)
     fallback = ""
     try:
-        for album in lib.albums():
+        # Library asks this for every artist card without a cached photo.
+        for album in lib.albums([], fields=("albumartist", "artist", "artpath", "mb_releasegroupid", "mb_albumid")):
             album_artist = _s(getattr(album, "albumartist", "") or getattr(album, "artist", ""))
             if _artist_name_key(album_artist) != want:
                 continue
