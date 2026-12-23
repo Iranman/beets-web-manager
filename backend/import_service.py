@@ -4,17 +4,17 @@
 from __future__ import annotations
 from backend.json_state import atomic_write_json
 
-import copy, hashlib, json, math, os, re, sqlite3, stat, threading, time
+import copy, hashlib, json, logging, math, os, re, sqlite3, stat, threading, time
 import backend.job_contract as job_contract
 from backend.matching import verify_audio_against_request
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
-from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, TORRENT_SOURCE_ROOTS, _DEFAULT_ALBUM_PATH_TEMPLATE, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _YEAR_SFXRE, _env_int, _extract_mb_uuid, _s
+from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, TORRENT_SOURCE_ROOTS, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _env_int, _extract_mb_uuid, _s
 from backend.ai_service import NO_METADATA_SOURCE_REASON, beets_metadata_source_loaded
 from backend.import_identity import SIBLING_MEDIA_REASON, folder_edition_layout, sibling_media_folders
 from backend.ai_service import _record_recent_import_for_album, _ai_match_evidence_packet, _ai_suggestion_names_import, _auto_merge_case_duplicate_artist_folder, _music_format_inspection_incomplete_error, _music_format_policy_rejection_error, _record_ai_match, _validate_import_source_audio, _has_hardlinked_file
-from backend.library_service import _app_managed_download_path, _build_folder_evidence, _delete_source_if_proven_in_library, _preserve_torrent_source_path, _resolve_album_release_for_import, _source_audio_missing_track_scan, _strip_year_from_album_name, _target_preview_artist_folder, _target_preview_year
+from backend.library_service import _app_managed_download_path, _build_folder_evidence, _delete_source_if_proven_in_library, _preserve_torrent_source_path, _resolve_album_release_for_import, _source_audio_missing_track_scan, _strip_year_from_album_name, _target_preview_year
 from backend.ai_evidence_service import _track_ai_similarity
 from backend.pending_review_store import _pending_review_has_path_or_overlap, _library_album_ids_for_folder, _load_recorded_import_skips, _queue_folder_for_manual_review, _record_import_skips, _remove_pending_review_for_path
 import backend.recovery_carrier as recovery_carrier
@@ -23,12 +23,12 @@ from backend.recovery_service import KEPT_STAGING_MARKER
 from backend.playlist_service import _music_format_preferences
 from backend.ai_batch_state_service import _is_music_format_policy_handled_error
 from backend.import_reconciliation_service import _remaining_audio_files, _resolve_import_review_cleanup_file, _resolve_import_review_selected_audio_file
-from backend.app_runtime import _path_is_under, _safe_path_component, validated_downloads_root
+from backend.app_runtime import _path_is_under, validated_downloads_root
 from backend.slskd import APP_DOWNLOAD_MARKER, RECOVERY_ORIGINAL_NAMES_SIDECAR, app_download_marker_valid, stage_selected_audio_files as _stage_selected_audio_files_impl
 from backend.import_guard import filter_wanted_tracks_against_missing as _guard_filter_wanted_tracks_against_missing
 from backend.audio_preferences import AudioInspectionIncomplete, mark_needs_replacement as _mark_music_format_needs_replacement, validate_audio_file as _validate_audio_file_preferences, validate_audio_properties as _validate_audio_properties, handle_rejected_download as _handle_rejected_audio_download
 from backend.title_normalize import restore_time_colon_title as _restore_time_colon_title
-from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError, BeetsAuthError
+from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailableError, BeetsAuthError
 import backend.composite_workflows as composite_workflows
 import backend.import_reconciliation as _import_reconciliation
 import backend.item_replacement as _item_replacement
@@ -37,7 +37,7 @@ from backend.acoustid_service import (ACOUSTID_FAILURE_MESSAGES, _acoustid_finge
                                       _acoustid_lookup_cached_outcome, _album_item_abs_path,
                                       acoustid_failure_status)
 from backend.artwork_service import _ART_EXTS, _move_artwork_to_target
-from backend.slskd_service import _normalise_wanted_tracks, _slskd_title_norm, _strip_track_filename_id_suffix, _wanted_track_label
+from backend.slskd_service import _normalise_wanted_tracks, _slskd_title_norm, _wanted_track_label
 from backend.matching_service import BEETS_SKIP_REASON_CODES, EXISTING_ALBUM_MERGE_FAILED, EXISTING_ALBUM_MERGE_FAILED_MESSAGE, _album_mb_completeness, _album_track_score, _artist_folder_name_without_mbid, _best_album_track_match, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _match_tracks_from_mb, _preflight_review_reason, _repair_album_mbid_sticking_once
 from backend.app_runtime import jobs
 from backend.job_service import _wait_for_child_job
@@ -2878,12 +2878,34 @@ def _cached_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     return preview
 
 
+def _beets_destination_preview(album: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Beets' own destinations for prospective tracks, or ``reliable`` False
+    with a reason when Beets cannot say (unavailable, refused, malformed)."""
+    album_fields = {k: v for k, v in album.items() if v not in (None, "")}
+    if "year" in album_fields:
+        try:
+            album_fields["year"] = int(album_fields["year"])
+        except (TypeError, ValueError):
+            album_fields.pop("year")
+    try:
+        res = beets_adapter.preview_destinations(album_fields, items)
+    except BeetsError as ex:
+        logging.getLogger(__name__).warning("Beets destination preview unavailable (%s)", getattr(ex, "error_code", type(ex).__name__))
+        return {"reliable": False, "reasons": ["Beets is not available to compute it"], "items": []}
+    reasons = [_s(r) for r in res.get("reasons") or [] if _s(r)]
+    reliable = res.get("reliable") is True and not reasons
+    return {**res, "reliable": reliable, "reasons": reasons}
+
+
 def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Return a read-only target path preview for Import Review.
 
-    This mirrors the job path standard from _DEFAULT_ALBUM_PATH_TEMPLATE:
-    Artist Folder/Album (Year) {mb_releasegroupid}/Artist - Album - 00 - Title.ext
-    It performs no filesystem writes and never calls beets.
+    The folder and file names come from embedded Beets: its ``paths:``
+    config, evaluated by Item.destination for the selected release's
+    metadata (beets_adapter.preview_destinations). When Beets says the path
+    depends on something only known after import, or Beets is unavailable,
+    no path is shown (``destination_source`` "unavailable") and the reason
+    is a warning. It performs no filesystem or library writes.
     """
     folder_path = _review_path_text(payload.get("path"))
     release_group_id = _extract_mb_uuid(
@@ -2925,7 +2947,7 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
             trusted_folder_path = ""
         else:
             trusted_folder_path = str(trusted_source_path)
-    if "$mb_releasegroupid" in _DEFAULT_ALBUM_PATH_TEMPLATE and not _MB_UUID_RE.match(release_group_id):
+    if not _MB_UUID_RE.match(release_group_id):
         blocked.append("Release Group ID missing or invalid")
     if representative_release_id and not _MB_UUID_RE.match(representative_release_id):
         blocked.append("representative release ID invalid")
@@ -2937,36 +2959,8 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
             or "Target preview unavailable until Release Group identity is verified."
         )
 
-    if identity_invalid:
-        artist_folder = ""
-        album_title = ""
-        album_folder = ""
-        album_path = MUSIC_ROOT
-    else:
-        artist_folder = _target_preview_artist_folder(trusted_folder_path, artist)
-        album_title = _safe_path_component(_YEAR_SFXRE.sub("", album).strip() or album, "Unknown Album")
-        year_suffix = f" ({year})" if year else ""
-        rgid_suffix = f" {{{release_group_id}}}" if release_group_id else ""
-        album_folder = f"{album_title}{year_suffix}{rgid_suffix}"
-        album_path = MUSIC_ROOT / artist_folder / album_folder
     source_path_obj = trusted_source_path if trusted_source_path is not None else Path()
-
     source_files = _target_preview_source_files(trusted_folder_path, existing_album_id)
-    target_folder_exists = False
-    target_folder_conflict = False
-    try:
-        target_folder_exists = bool(not identity_invalid and album_path.exists())
-        target_folder_conflict = bool(
-            not identity_invalid
-            and target_folder_exists
-            and source_path_obj
-            and album_path.resolve(strict=False) != source_path_obj.resolve(strict=False)
-        )
-    except Exception:
-        target_folder_exists = False
-        target_folder_conflict = False
-    if target_folder_conflict:
-        blocked.append("target album folder already exists")
 
     unresolved_paths = 0
     release_id_path_warnings = 0
@@ -2978,10 +2972,8 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     missing_album_track_count = 0
     source_index = 0
     tracks: List[Dict[str, Any]] = []
-    albumartist_for_filename = _safe_path_component(
-        _artist_folder_name_without_mbid(artist or artist_folder),
-        "Unknown Artist",
-    )
+    # Importable rows; their target paths are filled in from Beets below.
+    pending: List[Tuple[Dict[str, Any], Path, Dict[str, Any]]] = []
     for idx, raw_row in enumerate(track_mapping):
         row = raw_row if isinstance(raw_row, dict) else {}
         status = _s(row.get("status")).strip().lower()
@@ -3042,14 +3034,75 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
             blocked.append(f"track {track_num} source file missing")
             continue
 
-        raw_title = row.get("mb_title") or row.get("title") or row.get("local_title") or f"Track {track_num}"
-        title = _safe_path_component(
-            _strip_track_filename_id_suffix(raw_title),
-            f"Track {track_num}",
-        )
-        suffix = source_file.suffix if source_file else ".flac"
-        target_name = f"{albumartist_for_filename} - {album_title} - {track_num:02d} - {title}{suffix}"
-        target_path = album_path / target_name
+        # Beets names the track from the release's title; a local title is
+        # not what Beets writes, so it is left out (the preview then says so).
+        beets_fields: Dict[str, Any] = {"track": track_num, "ext": (source_file.suffix or ".")[1:]}
+        mb_title = _s(row.get("mb_title")).strip()
+        if mb_title:
+            beets_fields["title"] = mb_title
+        entry: Dict[str, Any] = {
+            "track": track_num,
+            "status": status or "unknown",
+            "source_path": str(source_file),
+            "target_filename": "",
+            "target_path": "",
+            "target_exists": False,
+            "target_conflict": False,
+            "already_imported": False,
+            "same_as_source": False,
+            "unresolved_placeholder": False,
+            "uses_release_id_in_path": False,
+        }
+        tracks.append(entry)
+        pending.append((entry, source_file, beets_fields))
+
+    destination = _beets_destination_preview(
+        {"albumartist": artist, "album": album, "year": year, "mb_releasegroupid": release_group_id,
+         "mb_albumid": representative_release_id},
+        [fields for _entry, _src, fields in pending],
+    ) if pending and not identity_invalid else {"reliable": False, "reasons": [], "items": []}
+    destinations = [Path(row["destination"]) for row in destination["items"]] if destination["reliable"] else []
+    album_path: Optional[Path] = None
+    if destinations:
+        try:
+            album_path = Path(os.path.commonpath([str(d.parent) for d in destinations]))
+        except ValueError:
+            album_path = None
+    elif pending and not identity_invalid:
+        reason = "; ".join(destination["reasons"]) or "Beets could not compute the destination"
+        warnings.append(f"Beets will choose the destination folder at import ({reason}).")
+
+    artist_folder, album_folder = "", ""
+    if album_path is not None:
+        # Relative to Beets' library directory, for the "Final album folder" line.
+        try:
+            rel = album_path.relative_to(_s(destination.get("library_directory")) or "/")
+        except ValueError:
+            rel = Path(album_path.name)
+        album_folder = rel.as_posix()
+        artist_folder = rel.parts[0] if len(rel.parts) > 1 else ""
+
+    target_folder_exists = False
+    target_folder_conflict = False
+    if album_path is not None:
+        try:
+            target_folder_exists = album_path.exists()
+            target_folder_conflict = bool(
+                target_folder_exists
+                and trusted_source_path is not None
+                and album_path.resolve(strict=False) != source_path_obj.resolve(strict=False)
+            )
+        except Exception:
+            target_folder_exists = False
+            target_folder_conflict = False
+    if target_folder_conflict:
+        blocked.append("target album folder already exists")
+
+    for idx, (entry, source_file, _fields) in enumerate(pending):
+        if not destinations:
+            tracks_to_import_count += 1
+            continue
+        target_path = destinations[idx]
         target_exists = False
         same_as_source = False
         try:
@@ -3066,32 +3119,26 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         if same_as_source:
             already_imported_count += 1
         target_text = str(target_path)
-        if _UNRESOLVED_TEMPLATE_TOKEN_RE.search(target_text):
+        unresolved = bool(_UNRESOLVED_TEMPLATE_TOKEN_RE.search(target_text))
+        if unresolved:
             unresolved_paths += 1
-        if (
+        uses_release_id = bool(
             representative_release_id
             and release_group_id
             and representative_release_id != release_group_id
             and representative_release_id in target_text
-        ):
+        )
+        if uses_release_id:
             release_id_path_warnings += 1
-        tracks.append({
-            "track": track_num,
-            "status": status or "unknown",
-            "source_path": str(source_file) if source_file else "",
-            "target_filename": target_name,
+        entry.update({
+            "target_filename": target_path.name,
             "target_path": target_text,
             "target_exists": target_exists,
             "target_conflict": target_conflict,
             "already_imported": same_as_source,
             "same_as_source": same_as_source,
-            "unresolved_placeholder": bool(_UNRESOLVED_TEMPLATE_TOKEN_RE.search(target_text)),
-            "uses_release_id_in_path": bool(
-                representative_release_id
-                and release_group_id
-                and representative_release_id != release_group_id
-                and representative_release_id in target_text
-            ),
+            "unresolved_placeholder": unresolved,
+            "uses_release_id_in_path": uses_release_id,
         })
 
     if track_mapping and not tracks_to_import_count:
@@ -3104,7 +3151,9 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     if unresolved_paths:
         blocked.append(f"{unresolved_paths} target path(s) contain unresolved placeholders")
     if release_id_path_warnings:
-        blocked.append("target path uses representative release ID instead of Release Group ID")
+        # Beets' own `paths:` config names the folder; using the release ID
+        # there is the operator's choice, so it is reported, not refused.
+        warnings.append("Beets' path format puts the release ID, not the Release Group ID, in the target path")
     if not source_files and trusted_folder_path:
         warnings.append("No source audio files found for preview")
     if unmatched_extra_count:
@@ -3141,12 +3190,16 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         "cleanup_required_count": cleanup_required_count,
         "blocked_reasons": blocked_unique,
         "warnings": warnings_unique,
-        "path_template": _DEFAULT_ALBUM_PATH_TEMPLATE,
+        "path_template": _s(destination.get("path_format")) if album_path is not None else "",
+        # "beets": album_path and track target paths are where Beets will
+        # write; "unavailable": no path is shown (see destination_reasons).
+        "destination_source": "beets" if album_path is not None else "unavailable",
+        "destination_reasons": [_s(r) for r in destination.get("reasons") or []],
         "release_group_id": release_group_id,
         "representative_release_id": representative_release_id,
         "artist_folder": artist_folder,
         "album_folder": album_folder,
-        "album_path": "" if identity_invalid else str(album_path),
+        "album_path": str(album_path) if album_path is not None else "",
         "album_folder_uses_release_group_id": bool(
             release_group_id and release_group_id in album_folder
         ),

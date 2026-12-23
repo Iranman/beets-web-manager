@@ -3111,7 +3111,12 @@ export interface ImportTargetPreviewResponse extends ApiOkResponse {
   cleanup_required_count?: number;
   blocked_reasons: string[];
   warnings: string[];
+  /** Beets' selected path format; "" when no destination was computed. */
   path_template: string;
+  /** "beets": album_path and track target paths are where Beets will write.
+   * "unavailable": Beets could not say ahead of import (destination_reasons). */
+  destination_source?: 'beets' | 'unavailable';
+  destination_reasons?: string[];
   release_group_id: string;
   representative_release_id: string;
   artist_folder: string;

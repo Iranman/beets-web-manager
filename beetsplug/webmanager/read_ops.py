@@ -7,8 +7,16 @@ read through Beets' own Library API. Field names come from a fixed allowlist;
 request input never reaches a query or an attribute lookup outside it.
 """
 
+import re
+
 from flask import current_app, g, jsonify, request
+from beets import config as beets_config
 from beets import util
+from beets.dbcore.query import AndQuery, MatchQuery
+from beets.library import Item, parse_query_string
+from beets.library.models import DefaultTemplateFunctions
+from beets.util.functemplate import get_template
+from beets.util.pathformats import PF_KEY_DEFAULT
 
 from . import operations as ops
 
@@ -61,3 +69,139 @@ def read_fields(entity: str):
             row[path_field] = util.displayable_path(value) if value else ""
         rows.append(row)
     return jsonify({_ROOT[entity]: rows})
+
+
+# ---------------------------------------------------------------------------
+# Destination preview (plugin 1.30.0, capability ``destination_preview``).
+#
+# Where Beets would put tracks that are not imported yet: unsaved Items built
+# from the selected release's metadata, placed by Beets' own path-format
+# selection, template evaluation, replacements and legalization
+# (Item.destination). The answer is ``reliable`` only when every field the
+# chosen format (and every query Beets checks before it) reads was supplied,
+# every template function is a Beets built-in, and %aunique{} cannot add a
+# disambiguator. Otherwise the caller must not show the path as fact.
+# ---------------------------------------------------------------------------
+
+_DEST_ALBUM_FIELDS = ("albumartist", "album", "year", "mb_releasegroupid", "mb_albumid")
+_DEST_ITEM_FIELDS = ("title", "track")
+_DEST_MAX_ITEMS = 1000
+_DEST_MAX_TEXT = 1000
+_EXT_RE = re.compile(r"[A-Za-z0-9]{1,10}")
+# %ifdef{field} names its field as text, which the template parser does not
+# report, so it is treated like a plugin function.
+_BUILTIN_TEMPLATE_FUNCS = frozenset(
+    n[len("tmpl_"):] for n in dir(DefaultTemplateFunctions) if n.startswith("tmpl_")
+) - {"ifdef"}
+# Item.destination needs an id, and an album import's items are not
+# `singleton:true`; -1 is no row's id, so nothing in the library is matched
+# or memoised against these unsaved Items. They are never stored.
+_NO_ROW = -1
+
+
+def _dest_value(field: str, value):
+    if field in ("year", "track"):
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 99999:
+            raise ValueError(field)
+        return value
+    if not isinstance(value, str) or len(value) > _DEST_MAX_TEXT:
+        raise ValueError(field)
+    return value
+
+
+def _template_names(fmt: str):
+    _exprs, varnames, funcnames = get_template(fmt).expr.translate()
+    return set(varnames), set(funcnames)
+
+
+@ops.webmanager_bp.route("/destination_preview", methods=["POST"])
+def destination_preview():
+    """``POST /webmanager/destination_preview`` with
+    ``{"album": {albumartist, album, year, mb_releasegroupid, mb_albumid},
+    "items": [{title, track, ext}]}`` -> ``{"reliable", "reasons",
+    "path_query", "path_format", "items": [{"destination"}]}``. Read-only:
+    nothing is added to the library and no file is touched."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("album"), dict) or not isinstance(body.get("items"), list):
+        return _bad("album (object) and items (list) are required", "INVALID_REQUEST")
+    raw_album, raw_items = body["album"], body["items"]
+    if not raw_items or len(raw_items) > _DEST_MAX_ITEMS:
+        return _bad(f"items must hold 1-{_DEST_MAX_ITEMS} entries", "INVALID_REQUEST")
+    try:
+        album = {f: _dest_value(f, raw_album[f]) for f in _DEST_ALBUM_FIELDS if raw_album.get(f) not in (None, "")}
+        rows = []
+        for raw in raw_items:
+            if not isinstance(raw, dict):
+                raise ValueError("item")
+            ext = raw.get("ext", "")
+            if not isinstance(ext, str) or not _EXT_RE.fullmatch(ext):
+                raise ValueError("ext")
+            rows.append(({f: _dest_value(f, raw[f]) for f in _DEST_ITEM_FIELDS if raw.get(f) not in (None, "")}, ext))
+    except ValueError as ex:
+        # The field name is from our own allowlist, never request text.
+        return _bad(f"{ex} has an invalid value", "INVALID_FIELD")
+
+    lib = g.lib
+    # Beets' MusicBrainz source names a Various Artists release `va_name`
+    # and marks it comp, so the default `comp:` format applies to it.
+    # ponytail: a non-VA release credited literally as va_name reads as comp.
+    comp = album.get("albumartist", "") == beets_config["va_name"].as_str()
+    known = set(album) | {"comp", "album_id"}
+    # Values the import rewrites from options Web Manager does not model.
+    unknown_after_import = set()
+    if beets_config["original_date"].get(bool):
+        unknown_after_import.add("year")  # the import writes original_year to year
+    if beets_config["per_disc_numbering"].get(bool):
+        unknown_after_import.add("track")  # numbered per disc, not per release
+
+    reasons = set()
+    out = []
+    selected = (None, None)
+    for fields, ext in rows:
+        item = Item(lib, **album, **fields, comp=comp, id=_NO_ROW, album_id=_NO_ROW)
+        item_known = (known | set(fields)) - unknown_after_import
+        # Beets' own selection order (Item.destination): first matching query, else default.
+        checked = set()
+        query_str, fmt = None, None
+        for q_str, q_fmt in lib.path_formats:
+            if q_str == PF_KEY_DEFAULT:
+                continue
+            query, _ = parse_query_string(q_str, Item)
+            checked |= set(query.field_names)
+            if query.match(item):
+                query_str, fmt = q_str, q_fmt
+                break
+        else:
+            query_str, fmt = next(((q, f) for q, f in lib.path_formats if q == PF_KEY_DEFAULT), (None, None))
+        if fmt is None:
+            return jsonify({"error": "Beets has no default path format", "error_code": "NO_DEFAULT_PATH_FORMAT"}), 409
+        selected = (query_str, fmt)
+        varnames, funcnames = _template_names(fmt)
+        for name in sorted((checked | varnames) - item_known):
+            reasons.add(f"Beets' path format uses ${name}, which is only known after import")
+        for name in sorted(funcnames - _BUILTIN_TEMPLATE_FUNCS):
+            reasons.add(f"Beets' path format uses %{name}{{}} from a plugin or option Web Manager cannot evaluate ahead of import")
+        if "aunique" in funcnames:
+            if re.search(r"%aunique\{[^}]", fmt):
+                reasons.add("Beets' path format passes its own keys to %aunique{}")
+            else:
+                keys = beets_config["aunique"]["keys"].as_str().split()
+                if set(keys) - item_known:
+                    reasons.add("%aunique{} compares fields that are only known after import")
+                else:
+                    try:
+                        twin = lib.albums(AndQuery([MatchQuery(k, item.get(k)) for k in keys])).get()
+                    except Exception:
+                        twin = True  # cannot tell, so do not claim the folder
+                    if twin is not None:
+                        reasons.add("The library already has an album with the same "
+                                    + ", ".join(keys) + "; Beets may add a disambiguator to the folder name")
+        out.append({"destination": util.displayable_path(item.destination(extension=ext))})
+    return jsonify({
+        "reliable": not reasons,
+        "reasons": sorted(reasons),
+        "path_query": selected[0],
+        "path_format": selected[1],
+        "library_directory": util.displayable_path(lib.directory),
+        "items": out,
+    })

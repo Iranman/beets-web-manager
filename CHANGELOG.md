@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Changed
+
+- **Review: the import target preview now shows the folder Beets will actually use (webmanager plugin 1.30.0, capability `destination_preview`).** The "Show target details" panel used Web Manager's own layout (`Artist/Album (Year) {release group}/Artist - Album - 01 - Title`), so on QA it said `/music/112/Forever (2020) {…}` while Beets wrote `/music/112/Forever`. The new read-only plugin route `POST /webmanager/destination_preview` builds unsaved Beets Items from the selected release's metadata and asks Beets for their `destination()`: your `paths:` config (or Beets' defaults), the same query selection (`comp:`, `singleton:`, custom queries), template functions, `replacements` and `asciify_paths`. Nothing is added to the library and no file is touched. When the path depends on something only known after import (a field the preview does not have, such as `$label` or `$genre`; a plugin template function such as `%bucket{}`; `original_date` or `per_disc_numbering` with `$year`/`$track`; `%aunique{}` when an album with the same keys is already in the library), or Beets is unavailable, no path is shown: the panel says the folder is chosen by Beets at import and lists why. The response gains `destination_source` (`beets` or `unavailable`) and `destination_reasons`; `path_template` is now Beets' selected path format (empty when none was computed), and `album_folder` is the folder relative to Beets' library directory. The confirmation dialog names the folder again only when Beets computed it for exactly the Release Group and edition being submitted; otherwise it keeps the generic wording. The existing-folder conflict check now uses the Beets folder. A path that contains the release ID instead of the Release Group ID is now a warning instead of a refusal, because the path comes from your own Beets config. The preview is computed from the metadata Web Manager read for the release; if the import's MusicBrainz data differs (for example an artist credit spelled differently), Beets may still choose a slightly different name.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
