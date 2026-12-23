@@ -17,6 +17,7 @@ except ImportError:  # pragma: no cover
     from tests import test_sec002_app_path_import_review_cleanup as _fixture
 
 import backend.import_review_service as irs
+import routes_import
 
 URL = "/api/import-review/pending-audio"
 
@@ -121,6 +122,61 @@ class PendingAudioRouteTests(unittest.TestCase):
         self._make_symlink(link, real, directory=True)
         rid = self._write_pending(link)
         self.assertEqual(self._get(rid, 0).status_code, 404)
+
+    def test_single_file_row_plays_its_file(self):
+        # #928 F2: a row whose source is one audio file; index 0 is that file.
+        single = self.downloads / "Loose Single.flac"
+        single.write_bytes(b"SINGLE-bytes")
+        rid = self._write_pending(single)
+        resp = self._get(rid, 0)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_data(), b"SINGLE-bytes")
+        self.assertEqual(self._get(rid, 1).status_code, 404)
+        self.assertEqual([c["path"] for c in irs._candidate_track_local_candidates(str(single))], [str(single)])
+
+    def _after_check(self, act):
+        """Run ``act(path)`` between the route's checks and its open (#928 F1)."""
+        real = routes_import._pending_review_audio_file
+
+        def checked_then(*args):
+            found = real(*args)
+            if found:
+                act(found[0])
+            return found
+        p = mock.patch.object(routes_import, "_pending_review_audio_file", side_effect=checked_then)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_file_replaced_after_the_check_is_refused(self):
+        _folder, rid = self._album()
+
+        def replace(path):
+            path.unlink()
+            path.write_bytes(b"SWAPPED-in")
+        self._after_check(replace)
+        resp = self._get(rid, 0)
+        self.assertEqual(resp.status_code, 404)
+        self.assertNotIn(b"SWAPPED", resp.get_data())
+
+    def test_symlink_swapped_in_after_the_check_is_refused(self):
+        secret = self.outside / "secret.flac"
+        secret.write_bytes(b"OUTSIDE")
+        _folder, rid = self._album()
+
+        def swap(path):
+            path.unlink()
+            self._make_symlink(path, secret)
+        self._after_check(swap)
+        resp = self._get(rid, 0)
+        self.assertEqual(resp.status_code, 404)
+        self.assertNotIn(b"OUTSIDE", resp.get_data())
+
+    def test_file_vanished_after_the_check_is_the_same_404(self):
+        _folder, rid = self._album()
+        self._after_check(lambda path: path.unlink())
+        resp = self._get(rid, 0)
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.get_json()["error"], "This file is no longer in the download folder.")
 
     def test_requires_auth(self):
         _folder, rid = self._album()

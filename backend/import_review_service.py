@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import json, os, time, uuid
+import json, os, stat, time, uuid
 from backend.matching import AcoustIDStatus
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -527,33 +527,38 @@ def _candidate_track_local_candidates(folder: str) -> List[Dict[str, Any]]:
             selected = _resolve_import_review_selected_audio_file(str(path), source)
             if selected:
                 paths.append(selected)
-        seen_keys: set = set()
-        for fpath in paths:
-            disc, track = _audio_position_from_path(str(fpath))
-            title = _slskd_title_guess_from_name(fpath.name) or fpath.stem
-            key = (_album_track_norm(title), str(fpath))
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            candidates.append({
-                "title": title,
-                "path": str(fpath),
-                "track": int(track or 0),
-                "disc": int(disc or 1),
-            })
+    # #928 F2: a single-file row's file is its one candidate (this loop used to
+    # sit inside the folder branch, so a single file had no local tracks).
+    seen_keys: set = set()
+    for fpath in paths:
+        disc, track = _audio_position_from_path(str(fpath))
+        title = _slskd_title_guess_from_name(fpath.name) or fpath.stem
+        key = (_album_track_norm(title), str(fpath))
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        candidates.append({
+            "title": title,
+            "path": str(fpath),
+            "track": int(track or 0),
+            "disc": int(disc or 1),
+        })
     return candidates
 
 
-def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Path]:
+def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Path, os.stat_result]]:
     """The local file a Review row's track comparison numbers ``source_index``
-    == ``track``, so the user can listen to it before importing.
+    == ``track``, so the user can listen to it before importing, with the
+    ``lstat`` it passed the checks with (the route opens it only if the opened
+    file is this same file).
 
     The client never names a path: ``review_id`` only selects a row already in
     the Pending Review store (exact id match), and the folder is that row's
-    stored path. It must still be a real folder under a configured download
-    root (never the music library, no symlink component), and the file a
-    regular, non-symlink audio file whose realpath stays inside that folder and
-    that root. Anything else is None (the route answers 404)."""
+    stored path. It must still be a real folder (or, for a single-file row, a
+    file) under a configured download root (never the music library, no
+    symlink component), and the file a regular, non-symlink audio file whose
+    realpath stays inside that folder and that root. Anything else is None
+    (the route answers 404)."""
     rid = _s(review_id)
     if not rid.startswith("pending:") or track < 0:
         return None
@@ -574,10 +579,13 @@ def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Path]:
     if (os.path.islink(path)
             or not (real == os.path.realpath(str(source)) or real.startswith(base + os.sep))
             or not any(real.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
-            or os.path.splitext(real)[1].lower() not in AUDIO_EXT
-            or not os.path.isfile(real)):
+            or os.path.splitext(real)[1].lower() not in AUDIO_EXT):
         return None
-    return Path(real)
+    try:
+        st = os.lstat(real)
+    except OSError:
+        return None
+    return (Path(real), st) if stat.S_ISREG(st.st_mode) else None
 
 
 def _candidate_track_build_comparison(

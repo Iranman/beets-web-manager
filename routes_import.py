@@ -849,23 +849,46 @@ def import_review_pending_audio():
     ``_pending_review_audio_file``). Range works like the library stream: 206
     for a satisfiable range, 416 with ``Content-Range: bytes */N`` for one past
     the end, and an unparsable Range is ignored (200, RFC 9110)."""
-    from flask import Response as _FlaskResponse, send_file
+    import mimetypes
+    import stat as _stat
+    from flask import Response as _FlaskResponse
     from werkzeug.http import parse_range_header
+    from werkzeug.wsgi import wrap_file
+    gone = jsonify({"ok": False, "error": "This file is no longer in the download folder."}), 404
     track, error = query_int_arg(request.args, "track", -1, 10000)
-    path = None if error else _pending_review_audio_file(request.args.get("id", ""), track)
-    if path is None:
-        return jsonify({"ok": False, "error": "This file is no longer in the download folder."}), 404
+    found = None if error else _pending_review_audio_file(request.args.get("id", ""), track)
+    if found is None:
+        return gone
+    path, checked = found
+    # #928 F1: open the checked file itself. O_NOFOLLOW refuses a symlink
+    # swapped in after the check (where the platform has it); the fstat must
+    # be the same regular file (st_dev, st_ino) that passed the checks. A file
+    # that vanished or changed since is the same 404.
+    try:
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return gone
+    st = os.fstat(fd)
+    if not _stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (checked.st_dev, checked.st_ino):
+        os.close(fd)
+        return gone
+    size = st.st_size
     range_header = request.headers.get("Range", "")
     ranges = parse_range_header(range_header) if range_header else None
-    size = path.stat().st_size
     if ranges is not None and ranges.range_for_length(size) is None:
+        os.close(fd)
         # Answered here: the app's HTTPException handler would send JSON
         # without the Content-Range a 416 must carry.
         resp = _FlaskResponse(status=416)
         del resp.headers["Content-Type"]
         resp.headers["Content-Range"] = f"bytes */{size}"
     else:
-        resp = send_file(path, conditional=not range_header or ranges is not None, max_age=0)
+        resp = _FlaskResponse(wrap_file(request.environ, os.fdopen(fd, "rb")), direct_passthrough=True,
+                              mimetype=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        resp.content_length = size
+        resp.last_modified = st.st_mtime
+        if not range_header or ranges is not None:  # an unparsable Range is ignored: 200
+            resp = resp.make_conditional(request.environ, accept_ranges=True, complete_length=size)
     resp.headers["Accept-Ranges"] = "bytes"
     resp.headers["Cache-Control"] = "no-store"
     return resp
