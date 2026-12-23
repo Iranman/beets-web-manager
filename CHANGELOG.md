@@ -59,6 +59,12 @@ The project uses Semantic Versioning.
 - **A MusicBrainz outage during Find Match gives a plain reason, not raw log lines (#891 follow-up).** The no-candidate reason said "MusicBrainz lookup failed: WARN: ..." with the job-log text; it now says MusicBrainz was unavailable or rate-limited and what to do next; the raw detail stays in the job log, and the server log gets one fixed line.
 - **"No candidates" names the missing metadata source (WB-01 Q1b-D03).** When Beets has no metadata-source plugin loaded (for example `musicbrainz` missing from `config.yaml`), the batch warning, the review reason and the Confirm-match error now say so, instead of pointing at AcoustID, the chroma plugin or "already in the library".
 
+## v0.18.1 - 2026-12-23
+
+### Fixed
+
+- **The TrueNAS rollout script can deploy a stack that pins the `:edge` image.** It used to refuse any Compose image line other than `:latest` or `:<VERSION>` (`compose_image_mismatch`). It now accepts `ghcr.io/iranman/beets-web-manager:edge`, but only on exact proof of the build: `EXPECTED_REVISION` is required and must equal the pulled image's revision label, and the image's registry digest must equal the QA-approved digest for that commit (`EXPECTED_IMAGE_DIGEST`, or a line in `EDGE_APPROVAL_FILE`). A moved or rebuilt `:edge` is refused before anything changes. The recreate still uses `--pull never`, the running image ID, `/health/live` version and revision are re-checked afterwards, and `--rollback` restores the previous image by ID (or by registry digest). The Compose file and `.env` are never edited. New reason codes: `edge_requires_revision`, `edge_digest_not_approved`, `image_digest_mismatch`, `edge_image_unverified`. See "Edge channel" in `docs/TRUENAS_ROLLOUT.md`.
+
 ## v0.18.0 - 2026-12-22
 
 ### Upgrade Notes

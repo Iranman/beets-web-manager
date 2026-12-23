@@ -60,7 +60,8 @@
 # Configuration (env vars):
 #   STACK_DIR (required for every mode except --help),
 #   VERSION (required and validated for --dry-run/deploy only -- --rollback
-#   and --help do not need it), EXPECTED_REVISION (strongly recommended),
+#   and --help do not need it), EXPECTED_REVISION (strongly recommended;
+#   required for :edge), EXPECTED_IMAGE_DIGEST / EDGE_APPROVAL_FILE (:edge),
 #   SERVICE, ENGINE_SERVICE, COMPOSE_FILE, MIN_ITEM_COUNT, STALE_DB_MAX_ITEMS,
 #   ENDPOINT_BASE_URL, RESTORE_STALE_DB (rollback only), BACKUP_ROOT
 #
@@ -99,8 +100,19 @@ EXPECTED_IMAGE="${IMAGE_REPO}:${VERSION}"
 # is VERSION before anything changes, and records the previous image ID and
 # registry digest so --rollback can re-tag it locally.
 LATEST_IMAGE="${IMAGE_REPO}:latest"
+# The main-branch channel. A Compose file that names it is deployed only when
+# the pulled :edge image's revision label is EXPECTED_REVISION (required) and
+# its registry digest is the one QA approved for that revision: the
+# EXPECTED_IMAGE_DIGEST env var, else a "<revision> sha256:<digest>" line in
+# EDGE_APPROVAL_FILE. See "Edge channel" in docs/TRUENAS_ROLLOUT.md.
+EDGE_IMAGE="${IMAGE_REPO}:edge"
+EXPECTED_IMAGE_DIGEST="${EXPECTED_IMAGE_DIGEST:-}"
+EDGE_APPROVAL_FILE="${EDGE_APPROVAL_FILE:-${STACK_DIR}/_backups/edge-qa-approved.txt}"
+DEPLOY_REPO_DIGEST=""
+DEPLOY_VERSION_LABEL=""
 # Set by verify_compose_image(): "latest" (the literal :latest tag),
-# "pinned" (an exact :VERSION tag) or "variable" (${BEETS_WEB_MANAGER_VERSION}).
+# "edge" (the literal :edge tag), "pinned" (an exact :VERSION tag) or
+# "variable" (${BEETS_WEB_MANAGER_VERSION}).
 IMAGE_LAYOUT=""
 # The image reference the Compose file resolves to, and the image ID that
 # was pulled and verified for it before the recreate.
@@ -271,23 +283,25 @@ report_failure() {
 # pulled but did not deploy.
 PRE_PULL_LATEST_ID=""
 RETAG_LATEST_PENDING=0
+MOVING_TAG_REF=""  # the :latest or :edge tag this run pulls, if any
 record_pre_pull_latest_tag() {
-  [[ "$IMAGE_LAYOUT" == "latest" ]] || return 0
-  PRE_PULL_LATEST_ID="$(docker image inspect "$LATEST_IMAGE" --format '{{.Id}}' 2>/dev/null || true)"
+  [[ "$IMAGE_LAYOUT" == "latest" || "$IMAGE_LAYOUT" == "edge" ]] || return 0
+  MOVING_TAG_REF="$DEPLOY_REF"
+  PRE_PULL_LATEST_ID="$(docker image inspect "$MOVING_TAG_REF" --format '{{.Id}}' 2>/dev/null || true)"
   RETAG_LATEST_PENDING=1
 }
 restore_pre_pull_latest_tag() {
   [[ "${RETAG_LATEST_PENDING:-0}" -eq 1 ]] || return 0
   RETAG_LATEST_PENDING=0
   local now
-  now="$(docker image inspect "$LATEST_IMAGE" --format '{{.Id}}' 2>/dev/null || true)"
+  now="$(docker image inspect "$MOVING_TAG_REF" --format '{{.Id}}' 2>/dev/null || true)"
   [[ "$now" != "$PRE_PULL_LATEST_ID" ]] || return 0
   if [[ -z "$PRE_PULL_LATEST_ID" ]]; then
-    warn "${LATEST_IMAGE} was not on this host before this run; it now names ${now}, which was NOT deployed"
-  elif docker tag "$PRE_PULL_LATEST_ID" "$LATEST_IMAGE" >/dev/null 2>&1; then
-    log "Re-tagged ${LATEST_IMAGE} back to ${PRE_PULL_LATEST_ID} (the image it named before this run); ${now} was not deployed."
+    warn "${MOVING_TAG_REF} was not on this host before this run; it now names ${now}, which was NOT deployed"
+  elif docker tag "$PRE_PULL_LATEST_ID" "$MOVING_TAG_REF" >/dev/null 2>&1; then
+    log "Re-tagged ${MOVING_TAG_REF} back to ${PRE_PULL_LATEST_ID} (the image it named before this run); ${now} was not deployed."
   else
-    warn "could not re-tag ${LATEST_IMAGE} back to ${PRE_PULL_LATEST_ID} -- a plain 'docker compose up -d' would now start ${now}"
+    warn "could not re-tag ${MOVING_TAG_REF} back to ${PRE_PULL_LATEST_ID} -- a plain 'docker compose up -d' would now start ${now}"
   fi
 }
 
@@ -835,11 +849,19 @@ verify_compose_image() {
   [[ -n "$resolved_image" ]] || die "compose service '${SERVICE}' has no image defined in ${COMPOSE_FILE}"
   if [[ "$resolved_image" == "$LATEST_IMAGE" ]]; then
     IMAGE_LAYOUT="latest"
+  elif [[ "$resolved_image" == "$EDGE_IMAGE" ]]; then
+    IMAGE_LAYOUT="edge"
+    # :edge carries no release number, so the exact commit is the only
+    # identity there is: it is required, never skipped with a warning.
+    if ! [[ "$EXPECTED_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+      REASON_CODE="edge_requires_revision"
+      die "compose service '${SERVICE}' uses ${EDGE_IMAGE}; set EXPECTED_REVISION to the full 40-hex commit of ${VERSION} (got '${EXPECTED_REVISION}'). Nothing was changed."
+    fi
   elif [[ "$resolved_image" == "$EXPECTED_IMAGE" ]]; then
     if compose_image_line_uses_version_variable; then IMAGE_LAYOUT="variable"; else IMAGE_LAYOUT="pinned"; fi
   else
     REASON_CODE="compose_image_mismatch"
-    die "compose service '${SERVICE}' resolves to '${resolved_image}', expected '${LATEST_IMAGE}' (the shipped layout) or '${EXPECTED_IMAGE}' (pinned to this script's VERSION). This script never edits the image line; change it yourself or deploy the version it pins."
+    die "compose service '${SERVICE}' resolves to '${resolved_image}', expected '${LATEST_IMAGE}' (the shipped layout), '${EDGE_IMAGE}' (the main-branch channel) or '${EXPECTED_IMAGE}' (pinned to this script's VERSION). This script never edits the image line; change it yourself or deploy the version it pins."
   fi
   DEPLOY_REF="$resolved_image"
   log "Compose service '${SERVICE}' resolves to ${resolved_image} (layout: ${IMAGE_LAYOUT})"
@@ -1883,9 +1905,15 @@ run_dry_run() {
   export BEETS_WEB_MANAGER_VERSION="$VERSION"
   record_pre_pull_latest_tag
   _compose pull "$SERVICE" >&2 || warn "image pull failed in dry-run (network/registry issue) -- label verification skipped"
-  verify_image_labels_if_present || true
+  if ! verify_image_labels_if_present && [[ "$IMAGE_LAYOUT" == "edge" ]]; then
+    # An :edge dry run is the proof the gate requires before a deploy, so
+    # the revision and digest checks are never skipped.
+    REASON_CODE="edge_image_unverified"
+    die "${EDGE_IMAGE} could not be pulled or inspected, so its revision and digest were not verified"
+  fi
   restore_pre_pull_latest_tag
   [[ "$IMAGE_LAYOUT" != "latest" ]] || log "Compose uses ${LATEST_IMAGE}: the real run deploys it only if its version label is ${VERSION} (checked above)."
+  [[ "$IMAGE_LAYOUT" != "edge" ]] || log "Compose uses ${EDGE_IMAGE}: the real run deploys it only if it is still revision ${EXPECTED_REVISION} with the QA-approved digest ${DEPLOY_REPO_DIGEST} (checked above)."
   if docker inspect --format '{{.State.Status}}' "$WEBMGR_CID" >/dev/null 2>&1; then
     verify_endpoints "dry-run" || warn "endpoint verification reported issues (see above) -- not fatal in dry-run"
     record_setup_status_before
@@ -1906,9 +1934,14 @@ verify_image_labels_if_present() {
   local img_id revision version
   img_id="$(docker image inspect "$DEPLOY_REF" --format '{{.Id}}' 2>/dev/null || true)"
   [[ -n "$img_id" ]] || { warn "image ${DEPLOY_REF} not present locally"; return 1; }
-  revision="$(docker image inspect "$DEPLOY_REF" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 2>/dev/null || true)"
-  version="$(docker image inspect "$DEPLOY_REF" --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2>/dev/null || true)"
-  if [[ "$version" != "$VERSION" ]]; then
+  revision="$(docker image inspect "$img_id" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 2>/dev/null || true)"
+  version="$(docker image inspect "$img_id" --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2>/dev/null || true)"
+  if [[ "$IMAGE_LAYOUT" == "edge" ]]; then
+    # Main-branch builds are labelled "edge", not with a release number:
+    # the revision label (required, checked below) and the QA-approved
+    # digest stand in for the version check.
+    verify_edge_image_digest "$img_id" "$revision"
+  elif [[ "$version" != "$VERSION" ]]; then
     if [[ "$IMAGE_LAYOUT" == "latest" ]]; then
       REASON_CODE="latest_image_not_requested_version"
       die "${LATEST_IMAGE} carries version '${version}', not '${VERSION}' -- ${VERSION} is not published as latest yet, or a newer release is. Nothing in the stack was changed. Retry once :latest is ${VERSION}, or deploy the version :latest carries."
@@ -1926,7 +1959,67 @@ verify_image_labels_if_present() {
   fi
   DEPLOY_IMAGE_ID="$img_id"
   DEPLOY_REVISION="$revision"
-  log "Image labels verified: ${DEPLOY_REF} version=${version} revision=${revision:-<none>} id=${img_id}"
+  DEPLOY_VERSION_LABEL="$version"
+  log "Image labels verified: ${DEPLOY_REF} version=${version} revision=${revision:-<none>} id=${img_id}${DEPLOY_REPO_DIGEST:+ digest=${DEPLOY_REPO_DIGEST}}"
+}
+
+# :edge only. The QA-approved digest for EXPECTED_REVISION: the
+# EXPECTED_IMAGE_DIGEST env var, else the "<revision> sha256:<64 hex>" line
+# for it in EDGE_APPROVAL_FILE (a plain root- or self-owned file that only
+# its owner can write; '#' starts a comment). Sets EDGE_APPROVED_DIGEST
+# (no subshell, so a refusal stops the run with one failure report).
+EDGE_APPROVED_DIGEST=""
+edge_approved_digest() {
+  local f="$EDGE_APPROVAL_FILE" mode owner_uid rev dg found=""
+  if [[ -n "$EXPECTED_IMAGE_DIGEST" ]]; then
+    EDGE_APPROVED_DIGEST="$EXPECTED_IMAGE_DIGEST"; return 0
+  fi
+  if [[ -L "$f" || ! -f "$f" ]]; then
+    REASON_CODE="edge_digest_not_approved"
+    die "no QA approval for ${EDGE_IMAGE}: EXPECTED_IMAGE_DIGEST is unset and ${f} is missing or not a regular file. Nothing was changed."
+  fi
+  mode="$(file_mode_octal "$f")"; mode="${mode#0o}"
+  owner_uid="$(_py -c 'import os,sys; print(os.stat(sys.argv[1]).st_uid)' "$f")"
+  if (( (8#${mode} & 8#022) != 0 )) || [[ "$owner_uid" != "0" && "$owner_uid" != "$(id -u)" ]]; then
+    REASON_CODE="edge_digest_not_approved"
+    die "${f} is writable by others (mode ${mode}) or owned by uid ${owner_uid} -- refusing it as a QA approval. Nothing was changed."
+  fi
+  while read -r rev dg _rest || [[ -n "$rev" ]]; do
+    [[ "$rev" == "$EXPECTED_REVISION" ]] && found="$dg"
+  done < <(sed 's/#.*//' "$f")
+  if [[ -z "$found" ]]; then
+    REASON_CODE="edge_digest_not_approved"
+    die "${f} has no QA-approved digest for revision ${EXPECTED_REVISION}. Nothing was changed."
+  fi
+  EDGE_APPROVED_DIGEST="$found"
+}
+
+verify_edge_image_digest() {
+  local img_id="$1" revision="$2" approved digests
+  # The commit check comes first: a moved :edge is a different commit.
+  if [[ "$revision" != "$EXPECTED_REVISION" ]]; then
+    REASON_CODE="image_revision_label_mismatch"
+    die "${EDGE_IMAGE} carries revision '${revision}', not '${EXPECTED_REVISION}' -- :edge has moved on (or not reached this commit yet). Nothing in the stack was changed."
+  fi
+  edge_approved_digest
+  approved="${EDGE_APPROVED_DIGEST#"${IMAGE_REPO}@"}"
+  if ! [[ "$approved" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    REASON_CODE="edge_digest_not_approved"
+    die "the QA-approved digest for ${EXPECTED_REVISION} is not sha256:<64 hex> (got '${approved}'). Nothing was changed."
+  fi
+  # RepoDigests: the registry manifest digest(s) this image was pulled as.
+  digests="$(docker image inspect "$img_id" --format '{{json .RepoDigests}}' 2>/dev/null | _py -c '
+import json, sys
+try:
+    ds = json.load(sys.stdin) or []
+except Exception:
+    ds = []
+print(" ".join(d.split("@", 1)[1] for d in ds if d.startswith(sys.argv[1] + "@")))' "$IMAGE_REPO" || true)"
+  if [[ " ${digests} " != *" ${approved} "* ]]; then
+    REASON_CODE="image_digest_mismatch"
+    die "${EDGE_IMAGE} (revision ${revision}) has registry digest(s) '${digests:-none}', not the QA-approved ${approved} -- refusing an image QA did not test. Nothing in the stack was changed."
+  fi
+  DEPLOY_REPO_DIGEST="${IMAGE_REPO}@${approved}"
 }
 
 # Pull and verify BEFORE anything in the stack changes: a :latest tag that
@@ -1996,6 +2089,15 @@ print(next((d for d in digests if d.startswith(sys.argv[1] + "@sha256:")), ""))'
     echo "previous_image_repo_digest=${previous_repo_digest}"
   } > "$BACKUP_DIR/previous-image.txt"
   docker inspect "$PREVIOUS_IMAGE_ID" --format '{{json .Config.Labels}}' > "$BACKUP_DIR/previous-image-labels.json" 2>/dev/null || true
+  # What this run verified and is about to deploy (diagnostic; rollback
+  # restores previous-image.txt, never this).
+  {
+    echo "deploy_image_ref=${DEPLOY_REF}"
+    echo "deploy_image_id=${DEPLOY_IMAGE_ID}"
+    echo "deploy_image_repo_digest=${DEPLOY_REPO_DIGEST}"
+    echo "deploy_image_revision=${DEPLOY_REVISION}"
+    echo "deploy_image_version_label=${DEPLOY_VERSION_LABEL}"
+  } > "$BACKUP_DIR/deploy-image.txt"
 
   {
     echo "auth_db_path=${AUTH_DB_PATH}"
@@ -2163,7 +2265,7 @@ print('\n'.join(s for s in data.get('services', {}) if s != '$SERVICE'))
   if ! wait_for_health "$WEBMGR_CID" "$HEALTH_TIMEOUT_SECONDS"; then
     die "container did not become healthy within ${HEALTH_TIMEOUT_SECONDS}s"
   fi
-  log "${SERVICE} is healthy on image ${DEPLOY_REF} (version ${VERSION}, id=${running_image_id})."
+  log "${SERVICE} is healthy on image ${DEPLOY_REF} (version ${VERSION}, id=${running_image_id}${DEPLOY_REPO_DIGEST:+, digest ${DEPLOY_REPO_DIGEST}})."
 }
 
 assert_authoritative_db_unchanged() {
@@ -2228,23 +2330,29 @@ verify_post_deploy() {
 # the app reports one, must be the image's revision label. A deploy-time
 # variable such as BEETS_WEB_MANAGER_VERSION is never consulted.
 assert_running_build_identity() {
-  local body live_version live_revision i
+  local body live_version live_revision i want_version="$VERSION"
+  # An :edge build reports its own label ("edge"), not a release number.
+  [[ "$IMAGE_LAYOUT" != "edge" ]] || want_version="$DEPLOY_VERSION_LABEL"
   for i in 1 2 3 4 5; do
     body="$(curl -sS --max-time 10 "${ENDPOINT_BASE_URL}/health/live" 2>/dev/null || true)"
     live_version="$(printf '%s' "$body" | _py -c 'import json,sys
 try: print(json.load(sys.stdin).get("version",""))
 except Exception: print("")' || true)"
-    [[ "$live_version" == "$VERSION" ]] && break
+    [[ "$live_version" == "$want_version" ]] && break
     sleep 2
   done
-  if [[ "$live_version" != "$VERSION" ]]; then
+  if [[ "$live_version" != "$want_version" ]]; then
     REASON_CODE="running_version_mismatch"
-    die "/health/live reports version '${live_version}', expected '${VERSION}' (the verified image label)"
+    die "/health/live reports version '${live_version}', expected '${want_version}' (the verified image label)"
   fi
   live_revision="$(printf '%s' "$body" | _py -c 'import json,sys
 try: print(json.load(sys.stdin).get("revision",""))
 except Exception: print("")' || true)"
-  if [[ -z "$live_revision" || "$live_revision" == "unknown" || -z "$DEPLOY_REVISION" ]]; then
+  if [[ "$IMAGE_LAYOUT" == "edge" && "$live_revision" != "$EXPECTED_REVISION" ]]; then
+    # :edge has no release number, so the running commit must be proven.
+    REASON_CODE="running_revision_mismatch"
+    die "/health/live reports revision '${live_revision}', expected ${EXPECTED_REVISION} (the verified ${EDGE_IMAGE} commit). Roll back with: $0 --rollback ${BACKUP_DIR}"
+  elif [[ -z "$live_revision" || "$live_revision" == "unknown" || -z "$DEPLOY_REVISION" ]]; then
     log "/health/live reports version ${live_version} (no build revision reported -- image predates BUILD_INFO.json)"
   elif [[ "$live_revision" != "$DEPLOY_REVISION" ]]; then
     REASON_CODE="running_revision_mismatch"
@@ -2268,8 +2376,8 @@ except Exception: print("")' || true)"
 # version is actually healthy -- never persist a version that didn't verify.
 persist_deployed_version() {
   STAGE="persist-version"
-  if [[ "$IMAGE_LAYOUT" == "latest" ]]; then
-    log "Compose uses ${LATEST_IMAGE}: nothing is written to .env or the Compose file. A later 'docker compose pull' moves to whatever :latest is then."
+  if [[ "$IMAGE_LAYOUT" == "latest" || "$IMAGE_LAYOUT" == "edge" ]]; then
+    log "Compose uses ${DEPLOY_REF}: nothing is written to .env or the Compose file. A later 'docker compose pull' moves to whatever that tag is then."
     return 0
   fi
   if [[ "$IMAGE_LAYOUT" != "variable" ]]; then
@@ -2597,7 +2705,7 @@ print(labels.get("org.opencontainers.image.version", ""))' "$ROLLBACK_DIR/previo
   # :latest). That :latest still names the newer image; point it back too.
   local compose_ref
   compose_ref="$(compose_service_image "$SERVICE")"
-  if [[ "$compose_ref" == "$LATEST_IMAGE" && "$compose_ref" != "$previous_image_ref" \
+  if [[ ( "$compose_ref" == "$LATEST_IMAGE" || "$compose_ref" == "$EDGE_IMAGE" ) && "$compose_ref" != "$previous_image_ref" \
         && "$(docker image inspect "$compose_ref" --format '{{.Id}}' 2>/dev/null || true)" != "$previous_image_id" ]]; then
     docker tag "$previous_image_id" "$compose_ref"
     log "Re-tagged ${compose_ref} (what the Compose file names) to the previous image ${previous_image_id} as well."

@@ -339,7 +339,11 @@ def cmd_compose(args, state):
         cid = state["service_containers"].get(svc)
         if cid:
             state["containers"][cid]["State"] = {"Status": "exited"}
-            _save(state)
+        # state["move_tag_on_stop"]: a tag a concurrent pull moves after the
+        # image was verified but before the recreate.
+        for ref, entry in (state.pop("move_tag_on_stop", None) or {}).items():
+            _store_image(state, ref, entry)
+        _save(state)
         return 0
 
     if sub == "start":
