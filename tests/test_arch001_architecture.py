@@ -298,6 +298,7 @@ class ApiContractTests(unittest.TestCase):
             ("/api/plex/sync/audit", "plex_sync_audit"),
             ("/api/plex/sync/heal", "plex_sync_heal"),
             ("/api/import/recovery/advance", "import_recovery_advance_job"),
+            ("/api/import-review/pending-audio", "import_review_pending_audio"),
             ("/api/import/recovery/status", "import_recovery_advance_status"),
             ("/api/transactions/<transaction_id>/rollback-preview", "api_transaction_rollback_preview"),
             ("/api/acquisition/download-all/<batch_id>/retry", "acquisition_download_all_retry"),

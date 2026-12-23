@@ -685,6 +685,29 @@ body {
   .sleeve-now.is-error {
     color: var(--sleeve-ink-mark);
   }
+  /* Review: the same control, printed for the dark Review card. Brass ink on graphite (9:1+); the
+     paper is the card, so a playing disc prints solid brass with a graphite glyph. */
+  .review-listen {
+    --sleeve-ink: var(--color-brass-300);
+    --sleeve-ink-soft: var(--color-graphite-400);
+    --sleeve-ink-mark: var(--color-red-400);
+    --sleeve-paper: var(--color-graphite-900);
+    --sleeve-play-w: 1.5rem;
+    --sleeve-play-h: 1.5rem;
+  }
+  @media (pointer: coarse) {
+    .review-listen {
+      --sleeve-play-w: 2.75rem;
+      --sleeve-play-h: 2.25rem;
+    }
+  }
+  .review-listen .sleeve-now {
+    margin: 0 0 0.25rem;
+    font-size: 0.75rem;
+  }
+  .review-listen tr.is-current td:nth-child(3) {
+    font-weight: 700;
+  }
   .sleeve-track-note {
     display: inline-block;
     margin-left: 0.375rem;

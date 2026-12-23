@@ -70,6 +70,7 @@ import {
   blockedActionHint,
   identityRejectionFor,
 } from './importReviewDecision';
+import { SleeveNowPlaying, SleevePlayButton, useSleevePlayer } from '../../components/SleevePlayer';
 import type { IdentityRejectionSource, MatchBucket, MatchConfidenceLevel, TrackRow, TargetPreviewState, SelectedMatch } from './importReviewDecision';
 import { MusicBrainzUnavailableNotice, acoustidNotCheckedText, fingerprintNotCheckedLabel } from '../../components/MusicBrainzUnavailableNotice';
 import { BlankSleeve } from '../../components/SleeveArt';
@@ -2539,43 +2540,83 @@ function fileBasename(path: string): string {
   return path.replace(/\\/g, '/').split('/').pop() || path;
 }
 
-function TrackComparisonTable({ tracks }: { tracks: TrackRow[] }) {
+/** The pending-audio stream for one downloaded file of a Review row: the row's id and the
+ * comparison's source_index, never a path (the server resolves and confines the file). */
+export function pendingAudioUrl(reviewId: string, sourceIndex: number): string {
+  return `/api/import-review/pending-audio?${new URLSearchParams({ id: reviewId, track: String(sourceIndex) })}`;
+}
+
+function listenable(reviewId: string | undefined, row: TrackRow): row is TrackRow & { source_index: number } {
+  return Boolean(reviewId?.startsWith('pending:') && row.source_path && typeof row.source_index === 'number');
+}
+
+export function TrackComparisonTable({ tracks, reviewId }: { tracks: TrackRow[]; reviewId?: string }) {
+  // Listening: a downloaded file can be played before import, to tell which recording it is.
+  const player = useSleevePlayer();
   if (!tracks.length) return null;
   const hasSourcePaths = tracks.some((row) => row.source_path);
+  const canListen = tracks.some((row) => listenable(reviewId, row));
   return (
-    <div className="mt-3 max-h-48 overflow-auto rounded border border-graphite-700">
-      <table className="min-w-full text-xs">
-        <thead>
-          <tr className="border-b border-graphite-700 bg-graphite-850">
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">#</th>
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">Local Title</th>
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">MB Title</th>
-            {hasSourcePaths ? <th className="px-2 py-1.5 text-left font-semibold text-muted">File</th> : null}
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tracks.map((row) => (
-            <tr key={`${row.num}-${row.mb_title}`} className="border-b border-graphite-800 last:border-b-0">
-              <td className="px-2 py-1 text-muted">{row.num}</td>
-              <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.local_title}>
-                {row.local_title || <span className="text-muted">—</span>}
-              </td>
-              <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.mb_title}>
-                {row.mb_title || <span className="text-muted">—</span>}
-              </td>
-              {hasSourcePaths ? (
-                <td className="max-w-[10rem] truncate px-2 py-1 font-mono text-muted" title={row.source_path}>
-                  {row.source_path ? fileBasename(row.source_path) : <span className="text-graphite-300">—</span>}
-                </td>
-              ) : null}
-              <td className={`px-2 py-1 font-medium ${TRACK_STATUS_COLORS[row.status]}`}>
-                {TRACK_STATUS_LABELS[row.status]}
-              </td>
+    <div className="review-listen mt-3">
+      {canListen ? <SleeveNowPlaying playback={player.playback} /> : null}
+      {canListen ? player.audio : null}
+      <div className="max-h-48 overflow-auto rounded border border-graphite-700">
+        <table className="min-w-full text-xs">
+          <thead>
+            <tr className="border-b border-graphite-700 bg-graphite-850">
+              {canListen ? <th className="w-0 px-1 py-1.5"><span className="sr-only">Listen</span></th> : null}
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">#</th>
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">Local Title</th>
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">MB Title</th>
+              {hasSourcePaths ? <th className="px-2 py-1.5 text-left font-semibold text-muted">File</th> : null}
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">Status</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {tracks.map((row) => {
+              const key = `${reviewId}#${row.source_index}`;
+              const title = row.local_title || fileBasename(row.source_path || '') || `track ${row.num}`;
+              return (
+              <tr
+                key={`${row.num}-${row.mb_title}`}
+                className={`border-b border-graphite-800 last:border-b-0${listenable(reviewId, row) && player.playback.trackId === key ? ' is-current' : ''}`}
+              >
+                {canListen ? (
+                  <td className="px-1 py-0.5">
+                    {listenable(reviewId, row) ? (
+                      <SleevePlayButton
+                        missing={false}
+                        playable
+                        playback={player.playback}
+                        src={pendingAudioUrl(reviewId as string, row.source_index)}
+                        title={title}
+                        track={{ id: key }}
+                        onToggle={player.toggle}
+                      />
+                    ) : <span aria-hidden="true" className="sleeve-play-spacer" />}
+                  </td>
+                ) : null}
+                <td className="px-2 py-1 text-muted">{row.num}</td>
+                <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.local_title}>
+                  {row.local_title || <span className="text-muted">—</span>}
+                </td>
+                <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.mb_title}>
+                  {row.mb_title || <span className="text-muted">—</span>}
+                </td>
+                {hasSourcePaths ? (
+                  <td className="max-w-[10rem] truncate px-2 py-1 font-mono text-muted" title={row.source_path}>
+                    {row.source_path ? fileBasename(row.source_path) : <span className="text-graphite-300">—</span>}
+                  </td>
+                ) : null}
+                <td className={`px-2 py-1 font-medium ${TRACK_STATUS_COLORS[row.status]}`}>
+                  {TRACK_STATUS_LABELS[row.status]}
+                </td>
+              </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -2777,12 +2818,15 @@ export function CandidateCarousel({
   selectedMbid,
   selectedLabel = 'Selected',
   folder,
+  reviewId,
   onUseCandidate,
   onSelectMatch,
   identityRejection,
   targetPreviewHold: previewHold = null,
 }: {
   candidates: ReviewCandidate[];
+  /** The Review row's id: lets its downloaded files be played from the track comparison. */
+  reviewId?: string;
   selectedMbid?: string;
   /** Chip for the candidate that matches selectedMbid: "AI pick" only when
    * AI ranking actually produced that selection. */
@@ -3087,7 +3131,7 @@ export function CandidateCarousel({
               Track matches ({trackData.matched_count}/{trackData.mb_track_count})
             </DisclosureButton>
             <DisclosurePanel>
-              <TrackComparisonTable tracks={trackData.comparison} />
+              <TrackComparisonTable tracks={trackData.comparison} reviewId={reviewId} />
             </DisclosurePanel>
           </Disclosure>
         ) : null}
@@ -3144,12 +3188,14 @@ export function preflightBlockedVerdict(preflight: ReviewPreflight): string {
 function AiSuggestionPanel({
   response,
   folder,
+  reviewId,
   onUseCandidate,
   onSelectMatch,
   targetPreviewHold: previewHold = null,
 }: {
   response?: AiSuggestResponse;
   folder?: string;
+  reviewId?: string;
   onUseCandidate: (mbid: string) => void;
   onSelectMatch?: (match: SelectedMatch) => void;
   targetPreviewHold?: TargetPreviewHold;
@@ -3208,6 +3254,7 @@ function AiSuggestionPanel({
         <CandidateCarousel
           candidates={candidates}
           folder={folder}
+          reviewId={reviewId}
           selectedMbid={suggestion?.mb_releasegroupid || suggestion?.mb_albumid}
           selectedLabel={aiUsed ? 'AI pick' : 'Selected'}
           onUseCandidate={onUseCandidate}
@@ -3979,6 +4026,7 @@ export function ReviewCard({
               <CandidateCarousel
                 candidates={item.evidence?.top_candidates ?? []}
                 folder={item.path}
+                reviewId={item.id}
                 selectedMbid={mbid}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
@@ -3990,6 +4038,7 @@ export function ReviewCard({
               <AiSuggestionPanel
                 response={suggestion}
                 folder={item.path}
+                reviewId={item.id}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
                 targetPreviewHold={previewHold}
