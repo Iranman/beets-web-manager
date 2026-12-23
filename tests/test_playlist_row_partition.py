@@ -129,5 +129,43 @@ class PlaylistSummaryStaleStateTests(unittest.TestCase):
         self.assertEqual((payload["counts"]["failed"], payload["counts"]["downloaded"]), (0, 0))
 
 
+class PlaylistStateLookupCostTests(unittest.TestCase):
+    """QA #912 B1: resolving each track's state must not rescan every state."""
+
+    def test_partition_is_linear_in_tracks_plus_states(self):
+        n = 1000
+        tracks = [_t(f"Song {i}", artist=f"Artist {i}") for i in range(n)]
+        # Stored under other keys, so every lookup takes the match-key fallback.
+        states = {f"k{i}": {**_t(f"Song {i}", artist=f"Artist {i}"), "status": "failed"} for i in range(n)}
+        real_keys = ps._playlist_manifest_match_keys
+        calls = []
+
+        def counting_keys(row):
+            calls.append(1)
+            return real_keys(row)
+
+        with mock.patch.object(ps, "_playlist_library_index", return_value={}), \
+                mock.patch.object(ps, "_playlist_desired_reference_tracks", return_value=(tracks, "manifest")), \
+                mock.patch.object(ps, "_playlist_manifest_track_states", return_value=states), \
+                mock.patch.object(ps, "_playlist_match_reference_track",
+                                  side_effect=lambda t, _i, verify_acoustid=False: (dict(t), None)), \
+                mock.patch.object(ps, "_playlist_manifest_match_keys", side_effect=counting_keys):
+            groups = ps._playlist_partition_rows("Mix")
+        self.assertEqual(len(groups["failed"]), n)
+        self.assertLessEqual(len(calls), 2 * n)  # was n * n
+
+    def test_resolver_matches_the_per_track_lookup(self):
+        states = {
+            "direct": {**_t("Direct"), "status": "failed"},
+            "first": {**_t("Shared"), "status": "downloaded", "staged_path": "/dl/a.flac"},
+            "second": {**_t("Shared"), "status": "failed"},
+            "junk": "not a row",
+        }
+        resolve = ps._playlist_state_resolver(states)
+        for track in (_t("Direct"), _t("shared"), {"artist": "artist", "title": "SHARED"}, _t("Nobody")):
+            with self.subTest(track=track):
+                self.assertEqual(resolve(track), ps._playlist_state_for_track("Mix", track, states))
+
+
 if __name__ == "__main__":
     unittest.main()

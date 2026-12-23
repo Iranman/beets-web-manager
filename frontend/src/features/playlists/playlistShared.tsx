@@ -109,7 +109,10 @@ export function isWaitingImportTrack(track: PlaylistTrack): boolean {
   return Boolean(track.staged_path) || status === 'downloaded' || status === 'waiting_import' || status === 'importing';
 }
 
+// The server's group order (_playlist_row_group): a staged download is Waiting Import even
+// when an earlier attempt left a failure reason, so a row is never in both tabs.
 export function isFailedReviewTrack(track: PlaylistTrack): boolean {
+  if (isWaitingImportTrack(track)) return false;
   const status = (track.pipeline_status || '').toString().toLowerCase();
   return status === 'failed' || status === 'source_failed' || status === 'review_required' || Boolean(track.failure_reason);
 }
