@@ -481,6 +481,7 @@ def _item_attach_recording(iid: int, payload: Dict[str, Any]):
     if lib.get_item(iid) is None:
         return jsonify({"ok": False, "error": "Item not found.", "code": "review_item_not_found"}), 404
 
+    jobs.check_admission()  # draining for a deploy: 503 before an audit row is recorded
     if not _reserve_attach_recording_item(iid):
         return jsonify({
             "ok": False,

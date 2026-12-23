@@ -1082,6 +1082,16 @@ jobs = JobStore(_durable_jobs_dir())
 transactions = TransactionStore()
 
 
+def handle_sigterm(_signum=None, _frame=None):
+    """SIGTERM (container stop), installed by the server entrypoint: refuse
+    new jobs, let running ones finish their final write (``jobs.shutdown``
+    cancels nothing), then exit. This cannot save a long job: a deploy drains
+    admission first and waits for running_count == 0 (docs/TRUENAS_ROLLOUT.md)."""
+    _app_logger.warning("SIGTERM: draining job admission and shutting down")
+    jobs.shutdown(timeout=8.0)  # ponytail: fits Docker's default 10 s stop timeout
+    raise SystemExit(0)
+
+
 # ── Flask application handle ──
 # Service modules never import app.py. Code that must run inside an
 # application context from a worker thread asks for the registered app.

@@ -8,7 +8,8 @@ import time
 from flask import g, jsonify, request
 
 import backend.provider_boundary as provider_boundary
-from job_engine import DuplicateJobError, IdempotencyKeyReuseError, enter_start_scope, exit_start_scope
+from job_engine import (AdmissionDrainingError, DuplicateJobError, IdempotencyKeyReuseError, enter_start_scope,
+                        exit_start_scope)
 
 # Imported after app.py has already defined app and jobs (circular-but-OK pattern)
 from app import app, jobs, _ai_batch_find_state, _ai_batch_reconcile_state, _AI_BATCH_TERMINAL_STATUSES  # noqa: E402
@@ -96,6 +97,33 @@ def _close_job_start_scope(_exc=None):
     token = g.pop("_job_start_scope", None)
     if token is not None:
         exit_start_scope(token)
+
+
+_ADMISSION_ENDPOINT_PATH = "/api/system/admission"
+
+
+@app.before_request
+def _track_mutating_request():
+    """An in-flight mutating request is work a deploy must wait for: it shows
+    in GET /api/system/admission ``running`` until the request ends. (Runs
+    after the auth hook, so refused requests are never counted.)"""
+    if request.method in _MUTATING_METHODS and request.path != _ADMISSION_ENDPOINT_PATH:
+        g._admission_activity = jobs.begin_activity("request", f"{request.method} {request.path}")
+    return None
+
+
+@app.teardown_request
+def _untrack_mutating_request(_exc=None):
+    aid = g.pop("_admission_activity", None)
+    if aid is not None:
+        jobs.end_activity(aid)
+
+
+@app.errorhandler(AdmissionDrainingError)
+def _admission_draining(_exc):
+    """A job start refused while Web Manager drains for an update: nothing
+    was started; the client can retry once the update is done."""
+    return jsonify(AdmissionDrainingError.payload()), 503
 
 
 @app.errorhandler(DuplicateJobError)

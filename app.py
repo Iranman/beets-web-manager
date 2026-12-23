@@ -334,6 +334,12 @@ def _handle_provider_unavailable(exc):
 @app.errorhandler(Exception)
 def _handle_unexpected_error(exc):
     import traceback as _tb
+    from job_engine import AdmissionDrainingError
+    cause, depth = exc, 0
+    while cause is not None and depth < 16:  # a route that re-raised a refused start as its own error
+        if isinstance(cause, AdmissionDrainingError):
+            return jsonify(AdmissionDrainingError.payload()), 503
+        cause, depth = cause.__cause__ or cause.__context__, depth + 1
     _app_logger.error(
         "Unhandled exception in route: %s\n%s",
         _redact_security_text(exc),
@@ -620,6 +626,9 @@ for _route_module_name in ROUTE_MODULES:
 
 
 if __name__ == "__main__":
+    import signal
+    from backend.app_runtime import handle_sigterm
+    signal.signal(signal.SIGTERM, handle_sigterm)
     start_background_schedules()
     beets_embedded.status()  # start Beets now so its self-test is logged at boot, not on first use
     # ARCH-004: finish engine-backed transactions a previous process left

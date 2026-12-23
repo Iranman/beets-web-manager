@@ -387,6 +387,7 @@ def _install_transaction_job_hooks() -> None:
             existing = jobs.find_duplicate(metadata_payload)
             if existing is not None:  # refuse before a transaction is recorded (BA-6)
                 raise DuplicateJobError(existing)
+            jobs.check_admission()  # draining for a deploy: nor a transaction for a refused start
             return _start_with_transaction(fn, label, metadata_payload)
 
     def _start_with_transaction(fn, label, metadata_payload):
@@ -638,6 +639,7 @@ def _start_metadata_apply_transaction(transaction_id: str):
             transactions.append_log(transaction_id, f"ERROR: {ex}")
             raise
 
+    jobs.check_admission()  # draining for a deploy: 503 while it stays Approved
     # Claim before the job exists (#206 F3, #217): a cancel that landed after
     # the status check above wins (409, nothing started), and a job-status
     # sync can no longer race the claim.

@@ -5295,6 +5295,44 @@
     "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
     "tests/test_wb01_provider_state_wiring.py"
    ]
+  },
+  {
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "invokes_external_services_or_subprocesses": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_job_admission_drain.py"
+   ],
+   "accesses_files": false,
+   "creates_background_job": false,
+   "method": "GET",
+   "endpoint": "api_system_admission",
+   "rate_limit_required": false,
+   "purpose": "Job-admission drain state and what is still running (jobs, scheduled ticks, in-flight writes), read-only; polled by the deploy gate.",
+   "destructive_or_high_impact": false
+  },
+  {
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "invokes_external_services_or_subprocesses": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_job_admission_drain.py"
+   ],
+   "accesses_files": false,
+   "creates_background_job": false,
+   "method": "POST",
+   "endpoint": "api_system_admission_set",
+   "rate_limit_required": false,
+   "purpose": "Start (TTL 60-3600 s, in memory) or end a job-admission drain for a deploy: new job starts answer 503 ADMISSION_DRAINING; running jobs are untouched.",
+   "destructive_or_high_impact": true
   }
  ]
 }
