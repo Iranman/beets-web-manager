@@ -146,6 +146,8 @@ export interface LibraryAlbum {
   mb_albumartistids?: string[];
   mb_releasegroupid: string;
   aldir: string;
+  /** Set on the card of a Beets album whose tracks share another album's folder: that album's id. */
+  folder_fragment_of?: number;
   artpath?: string;
   disk_art?: string;
   tracks?: LibraryTrack[];
