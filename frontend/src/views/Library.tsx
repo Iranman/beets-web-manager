@@ -17,6 +17,7 @@ import { useInterval } from '../lib/hooks';
 import type { LibraryAlbum, LibraryArtist, LibraryResponse, LibraryTrack } from '../types/api';
 import { useEngineOffline, useReloadOnEngineReturn } from '../components/EngineOfflineBanner';
 import { RecordRing } from '../components/RecordRing';
+import { SleeveNowPlaying, SleevePlayButton, useSleevePlayer, type Playback } from '../components/SleevePlayer';
 import CoverFlow, { type CoverFlowItem } from '../components/CoverFlow';
 
 type SearchScope = 'all' | 'artists' | 'albums' | 'tracks';
@@ -827,7 +828,21 @@ function prefersReducedMotion() {
 const FLIP_MS = 620;
 const FADE_MS = 180;
 
-function SleeveSide({ label, tracks, startIndex, multiDisc }: { label: string; tracks: LibraryTrack[]; startIndex: number; multiDisc: boolean }) {
+function SleeveSide({
+  label,
+  tracks,
+  startIndex,
+  multiDisc,
+  playback,
+  onToggle,
+}: {
+  label: string;
+  tracks: LibraryTrack[];
+  startIndex: number;
+  multiDisc: boolean;
+  playback: Playback;
+  onToggle: (track: LibraryTrack, title: string) => void;
+}) {
   if (!tracks.length) return null;
   return (
     <section className="sleeve-side">
@@ -836,11 +851,14 @@ function SleeveSide({ label, tracks, startIndex, multiDisc }: { label: string; t
         {tracks.map((track, offset) => {
           const index = startIndex + offset;
           const missing = trackIsMissing(track);
+          const name = stripStamps(track.title) || 'Untitled track';
+          const current = playback.trackId === track.id && playback.status !== 'idle';
           return (
-            <li key={`${track.id || index}-${track.title}`} className={cx('sleeve-track', missing && 'is-missing')}>
+            <li key={`${track.id || index}-${track.title}`} className={cx('sleeve-track', missing && 'is-missing', current && 'is-current')}>
+              <SleevePlayButton missing={missing} playback={playback} title={name} track={track} onToggle={onToggle} />
               <span className="sleeve-track-no">{multiDisc && track.disc ? `${track.disc}.` : ''}{track.track || index + 1}</span>
               <span className="sleeve-track-title">
-                {stripStamps(track.title) || 'Untitled track'}
+                {name}
                 {missing ? <span className="sleeve-track-note">missing</span> : null}
               </span>
               <span className="sleeve-track-time">{formatLength(track.length)}</span>
@@ -880,11 +898,14 @@ function AlbumDetailsDialog({
   // fetch); when there is no art, or it fails, it falls back to plain aged paper.
   const [backArtFailures, setBackArtFailures] = useState(0);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const player = useSleevePlayer();
+  const resetPlayer = player.reset;
 
   useEffect(() => {
     setClosing(false);
     setBackArtFailures(0);
-  }, [row]);
+    resetPlayer();
+  }, [row, resetPlayer]);
 
   // Esc, the Close control and a click on the table all turn the sleeve back over, then close.
   function requestClose(after?: () => void) {
@@ -957,6 +978,9 @@ function AlbumDetailsDialog({
                     </div>
                   </div>
 
+                  <SleeveNowPlaying playback={player.playback} />
+                  {player.audio}
+
                   {/* The paper area scrolls inside the square when a tracklist runs long. */}
                   <div aria-label="Tracklist" className="sleeve-body" role="region" tabIndex={0}>
                     {loading ? <p className="sleeve-small" aria-live="polite">Loading the tracklist…</p> : null}
@@ -964,8 +988,8 @@ function AlbumDetailsDialog({
                     {!loading && !error && !tracks.length ? <p className="sleeve-small">No track rows loaded for this album.</p> : null}
                     {!loading && tracks.length ? (
                       <div className="sleeve-sides">
-                        <SleeveSide label="Side A" tracks={tracks.slice(0, half)} startIndex={0} multiDisc={multiDisc} />
-                        <SleeveSide label="Side B" tracks={tracks.slice(half)} startIndex={half} multiDisc={multiDisc} />
+                        <SleeveSide label="Side A" tracks={tracks.slice(0, half)} startIndex={0} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
+                        <SleeveSide label="Side B" tracks={tracks.slice(half)} startIndex={half} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
                       </div>
                     ) : null}
 

@@ -343,9 +343,13 @@ class BeetsAdapter:
                                         error_code="MALFORMED_RESPONSE") from json_err
         return resp.get_data()
 
-    def _open(self, path: str, what: str):
-        """Stream a file route (item audio, album art)."""
-        resp = self._engine().call("GET", path, stream=True)
+    def _open(self, path: str, what: str, headers: Optional[Dict[str, str]] = None,
+              pass_status: Sequence[int] = ()):
+        """Stream a file route (item audio, album art). A status in
+        ``pass_status`` is returned to the caller instead of raised."""
+        resp = self._engine().call("GET", path, stream=True, headers=headers)
+        if resp.status_code in pass_status:
+            return _StreamedResponse(resp)
         if resp.status_code == 404:
             resp.close()
             raise BeetsAdapterNotFoundError(f"{what} not found", status_code=404)
@@ -537,9 +541,14 @@ class BeetsAdapter:
             return res.get("values") or []
         return []
 
-    def open_item_file(self, item_id: int):
-        """Stream an item's audio file."""
-        return self._open(f"/item/{int(item_id)}/file", f"Audio file for item {item_id}")
+    def open_item_file(self, item_id: int, range_header: str = ""):
+        """Stream an item's audio file. ``range_header`` (the browser's Range)
+        is passed on, so stock ``send_file`` answers 206 with Content-Range and
+        an <audio> element can seek."""
+        headers = {"Range": range_header} if range_header else None
+        # 416 (the range cannot be served) is an answer for the browser, not a failure.
+        return self._open(f"/item/{int(item_id)}/file", f"Audio file for item {item_id}", headers,
+                          pass_status=(416,) if range_header else ())
 
     def open_album_art(self, album_id: int):
         """Stream an album's cover art."""
