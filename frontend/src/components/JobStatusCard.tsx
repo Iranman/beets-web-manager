@@ -1,7 +1,7 @@
 import LinearProgress from '@mui/material/LinearProgress';
 import { NavLink } from 'react-router';
 import type { Job } from '../types/api';
-import { formatJobStatus, interruptedJobText } from '../lib/jobFeed';
+import { IN_REVIEW_LABEL, formatJobStatus, interruptedJobText, jobInReview } from '../lib/jobFeed';
 
 interface Props {
   job: Job | null;
@@ -69,7 +69,7 @@ export function JobStatusCard({ job, runningLabel, logLines = 2, className = '' 
           <div className="flex flex-wrap items-baseline gap-2">
             <span className="truncate text-sm font-medium text-zinc-100">{label}</span>
             <span className={`text-xs font-semibold ${textStyle}`}>
-              {formatJobStatus(job.status)}
+              {jobInReview(job) ? IN_REVIEW_LABEL : formatJobStatus(job.status)}
             </span>
             {!isRunning ? (
               <NavLink

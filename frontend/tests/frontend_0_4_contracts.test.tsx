@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiJson, syncPlaylists } from '../src/api/client';
 import { apiPost } from '../src/lib/api';
 import { beginIdempotentRequest, followedJobStart, idempotencyErrorMessage } from '../src/lib/jobStart';
-import { buildJobFeed, formatJobStatus, interruptedJobText, reviewQueueText } from '../src/lib/jobFeed';
+import { buildJobFeed, formatJobStatus, interruptedJobText, jobInReview, reviewQueueText } from '../src/lib/jobFeed';
 import {
   MusicBrainzUnavailableNotice,
   acoustidNotCheckedText,
@@ -143,6 +143,99 @@ describe('interrupted jobs and Review Queue pointer', () => {
     expect(feed.summary.needsAttention).toBe(true);
     expect(feed.items.find((i) => i.id === 'final-j')?.detail).toMatch(/Review Queue/);
     expect(reviewQueueText({ result: { albums_imported: 2, asis_refused: 0 } })).toBe('');
+  });
+});
+
+describe('a failed job shows its own ERROR line as the reason (#889 fail-closed downloads)', () => {
+  it('uses the last ERROR: line even when its text has no "error"/"failed" word', () => {
+    const msg = 'Album 12 is no longer in the library; nothing was downloaded.';
+    const job: Job = { job_id: 'j', label: 'Download', status: 'failed', created_at: 1,
+      log: ['[import] Missing-track mode: 2 track(s) will be downloaded', 'Search failed for one source, trying next', `ERROR: ${msg}`] };
+    expect(buildJobFeed(job).summary.friendlyReason).toBe(msg);
+  });
+
+  const failed = (log: string[], metadata?: Job['metadata']): Job =>
+    ({ job_id: 'j', label: 'Job', status: 'failed', created_at: 1, log, metadata });
+  const plex = { type: 'playlist-pipeline', action: 'sync_plex', name: 'Gym' };
+
+  it('a non-Plex job keeps its own connection error instead of a Plex message', () => {
+    expect(buildJobFeed(failed(['ERROR: Library connection failed'])).summary.friendlyReason).toBe('Library connection failed.');
+  });
+
+  it('a Plex sync job still gets the Plex wording for its connection and no-tracks failures', () => {
+    expect(buildJobFeed(failed(['ERROR: connection refused'], plex)).summary.friendlyReason).toBe('Plex sync failed while connecting to Plex.');
+    expect(buildJobFeed(failed(['ERROR: No Beets library tracks are available to sync to Plex'], plex)).summary.friendlyReason)
+      .toBe('No matching Beets library tracks were available for the Plex playlist sync.');
+  });
+
+  it('a non-playlist job keeps underscores and Plex words in its own reason verbatim', () => {
+    const msg = 'Could not read album My_Album (library_unavailable); No Beets library tracks are available to sync to Plex.';
+    expect(buildJobFeed(failed([`ERROR: ${msg}`])).summary.friendlyReason).toBe(msg);
+  });
+
+  it('a technical ERROR line is not shown as the reason; the generic sentence is (QA F2)', () => {
+    const generic = 'The backend reported a failure. Open raw log for the technical details.';
+    for (const line of [
+      'ERROR: download-import-rg-0f3a is already running (lock workflow:download-rg:0f3a)',
+      "ERROR: [Errno 13] Permission denied: '/music/Artist/Album/01 Intro.flac'",
+      "ERROR: 'mb_albumid'",
+      "ERROR: KeyError: 'mb_albumid'",
+      'ERROR: Traceback (most recent call last):',
+    ]) expect(buildJobFeed(failed([line])).summary.friendlyReason, line).toBe(generic);
+    expect(buildJobFeed(failed(['ERROR: x'], undefined)).summary.friendlyReason).toBe('X.');
+  });
+
+  it('a playlist job still gets its friendly wording', () => {
+    expect(buildJobFeed(failed(['ERROR: playlist-pipeline step write_m3u failed'], { type: 'playlist-pipeline', action: 'export', name: 'Gym' }))
+      .summary.friendlyReason).toBe('Playlist job step write m3u failed.');
+  });
+});
+
+describe('a job whose result waits in Review is not "completed" (#889 round 12)', () => {
+  const base: Job = { job_id: 'j', label: 'Download', status: 'success', created_at: 1 };
+  it('reads queued_for_review from the full result or the list summary, for any job type', () => {
+    for (const job of [{ ...base, result: { queued_for_review: true } },
+      { ...base, metadata: { type: 'anything-else' }, result_summary: { type: 'dict', scalars: { queued_for_review: true } } }] as Job[]) {
+      expect(jobInReview(job)).toBe(true);
+      const { summary } = buildJobFeed(job);
+      expect(summary.statusLabel).toBe('Waiting in Review');
+      expect(summary.inReview).toBe(true);
+      expect(summary.resultTitle).toMatch(/waiting in Review for a decision/);
+      expect(summary.resultTitle).not.toMatch(/completed/i);
+    }
+    expect(jobInReview({ ...base, result: { queued_for_review: false } })).toBe(false);
+    expect(jobInReview({ ...base, status: 'failed', result: { queued_for_review: true } })).toBe(false);
+    expect(buildJobFeed(base).summary.statusLabel).toBe('Completed');
+  });
+
+  it("reads outcome 'review' from the full result or the list summary (#889 round 13)", () => {
+    expect(jobInReview({ ...base, result: { outcome: 'review' } })).toBe(true);
+    expect(jobInReview({ ...base, result_summary: { type: 'dict', scalars: { outcome: 'review' } } } as Job)).toBe(true);
+    expect(jobInReview({ ...base, result: { outcome: 'failed', queued_for_review: true } })).toBe(false);
+  });
+
+  it.each([
+    ['failed', 'no_results', 'error', 'Download failed', 'No download source had a usable copy of this album.'],
+    ['staged', 'staged_for_slot_gate', 'warning', 'Downloaded, not imported', 'Downloaded; the files wait for track verification before they are imported.'],
+    ['not_imported', 'tracks_missing', 'warning', 'Downloaded, not imported', 'Some tracks were added, but the album is still missing tracks.'],
+    ['already_complete', 'already_complete', 'success', 'Already in your library', 'This album is already complete in the library, so nothing was downloaded.'],
+    ['review', 'queued_for_review', 'warning', 'Waiting in Review', /waiting in Review for a decision/],
+    ['imported', '', 'success', 'Completed', /completed/],
+  ])('a download with outcome %s (%s) has its own status, label and result in both shapes (#890 QA B1)', (outcome, code, tone, label, title) => {
+    for (const job of [{ ...base, result: { outcome, reason_code: code } },
+      { ...base, result_summary: { type: 'dict', scalars: { outcome, reason_code: code } } }] as Job[]) {
+      const { summary, items } = buildJobFeed(job);
+      expect(summary.status).toBe(tone);
+      expect(summary.statusLabel).toBe(label);
+      expect(summary.resultTitle).toMatch(title);
+      const final = items.find((item) => item.id === 'final-j');
+      expect(final?.status).toBe(tone);
+      expect(final?.title).toMatch(title);
+      if (outcome !== 'imported') {
+        expect(summary.statusLabel).not.toBe('Completed');
+        expect(`${summary.resultTitle} ${final?.title}`).not.toMatch(/completed/i);
+      }
+    }
   });
 });
 

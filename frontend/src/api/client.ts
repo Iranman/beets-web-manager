@@ -12,6 +12,8 @@ import type {
 } from './types';
 import type {
   AcquisitionDownloadAllActiveResponse,
+  DownloadBatchRetryResponse,
+  LidarrRetryResponse,
   AcquisitionDownloadAllPayload,
   AcquisitionDownloadAllStartResponse,
   AcquisitionQueueParams,
@@ -1016,6 +1018,23 @@ export function startAcquisitionDownloadAll(
 
 export function getAcquisitionDownloadAllActive(): Promise<AcquisitionDownloadAllActiveResponse> {
   return apiJson<AcquisitionDownloadAllActiveResponse>('/api/acquisition/download-all/active');
+}
+
+/** Start a new batch from an earlier one's rows: failed ones, or the ones that never finished. */
+export function retryAcquisitionDownloadBatch(
+  batchId: string,
+  mode: 'retry_failed' | 'resume',
+  keys?: string[],
+): Promise<DownloadBatchRetryResponse> {
+  return apiJson<DownloadBatchRetryResponse>(
+    `/api/acquisition/download-all/${encodeURIComponent(batchId)}/retry`,
+    jsonRequest('POST', { mode, ...(keys?.length ? { keys } : {}) }),
+  );
+}
+
+/** Fetch the Lidarr wanted list again and re-merge it; no library walk. */
+export function retryLidarrWanted(): Promise<LidarrRetryResponse> {
+  return apiJson<LidarrRetryResponse>('/api/acquisition/queue/retry-lidarr', jsonRequest('POST', {}));
 }
 
 export function runLidarrAlbumSearch(albumId: number): Promise<LidarrCommandResponse> {

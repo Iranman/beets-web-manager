@@ -12,7 +12,7 @@ import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   applyAlbumFolderCleanupIssue,
   applySafeAlbumFolderCleanup,
@@ -36,6 +36,7 @@ import {
   friendlyJobTitle,
   isTechnicalLogNoise,
   summarizeJobResult,
+  REVIEW_QUEUE_PATH,
   type JobFeedItem,
   type JobFeedStatus,
   type PathHit,
@@ -1714,15 +1715,25 @@ function JobHistorySection({
   jobs,
   selectedJobId,
   onSelectJob,
+  initialStatus = 'all',
+  jobTypes = [],
 }: {
   jobs: Job[];
   selectedJobId: string | null;
   onSelectJob: (job: Job, options?: JobOpenOptions) => void;
+  /** From a /jobs?status=<s> link: start filtered, over the whole history (not the recent 12). */
+  initialStatus?: StatusFilter;
+  /** From a /jobs?type=a,b link: only jobs whose metadata.type is one of these. */
+  jobTypes?: string[];
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const historyJobs = useMemo(() => jobs.filter((job) => job.status !== 'running'), [jobs]);
+  const [expanded, setExpanded] = useState(initialStatus !== 'all' || jobTypes.length > 0);
+  const typeKey = jobTypes.join(',');
+  const historyJobs = useMemo(() => {
+    const types = new Set(typeKey ? typeKey.split(',') : []);
+    return jobs.filter((job) => job.status !== 'running' && (!types.size || types.has(String(job.metadata?.type ?? ''))));
+  }, [jobs, typeKey]);
   const visibleJobs = expanded ? historyJobs : historyJobs.slice(0, 12);
-  const runningCount = jobs.length - historyJobs.length;
+  const runningCount = jobs.filter((job) => job.status === 'running').length;
   return (
     <section className="ops-split">
       <div className="ops-split-aside">
@@ -1731,6 +1742,12 @@ function JobHistorySection({
           <p className="mt-2 text-sm leading-relaxed text-muted">
             Finished, failed, and cancelled jobs stay here. {runningCount ? `${numberFmt.format(runningCount)} running job${runningCount === 1 ? '' : 's'} shown in Current activity.` : 'No running jobs are repeated here.'}
           </p>
+          {typeKey ? (
+            <p className="mt-2 text-sm text-zinc-300">
+              Showing only these job types: {jobTypes.join(', ')}.{' '}
+              <Link className="text-brass-300 underline underline-offset-4 hover:text-brass-200" to="/jobs">Show all jobs</Link>
+            </p>
+          ) : null}
         </div>
         {historyJobs.length > 12 ? (
           <div className="mt-3">
@@ -1741,7 +1758,8 @@ function JobHistorySection({
         ) : null}
       </div>
       <div className={cx(expanded ? 'max-h-[36rem]' : 'max-h-[26rem]', 'flex min-w-0 flex-col overflow-hidden')}>
-        <ConsoleHistory jobs={visibleJobs} selectedJobId={selectedJobId} onSelectJob={onSelectJob} />
+        {/* Keyed by the whole linked filter: any new link (e.g. Show all jobs) resets the status buttons. */}
+        <ConsoleHistory key={`${initialStatus}|${typeKey}`} initialStatus={initialStatus} jobs={visibleJobs} selectedJobId={selectedJobId} onSelectJob={onSelectJob} />
       </div>
     </section>
   );
@@ -2209,6 +2227,9 @@ function JobSummaryHeader({
         <div className={cx('mt-4 border-l-2 pl-3 text-sm', toneRule(summary.status))}>
           <div className="font-semibold text-zinc-100">{summary.resultTitle}</div>
           {summary.friendlyReason ? <div className="mt-1 text-zinc-300">{summary.friendlyReason}</div> : null}
+          {summary.inReview ? (
+            <Link className="mt-1 inline-block text-brass-300 underline underline-offset-4 hover:text-brass-200" to={REVIEW_QUEUE_PATH}>Open Review queue</Link>
+          ) : null}
           {summary.resultBullets.length ? (
             <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-zinc-300">
               {summary.resultBullets.map((bullet) => (
@@ -2385,13 +2406,15 @@ function ConsoleHistory({
   jobs,
   selectedJobId,
   onSelectJob,
+  initialStatus = 'all',
 }: {
   jobs: Job[];
   selectedJobId: string | null;
   onSelectJob: (job: Job, options?: JobOpenOptions) => void;
+  initialStatus?: StatusFilter;
 }) {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const [status, setStatus] = useState<StatusFilter>(initialStatus);
 
   const filtered = useMemo(
     () => jobs.filter((j) => jobMatches(j, status, query)),
@@ -2859,8 +2882,14 @@ export default function Jobs() {
     if (!linkedJobId || loading || error || linkedJobHandled.current === linkedJobId) return;
     linkedJobHandled.current = linkedJobId;
     const job = jobs.find((j) => j.job_id === linkedJobId);
-    if (job) void handleSelectJob(job);
-    else setNotice(`Job ${linkedJobId} is not in the job list. It may have been cleared; check the list below.`);
+    if (job) {
+      void handleSelectJob(job);
+      return;
+    }
+    // Not in the in-memory list: the server still loads finished jobs from disk.
+    apiGet<Job>(`/api/jobs/${encodeURIComponent(linkedJobId)}`)
+      .then((detail) => handleSelectJob({ ...detail, job_id: detail.job_id || linkedJobId }))
+      .catch(() => setNotice(`Job ${linkedJobId} could not be found. It may have been cleared; check the list below.`));
   }, [linkedJobId, loading, error, jobs, handleSelectJob]);
 
   useEffect(() => {
@@ -2940,6 +2969,8 @@ export default function Jobs() {
 
         {listFailed && !jobs.length ? null : (
           <JobHistorySection
+            initialStatus={HISTORY_STATUS_OPTIONS.some((option) => option.value === searchParams.get('status')) ? (searchParams.get('status') as StatusFilter) : 'all'}
+            jobTypes={(searchParams.get('type') || '').split(',').map((t) => t.trim()).filter(Boolean)}
             jobs={jobs}
             selectedJobId={selectedJobId}
             onSelectJob={(job, options) => void handleSelectJob(job, options)}
