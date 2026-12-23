@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Playlists: the track tabs now agree with the playlist header, and every track appears in exactly one tab.** A playlist showing "60/60 matched" listed only 35 rows under Available and 3 under Failed/Review, so "Body Party" could not be found. Two causes: the rows endpoint (`GET /api/playlists/<name>/tracks?mode=rows`) let an old failed or staged download state override library presence, so tracks Beets already has were dropped from Available; and the Waiting Import and Failed/Review rows came from the raw pipeline-state list, which still held those stale entries and entries for tracks no longer in the playlist. Available, Missing, Waiting Import and Failed/Review are now one partition of the playlist in playlist order, repeats kept: a track Beets has is always Available (its stale failure is not shown), and only tracks Beets lacks are split by their download state. Each rows page returns `group_totals` (the exact count for each of those four tabs, summing to the playlist length), and the tabs show them once a page has loaded. The summary of a fully matched playlist no longer counts leftover failed or waiting states. Failed/Review still adds playable rows that need cleanup, as the tab's note explains. Regression tests: `tests/test_playlist_row_partition.py`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

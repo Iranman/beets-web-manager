@@ -51,6 +51,9 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
         self.assertIn('"partial_tracks_loaded": True', region)
         self.assertIn('"has_more": has_more', region)
         self.assertIn('"rows": rows', region)
+        # The four tabs partition the playlist; exact totals ride along with every page.
+        self.assertIn('"group_totals": group_totals', region)
+        self.assertIn("count: groupTotals?.available ?? matchedCount", PAGE_SOURCE)
 
     def test_saved_playlist_view_loads_summary_then_paged_rows(self):
         self.assertIn("options?: { mode?: 'summary' | 'full' }", CLIENT_SOURCE)

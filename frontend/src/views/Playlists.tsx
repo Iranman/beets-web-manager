@@ -1094,6 +1094,7 @@ export default function Playlists() {
           matched: detail.matched ?? [],
           missing: detail.missing ?? [],
           removed_excluded: detail.removed_excluded ?? [],
+          group_totals: result.group_totals && Object.keys(result.group_totals).length ? result.group_totals : detail.group_totals,
           tracks_loaded: false,
           partial_tracks_loaded: true,
         };
@@ -1178,6 +1179,7 @@ export default function Playlists() {
         tracks: nextTracks,
         missing: nextMissing,
         total: nextTracks.length || ((current.matched?.length ?? 0) + nextMissing.length),
+        group_totals: undefined,
       };
     });
   };
@@ -1290,11 +1292,13 @@ export default function Playlists() {
         ? 'failed'
         : 'idle';
   const loadedRowsAreComplete = savedDetailRowsLoaded && !partialDetailRows;
+  // Once a rows page has loaded, its exact totals win over the summary's state counts.
+  const groupTotals = savedDetail?.group_totals;
   const trackGroups: Array<{ id: TrackGroupId; label: string; count: number }> = [
-    { id: 'available', label: 'Available', count: matchedCount },
-    { id: 'missing', label: 'Missing', count: loadedRowsAreComplete ? missingOnlyTracks.length : Math.max(0, missingCount - downloadedWaitingCount - failedReviewCount) },
-    { id: 'waiting', label: 'Waiting Import', count: loadedRowsAreComplete ? waitingImportTracks.length : downloadedWaitingCount },
-    { id: 'failed', label: 'Failed/Review', count: loadedRowsAreComplete ? failedReviewTracks.length + qualityRows.length : failedReviewCount },
+    { id: 'available', label: 'Available', count: groupTotals?.available ?? matchedCount },
+    { id: 'missing', label: 'Missing', count: groupTotals?.missing ?? (loadedRowsAreComplete ? missingOnlyTracks.length : Math.max(0, missingCount - downloadedWaitingCount - failedReviewCount)) },
+    { id: 'waiting', label: 'Waiting Import', count: groupTotals?.waiting ?? (loadedRowsAreComplete ? waitingImportTracks.length : downloadedWaitingCount) },
+    { id: 'failed', label: 'Failed/Review', count: groupTotals?.failed !== undefined ? groupTotals.failed + qualityRows.length : (loadedRowsAreComplete ? failedReviewTracks.length + qualityRows.length : failedReviewCount) },
     { id: 'pending_plex', label: 'Pending Plex Match', count: loadedRowsAreComplete ? pendingPlexTracks.length : (savedDetail?.last_plex?.pending_plex_count ?? activePlaylist?.plex_pending_count ?? 0) },
     { id: 'removed', label: 'Removed/Excluded', count: loadedRowsAreComplete ? removedExcluded.length : removedExcludedCount },
   ];
