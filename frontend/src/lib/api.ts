@@ -108,6 +108,8 @@ async function apiFetch<T>(url: string, opts: RequestInit = {}): Promise<T> {
       }
       if (typeof body?.error_code === 'string') {
         errorCode = body.error_code;
+      } else if (body?.code === 'ADMISSION_DRAINING') {
+        errorCode = body.code; // updating: show its message, not an engine outage
       }
       serverMessage = idempotencyErrorMessage(body?.code ?? '') || serverMessage;
     } catch {
