@@ -30,12 +30,22 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
         self.assertIn('_playlist_detail_payload(clean_name)', route)
         self.assertIn('"duration_ms"', route)
 
-    def test_summary_payload_does_not_build_library_index(self):
+    def test_list_summary_is_index_free_and_detail_summary_uses_partition(self):
+        # The saved-playlist list (every playlist) never walks the library.
+        list_region = APP_SOURCE[
+            APP_SOURCE.index('def _playlist_manifest_list_summary('):
+            APP_SOURCE.index('def _playlist_summary_waiting_count(')
+        ]
+        self.assertNotIn('_playlist_library_index()', list_region)
+        self.assertNotIn('_playlist_partition_rows(', list_region)
+        # One playlist's summary counts come from the same partition as its rows tabs
+        # (cached library index), so header, pipeline counts and tabs agree.
         region = APP_SOURCE[
             APP_SOURCE.index('def _playlist_detail_summary_payload('):
             APP_SOURCE.index('def _playlist_m3u_reference_track_rows(')
         ]
         self.assertNotIn('_playlist_library_index()', region)
+        self.assertIn('_playlist_partition_rows(clean_name)', region)
         self.assertIn('_playlist_manifest_list_summary(clean_name, manifest)', region)
         self.assertIn('"tracks_loaded": False', region)
         self.assertIn('"detail_mode": "summary"', region)
@@ -46,7 +56,8 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
             APP_SOURCE.index('def _playlist_detail_payload(')
         ]
         self.assertIn('limit = _playlist_int_request_arg("limit", 100, low=1, high=250)', region)
-        self.assertIn('_playlist_matched_rows_page(clean_name, group, offset, limit)', region)
+        self.assertIn('_playlist_page_slice(groups[group], offset, limit)', region)
+        self.assertIn('_playlist_detail_summary_payload(clean_name, groups)', region)
         self.assertIn('"detail_mode": "rows"', region)
         self.assertIn('"partial_tracks_loaded": True', region)
         self.assertIn('"has_more": has_more', region)

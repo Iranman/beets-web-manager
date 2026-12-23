@@ -7379,12 +7379,18 @@ def _playlist_manifest_list_summary(name: str,
     if not isinstance(desired_raw, list) or not desired_raw:
         return None
     desired = _playlist_apply_tombstones(name, _playlist_clean_track_list(desired_raw), manifest)
-    counts = _playlist_manifest_state_counts(manifest)
+    counts = _playlist_manifest_state_counts(manifest, desired)
     matched = _playlist_count_value(manifest.get("matched_count"))
     missing = _playlist_count_value(manifest.get("missing_count"))
     if matched == 0 and missing == 0:
         matched = counts.get("available", 0) + counts.get("imported", 0) + counts.get("plex_synced", 0)
         missing = max(0, len(desired) - matched)
+    if missing == 0:
+        # Everything is in Beets: leftover download states are history, not work.
+        # ponytail: the list stays index-free, so a partly matched playlist can still
+        # count a stale state here; its detail summary is exact (_playlist_partition_counts).
+        for status in _PLAYLIST_MISSING_SIDE_STATES:
+            counts[status] = 0
     return _playlist_empty_list_summary(
         tracks=max(len(desired), matched + missing),
         available=matched,
@@ -7888,12 +7894,20 @@ def _playlist_track_with_state(name: str,
     return row
 
 
-def _playlist_manifest_state_counts(manifest: Dict[str, Any]) -> Dict[str, int]:
+_PLAYLIST_MISSING_SIDE_STATES = ("pending", "searching", "downloaded", "waiting_import", "importing",
+                                 "failed", "missing", "review_required")
+
+
+def _playlist_manifest_state_counts(manifest: Dict[str, Any],
+                                    desired: Optional[List[Dict[str, Any]]] = None) -> Dict[str, int]:
     counts = {status: 0 for status in PLAYLIST_PIPELINE_STATES}
     states = manifest.get("track_states") if isinstance(manifest.get("track_states"), dict) else {}
+    current = {_playlist_status_id(track) for track in desired} if desired is not None else None
     for row in states.values():
         if not isinstance(row, dict):
             continue
+        if current is not None and _playlist_status_id(row) not in current:
+            continue  # a state for a track no longer in the playlist
         status = _s(row.get("status") or "").strip().lower()
         if status in counts:
             counts[status] += 1
@@ -7921,7 +7935,8 @@ def _playlist_detail_common(clean_name: str, manifest: Dict[str, Any],
     }
 
 
-def _playlist_detail_summary_payload(clean_name: str) -> Dict[str, Any]:
+def _playlist_detail_summary_payload(clean_name: str,
+                                     groups: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     manifest = _playlist_read_manifest(clean_name)
     manifest_tracks = _playlist_clean_track_list(manifest.get("desired_tracks") or [])
     summary = _playlist_manifest_list_summary(clean_name, manifest)
@@ -7931,7 +7946,6 @@ def _playlist_detail_summary_payload(clean_name: str) -> Dict[str, Any]:
     visible_checkpoint = checkpoint
     if summary:
         visible_checkpoint = _playlist_apply_checkpoint_summary(summary, checkpoint)
-    counts = _playlist_manifest_state_counts(manifest)
     total = max(
         _playlist_count_value(summary.get("tracks")),
         len(manifest_tracks),
@@ -7941,13 +7955,17 @@ def _playlist_detail_summary_payload(clean_name: str) -> Dict[str, Any]:
     available = _playlist_count_value(summary.get("available"))
     if total and available == 0 and missing_count == 0:
         available = max(0, total - missing_count)
-    if total and missing_count == 0:
-        # Every track is in Beets, so leftover failed/staged states are stale history;
-        # counting them would show Failed/Review rows the rows endpoint cannot return.
-        # ponytail: exact only when nothing is missing; a partial playlist gets exact totals from the rows endpoint.
-        for status in ("pending", "searching", "downloaded", "waiting_import", "importing",
-                       "failed", "missing", "review_required"):
-            counts[status] = 0
+    # The header, every pipeline count and the rows tabs come from one partition
+    # (library presence wins, current entries only), so they cannot disagree.
+    groups = groups if groups is not None else _playlist_partition_rows(clean_name)
+    group_totals = {group: len(rows) for group, rows in groups.items()}
+    if sum(group_totals.values()):
+        counts = _playlist_partition_counts(groups, manifest)
+        available = group_totals["available"]
+        missing_count = group_totals["missing"] + group_totals["waiting"] + group_totals["failed"]
+        total = max(total, available + missing_count)
+    else:
+        counts = _playlist_manifest_state_counts(manifest, manifest_tracks)
     key = _playlist_existing_key(clean_name)
     m3u = f"engine:{key}.m3u" if key else ""
     return {
@@ -7962,6 +7980,7 @@ def _playlist_detail_summary_payload(clean_name: str) -> Dict[str, Any]:
         "available": available,
         "missing_count": missing_count,
         "total": total,
+        "group_totals": group_totals,
         "detail_mode": "summary",
         "tracks_loaded": False,
         **visible_checkpoint,
@@ -8087,11 +8106,24 @@ def _playlist_partition_rows(clean_name: str) -> Dict[str, List[Dict[str, Any]]]
     return groups
 
 
-def _playlist_matched_rows_page(clean_name: str, group: str, offset: int, limit: int) -> Tuple[List[Dict[str, Any]], bool, Dict[str, int]]:
-    # ponytail: matches the whole playlist per page request (same cost as the full detail); cache if huge playlists get slow.
-    groups = _playlist_partition_rows(clean_name)
-    page, has_more = _playlist_page_slice(groups.get(group) or [], offset, limit)
-    return page, has_more, {name: len(rows) for name, rows in groups.items()}
+def _playlist_partition_counts(groups: Dict[str, List[Dict[str, Any]]],
+                               manifest: Dict[str, Any]) -> Dict[str, int]:
+    """Pipeline-state counts that add up to the partition's group sizes."""
+    counts = {status: 0 for status in PLAYLIST_PIPELINE_STATES}
+    allowed = {
+        "available": ({"available", "imported", "plex_synced"}, "available"),
+        "missing": ({"pending", "searching", "missing"}, "missing"),
+        "waiting": ({"downloaded", "waiting_import", "importing"}, "downloaded"),
+        "failed": ({"failed", "review_required"}, "failed"),
+    }
+    for group, rows in groups.items():
+        states, fallback = allowed[group]
+        for row in rows:
+            status = _s(row.get("pipeline_status") or "").strip().lower()
+            counts[status if status in states else fallback] += 1
+    counts["removed"] = len(manifest.get("removed_tracks") or [])
+    counts["excluded"] = len(manifest.get("excluded_tracks") or [])
+    return counts
 
 
 def _playlist_detail_payload(clean_name: str, index: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
