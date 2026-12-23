@@ -3284,3 +3284,142 @@ class EmbeddedSnapshotTests(unittest.TestCase):
             Path(d, ".auth_token").write_text("tok-from-file\n", encoding="utf-8")
             _, seen = self._run(["/music/a.flac"], env={"WEB_MANAGER_DATA_DIR": d})
         self.assertEqual(dict(seen)["/api/stats"], "Bearer tok-from-file")
+
+
+class EdgeChannelStackFixture(SingleContainerStackFixture):
+    """The owner's production layout: the single-container stack whose Compose
+    file pins the main-branch channel `:edge`. Runs an older edge build; the
+    registry's :edge is GOOD_REVISION with NEW_DIGEST, which QA approved."""
+
+    LATEST = "ghcr.io/iranman/beets-web-manager:edge"  # the parent fixtures' moving tag
+
+    def old_entry(self):
+        e = super().old_entry()
+        e["Config"]["Labels"]["org.opencontainers.image.version"] = "edge"
+        return e
+
+    def new_entry(self, version="edge", revision=None, digest=None):
+        e = super().new_entry(version=version, revision=revision)
+        if digest:
+            e["RepoDigests"] = [digest]
+            e["Id"] = "sha256:otherbuildid"
+        return e
+
+    def setUp(self):
+        super().setUp()
+        self.approval = os.path.join(self.tmp, "edge-qa-approved.txt")
+        self.approve(self.GOOD_REVISION, self.NEW_DIGEST.split("@", 1)[1])
+
+    def approve(self, revision, digest):
+        if os.path.exists(self.approval):
+            os.chmod(self.approval, 0o600)
+        Path(self.approval).write_text(f"# QA approvals\n{revision} {digest}\n", encoding="utf-8")
+        os.chmod(self.approval, 0o444)  # read-only also on Windows
+
+    def edge_env(self, **overrides):
+        live = {self.LATEST: {"version": "edge", "revision": self.GOOD_REVISION}}
+        overrides.setdefault("curl_live_build_by_image", live)
+        overrides.setdefault("EDGE_APPROVAL_FILE", self.approval)
+        return self.env(**overrides)
+
+    def assert_refused_untouched(self, res, code):
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn(f"Reason code:           {code}", res.stderr)
+        cont = self.webmgr()
+        self.assertEqual((cont["Image"], cont["State"]["Status"]), ("sha256:oldimageid", "running"))
+        self.assertEqual(self.backup_dirs(), [], "refused before any mutating step")
+        self.assertEqual(self.load_state()["images"][self.LATEST]["Id"], "sha256:oldimageid",
+                         "the local :edge must point back at the running image")
+        self.assert_compose_and_env_untouched()
+
+
+class EdgeChannelDeployTests(EdgeChannelStackFixture):
+    def test_dry_run_and_deploy_verify_revision_and_approved_digest(self):
+        res = self.run_script("--dry-run", env=self.edge_env())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("layout: edge", res.stderr)
+        self.assertIn(f"digest={self.NEW_DIGEST}", res.stderr)
+        res = self.run_script(env=self.edge_env())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        cont = self.webmgr()
+        self.assertEqual((cont["Config"]["Image"], cont["Image"]), (self.LATEST, "sha256:goodimageid"))
+        self.assertIn(f"revision {self.GOOD_REVISION} (matches the image labels)", res.stderr)
+        self.assert_compose_and_env_untouched()
+        (bdir,) = self.backup_dirs()
+        record = Path(bdir, "deploy-image.txt").read_text(encoding="utf-8")
+        self.assertIn(f"deploy_image_repo_digest={self.NEW_DIGEST}", record)
+        self.assertIn(f"previous_image_repo_digest={self.OLD_DIGEST}",
+                      Path(bdir, "previous-image.txt").read_text(encoding="utf-8"))
+
+    def test_expected_digest_env_var_is_an_alternative_to_the_file(self):
+        res = self.run_script(env=self.edge_env(EDGE_APPROVAL_FILE=os.path.join(self.tmp, "absent"),
+                                                EXPECTED_IMAGE_DIGEST=self.NEW_DIGEST))
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_revision_mismatch_is_refused(self):
+        st = self.load_state()
+        st["registry"][self.LATEST] = self.new_entry(revision="0" * 40)
+        self.save_state(st)
+        for args in (("--dry-run",), ()):
+            res = self.run_script(*args, env=self.edge_env())
+            self.assert_refused_untouched(res, "image_revision_label_mismatch")
+
+    def test_digest_mismatch_is_refused(self):
+        # Same commit, rebuilt: a different image than the one QA tested.
+        st = self.load_state()
+        st["registry"][self.LATEST] = self.new_entry(digest=self.REPO + "@sha256:" + "9" * 64)
+        self.save_state(st)
+        for args in (("--dry-run",), ()):
+            res = self.run_script(*args, env=self.edge_env())
+            self.assert_refused_untouched(res, "image_digest_mismatch")
+
+    def test_edge_moved_to_a_newer_main_push_is_refused(self):
+        # QA approved GOOD_REVISION, but :edge now carries the next commit.
+        st = self.load_state()
+        st["registry"][self.LATEST] = self.new_entry(revision="a" * 40, digest=self.REPO + "@sha256:" + "a" * 64)
+        self.save_state(st)
+        res = self.run_script(env=self.edge_env())
+        self.assert_refused_untouched(res, "image_revision_label_mismatch")
+        self.assertIn(":edge has moved on", res.stderr)
+
+    def test_edge_moved_after_verification_is_not_recreated(self):
+        st = self.load_state()
+        st["move_tag_on_stop"] = {self.LATEST: self.new_entry(revision="a" * 40, digest=self.REPO + "@sha256:" + "a" * 64)}
+        self.save_state(st)
+        res = self.run_script(env=self.edge_env())
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("Reason code:           image_tag_moved", res.stderr)
+        self.assertNotIn("up_args", self.load_state(), "no recreate on an unverified image")
+
+    def test_missing_revision_or_approval_is_refused(self):
+        res = self.run_script(env=self.edge_env(EXPECTED_REVISION=""))
+        self.assert_refused_untouched(res, "edge_requires_revision")
+        res = self.run_script(env=self.edge_env(EDGE_APPROVAL_FILE=os.path.join(self.tmp, "absent")))
+        self.assert_refused_untouched(res, "edge_digest_not_approved")
+        self.approve("b" * 40, self.NEW_DIGEST.split("@", 1)[1])  # approval for another commit only
+        res = self.run_script(env=self.edge_env())
+        self.assert_refused_untouched(res, "edge_digest_not_approved")
+
+    @unittest.skipIf(os.name == "nt", "POSIX file modes")
+    def test_a_group_writable_approval_file_is_refused(self):
+        os.chmod(self.approval, 0o664)
+        res = self.run_script(env=self.edge_env())
+        self.assert_refused_untouched(res, "edge_digest_not_approved")
+
+    def test_running_revision_must_match_after_recreate(self):
+        res = self.run_script(env=self.edge_env(
+            curl_live_build_by_image={self.LATEST: {"version": "edge", "revision": "f" * 40}}))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("Reason code:           running_revision_mismatch", res.stderr)
+
+    def test_rollback_restores_the_previous_edge_image_by_id(self):
+        res = self.run_script(env=self.edge_env())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        (bdir,) = self.backup_dirs()
+        res = self.run_script("--rollback", bdir, env=self.edge_env())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        cont = self.webmgr()
+        self.assertEqual((cont["Config"]["Image"], cont["Image"]), (self.LATEST, "sha256:oldimageid"))
+        self.assertEqual(self.load_state()["images"][self.LATEST]["Id"], "sha256:oldimageid")
+        self.assertIn("rollback is durable", res.stderr)
+        self.assert_compose_and_env_untouched()

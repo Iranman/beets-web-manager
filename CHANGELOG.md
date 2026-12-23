@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **The TrueNAS rollout script can deploy a stack that pins the `:edge` image.** It used to refuse any Compose image line other than `:latest` or `:<VERSION>` (`compose_image_mismatch`). It now accepts `ghcr.io/iranman/beets-web-manager:edge`, but only on exact proof of the build: `EXPECTED_REVISION` is required and must equal the pulled image's revision label, and the image's registry digest must equal the QA-approved digest for that commit (`EXPECTED_IMAGE_DIGEST`, or a line in `EDGE_APPROVAL_FILE`). A moved or rebuilt `:edge` is refused before anything changes. The recreate still uses `--pull never`, the running image ID, `/health/live` version and revision are re-checked afterwards, and `--rollback` restores the previous image by ID (or by registry digest). The Compose file and `.env` are never edited. New reason codes: `edge_requires_revision`, `edge_digest_not_approved`, `image_digest_mismatch`, `edge_image_unverified`. See "Edge channel" in `docs/TRUENAS_ROLLOUT.md`.
+
 ## v0.18.0 - 2026-12-22
 
 ### Upgrade Notes
