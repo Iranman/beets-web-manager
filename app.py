@@ -338,8 +338,11 @@ def _handle_unexpected_error(exc):
     cause, depth = exc, 0
     while cause is not None and depth < 16:  # a route that re-raised a refused start as its own error
         if isinstance(cause, AdmissionDrainingError):
+            _app_logger.debug("Job start refused while draining, raised as: %s", _redact_security_text(exc))
             return jsonify(AdmissionDrainingError.payload()), 503
-        cause, depth = cause.__cause__ or cause.__context__, depth + 1
+        # Python's own chain rule: ``raise X from None`` hides the context.
+        nxt = cause.__cause__ if cause.__cause__ is not None or cause.__suppress_context__ else cause.__context__
+        cause, depth = nxt, depth + 1
     _app_logger.error(
         "Unhandled exception in route: %s\n%s",
         _redact_security_text(exc),

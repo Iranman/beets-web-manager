@@ -205,6 +205,39 @@ class AdmissionRouteTests(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertEqual(res.get_json()["code"], "ADMISSION_DRAINING")
 
+    def test_suppressed_context_is_not_followed(self):
+        try:
+            try:
+                raise AdmissionDrainingError()
+            except AdmissionDrainingError:
+                raise RuntimeError("unrelated failure") from None
+        except RuntimeError as outer:
+            with app_module.app.test_request_context():
+                res, status = app_module._handle_unexpected_error(outer)
+        self.assertEqual(status, 500)
+
+    def test_wrapped_refusal_logs_the_original_error_at_debug(self):
+        try:
+            try:
+                raise AdmissionDrainingError()
+            except AdmissionDrainingError:
+                raise RuntimeError("The apply job could not be started.")  # implicit context
+        except RuntimeError as outer:
+            with app_module.app.test_request_context(), self.assertLogs("app", level="DEBUG") as logs:
+                _res, status = app_module._handle_unexpected_error(outer)
+        self.assertEqual(status, 503)
+        self.assertTrue(any("could not be started" in line and "DEBUG" in line for line in logs.output))
+
+    def test_public_endpoints_are_not_tracked_as_running(self):
+        with mock.patch.object(app_jobs, "begin_activity", wraps=app_jobs.begin_activity) as begin:
+            self.client.post("/api/login", json={"username": "x", "password": "y"}, headers=_CSRF)
+            self.client.post("/api/logout", headers=_CSRF)
+            self.assertEqual(begin.call_count, 0)
+            app_jobs.set_admission(False, ttl_seconds=60)
+            self.client.post("/api/albums/1/mbsubmit", headers=_CSRF)  # an authenticated write is tracked
+        self.assertEqual([c.args for c in begin.call_args_list], [("request", "POST /api/albums/1/mbsubmit")])
+        self.assertEqual(app_jobs.admission()["running_count"], 0)  # and untracked when it ends
+
     def test_bad_bodies_are_400_and_change_nothing(self):
         for body in (None, [], {}, {"accepting": "false"}, {"accepting": 0},
                      {"accepting": False}, {"accepting": False, "ttl_seconds": 59},

@@ -174,10 +174,10 @@
    "module": "app.py",
    "lines": [
     335,
-    348
+    351
    ],
-   "size": 14,
-   "body_lines": 13,
+   "size": 17,
+   "body_lines": 16,
    "route": null,
    "mutation_capable": false,
    "domain": "BOOTSTRAP",
@@ -193,8 +193,8 @@
    "name": "index",
    "module": "app.py",
    "lines": [
-    354,
-    355
+    357,
+    358
    ],
    "size": 2,
    "body_lines": 1,
@@ -242,8 +242,8 @@
    "name": "react_assets",
    "module": "app.py",
    "lines": [
-    358,
-    363
+    361,
+    366
    ],
    "size": 6,
    "body_lines": 4,
@@ -265,8 +265,8 @@
    "name": "react_next_static",
    "module": "app.py",
    "lines": [
-    367,
-    372
+    370,
+    375
    ],
    "size": 6,
    "body_lines": 4,
@@ -288,8 +288,8 @@
    "name": "favicon",
    "module": "app.py",
    "lines": [
-    376,
-    383
+    379,
+    386
    ],
    "size": 8,
    "body_lines": 7,
@@ -309,8 +309,8 @@
    "name": "_health_checks",
    "module": "app.py",
    "lines": [
-    386,
-    412
+    389,
+    415
    ],
    "size": 27,
    "body_lines": 26,
@@ -329,8 +329,8 @@
    "name": "health",
    "module": "app.py",
    "lines": [
-    416,
-    422
+    419,
+    425
    ],
    "size": 7,
    "body_lines": 1,
@@ -363,8 +363,8 @@
    "name": "health_detail",
    "module": "app.py",
    "lines": [
-    426,
-    440
+    429,
+    443
    ],
    "size": 15,
    "body_lines": 13,
@@ -386,8 +386,8 @@
    "name": "start_background_schedules",
    "module": "app.py",
    "lines": [
-    461,
-    471
+    464,
+    474
    ],
    "size": 11,
    "body_lines": 4,
@@ -408,8 +408,8 @@
    "name": "render_index",
    "module": "app.py",
    "lines": [
-    492,
-    502
+    495,
+    505
    ],
    "size": 11,
    "body_lines": 9,
@@ -429,8 +429,8 @@
    "name": "react_index_response",
    "module": "app.py",
    "lines": [
-    505,
-    515
+    508,
+    518
    ],
    "size": 11,
    "body_lines": 10,
@@ -452,8 +452,8 @@
    "name": "react_spa_fallback",
    "module": "app.py",
    "lines": [
-    519,
-    532
+    522,
+    535
    ],
    "size": 14,
    "body_lines": 12,
@@ -476,8 +476,8 @@
    "name": "__getattr__",
    "module": "app.py",
    "lines": [
-    580,
-    590
+    583,
+    593
    ],
    "size": 11,
    "body_lines": 10,
@@ -494,8 +494,8 @@
    "name": "_load_route_module",
    "module": "app.py",
    "lines": [
-    608,
-    621
+    611,
+    624
    ],
    "size": 14,
    "body_lines": 13,
@@ -45318,7 +45318,7 @@
  "summary": {
   "BOOTSTRAP": {
    "functions": 19,
-   "lines": 250
+   "lines": 253
   },
   "AUTH": {
    "functions": 2,
@@ -45329,7 +45329,7 @@
    "lines": 11
   }
  },
- "app_py_lines": 656,
+ "app_py_lines": 659,
  "extracted_modules": [
   "backend/app_runtime.py",
   "backend/auth_service.py",

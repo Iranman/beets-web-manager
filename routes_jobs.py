@@ -8,6 +8,8 @@ import time
 from flask import g, jsonify, request
 
 import backend.provider_boundary as provider_boundary
+from backend.auth_service import _is_public_endpoint
+from backend.setup_service import _is_first_run_public_endpoint
 from job_engine import (AdmissionDrainingError, DuplicateJobError, IdempotencyKeyReuseError, enter_start_scope,
                         exit_start_scope)
 
@@ -105,9 +107,13 @@ _ADMISSION_ENDPOINT_PATH = "/api/system/admission"
 @app.before_request
 def _track_mutating_request():
     """An in-flight mutating request is work a deploy must wait for: it shows
-    in GET /api/system/admission ``running`` until the request ends. (Runs
-    after the auth hook, so refused requests are never counted.)"""
-    if request.method in _MUTATING_METHODS and request.path != _ADMISSION_ENDPOINT_PATH:
+    in GET /api/system/admission ``running`` until the request ends. Runs
+    after the auth hook, so a refused request never gets here; public
+    endpoints (login, logout, first-run setup) pass that hook without
+    credentials, so they are skipped too: anonymous traffic must never hold
+    running_count above 0 and stall a deploy."""
+    if (request.method in _MUTATING_METHODS and request.path != _ADMISSION_ENDPOINT_PATH
+            and not _is_public_endpoint() and not _is_first_run_public_endpoint()):
         g._admission_activity = jobs.begin_activity("request", f"{request.method} {request.path}")
     return None
 
