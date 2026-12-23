@@ -796,6 +796,9 @@ export interface TransactionDetailResponse {
    * after an interrupted earlier rollback (no move was needed). */
   restored?: number | unknown[];
   adopted?: number;
+  /** Composite-family rollback counts (changes undone / not undone). */
+  rollback_ok?: number;
+  rollback_failed?: number;
   status?: string;
   /** Cancel of a running library sync: engine_cancelling (202). */
   code?: string;
@@ -931,6 +934,8 @@ export interface SetupStatusResponse {
   fpcalc: {
     available: boolean;
     path: string;
+    /** available | missing | unknown (Beets unavailable). Older servers omit it. */
+    state?: string;
   };
   beets?: {
     available: boolean;

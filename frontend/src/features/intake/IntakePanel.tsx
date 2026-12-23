@@ -1252,7 +1252,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               <Button disabled={scanning || Boolean(jobId) || !(path.trim() || downloadsRoot)} variant="outlined" onClick={() => void scan()}>
                 {scanning ? `Previewing… ${scanElapsedSeconds}s` : 'Preview Import All'}
               </Button>
-              {!jobId ? (
+              {!jobId && !preflight ? (
                 <Button
                   disabled={importing || scanning || !preflight || newFolderCount === 0}
                   title={!preflight ? 'Preview Import All first' : newFolderCount === 0 ? 'No new source folders in the latest preview' : ''}
@@ -1271,7 +1271,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                   setPreflight(null);
                 }}
               >
-                Downloads
+                Use downloads folder
               </Button>
               <Button
                 disabled={scanning || Boolean(jobId) || !failedImportsPath}
@@ -1282,7 +1282,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                   setPreflight(null);
                 }}
               >
-                Failed
+                Use failed imports folder
               </Button>
               <Button
                 color="warning"
@@ -1298,16 +1298,10 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
           )}
           {source === 'qbittorrent' && importError ? <Alert severity="error">{importError}</Alert> : null}
 
-          <div className="flex flex-wrap gap-2">
-            <Chip
-              label={downloads.loading ? 'Downloads folder: loading…' : `Downloads folder: ${downloadsRoot || 'unavailable'}`}
-              size="small"
-              variant="outlined"
-            />
-            <Chip label="Preview is read-only" size="small" color="info" variant="outlined" />
-            <Chip label="Eligible matches import" size="small" color="success" variant="outlined" />
-            <Chip label="Unsafe matches stay in Review" size="small" color="warning" variant="outlined" />
-          </div>
+          <p className="m-0 text-xs text-muted">
+            <span>{downloads.loading ? 'Downloads folder: loading…' : `Downloads folder: ${downloadsRoot || 'unavailable'}`}</span>.
+            {' '}Preview reads only and changes nothing. Import All imports eligible matches; unsafe matches stay in Review.
+          </p>
           {downloadsProblem ? <Alert severity="warning">{downloadsProblem}</Alert> : null}
           {scanning ? (
             <div className="text-sm text-muted">
