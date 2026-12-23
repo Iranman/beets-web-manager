@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../src/api/client';
@@ -86,13 +86,12 @@ describe('Bolder System / Diagnostics', () => {
 
   it('scopes the bolder world to the System page root and keeps the serif page title', async () => {
     const { container } = renderSystem();
-    const root = await waitFor(() => {
-      const el = container.querySelector('.system-bolder');
-      expect(el).toBeTruthy();
-      return el as HTMLElement;
-    });
+    // Wait for the loaded page: the loading spinner also carries .system-bolder, so
+    // waiting on the class alone raced the data load (flaky on CI).
+    const title = await screen.findByRole('heading', { level: 1, name: 'Diagnostics' });
+    const root = container.querySelector('.system-bolder') as HTMLElement;
+    expect(root).toBeTruthy();
     // The title stays .lib-title (display serif) and lives inside the scoped root.
-    const title = screen.getByRole('heading', { level: 1, name: 'Diagnostics' });
     expect(title.className).toContain('lib-title');
     expect(root.contains(title)).toBe(true);
   });
