@@ -62,7 +62,6 @@ class ImportTargetPreviewSourcePathContainmentTests(unittest.TestCase):
         with patch_app_family(app_module, "_resolve_import_review_source_path",
             return_value=(self.trusted_source, None),
         ), patch_app_family(app_module, "_target_preview_source_files", return_value=[],
-        ), patch_app_family(app_module, "_target_preview_artist_folder", return_value="Some Artist",
         ):
             return app_module._build_import_target_preview(self._payload(source_path_value))
 
