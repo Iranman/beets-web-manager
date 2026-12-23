@@ -12,7 +12,8 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- **Review: a match whose tracklist passed but whose identity was refused now says so.** The match reason (suggestion, candidate and auto-import reason text) read "Preflight failed for X: 8/9 release track(s) matched; needs at least 5." That presented an already-met track count as the blocker. It now reads "Preflight failed for X: the tracklist matched (8/9 release track(s) matched), but the identity was refused: identity not verified (...)", with the same refusal reason the review queue and logs use.
+- **Review: a match whose tracklist passed but whose identity was refused now says so.** The match reason (suggestion, candidate and auto-import reason text) read "Preflight failed for X: 8/9 release track(s) matched; needs at least 5." That presented an already-met track count as the blocker. It now reads "Preflight failed. The folder tracklist matched 8/9 tracks of the selected MusicBrainz release (X), but the identity was not verified: <reason>." The review queue uses the same sentence. When AcoustID points to a different release, both now say so.
+- **Review: revalidating a match no longer reports a refused preflight as passed.** Revalidation used to set `preflight.ok` to true whenever the track comparison found a track, and `preflight_status` to "passed" from track counts alone. Both now mirror the album preflight: an explicit refusal (`ok` false, or `matching_decision.action_allowed` false) is "failed", and the match is not automatically importable. A human can still confirm the match by hand when the backend allows it (`manual_import_allowed`), and the reason says so. The compact preflight now also carries `tracklist_ok`, so a tracklist failure can be told apart from an identity refusal.
 
 ## v0.19.0 - 2026-12-23
 
