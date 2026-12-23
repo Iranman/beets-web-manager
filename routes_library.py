@@ -198,7 +198,8 @@ def api_search():
 def item_audio_file(iid: int):
     """Proxy audio file stream from stock Beets to browser without buffering in memory."""
     try:
-        upstream_resp = beets_adapter.open_item_file(iid)
+        # Range is passed on so the Library player can seek (206 + Content-Range).
+        upstream_resp = beets_adapter.open_item_file(iid, request.headers.get("Range", ""))
     except BeetsAdapterNotFoundError:
         return jsonify({"ok": False, "error": "Item audio file not found"}), 404
     except (BeetsAdapterConnectionError, BeetsAdapterTimeoutError) as ex:
@@ -222,8 +223,9 @@ def item_audio_file(iid: int):
     content_type = upstream_resp.headers.get("Content-Type", "audio/mpeg")
     if "Content-Length" in upstream_resp.headers:
         headers["Content-Length"] = upstream_resp.headers["Content-Length"]
-    if "Accept-Ranges" in upstream_resp.headers:
-        headers["Accept-Ranges"] = upstream_resp.headers["Accept-Ranges"]
+    for name in ("Accept-Ranges", "Content-Range"):
+        if name in upstream_resp.headers:
+            headers[name] = upstream_resp.headers[name]
     if "Content-Disposition" in upstream_resp.headers:
         headers["Content-Disposition"] = upstream_resp.headers["Content-Disposition"]
 

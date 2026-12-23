@@ -54,6 +54,23 @@ test('album details show the tracks stored in Beets, with canonical release-grou
   expect(album?.mb_releasegroupid).toBe('11111111-1111-4111-8111-111111111111');
 });
 
+test('a track plays from the back cover through the item stream, one at a time', async ({ page }) => {
+  await page.goto('/library');
+  await page.getByRole('button', { name: /Synthetic Aurora artwork/ }).click();
+  await page.getByRole('article').filter({ hasText: 'Glass Horizons' }).getByRole('button', { name: 'Open Glass Horizons' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Glass Horizons' });
+  await expect(dialog.locator('audio')).toHaveCount(1);
+  const stream = page.waitForResponse((res) => /\/api\/items\/\d+\/audio$/.test(new URL(res.url()).pathname));
+  await dialog.getByRole('button', { name: 'Play First Light' }).click();
+  expect([200, 206]).toContain((await stream).status());
+  // The fixture track is one second long: it advances, then ends and the control returns to Play.
+  await expect.poll(() => dialog.locator('audio').evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0);
+  await expect(dialog.getByRole('button', { name: 'Play First Light' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Play Paper Moons' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test('album without IDs shows no issue marker or fix link in Library, and appears under Missing IDs', async ({ page }) => {
   await page.goto('/library');
   const main = page.getByRole('main');

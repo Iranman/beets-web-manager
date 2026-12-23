@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Added
+
+- **Play a track from the Library.** An album's back cover now has a play/pause control on every track row, so you can listen to a track and check that it is the right song without leaving the app. One track plays at a time, through a native audio element. The control names its track for screen readers and shows when it is loading. A track whose file is missing on disk is disabled and says so, and a track that cannot be streamed says so in words. Nothing in the library changes.
+
+### Fixed
+
+- **Seeking in the item audio stream.** `GET /api/items/<id>/audio` (also `/file`) now passes the browser's `Range` header on to embedded Beets, which answers `206 Partial Content` with `Content-Range`. Before this change every request got the whole file with `200`, so an audio element could not seek.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

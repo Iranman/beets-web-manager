@@ -119,6 +119,14 @@ data = fh.read(1000) + fh.read()
 fh.close()
 with open(items[0]["path"], "rb") as f:
     out["file_matches"] = data == f.read()
+# The Library player seeks with Range: 206, Content-Range, only those bytes.
+fh = a.open_item_file(iid, "bytes=10-109")
+part = fh.read()
+fh.close()
+with open(items[0]["path"], "rb") as f:
+    whole = f.read()
+out["range"] = [fh.status, fh.headers.get("Content-Range"), part == whole[10:110],
+                fh.headers.get("Content-Range") == f"bytes 10-109/{len(whole)}"]
 try:
     a.modify({"no_such_field": "x"}, item_ids=[iid])
     out["bad_modify"] = None
@@ -261,6 +269,7 @@ class EmbeddedBeetsScenarios(unittest.TestCase):
         self.assertEqual({r["title"] for r in out["fields"]}, {"Track 1", "Track 2"})
         self.assertEqual(out["item_after"]["title"], "Renamed")
         self.assertTrue(out["file_matches"])
+        self.assertEqual((out["range"][0], out["range"][2], out["range"][3]), (206, True, True), out["range"])
         self.assertEqual(out["bad_modify"][:2], ["BeetsAdapterBadRequestError", 400])
         self.assertIsNone(out["missing_item"])
         self.assertEqual(out["plugin_status"]["library_directory"], self.music)
