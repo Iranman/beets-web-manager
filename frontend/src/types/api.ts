@@ -184,11 +184,9 @@ export interface LibraryResponse {
   ok: boolean;
   artists: LibraryArtist[];
   stats: {
+    /** Library totals from the engine (same as /api/stats), not counts of the tree's rows. */
     artists: number;
-    /** Count of unique Beets album_ids -- not disk-folder cards. A real album
-     * split across multiple disk folders is counted once, not once per folder. */
     albums: number;
-    /** Imported tracks only: album tracks plus singletons. Excludes disk-only content. */
     tracks: number;
     /** Imported tracks with no Beets album row (singletons). Already included in `tracks`. */
     singleton_tracks?: number;

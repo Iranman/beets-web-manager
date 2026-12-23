@@ -117,4 +117,20 @@ describe('Bolder Shelf Library', () => {
     expect(screen.queryByRole('textbox', { name: 'Search' })).toBeNull();
     expect(screen.queryByText(/artists visible/)).toBeNull();
   });
+
+  it('lists not-imported artist folders instead of the empty state when the engine counts zero artists', async () => {
+    // stats.* are engine totals (/api/stats); the tree can still list disk-only folders.
+    vi.mocked(apiGet).mockResolvedValue({
+      ok: true,
+      reconciled: true,
+      artists: [{ name: 'Horace Andy', albums: [] }],
+      stats: { artists: 0, albums: 0, tracks: 0 },
+      library_version: 1,
+    } as LibraryResponse);
+    render(<MemoryRouter><Library /></MemoryRouter>);
+    await act(async () => {});
+
+    expect(screen.queryByText('Nothing on this shelf yet…')).toBeNull();
+    expect(screen.getAllByText('Horace Andy').length).toBeGreaterThan(0);
+  });
 });

@@ -8,7 +8,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- **Library: the header's album and track totals now match the library.** The header counted the Library tree's folder cards, so it said 446 albums / 2,884 tracks while `GET /api/stats` said 474 / 2,909. Each folder card carries one album ID, so a second Beets album whose files sit in the same folder (an import fragment of the same release) was never counted, and an imported track inside a mostly not-imported folder was left out of the track total. `GET /api/library` now takes `stats.albums` and `stats.tracks` from the engine's own counts, the same ones `/api/stats` reports. If the engine can't be read, the tree counts are kept. The artist figure still counts the artist rows the page lists.
+- **Library: the header's album and track totals now match the library.** The header counted the Library tree's folder cards, so it said 446 albums / 2,884 tracks while `GET /api/stats` said 474 / 2,909. Each folder card carries one album ID, so a second Beets album whose files sit in the same folder (an import fragment of the same release) was never counted, and an imported track inside a mostly not-imported folder was left out of the track total. `GET /api/library` now takes `stats.albums` and `stats.tracks` from the engine's own counts, the same ones `/api/stats` reports. The artist figure uses the engine's artist count too (it said 1,080, counting every artist folder including not-imported ones, against 205). If the engine can't be read, the tree counts are kept. The empty-library state now depends on whether the page lists any artist rows, so a library with only not-imported folders still shows them.
 
 ## v0.19.0 - 2026-12-23
 

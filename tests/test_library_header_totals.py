@@ -41,16 +41,19 @@ class LibraryHeaderTotalsTests(unittest.TestCase):
         self.assertEqual((stats["albums"], stats["tracks"]), (1, 3))  # engine says 2 albums / 4 tracks
 
     def test_header_totals_equal_engine_stats(self):
-        with mock.patch.object(ls.beets_adapter, "get_stats", return_value={"albums": 2, "items": 4}):
+        with mock.patch.object(ls.beets_adapter, "get_stats", return_value={"albums": 2, "items": 4}), \
+             mock.patch.object(ls.beets_adapter, "get_artists", return_value=["112"]):
             for include_tracks in (False, True):
-                stats = self._payload(include_tracks=include_tracks)["stats"]
-                self.assertEqual((stats["albums"], stats["tracks"]), (2, 4))
-                self.assertEqual(stats["artists"], 2)  # artist rows listed, still tree-derived
+                payload = self._payload(include_tracks=include_tracks)
+                stats = payload["stats"]
+                # Horace Andy's folder is listed but the engine knows one artist.
+                self.assertEqual((stats["artists"], stats["albums"], stats["tracks"]), (1, 2, 4))
+                self.assertEqual(len(payload["artists"]), 2)  # tree rows untouched
 
     def test_engine_failure_keeps_tree_counts(self):
         with mock.patch.object(ls.beets_adapter, "get_stats", side_effect=BeetsUnavailableError("down")):
             stats = self._payload()["stats"]
-        self.assertEqual((stats["albums"], stats["tracks"]), (1, 3))
+        self.assertEqual((stats["artists"], stats["albums"], stats["tracks"]), (2, 1, 3))
 
 
 if __name__ == "__main__":

@@ -2156,18 +2156,20 @@ def _with_engine_totals(payload: Dict[str, Any]) -> Dict[str, Any]:
     a second Beets album whose files share that folder (an import fragment of
     the same release) shows up only as "other_album" tracks on the first card
     and is never counted, and imported tracks inside a mostly not-imported
-    folder land on a disk-only card that is excluded from "tracks". Artist
-    count stays tree-derived: it is the number of artist rows listed (and
-    drives the empty-library state). On an engine failure the tree-derived
-    counts are kept rather than failing the page load."""
+    folder land on a disk-only card that is excluded from "tracks". Artists
+    likewise: the tree lists every artist folder, disk-only ones included, so
+    the count comes from the engine's artist list, as /api/stats does. On an
+    engine failure the tree-derived counts are kept rather than failing the
+    page load."""
     try:
         engine = beets_adapter.get_stats()
         albums, tracks = int(engine["albums"]), int(engine["items"])
+        artists = len(beets_adapter.get_artists())
     except Exception as exc:
         _app_logger.warning("Library totals: engine stats unavailable (%s); using tree counts", type(exc).__name__)
         return payload
     out = dict(payload)
-    out["stats"] = {**(payload.get("stats") or {}), "albums": albums, "tracks": tracks}
+    out["stats"] = {**(payload.get("stats") or {}), "artists": artists, "albums": albums, "tracks": tracks}
     return out
 
 

@@ -1299,7 +1299,8 @@ export default function Library() {
 
   const loadFailed = !data && Boolean(error);
   // A genuinely empty library (loaded, zero artists): the character empty state, not "No matching…".
-  const libraryEmpty = Boolean(data) && (data?.stats.artists ?? 0) === 0;
+  // Keyed on the rows shown, not stats.artists (the engine count, which excludes disk-only folders).
+  const libraryEmpty = Boolean(data) && (data?.artists.length ?? 0) === 0;
   // The liner-note stat header collapses to one line once the reader scrolls past the fold.
   const headerCollapsed = useCollapseOnScroll();
   // The first loaded cover (no extra request) blurs behind the liner-note glass band.
