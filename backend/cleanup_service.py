@@ -1233,8 +1233,13 @@ def _folder_cleanup_review_for(source: Path, proposed: Optional[Path] = None) ->
     db_items = _folder_cleanup_db_items(source)
     album_ids = [int(item.get("album_id") or 0) for item in db_items]
     known_rgid = _folder_cleanup_known_release_group_id(album_ids)
-    source_rgid = _folder_cleanup_release_group_from_name(source.name)
-    target_rgid = _folder_cleanup_release_group_from_name(proposed.name) if proposed else ""
+    # A braced UUID in a folder name is not identity evidence: it may be a
+    # release ID, a recording ID, another tool's ID or random. It is reported
+    # as a release group only when it equals the release group Beets holds.
+    source_uuid = _folder_cleanup_release_group_from_name(source.name)
+    target_uuid = _folder_cleanup_release_group_from_name(proposed.name) if proposed else ""
+    source_rgid = source_uuid if known_rgid and source_uuid.lower() == known_rgid.lower() else ""
+    target_rgid = target_uuid if known_rgid and target_uuid.lower() == known_rgid.lower() else ""
     if proposed and source_exists and target_exists:
         comparison = _folder_cleanup_compare_files(source, proposed)
     else:
@@ -1317,13 +1322,16 @@ def _folder_cleanup_review_for(source: Path, proposed: Optional[Path] = None) ->
         "source_db_items": len(db_items),
         "source_db_album_ids": sorted(set(album_ids)),
         "db_items": db_items[:50],
-        "release_group_id": known_rgid or source_rgid or target_rgid,
+        "release_group_id": known_rgid,
         "known_release_group_id": known_rgid,
         "source_known_rgid": known_rgid or None,
         "source_release_group_id": source_rgid,
         "source_folder_rgid": source_rgid or None,
         "target_release_group_id": target_rgid,
         "target_folder_rgid": target_rgid or None,
+        # Unverified folder-name stamps, for display only; never an identity.
+        "source_folder_uuid": source_uuid or None,
+        "target_folder_uuid": target_uuid or None,
         "has_unresolved_placeholder": bool(_UNRESOLVED_TEMPLATE_TOKEN_RE.search(source.name)),
         "has_literal_placeholder": bool(_LITERAL_PLACEHOLDER_RE.search(source.name)),
         "source_has_unresolved_token": bool(_UNRESOLVED_TEMPLATE_TOKEN_RE.search(source.name)),
@@ -1866,7 +1874,9 @@ def _album_cleanup_folder_record(album_dir: Path, db_index: Dict[str, Any]) -> D
     known_rgids = db_rgids or (tag_rgids if len(tag_rgids) == 1 else [])
     known_release_ids = sorted(set(db_release_ids + tag_release_ids))
     release_id_stamp = bool(folder_uuid and folder_uuid in known_release_ids and folder_uuid not in known_rgids)
-    effective_rgid = known_rgids[0] if known_rgids else ("" if release_id_stamp else folder_uuid)
+    # The folder-name stamp is never identity on its own (it may be a release,
+    # recording or other tool's ID, or random); only Beets or embedded tags are.
+    effective_rgid = known_rgids[0] if known_rgids else ""
     album_title = (
         _album_cleanup_majority(album.get("album") for album in albums)
         or _album_cleanup_majority(tag_info.get("albums", []))
@@ -1896,6 +1906,7 @@ def _album_cleanup_folder_record(album_dir: Path, db_index: Dict[str, Any]) -> D
         "tag_rgid_conflict": len(tag_rgids) > 1,
         "musicbrainz_tag_files_inspected": int(tag_info.get("inspected") or 0),
         "release_id_stamp": release_id_stamp,
+        "folder_uuid_verified": bool(folder_uuid and folder_uuid in known_rgids),
         "has_literal_placeholder": bool(parsed.get("has_literal_placeholder")),
         "has_bad_mbid_suffix": bool(parsed.get("has_bad_mbid_suffix")),
         "has_unresolved_template": bool(parsed.get("has_unresolved_template")),
@@ -1921,8 +1932,8 @@ def _album_cleanup_canonical_candidates(records: List[Dict[str, Any]]) -> List[D
         folder_uuid = _album_cleanup_valid_rgid(rec.get("folder_uuid"))
         if not folder_uuid or rec.get("release_id_stamp"):
             continue
-        effective = _album_cleanup_valid_rgid(rec.get("effective_rgid"))
-        if effective and effective != folder_uuid:
+        # Only a stamp corroborated by Beets or embedded tags can name a target.
+        if _album_cleanup_valid_rgid(rec.get("effective_rgid")) != folder_uuid:
             continue
         path = _s(rec.get("path"))
         key = (folder_uuid, path)

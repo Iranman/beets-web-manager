@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Album folder cleanup no longer treats a UUID in a folder name as the album's release group.** A braced UUID in a folder name ("Album (2020) {uuid}") can be a release ID, a recording ID, another tool's ID or random, and the name cannot say which. Album folder cleanup used it as the release group whenever Beets and the files' tags had none, so two untagged, untracked folders could be marked a "Safe" merge (and run by Clean All / Apply safe) into the folder carrying that UUID, and two different albums sharing a stamp were grouped as one release group. The stamp now counts only when it equals the release group in Beets or in the files' embedded MusicBrainz tags. Otherwise the issue is "Needs review: Release Group ID cannot be inferred". The folder-placeholder review (`GET /api/clean/folder-placeholder/review`) likewise reports `release_group_id`, `source_folder_rgid` and `target_folder_rgid` only from Beets, and shows the raw stamps as the new display-only `source_folder_uuid` / `target_folder_uuid`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
