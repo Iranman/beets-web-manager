@@ -373,7 +373,7 @@ function AcquisitionRow({
             disabled={busy || action !== null || !canDownload}
             size="small"
             title={!mbid ? 'No MusicBrainz release ID is linked for this row' : undefined}
-            variant="contained"
+            variant="outlined"
             onClick={() => void runDownload('slskd')}
           >
             {action === 'slskd' ? 'Starting…' : primaryActionLabel}
@@ -387,7 +387,7 @@ function AcquisitionRow({
               variant="outlined"
               onClick={() => void runDownload(source.method)}
             >
-              {action === source.method ? 'Starting…' : source.shortLabel}
+              {action === source.method ? 'Starting…' : source.label}
             </Button>
           ))}
           {canSearchLidarr ? (

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Workbench and System design pass: controls and status text no longer contradict the server.** (1) *Library Changes:* Approve was enabled (and styled as the primary action) on Rolled Back, Failed and Pending transactions, which the server then refused; it is now enabled only for a Preview transaction, the only state the approve route accepts. After a rollback, the message now gives the counts the server returns ("Rollback finished: 1 change undone.") and points to the transaction log, which says what moved and where, instead of a bare "Rollback finished.". (2) *System Paths:* the fpcalc row showed "ok" beside "not found on PATH" whenever the server reported fpcalc available without a path; it now reads "available (path not reported)", and an unknown state (Beets unavailable) reads "unknown" instead of "missing". (3) *Import Source:* the folder shortcuts say what they do ("Use downloads folder", "Use failed imports folder") instead of relying on a tooltip that touch users cannot reach; the three state-coloured explanation chips are one line of plain text, so green, blue and amber are left for real state; and once a preview exists, Import All appears only once, beside the preview summary. (4) *Find Music:* the per-row source buttons read SpotiFLAC, YouTube and SoundCloud instead of SP, YT and SC, and the per-row download button is a secondary button, so brass marks only the page's Download next action. Frontend only; no API change.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
