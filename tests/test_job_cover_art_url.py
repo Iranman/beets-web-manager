@@ -34,6 +34,26 @@ class _Job:
 
 
 class JobCoverArtUrlTests(unittest.TestCase):
+    def setUp(self):
+        routes_jobs._job_cover_cache.clear()
+        self.addCleanup(routes_jobs._job_cover_cache.clear)
+
+    def test_lookup_is_memoized_per_rgid_for_the_ttl(self):
+        calls = []
+        clock = [500.0]
+
+        def info(m):
+            calls.append(m)
+            return {"url": f"/api/release-art-cache/{m}?v=1"}
+        with mock.patch.object(routes_jobs, "_release_art_cache_info", side_effect=info), \
+                mock.patch.object(routes_jobs.time, "monotonic", side_effect=lambda: clock[0]):
+            for _ in range(3):  # three polls of one job
+                row = routes_jobs._present_job_row(_Job({"mb_releasegroupid": CACHED}))
+            self.assertEqual((calls, row["cover_art_url"]), ([CACHED], f"/api/release-art-cache/{CACHED}?v=1"))
+            clock[0] += routes_jobs._JOB_COVER_TTL_SECONDS + 1
+            routes_jobs._present_job_row(_Job({"mb_releasegroupid": CACHED}))
+            self.assertEqual(calls, [CACHED, CACHED])
+
     def test_cover_art_url_only_for_cached_art(self):
         cache = {CACHED: {"url": f"/api/release-art-cache/{CACHED}?v=1"}}
         with mock.patch.object(routes_jobs, "_release_art_cache_info", side_effect=lambda m: cache.get(m, {})):
@@ -49,6 +69,8 @@ class RealCacheLookupTests(unittest.TestCase):
     """Unmocked _release_art_cache_info over a temporary RELEASE_ART_CACHE_DIR."""
 
     def setUp(self):
+        routes_jobs._job_cover_cache.clear()
+        self.addCleanup(routes_jobs._job_cover_cache.clear)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cache = Path(tmp.name) / "release-art"
@@ -61,6 +83,25 @@ class RealCacheLookupTests(unittest.TestCase):
         patcher = mock.patch.object(artwork_service, "RELEASE_ART_CACHE_DIR", cache)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_image_evicted_between_is_file_and_stat_is_no_entry(self):
+        real_stat = Path.stat
+
+        def racing_stat(path, *a, **kw):
+            if racing_stat.armed and path.name == f"{CACHED}.png":
+                raise FileNotFoundError(path)
+            return real_stat(path, *a, **kw)
+        racing_stat.armed = False
+        real_is_file = Path.is_file
+
+        def is_file_then_evict(path):
+            ok = real_is_file(path)
+            if path.name == f"{CACHED}.png":
+                racing_stat.armed = True  # evicted right after the existence check
+            return ok
+        with mock.patch.object(Path, "is_file", is_file_then_evict), mock.patch.object(Path, "stat", racing_stat):
+            self.assertEqual(artwork_service._release_art_cache_info(CACHED), {})
+            self.assertNotIn("cover_art_url", routes_jobs._present_job_row(_Job({"mb_releasegroupid": CACHED})))
 
     def test_job_rows(self):
         cached = routes_jobs._present_job_row(_Job({"mb_releasegroupid": CACHED}))

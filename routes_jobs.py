@@ -22,13 +22,34 @@ def _truthy_arg(name: str, default: bool = False) -> bool:
     return str(raw).strip().lower() in {"1", "true", "yes", "on"}
 
 
+_JOB_COVER_TTL_SECONDS = 30.0
+_job_cover_cache: dict = {}
+
+
+def _job_cover_url(rgid: str) -> str:
+    """The cached cover URL for ``rgid``, memoized for 30 s. /api/jobs is polled
+    every 3 s while a job runs and the cache lookup reads a JSON file and stats
+    the image (about 1 ms per row on NTFS), once per job row on every poll."""
+    if not rgid:
+        return ""
+    now = time.monotonic()
+    hit = _job_cover_cache.get(rgid)
+    if hit and now - hit[0] < _JOB_COVER_TTL_SECONDS:
+        return hit[1]
+    if len(_job_cover_cache) > 4096:  # ponytail: drop all, not LRU; refills in one poll
+        _job_cover_cache.clear()
+    url = _release_art_cache_info(rgid).get("url") or ""
+    _job_cover_cache[rgid] = (now, url)
+    return url
+
+
 def _present_job_row(job, *, include_log=False, include_result=True):
     row = job.to_dict(include_log=include_log, include_result=include_result)
     metadata = row.get("metadata") or {}
     # Cover art the release-art cache already holds (local file check, no
     # provider call), so Jobs and the Now Working bar never request
     # /api/release-art-cache/<rgid> for art that was never cached (a 404).
-    cover = _release_art_cache_info(str(metadata.get("mb_releasegroupid") or "").lower()).get("url")
+    cover = _job_cover_url(str(metadata.get("mb_releasegroupid") or "").lower())
     if cover:
         row["cover_art_url"] = cover
     if metadata.get("type") == "ai-batch-import":
