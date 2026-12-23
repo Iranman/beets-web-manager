@@ -240,6 +240,10 @@ class SlskdHelperTests(unittest.TestCase):
                 QueuedRemote(r"MP3-ARCHIVE\A-D\Album\01 Intro.mp3", len("01 Intro.mp3"), queued_at),
                 QueuedRemote(r"MP3-ARCHIVE\A-D\Album\02 Got One.flac", len("02 Got One.flac"), queued_at),
             ]
+            # #889 review: owned slskd transfers, at the paths slskd reported.
+            for i, (remote, path) in enumerate(zip(remote_files, (queued_one, queued_two))):
+                remote.transfer_ids = (f"t{i}",)
+                remote.local_path = str(path)
             log = []
 
             removed = cleanup_failed_candidate_files(

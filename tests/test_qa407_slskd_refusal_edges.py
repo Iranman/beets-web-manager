@@ -56,6 +56,12 @@ class CancelAgainstRealShapeTests(unittest.TestCase):
             slskd._slskd_cancel_queued_downloads("peer one", files, log)
         return calls, log
 
+    def own(self, name, *ids):
+        """A file this candidate queued, owning the slskd transfer ids it proved."""
+        remote = slskd._SlskdQueuedRemote(name, 100, 1.0)
+        remote.transfer_ids = ids
+        return remote
+
     def user_response(self, *files):
         return {"username": "peer one", "directories": [{
             "directory": "Music\\Björk – Homogenic", "fileCount": len(files),
@@ -65,33 +71,39 @@ class CancelAgainstRealShapeTests(unittest.TestCase):
     def test_unicode_backslash_name_and_quoted_user(self):
         calls, log = self._cancel(
             self.user_response(("1b4e28ba-2fa1-11d2-883f-0016d3cca427", self.NAME, "Queued, Remotely")),
-            [slskd._SlskdQueuedRemote(self.NAME, 100, 1.0)])
+            [self.own(self.NAME, "1b4e28ba-2fa1-11d2-883f-0016d3cca427")])
         self.assertEqual(calls, [
             ("GET", "transfers/downloads/peer%20one"),
             ("DELETE", "transfers/downloads/peer%20one/1b4e28ba-2fa1-11d2-883f-0016d3cca427?remove=true"),
         ])
         self.assertIn("Cancelled 1", log[0])
 
-    def test_every_record_of_a_filename_is_cancelled(self):
-        # A stale record from an earlier attempt and the live one share a name.
+    def test_only_the_record_this_candidate_queued_is_cancelled(self):
+        # #889 review: a stale record from an earlier attempt (or another
+        # owner's) shares the name; only the id this candidate proved is its own.
         calls, _log = self._cancel(self.user_response(
             ("old-id", self.NAME, "Completed, Cancelled"),
             ("new-id", self.NAME, "Queued, Remotely"),
             ("other-id", self.OTHER, "Completed, Succeeded"),
-        ), [self.NAME])
+        ), [self.own(self.NAME, "new-id")])
         deleted = sorted(p.rsplit("/", 1)[1] for m, p in calls if m == "DELETE")
-        self.assertEqual(deleted, ["new-id?remove=true", "old-id?remove=true"])
+        self.assertEqual(deleted, ["new-id?remove=true"])
+
+    def test_a_file_with_no_proven_id_is_never_cancelled(self):
+        calls, _log = self._cancel(self.user_response(("new-id", self.NAME, "Queued, Remotely")),
+                                   [self.NAME, slskd._SlskdQueuedRemote(self.NAME, 100, 1.0)])
+        self.assertEqual([c for c in calls if c[0] == "DELETE"], [])
 
     def test_list_response_ignores_other_users(self):
         listing = [{"username": "someone else", "directories": [{"files": [{"id": "x", "filename": self.NAME}]}]},
                    self.user_response(("mine", self.NAME, "Queued, Remotely"))]
-        calls, _log = self._cancel(listing, [self.NAME])
+        calls, _log = self._cancel(listing, [self.own(self.NAME, "mine", "x")])
         self.assertEqual([p for m, p in calls if m == "DELETE"],
                          ["transfers/downloads/peer%20one/mine?remove=true"])
 
     def test_delete_failure_is_counted_and_warned(self):
         _calls, log = self._cancel(self.user_response(("a", self.NAME, "Queued, Remotely")),
-                                   [self.NAME], delete_error=RuntimeError("HTTP 500"))
+                                   [self.own(self.NAME, "a")], delete_error=RuntimeError("HTTP 500"))
         self.assertEqual(log, ["  [slskd] WARN: could not cancel 1 queued transfer(s); continuing cleanup."])
 
     def test_no_transfers_404_is_a_quiet_no_op(self):

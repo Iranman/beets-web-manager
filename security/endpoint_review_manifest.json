@@ -5256,6 +5256,45 @@
     "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
     "tests/test_mtr_recovery_advance_quiet.py::StatusEndpointTests::test_status_endpoint_returns_structured_counts"
    ]
+  },
+  {
+   "method": "POST",
+   "endpoint": "acquisition_download_all_retry",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Start a new Download All batch for selected rows of an earlier batch (WB-01: retry_failed | resume). The batch id is looked up only through JobStore.get (anchored job-id allowlist before any path is built); rows already in the library or already downloading are never restarted.",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": true,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_wb01_acquisition_batch_state.py"
+   ]
+  },
+  {
+   "method": "POST",
+   "endpoint": "acquisition_queue_retry_lidarr",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Start (or join) a Find Music list build that fetches the Lidarr wanted list again and re-merges it against the cached library payload (WB-01 T1.2). No request input.",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_acquisition_queue_cache.py",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_wb01_provider_state_wiring.py"
+   ]
   }
  ]
 }

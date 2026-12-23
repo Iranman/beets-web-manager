@@ -121,8 +121,12 @@ def _dirfd_supported():
 
 
 class CleanupHardeningTests(unittest.TestCase):  # #281
-    def _q(self, remote, size=1):
-        return QueuedRemote(remote, size, time.time() - 60)
+    def _q(self, remote, size=1, local_path=""):
+        """Owned transfer at the path slskd reported (#889 review)."""
+        queued = QueuedRemote(remote, size, time.time() - 60)
+        queued.transfer_ids = ("t-1",)
+        queued.local_path = str(local_path)
+        return queued
 
     @unittest.skipUnless(_dirfd_supported(), "needs dir_fd unlink (Linux)")
     def test_flattened_path_is_skipped_when_the_full_path_holds_the_file(self):
@@ -133,7 +137,7 @@ class CleanupHardeningTests(unittest.TestCase):  # #281
             for p in (full, flat):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(b"x")
-            removed = cleanup_failed_candidate_files(dl, "peer", [self._q("Fake\\Album B\\01.flac")],
+            removed = cleanup_failed_candidate_files(dl, "peer", [self._q("Fake\\Album B\\01.flac", local_path=full)],
                                                      [".flac"], [], [dl])
             self.assertEqual(removed, 1)
             self.assertFalse(full.exists())
@@ -158,7 +162,7 @@ class CleanupHardeningTests(unittest.TestCase):  # #281
                 return real_unlink(root, path, remote)
 
             with mock.patch.object(slskd_mod, "_unlink_proven_under", side_effect=swap_then_unlink):
-                removed = cleanup_failed_candidate_files(dl, "peer", [self._q("Album\\01.flac")],
+                removed = cleanup_failed_candidate_files(dl, "peer", [self._q("Album\\01.flac", local_path=own)],
                                                          [".flac"], [], [dl])
             self.assertEqual(removed, 0)
             self.assertTrue(victim.exists())

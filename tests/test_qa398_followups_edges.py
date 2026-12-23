@@ -120,6 +120,10 @@ class RefreshReuseLimits(_CacheCase):
 
     def test_file_matches_memory_after_mark_done_races_a_build(self):
         release = self._hold_builds()
+        # A fresh library read shows the album complete (#889 review round 8).
+        complete = mock.patch.object(self.acq, "_acq_row_complete_now", return_value=True)
+        complete.start()
+        self.addCleanup(complete.stop)
         job_id, _ = self.acq.start_acquisition_queue_build(force=True)
         self.acq.acquisition_queue_mark_done(mbid=self.rows[3]["mbid"])
         release.set()

@@ -13,10 +13,15 @@ from typing import Any, Dict, List, Tuple
 
 from flask import jsonify, request
 
+from backend.acquisition_batch import failure_reason
+from backend.job_contract import WorkflowBusyError
+
 from app import (  # noqa: E402
     LIDARR_KEY,
     LIDARR_URL,
     _acq_fetch_lidarr_wanted,
+    LIDARR_SEARCH_MAX_ALBUMS,
+    lidarr_album_search,
     _s,
     _ur,
     app,
@@ -73,8 +78,15 @@ def _http_error_message(exc: Exception) -> Tuple[str, int]:
         return f"Lidarr returned HTTP {exc.code}", 502
     if isinstance(exc, ValueError):  # json.JSONDecodeError: not a reachability problem
         return "Lidarr returned an unexpected response", 502
+    if isinstance(exc, WorkflowBusyError):
+        return failure_reason("already_downloading"), 409
     if isinstance(exc, RuntimeError):
-        return str(exc), 503
+        # Only the known configuration message is shown; any other
+        # RuntimeError text stays in the log (QA K6).
+        config_error = _lidarr_config_error()
+        if config_error and str(exc) == config_error:
+            return config_error, 503
+        return "The Lidarr request failed", 502
     if isinstance(exc, TimeoutError):  # read timeout; a connect timeout is wrapped in URLError
         return "Lidarr did not respond in time", 504
     return "Could not reach Lidarr", 502
@@ -227,23 +239,36 @@ def lidarr_command():
     name = _s(payload.get("name") or "")
     if name != "AlbumSearch":
         return jsonify({"ok": False, "error": "unsupported Lidarr command"}), 400
+    raw_ids = payload.get("albumIds") or []
+    # A list of at most 1000 entries, each a positive int or a string of
+    # ASCII digits; anything else (true, 3.7, Infinity, "1e3") is refused
+    # outright (security S1/C6).
+    if not isinstance(raw_ids, list) or len(raw_ids) > 1000:
+        return jsonify({"ok": False, "error": "albumIds must be a list of positive IDs"}), 400
     album_ids = []
-    for raw in payload.get("albumIds") or []:
+    for raw in raw_ids:
+        valid = (isinstance(raw, int) and not isinstance(raw, bool)) or (
+            isinstance(raw, str) and raw.isascii() and raw.isdigit() and len(raw) <= 18)
         try:
-            value = int(raw)
-        except (TypeError, ValueError):
-            continue
-        if value > 0:
-            album_ids.append(value)
+            value = int(raw) if valid else 0
+        except (ValueError, OverflowError):
+            value = 0
+        if not value > 0:
+            return jsonify({"ok": False, "error": "albumIds must be a list of positive IDs"}), 400
+        album_ids.append(value)
+    album_ids = list(dict.fromkeys(album_ids))  # each album once, in the order asked
     if not album_ids:
         return jsonify({"ok": False, "error": "albumIds must include at least one positive ID"}), 400
+    if len(album_ids) > LIDARR_SEARCH_MAX_ALBUMS:
+        return jsonify({"ok": False, "error": f"Search at most {LIDARR_SEARCH_MAX_ALBUMS} albums at a time"}), 400
     try:
-        result = _lidarr_request_json("/api/v1/command", method="POST", body={"name": name, "albumIds": album_ids})
-        return jsonify({
-            "ok": True,
-            "command_id": result.get("id") if isinstance(result, dict) else None,
-            "status": result.get("status") if isinstance(result, dict) else "queued",
-        })
+        # Invariant I (#889 review round 11): the library is read under each
+        # album's release-group lock before anything is sent to Lidarr.
+        body, status = lidarr_album_search(
+            album_ids,
+            lambda album_id: _lidarr_request_json(f"/api/v1/album/{album_id}"),
+            lambda ids: _lidarr_request_json("/api/v1/command", method="POST", body={"name": name, "albumIds": ids}))
+        return jsonify(body), status
     except Exception as exc:  # network/config boundary; response is redacted
         message, status = _http_error_message(exc)
         return jsonify({"ok": False, "error": message}), status

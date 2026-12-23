@@ -95,6 +95,36 @@ class RestartReleasesInterruptedLockTests(_Locks):
         _wait(resumed)
         self.assertEqual((resumed.status, resumed.result), ("success", "resumed"))
 
+    def test_restart_also_releases_a_nested_lock(self):
+        """#889 review round 11 (QA F7): a lock a job takes inside its own
+        contract (the download's release-group lock) is published, saved at
+        once, and released by a restart, not a ttl later."""
+        jobs = JobStore(self.root / "jobs")
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        inner = "workflow:download-import-rg-x"
+
+        def first_run(log, cancel_event=None, update_state=None):
+            with jc.held("download-import-rg-x", update_state=update_state, nested=True):
+                started.set()
+                release.wait(10)
+
+        job = jobs.start_python(_clean_all_guard(first_run), label="Clean All",
+                                metadata=jc.contract_metadata("maintenance-runner", {"type": "maintenance-runner"}))
+        self.assertTrue(started.wait(5))
+        self.assertEqual(job.state["nested_workflow_lock"]["keys"], [inner])
+        self.assertEqual(job.state["workflow_lock"]["keys"], [KEY])  # the job's own record is kept
+        for name in ("workflow__maintenance-runner.lock", "workflow__download-import-rg-x.lock"):
+            path = self.root / "locks" / name
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            rec.update(pid=_dead_pid(), pid_start=None, heartbeat_at=time.time())
+            path.write_text(json.dumps(rec), encoding="utf-8")
+
+        recovered = JobStore(self.root / "jobs").get(job.job_id)
+        self.assertEqual(sorted(recovered.recovery["released_locks"]), sorted([KEY, inner]))
+        self.assertEqual(self.locks.held(), [])
+        self.assertEqual(recovered.state["error_code"], "interrupted")
+
     def test_a_live_holder_keeps_its_lock_and_still_blocks(self):
         self.hold_in_other_process()
         holder = jc.live_holder("maintenance-runner")
@@ -110,11 +140,20 @@ class RestartReleasesInterruptedLockTests(_Locks):
     def test_recovery_releases_only_the_interrupted_jobs_owner(self):
         self.locks.acquire(["workflow:other"], "job:other:live")
         stale = {"key": KEY, "owner": "job:maintenance-runner:dead", "host": "old-container", "pid": 7,
-                 "pid_start": "1", "acquired_at": time.time(), "heartbeat_at": time.time(), "ttl": 120.0}
+                 "pid_start": "1", "acquired_at": time.time(), "heartbeat_at": time.time() - 121, "ttl": 120.0}
         (self.root / "locks" / "workflow__maintenance-runner.lock").write_text(json.dumps(stale), encoding="utf-8")
         self.assertEqual(jc.release_interrupted({"owner": "job:maintenance-runner:dead"}), [KEY])
         self.assertEqual([r["key"] for r in self.locks.held()], ["workflow:other"])
         self.assertEqual(jc.release_interrupted({}), [])
+
+    def test_another_hosts_fresh_lock_is_not_released(self):
+        """#889 security S3: this host cannot see a process on another host,
+        so a record from there with a live heartbeat stays until it expires."""
+        fresh = {"key": KEY, "owner": "job:maintenance-runner:far", "host": "another-host", "pid": 7,
+                 "pid_start": "1", "acquired_at": time.time(), "heartbeat_at": time.time(), "ttl": 120.0}
+        (self.root / "locks" / "workflow__maintenance-runner.lock").write_text(json.dumps(fresh), encoding="utf-8")
+        self.assertEqual(jc.release_interrupted({"owner": "job:maintenance-runner:far"}), [])
+        self.assertEqual([r["key"] for r in self.locks.held()], [KEY])
 
 
 class CleanAllBusyStartTests(_RouteEnv):

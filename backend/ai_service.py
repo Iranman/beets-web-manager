@@ -3661,7 +3661,8 @@ _recent_imports_lock = threading.Lock()
 
 
 def _record_recent_import(artist: str, album: str, year: int,
-                          track_count: int, mb_albumid: str, aldir: str, *, transaction_id: str = ""):
+                          track_count: int, mb_albumid: str, aldir: str,
+                          album_id: int = 0, mb_releasegroupid: str = "", *, transaction_id: str = ""):
     """Append an album-level entry to the recent imports log. ``transaction_id``
     is the confirmed import that created it, so a rollback removes exactly
     this row (QA-N4)."""
@@ -3671,6 +3672,9 @@ def _record_recent_import(artist: str, album: str, year: int,
         "year": year,
         "tracks": track_count,
         "mb_albumid": mb_albumid,
+        # WB-01: the library album and its canonical identity, for linking.
+        "album_id": int(album_id or 0),
+        "mb_releasegroupid": mb_releasegroupid,
         "aldir": aldir,
         "imported_at": int(time.time()),
     }
@@ -3792,7 +3796,7 @@ def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid
     before, so the transaction store lock is held only for the file write
     (N3)."""
     try:
-        artist, album, year, tracks = "", Path(aldir).name if aldir else "", 0, 0
+        artist, album, year, tracks, rgid = "", Path(aldir).name if aldir else "", 0, 0, ""
         if album_id:
             try:
                 row = composite_workflows.get_album(int(album_id))
@@ -3807,8 +3811,12 @@ def _record_recent_import_for_album(album_id: Any, log: List[str], *, mb_albumid
                 album = _s(row.get("album")) or album or Path(aldir).name
                 year = int(row.get("year") or 0)
                 mb_albumid = mb_albumid or _s(row.get("mb_albumid"))
+                rgid = _s(row.get("mb_releasegroupid")).strip().lower()
+
         def write() -> None:
-            _record_recent_import(artist, album, year, tracks, mb_albumid, aldir, transaction_id=transaction_id)
+            _record_recent_import(artist, album, year, tracks, mb_albumid, aldir,
+                                  album_id=int(album_id or 0), mb_releasegroupid=rgid,
+                                  transaction_id=transaction_id)
 
         if not transaction_id:
             write()

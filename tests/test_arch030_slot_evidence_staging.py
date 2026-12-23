@@ -437,6 +437,11 @@ class B2MixedBatchIsolatesDeferredFromBeets(unittest.TestCase):
         patches = [
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acq, "jobs"),
+            # The run's library re-check under the group lock (#889 review rounds 8-9):
+            # album 42 is still there, in its release group.
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),
+            mock.patch.object(acq.beets_adapter, "get_album_strict",
+                              side_effect=lambda aid: {"id": aid, "mb_releasegroupid": RGID}),
             mock.patch.object(acq, "validated_downloads_root", return_value=downloads),
             mock.patch.object(acq, "slskd_configured", return_value=False),
             mock.patch.object(acq, "_resolve_album_release_for_import", return_value=RELEASE),
@@ -597,6 +602,11 @@ class F8MixedBatchFailsClosedEndToEnd(unittest.TestCase):
         patches = [
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acq, "jobs"),
+            # The run's library re-check under the group lock (#889 review rounds 8-9):
+            # album 42 is still there, in its release group.
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),
+            mock.patch.object(acq.beets_adapter, "get_album_strict",
+                              side_effect=lambda aid: {"id": aid, "mb_releasegroupid": RGID}),
             mock.patch.object(acq, "validated_downloads_root", return_value=downloads),
             mock.patch.object(acq, "slskd_configured", return_value=False),
             mock.patch.object(acq, "_resolve_album_release_for_import", return_value=RELEASE),

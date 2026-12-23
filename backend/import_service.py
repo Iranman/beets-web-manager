@@ -60,13 +60,17 @@ def _beet_import_timeout_for_count(count: int, minimum: int = 300, maximum: int 
 
 def _wanted_tracks_not_in_album(existing_album_id: int, mb_albumid: str,
                                 wanted_tracks: List[Dict[str, Any]],
-                                log: list) -> List[Dict[str, Any]]:
-    """Filter a requested track list against the current library state."""
+                                log: list, strict: bool = False) -> List[Dict[str, Any]]:
+    """Filter a requested track list against the current library state.
+    ``strict``: a failed read raises instead of keeping every requested
+    track (a download must not run on an unread library, #889 review)."""
     if not existing_album_id or not mb_albumid:
         return wanted_tracks
     try:
         comp = _album_mb_completeness(existing_album_id, mb_albumid, log)
     except Exception as ex:
+        if strict:
+            raise
         log.append(f"  [import] WARN: could not refresh missing-track list: {ex}")
         return wanted_tracks
 
@@ -2148,24 +2152,29 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             "undelivered_tracks": undelivered_tracks,
         }
 
-    def _do_locked(log, cancel_event=None):
+    def _do_locked(log, cancel_event=None, update_state=None):
+        # WB-01: structured stage for a parent download (no log parsing).
+        stage = update_state or (lambda *_a, **_k: None)
         if skip_import_lock:
             log.append("[reimport] Running inside parent import slot…")
             if cancel_event and cancel_event.is_set():
                 raise RuntimeError("cancelled")
+            stage(import_stage="importing")
             return _do(log, cancel_event)
         log.append("[reimport] Queued — waiting for import worker slot…")
+        stage(import_stage="awaiting_import_slot")
         with _IMPORT_JOB_LOCK:
             if cancel_event and cancel_event.is_set():
                 raise RuntimeError("cancelled")
             log.append("[reimport] Import slot acquired — starting…")
             # The slot, held durably: one import at a time across processes.
             with job_contract.held("import-slot", log=log, cancel_event=cancel_event):
+                stage(import_stage="importing")
                 return _do(log, cancel_event)
 
-    def _do_reimport_job(log, cancel_event=None):
+    def _do_reimport_job(log, cancel_event=None, update_state=None):
         try:
-            return _do_locked(log, cancel_event)
+            return _do_locked(log, cancel_event, update_state)
         except AudioInspectionIncomplete as ex:
             # A structured failure the parent's _wait_for_child_job carries
             # back (ChildJobFailed.reason_code): the files were kept, retry.

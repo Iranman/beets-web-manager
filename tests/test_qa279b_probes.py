@@ -33,6 +33,19 @@ class _CancelOnWait(threading.Event):
         return True
 
 
+_DIR_FD = hasattr(os, "O_NOFOLLOW") and os.unlink in os.supports_dir_fd
+
+
+def _owned(name, size, queued_at, local_path=None, tid="t-1"):
+    """#889 review: cleanup needs this candidate's slskd transfer and the
+    local file slskd reported for it."""
+    remote = QueuedRemote(name, size, queued_at)
+    remote.transfer_ids = (tid,)
+    remote.local_path = str(local_path or "")
+    return remote
+
+
+@unittest.skipUnless(_DIR_FD, "the proven unlink needs dir_fd support")
 class EvidenceThroughAcquisitionPaths(unittest.TestCase):
     """Own flat-layout files (slskd default) are removed on every path, and the
     cleanup receives QueuedRemote evidence."""
@@ -40,6 +53,14 @@ class EvidenceThroughAcquisitionPaths(unittest.TestCase):
     def _run(self, dl, *, path):
         queued_at = time.time() - 60
         remotes = [QueuedRemote(f"Music\\Album\\0{i}.flac", len(DATA), queued_at) for i in (1, 2)]
+        for i, r in enumerate(remotes, 1):
+            r.transfer_ids = (f"t{i}",)
+        listing = {"username": "peer", "directories": [{"files": [
+            {"id": f"t{i}", "filename": str(r), "state": "InProgress",
+             "localFilename": str(dl / "Album" / f"0{i}.flac")} for i, r in enumerate(remotes, 1)]}]}
+
+        def slskd_req(method, req_path, *_a, **_k):
+            return listing if method == "GET" and req_path.startswith("transfers/downloads/") else {}
         searches = [("peer", remotes, str(dl / "peer" / "Music" / "Album"), "Music\\Album")]
 
         def search(*_a, **_k):
@@ -53,8 +74,9 @@ class EvidenceThroughAcquisitionPaths(unittest.TestCase):
             mock.patch.object(rt, "TORRENT_SOURCE_ROOTS", ()),
             mock.patch.object(slskd, "DOWNLOADS_ROOT", dl),
             mock.patch.object(acq, "jobs"),
+            mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),  # the run's library re-check: album not there yet (#889 review round 8)
             mock.patch.object(acq, "_slskd_search_and_queue", side_effect=search),
-            mock.patch.object(slskd, "_slskd_req", return_value={}),
+            mock.patch.object(slskd, "_slskd_req", side_effect=slskd_req),
             module_time(slskd, sleep=mock.Mock()),
             module_time(acq, sleep=mock.Mock()),
             mock.patch.object(acq, "_slskd_fallback_methods", return_value=["ytdlp"]),
@@ -74,7 +96,11 @@ class EvidenceThroughAcquisitionPaths(unittest.TestCase):
                 mock.patch.object(acq, "_delete_staged_import_folder"),
                 mock.patch.object(acq, "_resolve_album_release_for_import",
                                   return_value="11111111-1111-1111-1111-111111111111"),
-                mock.patch.object(acq, "_fetch_mb_release_tracklist", return_value={"ok": False}),
+                # The release's group must resolve, or the run fails closed before any
+                # download (#889 review round 7: one download per release group).
+                mock.patch.object(acq, "_fetch_mb_release_tracklist",
+                                  return_value={"ok": True, "tracks": [],
+                                                "release_group": "22222222-2222-4222-8222-222222222222"}),
                 mock.patch.object(acq, "_validate_import_source_audio",
                                   side_effect=RuntimeError("wrong album")),
             ]
@@ -118,6 +144,7 @@ class EvidenceThroughAcquisitionPaths(unittest.TestCase):
         self._check("cancel")
 
 
+@unittest.skipUnless(_DIR_FD, "the proven unlink needs dir_fd support")
 class EvidenceEdgeCases(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -132,7 +159,8 @@ class EvidenceEdgeCases(unittest.TestCase):
         return cleanup_failed_candidate_files(self.dl, user, remotes, EXTS, log, [self.dl]), log
 
     def _q(self, name="Music\\Album\\01.flac"):
-        return QueuedRemote(name, len(DATA), self.q_at)
+        """Owned, with slskd's reported path at the flat default layout."""
+        return _owned(name, len(DATA), self.q_at, self.dl / "Album" / "01.flac")
 
     # --- 2 s mtime granularity (FAT/exFAT truncate down to even seconds) ---
     def test_fat_truncation_own_file_written_within_2s(self):
@@ -141,7 +169,7 @@ class EvidenceEdgeCases(unittest.TestCase):
         written = q_at + 1.5
         stored = int(written) - (int(written) % 2)  # 1_700_000_002 >= q_at -> ok
         own = _touch(self.dl / "Album" / "01.flac", mtime=stored)
-        removed, _ = self._run([QueuedRemote("Music\\Album\\01.flac", len(DATA), q_at)])
+        removed, _ = self._run([_owned("Music\\Album\\01.flac", len(DATA), q_at, own)])
         self.assertEqual(removed, 1, "own file within FAT granularity")
 
     def test_fat_truncation_own_file_written_within_same_2s_window(self):
@@ -149,7 +177,7 @@ class EvidenceEdgeCases(unittest.TestCase):
         written = q_at + 0.8   # 1_700_000_001.7 -> stored 1_700_000_000
         stored = int(written) - (int(written) % 2)
         own = _touch(self.dl / "Album" / "01.flac", mtime=stored)
-        removed, log = self._run([QueuedRemote("Music\\Album\\01.flac", len(DATA), q_at)])
+        removed, log = self._run([_owned("Music\\Album\\01.flac", len(DATA), q_at, own)])
         # Documents behaviour: fail-safe (left + logged), not a wrong delete.
         self.assertEqual(removed, 0)
         self.assertTrue(own.exists())
@@ -163,12 +191,14 @@ class EvidenceEdgeCases(unittest.TestCase):
         self.assertTrue(own.exists())
         self.assertIn("Left", "\n".join(log))
 
-    def test_server_clock_ahead_passes_foreign_same_size_file(self):
+    def test_server_clock_ahead_no_longer_passes_a_foreign_same_size_file(self):
         # Foreign file written 10 s BEFORE queue, server 30 s ahead -> mtime > queued_at.
+        # #889 review closed this residual risk: slskd never reported the file
+        # for a transfer this candidate owns.
         foreign = _touch(self.dl / "Album" / "01.flac", mtime=self.q_at + 20)
-        removed, _ = self._run([self._q()])
-        self.assertEqual(removed, 1)  # residual risk, documented
-        self.assertFalse(foreign.exists())
+        removed, _ = self._run([QueuedRemote("Music\\Album\\01.flac", len(DATA), self.q_at)])
+        self.assertEqual(removed, 0)
+        self.assertTrue(foreign.exists())
 
     # --- same-name, same-size file of another download ---
     def test_same_size_older_redownload_survives(self):
@@ -178,11 +208,15 @@ class EvidenceEdgeCases(unittest.TestCase):
         self.assertTrue(old.exists())
         self.assertIn("Left", "\n".join(log))
 
-    def test_same_size_concurrent_foreign_download_is_deleted(self):
+    def test_same_size_concurrent_foreign_download_survives(self):
+        # #889 review closed this residual risk: same name, same size, written
+        # after the queue time, but slskd reported our transfer elsewhere.
         foreign = _touch(self.dl / "Album" / "01.flac")  # written now (after queue)
-        removed, _ = self._run([self._q()])
-        self.assertEqual(removed, 1)  # residual risk, documented
-        self.assertFalse(foreign.exists())
+        mine = _touch(self.dl / "peer" / "Music" / "Album" / "01.flac")
+        removed, _ = self._run([_owned("Music\\Album\\01.flac", len(DATA), self.q_at, mine)])
+        self.assertEqual(removed, 1)
+        self.assertFalse(mine.exists())
+        self.assertTrue(foreign.exists())
 
     # --- ungated peer-folder path collides with flat layout when the remote
     #     file has no folder and the peer's name equals another download's

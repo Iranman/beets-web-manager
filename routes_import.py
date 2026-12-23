@@ -1548,6 +1548,10 @@ def ai_batch_stop():
 def ai_batch_import_status():
     ident = _s(request.args.get("batch_job_id") or request.args.get("job_id")).strip()
     state = _ai_batch_find_state(ident) if ident else _ai_batch_latest_state()
+    if not state and not ident:
+        # Nothing asked for and no batch ever ran: a normal empty state,
+        # not an error (Q1-D13: a 404 here logged on every Workbench load).
+        return jsonify({"ok": True, "state": None})
     if not state:
         # Distinguish "the worker job is still known but its durable state is
         # gone" from "there is no trace of this batch at all" so the frontend

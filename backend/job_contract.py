@@ -66,17 +66,25 @@ def contract_metadata(workflow: str, metadata: Optional[Dict[str, Any]] = None,
     return out
 
 
-def _publish(update_state: Optional[Callable[..., None]], checkpoint: Dict[str, Any]) -> None:
+def _publish(update_state: Optional[Callable[..., Any]], checkpoint: Dict[str, Any],
+             nested: bool = False) -> bool:
+    """Record the lock owner in the job state; False when that failed (it
+    raised, or the job store reported the save failed)."""
     if update_state is None:
-        return
+        return True
+    lock = {"owner": checkpoint["owner"], "keys": checkpoint["lock_keys"]}
     try:
+        if nested:
+            # A lock a job takes inside its own contract: recorded on its own
+            # key, so the job's checkpoint and main lock record stay as they
+            # are, and a restart can release this one too (#889 round 11).
+            return update_state({"nested_workflow_lock": lock}) is not False
         # ``workflow_lock`` is kept apart from ``checkpoint``, which the
         # workflow may replace with its own resumable position: after a
         # restart job_engine reads it to release this job's locks (NB-1).
-        update_state({"checkpoint": checkpoint,
-                      "workflow_lock": {"owner": checkpoint["owner"], "keys": checkpoint["lock_keys"]}})
+        return update_state({"checkpoint": checkpoint, "workflow_lock": lock}) is not False
     except Exception:
-        pass
+        return False
 
 
 def release_interrupted(workflow_lock: Dict[str, Any]) -> List[str]:
@@ -102,7 +110,7 @@ def live_holder(workflow: str, keys: Optional[Iterable[str]] = None) -> Optional
 def held(workflow: str, *, log: Optional[List[str]] = None, cancel_event: Any = None,
          update_state: Optional[Callable[..., None]] = None, keys: Optional[Iterable[str]] = None,
          wait_seconds: float = DEFAULT_WAIT_SECONDS, progress: Optional[Callable[[], Dict[str, Any]]] = None,
-         fail_fast_in_process: bool = False):
+         fail_fast_in_process: bool = False, nested: bool = False):
     """Hold the workflow's durable lock(s) for the duration of the block.
 
     Waits (checking ``cancel_event``) while another process holds them;
@@ -111,13 +119,24 @@ def held(workflow: str, *, log: Optional[List[str]] = None, cancel_event: Any = 
 
     ``fail_fast_in_process``: a holder in THIS process is a live duplicate,
     not a stale lock -- raise WorkflowBusyError at once instead of waiting
-    (for workflows with no in-process guard of their own)."""
+    (for workflows with no in-process guard of their own).
+
+    ``nested``: a second lock inside a job that already holds its contract
+    lock; published as ``nested_workflow_lock`` (no checkpoint, no progress)."""
     wanted = list(keys or [workflow_key(workflow)])
     owner = f"job:{workflow}:{uuid.uuid4().hex[:12]}"
     registry = resource_locks()
     base = {"workflow": workflow, "lock_keys": wanted, "owner": owner}
     deadline = time.time() + max(0.0, wait_seconds)
     announced = False
+    # The owner is in the job state BEFORE the lock exists, so a crash right
+    # after the acquire still leaves restart recovery an owner to release
+    # (#889 round 12, N7). Releasing an owner that never got the lock is a
+    # no-op.
+    if not _publish(update_state, {**base, "stage": "acquiring", "at": time.time()}, nested):
+        # Unrecorded, a crash would leave a lock restart recovery cannot
+        # name: do not take it at all (#889 round 13, K5).
+        raise RuntimeError(f"{workflow}: the job's lock owner could not be recorded, so it did not start.")
     while True:
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("cancelled")
@@ -136,7 +155,7 @@ def held(workflow: str, *, log: Optional[List[str]] = None, cancel_event: Any = 
                 announced = True
                 if log is not None:
                     log.append(f"[{workflow}] Waiting: the same workflow holds its lock in another process.")
-                _publish(update_state, {**base, "stage": "waiting_for_lock", "at": time.time()})
+                _publish(update_state, {**base, "stage": "waiting_for_lock", "at": time.time()}, nested)
             time.sleep(1.0)
 
     stop = threading.Event()
@@ -159,9 +178,14 @@ def held(workflow: str, *, log: Optional[List[str]] = None, cancel_event: Any = 
             except Exception:
                 pass
 
-    _publish(update_state, {**base, "stage": "running", "at": time.time()})
-    thread = threading.Thread(target=beat, daemon=True, name=f"job-contract-{workflow}")
-    thread.start()
+    try:
+        _publish(update_state, {**base, "stage": "running", "at": time.time()}, nested)
+        thread = threading.Thread(target=beat, daemon=True, name=f"job-contract-{workflow}")
+        thread.start()
+    except BaseException:
+        # Never leave the lock behind when the block cannot start (N7).
+        registry.release(wanted, owner)
+        raise
     try:
         yield owner
     finally:

@@ -1,6 +1,7 @@
 """0.7.0 Find Music follow-ups: the GET default page (#385 F3), no GET
 refresh, and a finished download patching the snapshot instead of forcing a
 full rebuild (F2, ARCH-028). Library and Lidarr are faked."""
+import contextlib
 import json
 import threading
 import unittest
@@ -8,6 +9,7 @@ from unittest import mock
 
 import tests.test_acquisition_queue_cache as base
 from tests.test_acquisition_queue_cache import _CacheCase, _wanted
+from tests._batch_slot import free_download_all_slot
 
 
 def setUpModule():
@@ -97,6 +99,11 @@ class DownloadPatchTests(_CacheCase):
     def test_build_running_during_the_download_does_not_bring_the_row_back(self):
         gate, release = threading.Event(), threading.Event()
         _acq().get_library_payload.side_effect = lambda **kw: (gate.set(), release.wait(10), self.library)[2]
+        # The build revalidates a marked row with a fresh library read (#889
+        # review round 8); here that read shows the album complete.
+        complete = mock.patch.object(_acq(), "_acq_row_complete_now", return_value=True)
+        complete.start()
+        self.addCleanup(complete.stop)
         job_id, _ = _acq().start_acquisition_queue_build(force=True)
         gate.wait(5)
         _acq().acquisition_queue_mark_done(mbid=self.rows[2]["mbid"])
@@ -108,6 +115,94 @@ class DownloadPatchTests(_CacheCase):
         # A build that starts after the download includes whatever the library says.
         self._build(force=True)
         self.assertEqual(len(_acq().acquisition_queue_snapshot()[0]["items"]), 5)
+
+    def _build_paused_before_its_library_read(self):
+        gate, release = threading.Event(), threading.Event()
+        _acq().get_library_payload.side_effect = lambda **kw: (gate.set(), release.wait(10), self.library)[2]
+        job_id, _ = _acq().start_acquisition_queue_build(force=True)
+        self.assertTrue(gate.wait(5))
+        return job_id, release
+
+    def _library_after(self, row, missing):
+        """The library as the build's revalidation reads it: album 13 holds the row's group."""
+        rgid = row["wanted"]["mb_releasegroupid"]
+        check = {"check": "verified", "expected": 10, "in_library": 10 - missing, "missing": [{}] * missing}
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.object(_acq().beets_adapter, "find_albums_by_releasegroupid_strict",
+                                              side_effect=lambda rg: [{"id": 13}] if rg == rgid else []))
+        stack.enter_context(mock.patch.object(_acq(), "_acq_verify_in_library", return_value=check))
+
+    def test_an_album_incomplete_again_stays_after_a_build_that_read_it_later(self):
+        """#889 review round 8 (invariant II): a build pauses before its
+        library read; the album completes (marker), then loses a track; the
+        build resumes. Its row stays: only a read taken after the completion
+        that shows it complete may remove it."""
+        row = self.rows[2]
+        job_id, release = self._build_paused_before_its_library_read()
+        _acq().acquisition_queue_mark_done(mbid=row["mbid"])  # the download verified it complete
+        self._library_after(row, missing=1)                    # then a track was deleted
+        release.set()
+        self.store.get(job_id)._thread.join(10)
+        self.assertIn(row["key"], [r["key"] for r in _acq().acquisition_queue_snapshot()[0]["items"]])
+
+    def test_a_marked_album_the_library_still_shows_complete_leaves_the_rebuilt_list(self):
+        row = self.rows[2]
+        job_id, release = self._build_paused_before_its_library_read()
+        _acq().acquisition_queue_mark_done(mbid=row["mbid"])
+        self._library_after(row, missing=0)
+        release.set()
+        self.store.get(job_id)._thread.join(10)
+        self.assertNotIn(row["key"], [r["key"] for r in _acq().acquisition_queue_snapshot()[0]["items"]])
+
+    def test_a_second_completion_after_an_incomplete_read_is_read_again(self):
+        """#889 review round 10: the build reads a marked row while the album
+        is still incomplete; a second verified completion arrives before the
+        publish. The row must be read again, and leaves the list."""
+        row = self.rows[2]
+        job_id, release = self._build_paused_before_its_library_read()
+        _acq().acquisition_queue_mark_done(mbid=row["mbid"])        # first completion marker
+        reads = []
+
+        def read(r):
+            reads.append(r["key"])
+            if len(reads) == 1:                                      # incomplete at this read...
+                _acq().acquisition_queue_mark_done(keys=[row["key"]])  # ...then completed and verified
+                return False
+            return True
+        with mock.patch.object(_acq(), "_acq_row_complete_now", side_effect=read):
+            release.set()
+            self.store.get(job_id)._thread.join(10)
+        self.assertEqual(reads, [row["key"], row["key"]])
+        self.assertNotIn(row["key"], [r["key"] for r in _acq().acquisition_queue_snapshot()[0]["items"]])
+
+    def test_a_marker_at_the_publish_boundary_is_never_lost(self):
+        """#889 review round 9: a completion marker that arrives right after
+        the build's last "nothing left to check" pass must not slip past the
+        publish. The queue lock is wrapped so the marker lands the moment the
+        build first lets go of it after its library read."""
+        row = self.rows[2]
+        acq, real = _acq(), _acq()._acq_queue_lock
+        state = {"read": False, "armed": True, "fired": False}
+        main = threading.current_thread()
+
+        class Boundary:
+            def __enter__(self):
+                real.acquire()
+                return self
+
+            def __exit__(self, *_exc):
+                real.release()
+                if state["read"] and state["armed"] and threading.current_thread() is not main:
+                    state.update(armed=False, fired=True)
+                    acq.acquisition_queue_mark_done(mbid=row["mbid"])  # verified complete just now
+                return False
+        _acq().get_library_payload.side_effect = lambda **kw: (state.update(read=True), self.library)[1]
+        with mock.patch.object(acq, "_acq_queue_lock", Boundary()), \
+                mock.patch.object(acq, "_acq_row_complete_now", return_value=True):
+            self._build(force=True)
+        self.assertTrue(state["fired"])
+        self.assertNotIn(row["key"], [r["key"] for r in acq.acquisition_queue_snapshot()[0]["items"]])
 
     def test_download_job_wrapper_marks_only_an_album_that_entered_the_library(self):
         # QA #398 N6: shapes the download job returns. Only the reimport job's
@@ -133,11 +228,15 @@ class DownloadPatchTests(_CacheCase):
         entered = {"imported": True, "import_result": {"album_ids": [7], "item_ids": [], "aldir": "/d",
                                                        "mb_albumid": row["mbid"], "existing_album_id": 0}}
         wrapped = _acq()._mark_queue_done_after(lambda log, cancel=None: entered, mbid=row["mbid"], album_id=0)
-        wrapped([])
+        # #889 review round 3: and only once the album reads back complete.
+        with mock.patch.object(_acq(), "_acq_verify_in_library",
+                               return_value={"check": "verified", "expected": 9, "in_library": 9, "missing": []}):
+            wrapped([])
         self.assertEqual(len(_acq().acquisition_queue_snapshot()[0]["items"]), 4)
 
     def test_download_all_marks_its_successes(self):
         started = mock.Mock(return_value=mock.Mock(job_id="batch"))
+        self.addCleanup(free_download_all_slot)  # in case the job body below never runs
         with mock.patch.object(base.routes.jobs, "start_python", started):
             res = self.client.post("/api/acquisition/download-all",
                                    json={"keys": [self.rows[0]["key"], self.rows[1]["key"],
@@ -154,10 +253,14 @@ class DownloadPatchTests(_CacheCase):
             if isinstance(out, Exception):
                 raise out
             return out
-        with mock.patch.object(base.routes, "_acq_start_download_job", return_value="child"), \
-                mock.patch.object(base.routes, "_wait_for_child_job", side_effect=wait), \
-                mock.patch.object(base.routes, "_invalidate_lib_cache"), \
-                mock.patch.object(base.routes, "_save_acq_download_all_last"), \
+        with mock.patch.object(base.acq, "_acq_start_download_job", return_value="child"), \
+                mock.patch.object(base.acq, "_wait_for_child_job", side_effect=wait), \
+                mock.patch.object(base.acq, "_invalidate_lib_cache"), \
+                mock.patch.object(base.acq, "_save_acq_download_all_last"), \
+                mock.patch.object(base.acq, "_acq_verify_in_library",
+                                  return_value={"check": "verified", "expected": 9, "in_library": 9,
+                                                "missing": [], "error": ""}), \
+                mock.patch.object(base.acq, "_acq_pending_review_for", return_value=None), \
                 mock.patch.object(base.routes.job_contract, "enter"):
             totals = job_fn([], threading.Event(), lambda **kw: None)
         self.assertEqual((totals["success"], totals["failed"]), (2, 1))
