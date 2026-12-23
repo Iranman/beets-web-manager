@@ -233,6 +233,16 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
         self.assertEqual(preview["album_path"], "")
         self.assertTrue(any("not available" in w for w in preview["warnings"]), preview["warnings"])
 
+    def test_destination_outside_the_library_is_never_shown(self):
+        outside = str(Path(self.td) / "elsewhere" / "x.mp3")
+        with mock.patch.object(self.adapter, "preview_destinations", return_value={
+                "reliable": True, "reasons": [], "library_directory": str(self.root),
+                "items": [{"destination": outside}, {"destination": outside}]}):
+            preview = import_service._build_import_target_preview(self.payload())
+        self.assertEqual(preview["destination_source"], "unavailable")
+        self.assertEqual(preview["album_path"], "")
+        self.assertTrue(any("outside its library directory" in w for w in preview["warnings"]), preview["warnings"])
+
     def test_existing_target_folder_still_blocks(self):
         (self.root / "112" / "Forever").mkdir(parents=True)
         preview = import_service._build_import_target_preview(self.payload())

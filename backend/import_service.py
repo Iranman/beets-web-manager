@@ -3061,7 +3061,18 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
          "mb_albumid": representative_release_id},
         [fields for _entry, _src, fields in pending],
     ) if pending and not identity_invalid else {"reliable": False, "reasons": [], "items": []}
-    destinations = [Path(row["destination"]) for row in destination["items"]] if destination["reliable"] else []
+    destinations: List[Path] = []
+    if destination["reliable"]:
+        # Only a path inside Beets' library directory is shown or stat-ed;
+        # Beets' legalization should guarantee that, this makes it certain.
+        libdir = os.path.realpath(_s(destination.get("library_directory")) or str(MUSIC_ROOT))
+        for row in destination["items"]:
+            real = os.path.realpath(_s(row.get("destination") if isinstance(row, dict) else ""))
+            if not real.startswith(libdir.rstrip(os.sep) + os.sep):
+                destinations = []
+                destination["reasons"] = ["Beets gave a path outside its library directory"]
+                break
+            destinations.append(Path(real))
     album_path: Optional[Path] = None
     if destinations:
         try:

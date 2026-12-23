@@ -138,8 +138,9 @@ def destination_preview():
                 raise ValueError("ext")
             rows.append(({f: _dest_value(f, raw[f]) for f in _DEST_ITEM_FIELDS if raw.get(f) not in (None, "")}, ext))
     except ValueError as ex:
-        # The field name is from our own allowlist, never request text.
-        return _bad(f"{ex} has an invalid value", "INVALID_FIELD")
+        # Named from our own allowlist, never from the exception or request.
+        field = next((f for f in _DEST_ALBUM_FIELDS + _DEST_ITEM_FIELDS + ("ext", "item") if f == str(ex)), "a field")
+        return _bad(f"{field} has an invalid value", "INVALID_FIELD")
 
     lib = g.lib
     # Beets' MusicBrainz source names a Various Artists release `va_name`
