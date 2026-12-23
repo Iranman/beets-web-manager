@@ -8,8 +8,8 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- Missing IDs: the count on the Import page and the Missing IDs list load about 10 times faster. They used to read every field of every library item, which took about 35 seconds for 19,200 items and slowed every other page while it ran. Import refreshes this count every 5 minutes. Album tracks are now read with only the three fields the list needs. Only tracks that belong to no album are still read in full. The list's rows, counts and order are unchanged.
-- Find Music: the yt-dlp status check no longer runs `ffmpeg -version` and `ffprobe -version` four times on every page view. Each check could wait up to 5 seconds, and a timed-out check was retried on the next view. The result, including a failure, is now kept for 10 minutes.
+- Missing IDs: the count on the Import page and the Missing IDs list load about 5 times faster. They used to read every field of every library item, which took about 35 seconds for 19,200 items and slowed every other page while it ran. Import refreshes this count every 5 minutes. Album tracks are now read with only the three fields the list needs. Only tracks that belong to no album are still read in full. The list's rows, counts and order are unchanged.
+- Find Music: the yt-dlp status check no longer runs `ffmpeg -version` and `ffprobe -version` four times on every page view. Each check could wait up to 5 seconds, and a timed-out check was retried on the next view. A working result is now kept for 10 minutes and a failed check for 60 seconds, so one timeout on a busy host no longer shows ffmpeg as unavailable for 10 minutes.
 
 ## v0.19.0 - 2026-12-23
 
