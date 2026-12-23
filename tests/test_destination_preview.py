@@ -243,6 +243,19 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
         self.assertEqual(preview["album_path"], "")
         self.assertTrue(any("outside its library directory" in w for w in preview["warnings"]), preview["warnings"])
 
+    def test_folder_already_in_place_is_not_a_conflict(self):
+        dest = self.root / "112" / "Forever"
+        dest.mkdir(parents=True)
+        files = [dest / "01 Intro.mp3", dest / "02 Dance _ Grind.mp3"]
+        for f in files:
+            f.write_bytes(b"x")
+        with mock.patch.object(import_service, "_resolve_import_review_source_path", return_value=(dest, None)), \
+                mock.patch.object(import_service, "_target_preview_source_files", return_value=files):
+            preview = import_service._build_import_target_preview({**self.payload(), "path": str(dest)})
+        self.assertTrue(preview["target_folder_exists"])
+        self.assertFalse(preview["target_folder_conflict"])
+        self.assertEqual(preview["already_imported_count"], 2)
+
     def test_existing_target_folder_still_blocks(self):
         (self.root / "112" / "Forever").mkdir(parents=True)
         preview = import_service._build_import_target_preview(self.payload())

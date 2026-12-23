@@ -2959,7 +2959,6 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
             or "Target preview unavailable until Release Group identity is verified."
         )
 
-    source_path_obj = trusted_source_path if trusted_source_path is not None else Path()
     source_files = _target_preview_source_files(trusted_folder_path, existing_album_id)
 
     unresolved_paths = 0
@@ -3098,10 +3097,12 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     if album_path is not None:
         try:
             target_folder_exists = album_path.exists()
+            # album_path is already a realpath, and the trusted source path
+            # is resolved and symlink-free, so their text compares directly.
             target_folder_conflict = bool(
                 target_folder_exists
                 and trusted_source_path is not None
-                and album_path.resolve(strict=False) != source_path_obj.resolve(strict=False)
+                and os.path.normcase(str(album_path)) != os.path.normcase(trusted_folder_path)
             )
         except Exception:
             target_folder_exists = False
