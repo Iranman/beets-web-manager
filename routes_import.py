@@ -1890,19 +1890,30 @@ def import_preflight():
     try:
         paths = composite_workflows.list_distinct_item_paths()
         root_s = str(root_res)
+        # Only the resolved folder is used, so each folder is resolved once
+        # (resolving all 19,200 file paths took about 25 s). A file that is
+        # itself a symlink is still resolved on its own.
+        resolved_dirs: Dict[str, Path] = {}
         for raw_path in paths:
             p = _s(raw_path)
             if p and not p.startswith("/"):
                 p = str(MUSIC_ROOT / p)
             try:
-                item_path = Path(p).resolve(strict=False)
+                raw = Path(p)
+                if raw.is_symlink():
+                    item_dir = raw.resolve(strict=False).parent
+                else:
+                    key = str(raw.parent)
+                    item_dir = resolved_dirs.get(key)
+                    if item_dir is None:
+                        item_dir = resolved_dirs[key] = raw.parent.resolve(strict=False)
             except Exception:
                 continue
             try:
-                item_path.relative_to(root_res)
+                item_dir.relative_to(root_res)
             except Exception:
                 continue
-            cur = item_path.parent
+            cur = item_dir
             while True:
                 tracked_dirs.add(str(cur))
                 if str(cur) == root_s or cur == cur.parent:

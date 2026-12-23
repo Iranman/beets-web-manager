@@ -1266,8 +1266,9 @@ class BeetsAdapter:
             raise BeetsAdapterPathsUnavailableError()
 
     def list_distinct_item_paths(self) -> List[str]:
-        """Compatibility helper returning all distinct item paths."""
-        items = self.get_items()
+        """Compatibility helper returning all distinct item paths (one
+        projected read: Import's preflight calls it for every folder)."""
+        items = self.get_fields("item", ("path",))
         self._require_item_paths(items)
         paths = []
         for i in items:

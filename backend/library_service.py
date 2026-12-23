@@ -5804,16 +5804,37 @@ def album_tracks_with_disk_files(album: Any, aid: int) -> List[Dict[str, Any]]:
         for t in tracks
         if t.get("path")
     }
-    all_path_items: Dict[str, Any] = {}
-    try:
-        for other in lib.items([]):
-            raw_path = _s(getattr(other, "path", "") or "")
-            if not raw_path:
-                continue
-            abs_path = raw_path if Path(raw_path).is_absolute() else str(MUSIC_ROOT / raw_path)
-            all_path_items[str(Path(abs_path).resolve(strict=False)).lower()] = other
-    except Exception:
-        all_path_items = {}
+    all_path_items: Optional[Dict[str, Any]] = None
+
+    def _library_paths() -> Dict[str, Any]:
+        # Built only when the folder holds a file that is not one of this
+        # album's tracks: reading and resolving every library path took about
+        # 20 s on 19,200 items, on every album the user opened. Only path and
+        # album_id are read; an other-album row reads its item in full below.
+        # Each folder is resolved once; a file that is itself a symlink is
+        # resolved on its own.
+        nonlocal all_path_items
+        if all_path_items is None:
+            all_path_items = {}
+            resolved_dirs: Dict[str, Path] = {}
+            try:
+                for other in lib.items([], fields=("path", "album_id")):
+                    raw_path = _s(getattr(other, "path", "") or "")
+                    if not raw_path:
+                        continue
+                    abs_path = Path(raw_path if Path(raw_path).is_absolute() else str(MUSIC_ROOT / raw_path))
+                    if abs_path.is_symlink() or abs_path.name in ("", ".", ".."):
+                        resolved = abs_path.resolve(strict=False)
+                    else:
+                        key = str(abs_path.parent)
+                        if key not in resolved_dirs:
+                            resolved_dirs[key] = abs_path.parent.resolve(strict=False)
+                        resolved = resolved_dirs[key] / abs_path.name
+                    all_path_items[str(resolved).lower()] = other
+            except Exception:
+                all_path_items = {}
+        return all_path_items
+
     album_dir = _album_dir_for_art(album)
     if album_dir and album_dir.exists():
         disc_sub_re = re.compile(r'^(?:cd|disc|disk)\s*0*(\d+)$', re.IGNORECASE)
@@ -5841,13 +5862,13 @@ def album_tracks_with_disk_files(album: Any, aid: int) -> List[Dict[str, Any]]:
             key = str(fpath.resolve(strict=False)).lower()
             if key in known_paths:
                 continue
-            other_item = all_path_items.get(key)
+            other_item = _library_paths().get(key)
             if other_item:
                 other_album_id = int(getattr(other_item, "album_id", 0) or 0)
                 if other_album_id == aid:
                     continue
                 if other_album_id:
-                    row = _library_track_dict(other_item)
+                    row = _library_track_dict(lib.get_item(int(getattr(other_item, "id", 0) or 0)) or other_item)
                     row["status"] = "other_album"
                     row["other_album_id"] = other_album_id
                     row["imported"] = True
