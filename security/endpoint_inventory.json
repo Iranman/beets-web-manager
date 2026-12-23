@@ -5559,7 +5559,7 @@
       "route": "/api/lidarr/artist-albums-by-name",
       "endpoint": "lidarr_artist_albums_by_name",
       "source_file": "routes_lidarr.py",
-      "line": 206,
+      "line": 216,
       "auth_required": true,
       "public_pre_setup_only": false,
       "changes_state": false,
@@ -5583,7 +5583,7 @@
       "route": "/api/lidarr/command",
       "endpoint": "lidarr_command",
       "source_file": "routes_lidarr.py",
-      "line": 236,
+      "line": 246,
       "auth_required": true,
       "public_pre_setup_only": false,
       "changes_state": true,
@@ -7600,5 +7600,5 @@
       ]
     }
   ],
-  "generated_at": "2026-12-22"
+  "generated_at": "2026-12-23"
 }
