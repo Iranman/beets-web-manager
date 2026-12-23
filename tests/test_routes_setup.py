@@ -352,6 +352,18 @@ class RoutesSetupRemoteBeetsDiagnosticsTests(unittest.TestCase):
         self.assertEqual(body["integrations"]["fetchart"]["category"], "beets_plugin")
         get_status.assert_called_once_with()
 
+    def test_status_passes_through_the_plugin_fpcalc_path(self):
+        # The lookup is the plugin's (shutil.which is patched to fail here).
+        response, _ = self._status_response(self._plugin_status(fpcalc_available=True, fpcalc_path="/usr/bin/fpcalc"))
+        body = response.get_json()
+        self.assertEqual(body["fpcalc"], {"available": True, "path": "/usr/bin/fpcalc", "state": "available"})
+
+    def test_older_plugin_without_fpcalc_path_reports_available_with_no_path(self):
+        response, _ = self._status_response(self._plugin_status(fpcalc_available=True))
+        body = response.get_json()
+        self.assertTrue(body["fpcalc"]["available"])
+        self.assertEqual(body["fpcalc"]["path"], "")
+
     def test_status_reuses_one_remote_snapshot_for_all_integrations(self):
         response, get_status = self._status_response()
         self.assertEqual(response.status_code, 200)
