@@ -449,6 +449,22 @@ class Stage2Tests(_Batch):
             "duplicate")
 
 
+class NestedEditionTests(_Batch):
+    def test_nested_formats_inside_a_disc_are_one_review_row_and_no_beets_call(self):
+        # #894 item 1: CD 1/FLAC + CD 1/MP3 + CD 2/FLAC looked like a plain
+        # two-disc album; Beets would merge both editions of disc 1.
+        album = self.tmp / "A"
+        (album / "01.flac").unlink()
+        for sub in ("CD 1/FLAC", "CD 1/MP3", "CD 2/FLAC"):
+            (album / sub).mkdir(parents=True)
+            (album / sub / "01.flac").write_bytes(b"x")
+        _, folders = self.run_batch()
+        self.assertEqual(folders[self.folders[0]]["status"], "review_created")
+        self.assertEqual(self.evidence(self.queued.call_args_list[0])["conflict"], "mixed_editions")
+        self.assertNotIn(self.folders[0], [c.args[0] for c in self.stubs["reimport_source"].call_args_list])
+        self.stubs["plan"].assert_not_called()
+
+
 class Stage2bTests(_Batch):
     def setUp(self):
         super().setUp()
@@ -470,24 +486,79 @@ class Stage2bTests(_Batch):
         _, folders = self.run_batch()
         a = folders[self.folders[0]]
         self.assertEqual(a["status"], "review_created")
-        self.assertIn("no confident match", self.evidence(self.queued.call_args)["stage2b_error"])
+        self.assertIn("did not confirm the proven release", self.evidence(self.queued.call_args)["stage2b_error"])
         self.assertEqual(self.history.call_count, 1)  # folder B only
 
+    def test_failed_pinned_import_stores_auto_import_not_eligible(self):
+        # WB-01 F2 (D04): the stored decision must not still say "eligible"
+        # once the automatic import failed; the review row reads it as is.
+        self.apply_result = {"ok": False, "code": "not_imported", "error": "no confident match"}
+        _, folders = self.run_batch()
+        auto = self.evidence(self.queued.call_args)["deterministic_decision"]["auto_import"]
+        self.assertIs(auto["eligible"], False)
+        self.assertIn("automatic_import_failed", auto["reasons"])
+        self.assertIn("did not confirm the proven release", auto["error"])
+        self.assertIs(folders[self.folders[0]]["auto_import"]["eligible"], False)
+
+    def test_cancel_right_after_apply_records_the_kept_album_and_never_reimports(self):
+        # #894 review item 2: the album is committed when the cancel arrives.
+        def apply_then_cancel(op):
+            self.cancel.set()
+            return {"ok": True, "album_id": 9, "mb_releasegroupid": RG}
+        self.stubs["apply"].side_effect = apply_then_cancel
+        _, folders = self.run_batch()
+        a = folders[self.folders[0]]
+        self.assertEqual(self.stubs["apply"].call_count, 1)  # the album was imported once
+        self.assertEqual((a["status"], a.get("imported_album_ids"), a.get("album_ids")),
+                         ("review_required", [9], [9]), self.log)
+        suggestion = self.queued.call_args.args[1]
+        evidence = self.evidence(self.queued.call_args)
+        self.assertEqual((suggestion["kept_album_ids"], evidence["kept_album_ids"]), ([9], [9]))
+        self.assertIn("album_id 9", evidence["stage2b_error"])
+        self.assertNotIn("nothing was imported", evidence["stage2b_error"])
+        # The Review row offers no second import of this folder.
+        from backend.import_review_service import _review_blocked_metadata
+        blocked = _review_blocked_metadata("Pending AI", suggestion["reason"], suggestion, evidence)
+        self.assertIn("Already imported as album_id 9", blocked["reason"])
+
+    def test_failed_pinned_import_keeps_raw_error_text_out_of_the_row(self):
+        # #894 item 7: provider/Beets response text goes to the redacted log
+        # only; the row, the stored decision and the folder state get a plain
+        # message.
+        raw = 'HTTP 503 from upstream: {"error": "backend overloaded", "trace": "/srv/app/x.py:12"}'
+        self.apply_result = {"ok": False, "code": "not_imported", "error": raw}
+        _, folders = self.run_batch()
+        suggestion = self.queued.call_args.args[1]
+        evidence = self.evidence(self.queued.call_args)
+        stored = [suggestion["reason"], evidence["stage2b_error"],
+                  evidence["deterministic_decision"]["auto_import"]["error"],
+                  folders[self.folders[0]].get("failure_reason", "")]
+        for text in stored:
+            self.assertNotIn("backend overloaded", text)
+            self.assertNotIn("/srv/app", text)
+        self.assertIn("Beets did not confirm the proven release", evidence["stage2b_error"])
+        self.assertTrue(any("backend overloaded" in line for line in self.log), self.log)
+
     def test_stored_review_reason_has_no_exception_text(self):
-        # PR #891 FU-1: the reason is shown in the Review Queue.
+        # PR #891 FU-1: the reason is shown in the Review Queue; with #894 it
+        # carries the plain Stage 2b message, never the exception text.
         raw = 'HTTP 503 <html>upstream body token=FAKE-CREDENTIAL-7d1e</html>'
         self.apply_result = {"ok": False, "code": "not_imported", "error": raw}
         _, folders = self.run_batch()
         self.assertEqual(folders[self.folders[0]]["status"], "review_created")
         reason = self.queued.call_args.args[1]["reason"]
-        self.assertTrue(reason.startswith("Automatic import did not complete; see the job log."), reason)
+        self.assertTrue(reason.startswith("Automatic import did not complete: Beets did not confirm the proven "
+                                          "release"), reason)
         for text in ("HTTP 503", "upstream body", "FAKE-CREDENTIAL"):
             self.assertNotIn(text, reason)
+        self.assertFalse(any("FAKE-CREDENTIAL" in line for line in self.log), self.log)  # redacted log
 
     def test_release_group_post_condition_failure_keeps_rows_for_review(self):
         self.album_rg[9] = OTHER_RG
         _, folders = self.run_batch()
-        self.assertEqual(folders[self.folders[0]]["status"], "review_created")
+        # The album stays in the library: recorded like a partial import (#894 review).
+        self.assertEqual(folders[self.folders[0]]["status"], "review_required")
+        self.assertEqual(folders[self.folders[0]]["imported_album_ids"], [9])
         self.assertEqual(self.queued.call_args.args[1]["kept_album_ids"], [9])
 
     def test_apply_verification_failure_records_kept_album_ids(self):
@@ -503,7 +574,8 @@ class AiOffTests(_Batch):
         out, _ = self.run_batch()
         self.assertIs(out["ai_configured"], False)
         self.assertEqual(out["evidence_capabilities"],
-                         {"beets_fingerprinting": True, "acoustid_key": True, "ai_configured": False})
+                         {"beets_fingerprinting": True, "beets_metadata_source": None, "acoustid_key": True,
+                          "ai_configured": False})
 
     def test_ai_key_set_still_never_calls_ai(self):
         with mock.patch.object(ai, "_ai_api_key", return_value="configured"):

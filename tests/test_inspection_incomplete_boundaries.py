@@ -317,5 +317,16 @@ class MixedBatchIsRetryable(unittest.TestCase):
         self.assertFalse(batch_state._is_music_format_policy_handled_error(str(caught.exception)))
 
 
+class PlainFailureReasonTests(unittest.TestCase):
+    def test_stored_reason_is_plain_and_retryable(self):  # #894 N4
+        raw = ap.AudioInspectionIncomplete(_MSG + " /data/torrents/x/01.flac ffprobe: Input/output error")
+        outcome = ai._ai_batch_import_failure_outcome(raw)
+        self.assertEqual(outcome["status"], "import_failed")
+        self.assertEqual(outcome["reason"], ai.AUDIO_INSPECTION_INCOMPLETE_REASON)
+        self.assertNotIn("import job failed", outcome["reason"])
+        self.assertNotIn("/data/torrents", outcome["reason"])
+        self.assertIn("retry", outcome["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

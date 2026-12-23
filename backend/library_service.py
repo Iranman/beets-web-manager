@@ -996,6 +996,20 @@ _AI_EVIDENCE_ROOT_DIRS = frozenset({
 })
 
 
+def _tag_consensus(values: List[str], sampled: int) -> str:
+    """The tag majority (#894 N5): the value (case-insensitive) more than half
+    of the tagged files carry, in its most common spelling; else "". A row's
+    own metadata prefers it to a folder-name guess. ``sampled`` is kept for
+    callers; files without the tag do not vote."""
+    from collections import Counter
+    if not values:
+        return ""
+    key, n = Counter(v.casefold() for v in values).most_common(1)[0]
+    if n * 2 <= len(values):
+        return ""
+    return Counter(v for v in values if v.casefold() == key).most_common(1)[0][0]
+
+
 def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
     """Extract matching evidence from a downloads folder without network calls.
 
@@ -1070,9 +1084,12 @@ def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
     context_folder = folder.parent if disc_context and folder.parent != folder else folder
 
     guessed_album = context_folder.name
+    # PD-08: a leading-underscore parent ("_beets_missing_import", "_incoming")
+    # is a staging container, never an artist; it read as "beets missing import".
     _raw_artist_folder = (
         context_folder.parent.name
-        if context_folder.parent.name.lower() not in _AI_EVIDENCE_ROOT_DIRS else ""
+        if context_folder.parent.name.lower() not in _AI_EVIDENCE_ROOT_DIRS
+        and not context_folder.parent.name.startswith("_") else ""
     )
     guessed_artist = _raw_artist_folder
     # Extract MB artist UUID stamped in parent folder name, e.g. "Artist (uuid)"
@@ -1141,6 +1158,12 @@ def _build_folder_evidence(folder_path: str) -> Dict[str, Any]:
         "audio_files":        [str(p) for p in audio_files],
         "folder_track_count": len(audio_files),
         "nested_audio_count": nested_audio_count,
+        "total_audio_count": len(all_audio),
+        # The files' own album artist / album when every readable tag agrees
+        # and at least half the sampled files carry one; "" otherwise. Review
+        # rows show these before any folder-name guess (#894 review).
+        "tag_artist": _tag_consensus(tag_artists, len(audio_files[:20])),
+        "tag_album": _tag_consensus(tag_albums, len(audio_files[:20])),
         "guessed_artist":     guessed_artist,
         "guessed_artist_mbid": guessed_artist_mbid,
         "guessed_album":      guessed_album,

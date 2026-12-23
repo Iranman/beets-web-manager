@@ -1018,7 +1018,9 @@ class RecentImportRollbackTests(unittest.TestCase):
         self.assertIn("composite_workflows.while_import_stands(transaction_id, write)",
                       inspect.getsource(ai._record_recent_import_for_album))
         self.assertGreaterEqual(inspect.getsource(imp).count("composite_workflows.while_import_stands("), 2)
-        self.assertGreaterEqual(inspect.getsource(ai._ai_import_folder).count(
+        # The post-apply half of _ai_import_folder lives in its own function (#894 review).
+        self.assertGreaterEqual((inspect.getsource(ai._ai_import_folder)
+                                 + inspect.getsource(ai._ai_import_folder_after_apply)).count(
             "composite_workflows.while_import_stands("), 1)
 
     # --- #893 round 2: N7, N6, N5, N3 -------------------------------------

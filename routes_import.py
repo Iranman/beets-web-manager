@@ -15,17 +15,18 @@ from backend.json_state import atomic_write_json
 import backend.import_reconciliation as _import_reconciliation
 import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
-from backend.ai_service import _AI_BATCH_AI_TIMEOUT, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _recent_imports_lock, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
+from backend.import_identity import WalkBudget, is_hidden_entry
+from backend.ai_service import _AI_BATCH_AI_TIMEOUT, ScanRootUnreadable, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _recent_imports_lock, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
 from backend.artwork_service import _ART_EXTS, _album_art_status
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
-from backend.import_review_service import _STALE_STORED_SUGGESTION, _UNTRUSTED_STORED_REVIEW_PATH, _pending_item_is_ready_for_backend_auto_import, _candidate_track_comparison_payload, _import_review_payload_from_pending_item, _import_review_stored_item_for_path, _import_review_auto_job_for_submission, _import_review_build_revalidated_match, _import_review_job_last_line, _import_review_revalidation_preflight, _import_review_start_auto_import, _import_review_suggestion_is_stale, _manual_review_validate_album_identifier, _manual_review_validate_recording_identifier, _resolve_import_review_folder_path, _review_blocked_metadata, _review_item_origin_type, _review_queue_status_matches, _run_import_review_auto_enqueue_ready_batch, _run_import_review_revalidation, _compact_revalidation_summary, _update_pending_review_revalidation, serialize_review_alt_candidates, IMPORT_REVIEW_REVALIDATE_JOB_TYPE, IMPORT_REVIEW_REVALIDATE_SYNC_MAX
+from backend.import_review_service import _STALE_STORED_SUGGESTION, _UNTRUSTED_STORED_REVIEW_PATH, _pending_item_is_ready_for_backend_auto_import, _candidate_track_comparison_payload, _import_review_payload_from_pending_item, _import_review_stored_item_for_path, _import_review_auto_job_for_submission, _import_review_build_revalidated_match, _import_review_job_last_line, _import_review_revalidation_preflight, _import_review_start_auto_import, _import_review_suggestion_is_stale, _manual_review_validate_album_identifier, _manual_review_validate_recording_identifier, _resolve_import_review_folder_path, _review_blocked_metadata, _review_item_origin_type, _review_queue_status_matches, _run_import_review_auto_enqueue_ready_batch, _run_import_review_revalidation, _compact_revalidation_summary, _update_pending_review_revalidation, serialize_review_alt_candidates, review_ai_availability, REVIEW_PENDING_STATUS_LABEL, IMPORT_REVIEW_REVALIDATE_JOB_TYPE, IMPORT_REVIEW_REVALIDATE_SYNC_MAX
 from backend.import_service import _cached_import_target_preview, _delete_staged_import_folder, _import_review_auto_lock, _import_review_auto_state, _import_review_auto_update, _import_skipped_items, _read_log_tail, _record_import_skips, _resolve_import_source_path, evaluate_import_eligibility, start_folder_import_with_id
 from backend.library_service import MISSING_MB_MOVED_TO, _delete_review_source_folder, _library_no_mb_album_matches_folder, _preserve_torrent_source_path, _review_torrent_files_protected, _scan_artist_folder_groups
 from backend.matching_service import _ai_api_key, _invalidate_lib_cache
 from backend.musicbrainz_service import _parse_manual_musicbrainz_identifier
 from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, PendingReviewLoadError, _add_to_pending, _ai_pending_lock, _apply_review_origin, _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_is_quality_upgrade, _pending_review_item_is_resolved, _pending_review_matches, _record_ai_review_decision, _refresh_recovery_stage, _remove_pending_review_for_path, _review_is_terminal_import_failure, _save_pending_reviews, _trusted_stored_review_path
-from backend.serializers import beets_engine_error_response, REVIEW_CLIENT_TEXT_MAX, _client_review_suggestion, _normalize_review_origin_type, _resolve_import_review_source_path, _resolve_import_scan_root, _review_path_has_traversal, _review_path_text, _review_origin_payload, json_route_result, query_int_arg
+from backend.serializers import beets_engine_error_response, REVIEW_CLIENT_TEXT_MAX, _client_review_suggestion, _normalize_review_origin_type, _contained_real_dir, _resolve_import_review_source_path, _resolve_import_scan_root, _review_path_has_traversal, _review_path_text, _review_origin_payload, json_route_result, query_int_arg
 from app import app  # noqa: E402  (route modules load after app.py defines app)
 import uuid
 import backend.acquisition_service as _acquisition_service
@@ -550,7 +551,7 @@ def _review_rows_for_stuck_recovery_carriers(
         rows.append({
             "id": "recovery:" + cid,
             "type": "pending_ai",
-            "status": "Pending AI",
+            "status": REVIEW_PENDING_STATUS_LABEL,
             "status_key": "pending_ai",
             "title": album_label or ("Recovery " + cid),
             "artist": "",
@@ -619,17 +620,26 @@ def import_review_queue():
             # Same allowlist as Missing IDs: an older row can hold an AI-written URL (#580).
             mb_url = _s(s.get("mb_url"))
             mb_rg_url = _s(s.get("mb_releasegroupurl"))
+            # PD-09: the stored default "Pending AI" is a legacy queue name;
+            # nothing waits on AI (see review_ai_availability). The status_key
+            # stays the queue filter key.
+            item_evidence = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
+            det_caps = ((item_evidence.get("deterministic_decision") or {}).get("evidence_capabilities") or {}) \
+                if isinstance(item_evidence.get("deterministic_decision"), dict) else {}
             rows.append({
                 "id": "pending:" + item.get("path", ""),
                 "type": "pending_ai",
-                "status": item_status,
+                "status": REVIEW_PENDING_STATUS_LABEL if item_status == "Pending AI" else item_status,
                 "status_key": item_status_key,
                 "blocked_reason": blocked.get("reason", ""),
                 "blocked_next_action": blocked.get("next_action", ""),
                 "title": s.get("album") or item.get("folder_name") or Path(item.get("path", "")).name,
                 "artist": s.get("albumartist", ""),
                 "album": s.get("album", ""),
-                "year": s.get("year") or 0,
+                # The best candidate's names, shown beside the files' own (#894).
+                "candidate_artist": s.get("candidate_artist", ""),
+                "candidate_album": s.get("candidate_album", ""),
+                "year": _review_row_year(s.get("year")),
                 "path": item.get("path", ""),
                 "folder": str(Path(item.get("path", "")).parent) if item.get("path") else "",
                 "folder_name": item.get("folder_name", ""),
@@ -648,7 +658,9 @@ def import_review_queue():
                 "suggestion_stale": _import_review_suggestion_is_stale(item),
                 "existing_album_ids": s.get("existing_album_ids") or [],
                 "existing_album_id": int((s.get("existing_album_ids") or [0])[0] or 0),
-                "tracks": 0,
+                # Q1 D06: the folder's audio file count recorded when the row
+                # was queued (no file reads on this request path).
+                "tracks": _review_row_tracks(s.get("track_count") or det_caps.get("audio_files")),
                 "sort_ts": float(item.get("added_at") or 0),
                 # Recompute the carrier-backed recovery stage FRESH at read time
                 # so the queue reflects the carrier's current state, not the
@@ -747,7 +759,24 @@ def import_review_queue():
         # F9: surfaced when the bounded recovery-carrier listing was capped, so
         # the client knows some stuck recoveries may not be shown (no silent drop).
         "recovery_review_truncated": recovery_truncated,
+        # PD-09: whether the optional AI helper can run, and what to do if not.
+        "ai_status": review_ai_availability(),
     })
+
+
+def _review_row_year(value: Any) -> int:
+    try:
+        year = int(_s(value).strip()[:4] or 0)
+    except ValueError:
+        return 0
+    return year if 1000 <= year <= 9999 else 0
+
+
+def _review_row_tracks(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 @app.post("/api/import/cleanup-stale")
@@ -1784,34 +1813,78 @@ def import_preflight():
         return jsonify({"ok": False, "error": f"Path not found: {scan_path}"})
 
     root_res = scan_path
-    folder_rows: List[Dict[str, Any]] = []
     total_audio = 0
     unsupported = 0
     empty_dirs = 0
 
+    # S4 / N2: both walks below are bounded. Past a cap the preview refuses
+    # (incomplete) instead of reporting a guess.
+    count_budget = WalkBudget()
+
+    def too_large(covered: int) -> str:
+        # #894 QA F1: say plainly what the preview covered, and what to do.
+        return (f"The preview stopped after {covered:,} files and folders (the limit is "
+                f"{count_budget.entries:,} entries and {int(count_budget.seconds)} seconds, "
+                "IMPORT_SCAN_MAX_ENTRIES / IMPORT_SCAN_MAX_SECONDS), so it did not see the whole folder "
+                "and nothing was counted. Preview a smaller folder inside it, or raise the limit.")
+    # Containment again, in a form static analysis recognises, right before
+    # the walks (_resolve_import_source_path already checked it).
+    scan_dir = _contained_real_dir(scan_path)
+    if scan_dir is None:
+        return jsonify({"ok": False, "error": "This folder is not inside an approved import folder."}), 400
+    # Informational counts only; the folder rows come from the import units
+    # below. Hidden entries are skipped, as discovery and Beets skip them (F4).
     try:
-        for dirpath, dirnames, filenames in os.walk(scan_path):
-            audio_here = sum(
-                1 for f in filenames
-                if Path(f).suffix.lower() in AUDIO_EXT
-            )
-            unsupported += sum(
-                1 for f in filenames
-                if f and not f.startswith(".") and Path(f).suffix.lower() not in AUDIO_EXT
-            )
-            if not filenames and not dirnames:
+        for dirpath, dirnames, filenames in count_budget.walk(scan_dir):
+            dirnames[:] = [d for d in dirnames if not is_hidden_entry(d)]
+            visible = [f for f in filenames if f and not is_hidden_entry(f)]
+            total_audio += sum(1 for f in visible if Path(f).suffix.lower() in AUDIO_EXT)
+            unsupported += sum(1 for f in visible if Path(f).suffix.lower() not in AUDIO_EXT)
+            if not visible and not dirnames:
                 empty_dirs += 1
-            if audio_here:
-                p = Path(dirpath)
-                total_audio += audio_here
-                folder_rows.append({
-                    "path": str(p),
-                    "name": p.name,
-                    "audio_files": audio_here,
-                })
     except Exception as ex:
         _app_logger.warning("Could not scan path: %s", type(ex).__name__)
         return jsonify({"ok": False, "error": "Could not scan path."})
+    if count_budget.incomplete:
+        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path),
+                        "covered_entries": count_budget.seen, "error": too_large(count_budget.seen)})
+
+    # Q1b-D06 / INVARIANT D (N1): one row per import unit, from the batch's
+    # own walk and classification (ai_service._ai_batch_walk_units, over the
+    # path validated above), so the preview and Import All always agree on
+    # what is a folder and how many files it has.
+    # A unit with a layout conflict (several editions or media, or an
+    # ambiguous layout) is one Review decision, never several "new folders".
+    # N-f: a grouping failure is an error, never "ok" with no folders.
+    unit_budget = WalkBudget()
+    unreadable: List[str] = []
+    try:
+        units = _ai_batch_walk_units(scan_dir, unreadable=unreadable, budget=unit_budget)
+    except ScanRootUnreadable as ex:  # #894 F4/F6: never "ok" with 0 folders
+        return jsonify({"ok": False, "incomplete": True, "path": str(scan_path),
+                        "covered_entries": ex.covered,
+                        "error": too_large(ex.covered) if ex.too_large else
+                        "This folder could not be read completely, or it changed while it was previewed, "
+                        "so nothing was counted. Check that it can be read, then preview it again."})
+    except Exception as ex:
+        _app_logger.warning("Could not group import folders: %s", type(ex).__name__)
+        return jsonify({"ok": False, "path": str(scan_path),
+                        "error": "Could not work out the album folders here. Check that the folder "
+                                 "can be read, then preview it again."})
+    # N-e: the batch's per-folder skip (recovery carriers) applies here too.
+    units = [u for u in units if not _ai_batch_unit_refusal(u["path"], validated=u.get("validated", False))]
+    folder_rows: List[Dict[str, Any]] = []
+    for unit in units:
+        layout = unit["layout"]
+        row = {"path": unit["path"], "name": Path(unit["path"]).name,
+               "audio_files": int(layout["root_audio_files"]) + sum(int(x["audio_files"]) for x in layout["parts"])}
+        if layout.get("conflict"):
+            row.update({"edition_group": unit["path"], "conflict": layout["conflict"],
+                        "reason": layout["reason"], "parts": layout["parts"][:50],
+                        "parts_total": len(layout["parts"]),
+                        "root_audio_files": layout["root_audio_files"]})
+        folder_rows.append(row)
+    unit_audio = sum(r["audio_files"] for r in folder_rows)
 
     tracked_dirs: set = set()
     try:
@@ -1864,6 +1937,10 @@ def import_preflight():
     except Exception:
         artist_groups = []
 
+    edition_groups = [{k: r[k] for k in ("path", "name", "conflict", "reason", "root_audio_files", "parts")}
+                      for r in folder_rows if r.get("conflict")][:100]
+    edition_review_folders = sum(1 for r in folder_rows if r.get("conflict") and not r.get("already_in_library"))
+
     folder_rows = sorted(
         folder_rows,
         key=lambda r: (not r.get("already_in_library", False), r["path"].casefold())
@@ -1871,13 +1948,20 @@ def import_preflight():
     return jsonify({
         "ok": True,
         "path": str(scan_path),
-        "audio_files": total_audio,
+        "audio_files": unit_audio,
         "audio_folders": len(folder_rows),
+        # Audio the import leaves where it is: loose in an approved root or in
+        # a folder holding one (INVARIANT D boundaries).
+        "audio_files_left_in_place": max(0, total_audio - unit_audio),
         "already_in_library_folders": already,
         "pending_review": pending,
         "unsupported_files": unsupported,
         "empty_dirs": empty_dirs,
         "artist_folder_groups": len(artist_groups),
+        # Q1b-D06 / N1: import units Import All sends to Review as one decision
+        # each (counted in audio_folders, not importable as is).
+        "edition_groups": edition_groups,
+        "edition_review_folders": edition_review_folders,
         "folders": folder_rows[:100],
     })
 

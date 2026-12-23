@@ -77,6 +77,8 @@ def pending_ai_auto_import_verdict(item: Dict[str, Any]) -> Optional[bool]:
     defensive fallbacks for other paths. First present source wins; none
     present -> no verdict."""
     evidence = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
+    if str(evidence.get("stage2b_error") or "").strip():
+        return False  # the automatic import was tried and failed (legacy rows, #894 review)
     det = evidence.get("deterministic_decision")
     det_auto = det.get("auto_import") if isinstance(det, dict) else None
     if isinstance(det_auto, dict) and "eligible" in det_auto:

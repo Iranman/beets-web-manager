@@ -11,6 +11,8 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, TORRENT_SOURCE_ROOTS, _DEFAULT_ALBUM_PATH_TEMPLATE, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _YEAR_SFXRE, _env_int, _extract_mb_uuid, _s
+from backend.ai_service import NO_METADATA_SOURCE_REASON, beets_metadata_source_loaded
+from backend.import_identity import SIBLING_MEDIA_REASON, folder_edition_layout, sibling_media_folders
 from backend.ai_service import _record_recent_import_for_album, _ai_match_evidence_packet, _ai_suggestion_names_import, _auto_merge_case_duplicate_artist_folder, _music_format_inspection_incomplete_error, _music_format_policy_rejection_error, _record_ai_match, _validate_import_source_audio, _has_hardlinked_file
 from backend.library_service import _app_managed_download_path, _build_folder_evidence, _delete_source_if_proven_in_library, _preserve_torrent_source_path, _resolve_album_release_for_import, _source_audio_missing_track_scan, _strip_year_from_album_name, _target_preview_artist_folder, _target_preview_year
 from backend.ai_evidence_service import _track_ai_similarity
@@ -40,7 +42,7 @@ from backend.matching_service import BEETS_SKIP_REASON_CODES, EXISTING_ALBUM_MER
 from backend.app_runtime import jobs
 from backend.job_service import _wait_for_child_job
 from backend.musicbrainz_service import _mb_release_track_count
-from backend.serializers import _review_path_text, _client_review_origin, _client_review_suggestion, _import_review_path_text_error, _json_from_flask_response, _resolve_import_review_source_path
+from backend.serializers import _review_path_text, _client_review_origin, _client_review_suggestion, _import_review_path_text_error, _json_from_flask_response, _resolve_import_review_source_path, _contained_real_dir
 from backend.pending_review_store import _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_matches, _pending_review_path_key, _terminal_failure_code_for_kept_album
 from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, _pending_review_is_quality_upgrade
 from backend.app_runtime import PLEX_SYNC_AUTO_REFRESH
@@ -3820,6 +3822,11 @@ def _folder_import_refuse_failed_apply(ctx: _FolderImportContext, apply_res: Dic
         # ``skip_detail``), so the job log says exactly why rather than only the
         # generic "no confident match". Observability only -- outcome unchanged.
         skip_detail = _s(apply_res.get("skip_detail")).strip()
+        if (_s(apply_res.get("skip_reason")).strip().lower() == "no_candidates"
+                and beets_metadata_source_loaded() is False):
+            # Q1b-D03: the pinned lookup found nothing because Beets has no
+            # metadata source at all -- say that, not "no confident match".
+            skip_detail = NO_METADATA_SOURCE_REASON.rstrip(".")
         detail_suffix = f" Detail: {skip_detail}." if skip_detail else ""
         if skip_detail:
             log.append(f"[import] Pinned match was not accepted: {skip_detail}")
@@ -3985,6 +3992,35 @@ def _folder_import_in_slot(do: Callable[..., Any], log: list, cancel_event: Any,
 
 # Service behind POST /api/folders/import-with-id (ARCH-001): request-free,
 # returns (json_body, http_status); the route and in-process callers share it.
+def _multi_disc_part_refusal(folder: Path) -> Optional[Dict[str, Any]]:
+    """#894 QA F4: Import with ID on ONE disc ("Album/CD1") while the other
+    discs or media of the release sit beside it would split the release.
+    When the parent folder is a verified multi-disc album (the same layout
+    and tag checks as Stage 1), the answer names that folder to import
+    instead (``conflict: multi_disc_part``, ``unit_path``); otherwise the
+    relationship is ambiguous and the folder stays in Review
+    (``mixed_editions`` or the parent's own conflict). None when ``folder``
+    has no sibling parts."""
+    siblings = sibling_media_folders(folder)
+    if not siblings:
+        return None
+    parent = folder.parent
+    parent_layout: Optional[Dict[str, Any]] = {"conflict": "mixed_editions", "reason": SIBLING_MEDIA_REASON}
+    _ok, parent_error = _resolve_import_review_source_path(str(parent), allow_music=True, expected_type="dir")
+    parent_dir = None if parent_error else _contained_real_dir(parent)
+    if parent_dir is not None:
+        parent_layout = folder_edition_layout(str(parent_dir))
+    if parent_dir is not None and parent_layout is None:
+        return {"ok": False, "conflict": "multi_disc_part", "unit_path": str(parent_dir),
+                "edition_parts": [str(folder), *siblings][:50],
+                "error": (f"This folder is one disc of a multi-disc album. Import the album folder "
+                          f"{parent_dir.name} instead, so Beets keeps the discs together as one album.")}
+    return {"ok": False, "conflict": str(parent_layout.get("conflict") or "mixed_editions"),
+            "edition_parts": [str(folder), *siblings][:50],
+            "error": (f"{SIBLING_MEDIA_REASON} It is kept in Review. "
+                      + (str(parent_layout.get("reason") or "") if parent_dir is not None else "")).strip()}
+
+
 def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     """Import a folder as a confirmed MusicBrainz Release with Beets' own
     importer (beet import -q --search-id). Beets applies the Release and
@@ -4107,6 +4143,31 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     if selection_refusal:
         return selection_refusal
     selected_subset_import = bool(selected_source_files)
+    # #894 N6 / INVARIANT D: the same layout rule as the batch. A whole-folder
+    # import of a unit with several editions/media or an ambiguous layout is
+    # refused before any job starts (Beets would split or merge it); importing
+    # one part folder, or selected files (staged on their own), still works.
+    layout_conflict = None
+    if not selected_subset_import:
+        # Containment again, in a form static analysis recognises, right
+        # before the walk (the resolver above already checked it).
+        real_folder = _contained_real_dir(folder_path)
+        # N-g: never import unchecked. The resolver above already contained
+        # the path (a folder this process cannot see is contained too), so
+        # None means it changed or the roots disagree: refuse.
+        if real_folder is None:
+            return {"ok": False, "error": "This folder is not inside an approved import folder, so it was not "
+                    "imported.", "conflict": "unverifiable_folder"}, 409
+        layout_conflict = folder_edition_layout(str(real_folder))
+        if not layout_conflict and real_folder.is_dir():  # a folder not visible here: the engine checks it
+            part_refusal = _multi_disc_part_refusal(real_folder)
+            if part_refusal:
+                return part_refusal, 409
+    if layout_conflict:
+        hint = ("" if layout_conflict["conflict"] == "unverifiable_folder" else
+                " To import one part now, import its own folder or select its files.")
+        return {"ok": False, "error": layout_conflict["reason"] + hint, "conflict": layout_conflict["conflict"],
+                "edition_parts": layout_conflict["parts"][:50]}, 409
     # The explicit, human-driven Confirm/Import-with-ID path: a person picked
     # this exact Release after Web Manager verified it. NOT an auto-import
     # replay (auto_import) and NOT an unattended recovery auto-insert

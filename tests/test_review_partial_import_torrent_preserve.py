@@ -52,6 +52,9 @@ class ReviewPartialImportSourceSafetyTests(unittest.TestCase):
             (isvc.jobs, "start_python", {"side_effect": run_now}),
             (isvc, "_folder_import_in_slot", {"side_effect": lambda do, log, ce, **k: do(log, ce)}),
             (isvc, "_resolve_import_review_source_path", {"return_value": (src, None)}),
+            # The containment re-check before the layout walk (#894 N-g) is
+            # the same boundary as the resolver mocked above.
+            (isvc, "_contained_real_dir", {"return_value": Path(src)}),
             (isvc, "_folder_import_selected_sources", {"side_effect": lambda f, p: ([self.selected], None)}),
             (isvc, "_filter_import_review_selected_audio_files", {"side_effect": lambda files, log, **_k: list(files)}),
             # Worst case: staging returns the source folder itself (all audio selected).

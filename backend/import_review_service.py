@@ -21,7 +21,8 @@ from helpers_mb import _fetch_mb_recording_details, _resolve_release_group_to_re
 from backend.beets_adapter import lib
 from backend.acoustid_service import ACOUSTID_FAILURE_MESSAGES, _album_track_fingerprint_check, _album_track_norm
 from backend.slskd_service import _slskd_title_guess_from_name
-from backend.matching_service import _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_match_ratio
+import backend.provider_boundary as provider_boundary
+from backend.matching_service import _ai_api_key, _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_match_ratio
 from backend.app_runtime import jobs
 from backend.serializers import _review_path_text, _import_review_cleanup_roots, _import_review_path_text_error, _json_from_flask_response, _normalize_review_origin_type, _resolve_import_review_source_path
 from backend.pending_review_store import _import_review_folder_signature
@@ -126,6 +127,13 @@ def _review_blocked_metadata(status: Any,
     evidence = evidence if isinstance(evidence, dict) else {}
     preflight = evidence.get("preflight") or suggestion.get("preflight") or {}
     preflight = preflight if isinstance(preflight, dict) else {}
+    kept = [a for a in (suggestion.get("kept_album_ids") or evidence.get("kept_album_ids") or []) if a]
+    if kept:
+        # Beets already imported this folder (#894 review): importing it again
+        # would create a duplicate album, so the row never offers an import.
+        return {"reason": (f"Already imported as album_id {', '.join(str(a) for a in kept)}; "
+                           "importing this folder again would duplicate it."),
+                "next_action": "Check the album in Library, then remove this review item."}
 
     blocked_statuses = {
         "blocked",
@@ -261,6 +269,58 @@ def _alt_candidate_score(candidate: Dict[str, Any]) -> float:
         return round(float(canonical.get("score") or 0.0), 6)
     except (TypeError, ValueError, OverflowError):
         return 0.0
+
+
+#: The queue's default stored status. Nothing waits on AI: the import is
+#: deterministic (#288) and AI only runs when a person asks for it, so the row
+#: is served as needing a decision (PD-09 / Q1 D07).
+REVIEW_PENDING_STATUS_LABEL = "Needs match"
+
+_NO_AI_NEXT_STEP = "decide each item with Find Match or a MusicBrainz ID; AI is optional and never required."
+
+
+def review_ai_availability() -> Dict[str, Any]:
+    """PD-09: is the optional AI helper usable for Review right now?
+    ``{"available", "code", "reason", "next_step"}``. Codes: ``available``,
+    ``not_configured`` (no key), ``rejected`` (the provider refused the last
+    call: bad key, HTTP 401/402/403 -- e.g. no credit) and ``unavailable``
+    (outage, rate limit, timeout). Reads the in-process provider health only;
+    never calls the provider. AI is never needed to decide an item."""
+    if not _ai_api_key():
+        return {"available": False, "code": "not_configured",
+                "reason": "No AI provider is configured, so no review item is waiting on AI.",
+                "next_step": _NO_AI_NEXT_STEP[0].upper() + _NO_AI_NEXT_STEP[1:]}
+    row = provider_boundary.provider_health().get("ai") or {}
+    outcome = _s(row.get("last_outcome"))
+    status = row.get("last_status_code")
+    if outcome in {"authentication_error", "not_configured"} or (outcome == "rejected" and status in (401, 402, 403)):
+        code = f" (HTTP {status})" if status else ""
+        return {"available": False, "code": "rejected",
+                "reason": f"The AI provider refused the last request{code}, so AI suggestions cannot run.",
+                "next_step": "Check the AI provider key and account in Settings (HTTP 402 usually means the "
+                             "account has no credit), or " + _NO_AI_NEXT_STEP}
+    if outcome in {"unavailable", "rate_limited", "transient_error"}:
+        return {"available": False, "code": "unavailable",
+                "reason": "The AI provider did not answer the last request (outage, timeout or rate limit).",
+                "next_step": "Try AI again later, or " + _NO_AI_NEXT_STEP}
+    return {"available": True, "code": "available", "reason": "", "next_step": ""}
+
+
+def _alt_candidate_matched(candidate: Dict[str, Any]) -> int:
+    """Local tracks the stored alignment matched to a release track (proven
+    or not). Same isinstance-guarded totality as ``_alt_candidate_score``."""
+    md = candidate.get("matching_decision")
+    md = md if isinstance(md, dict) else {}
+    ev = md.get("evidence")
+    ev = ev if isinstance(ev, dict) else {}
+    canonical = ev.get("canonical_match")
+    canonical = canonical if isinstance(canonical, dict) else {}
+    if "target_tracks_matched" in canonical:
+        return _alt_int(canonical.get("target_tracks_matched"))
+    alignment = canonical.get("track_alignment")
+    rows = alignment.get("assignments") if isinstance(alignment, dict) else None
+    return sum(1 for a in (rows if isinstance(rows, list) else [])
+               if isinstance(a, dict) and _s(a.get("status")) == "matched")
 
 
 def _alt_candidate_per_track(candidate: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -406,6 +466,12 @@ def serialize_review_alt_candidates(evidence: Optional[Dict[str, Any]],
             "coverage": {
                 "local_tracks_verified": _alt_int(ev.get("local_tracks_verified")),
                 "local_tracks_total": _alt_int(ev.get("local_tracks_total")),
+                # Q1b-D05: "matched" (tracklist alignment, what Validate reports
+                # as "8 matched") is not "verified" (deterministic proof: an
+                # embedded Recording ID or a confirmed fingerprint). Both are
+                # served so the card never shows "0/9 verified" beside a
+                # validation that says 8 of 9 matched without saying why.
+                "local_tracks_matched": _alt_candidate_matched(cand),
             },
             "sources": [str(s) for s in (ev.get("sources") if isinstance(ev.get("sources"), list) else [])],
             "edition_match": [str(e) for e in (ev.get("edition_match") if isinstance(ev.get("edition_match"), list) else [])],
@@ -420,11 +486,21 @@ def serialize_review_alt_candidates(evidence: Optional[Dict[str, Any]],
     # Folder completeness from the top candidate's stored alignment (same pure
     # projection, computed even when per_track is not inlined into the rows).
     completeness = _alt_completeness(_alt_candidate_per_track(first_cand) if first_cand else [])
+    eligible = auto.get("eligible") if "eligible" in auto else None
+    auto_reasons = [str(r) for r in (auto.get("reasons") if isinstance(auto.get("reasons"), list) else [])]
+    # Q1b-D04: the stored verdict is what Stage 2 decided BEFORE the pinned
+    # Stage 2b import. When that import then failed (the row was queued with
+    # ``stage2b_error``), the folder is no longer "auto-import eligible": say
+    # so, instead of an "eligible 100%" badge beside a failed preflight.
+    if eligible is True and _s(evidence.get("stage2b_error")).strip():
+        eligible = False
+        auto_reasons.append("automatic_import_failed")
     return {
         "best_verified_release_group_id": best_rgid,
         "auto_import": {
-            "eligible": auto.get("eligible") if "eligible" in auto else None,
-            "reasons": [str(r) for r in (auto.get("reasons") if isinstance(auto.get("reasons"), list) else [])],
+            "eligible": eligible,
+            "reasons": auto_reasons,
+            "automatic_import_error": _s(evidence.get("stage2b_error")).strip(),
         },
         "completeness": completeness,
         "candidates": out,

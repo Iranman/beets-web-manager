@@ -162,6 +162,11 @@ class DecisionRuleTests(unittest.TestCase):
         self.assertIs(decision.pending_ai_auto_import_verdict(
             {"evidence": {"preflight": {"matching_decision": {"action_allowed": False}}}}), False)
         self.assertIsNone(decision.pending_ai_auto_import_verdict({"type": "pending_ai"}))
+        # #894 item 9: a legacy row whose automatic import failed (stage2b_error)
+        # but whose stored decision still says eligible is not eligible.
+        self.assertIs(decision.pending_ai_auto_import_verdict(
+            {"evidence": {"stage2b_error": "Beets did not confirm the proven release",
+                          "deterministic_decision": {"auto_import": {"eligible": True}}}}), False)
 
     def test_the_queue_ready_filter_is_verdict_gated(self):
         # ARCH-005: the server-side Ready filter/count excludes a refused folder.
