@@ -438,6 +438,23 @@ class MultiDiscNumberingTests(_BackendCase):
         self.assertEqual(preview["destination_source"], "unavailable")
 
 
+class ImportOptionTests(_PluginCase):
+    """QA #906 F1/N8: Beets import options that rewrite path fields."""
+
+    def test_set_fields_makes_its_fields_unknown(self):
+        beets_config["import"]["set_fields"] = {"albumartist": "Someone Else"}
+        res = self.preview()
+        self.assertFalse(res["reliable"])
+        self.assertTrue(any("$albumartist" in r for r in res["reasons"]), res["reasons"])
+
+    def test_preferred_countries_make_year_unknown(self):
+        beets_config["match"]["preferred"]["countries"] = ["US"]
+        beets_config["paths"]["default"] = "$albumartist/$album ($year)/$track $title"
+        res = self.preview()
+        self.assertFalse(res["reliable"])
+        self.assertTrue(any("$year" in r for r in res["reasons"]), res["reasons"])
+
+
 class ImportTimePluginTests(_PluginCase):
     """QA #906 B2: a loaded plugin that rewrites a path field at import."""
 

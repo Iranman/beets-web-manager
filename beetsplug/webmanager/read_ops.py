@@ -216,6 +216,11 @@ def destination_preview():
     unknown_after_import = set()
     if beets_config["original_date"].get(bool):
         unknown_after_import.add("year")  # the import writes original_year to year
+    if beets_config["match"]["preferred"]["countries"].as_str_seq():
+        unknown_after_import.add("year")  # the import may pick another country's release date
+    if beets_config["import"]["set_fields"].exists():
+        # Applied to the album and its items after add, before the move.
+        unknown_after_import |= set(beets_config["import"]["set_fields"].keys())
     if beets_config["import"]["languages"].as_str_seq():
         # Beets may use a localized alias for names and titles.
         unknown_after_import |= {"albumartist", "albumartist_credit", "album", "title"}
