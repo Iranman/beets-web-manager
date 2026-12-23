@@ -249,6 +249,32 @@ class LargeStoreListTests(unittest.TestCase):
         self.assertEqual((len(rows), total), (50, self.COUNT))
         self.assertLessEqual(len(self.reads), 51)  # + the persisted index itself
 
+    def test_route_limit_30_is_bounded(self):
+        """GET /api/transactions?limit=30 on >10k records (took ~2 min on
+        production before the index): only the page is parsed, each row still
+        carries its rollback verdict, and a warm request stays under 2 s."""
+        data = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(data.cleanup)
+        with mock.patch.dict(os.environ, {"WEB_MANAGER_DATA_DIR": data.name}):
+            import app as app_module
+        import routes_maintenance
+        for p in (mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_DISABLED": "1"}),
+                  mock.patch.object(routes_maintenance, "transactions", self.store)):
+            p.start()
+            self.addCleanup(p.stop)
+        client = app_module.app.test_client()
+        self.assertEqual(client.get("/api/transactions?limit=30").status_code, 200)  # builds the index
+        self.reads.clear()
+        started = time.perf_counter()
+        body = client.get("/api/transactions?limit=30").get_json()
+        warm = time.perf_counter() - started
+        self.assertEqual((len(body["transactions"]), body["total"]), (30, self.COUNT))
+        self.assertTrue(all("allowed" in row["rollback"] for row in body["transactions"]))
+        self.assertLessEqual(len(self.reads), 30)
+        self.assertLess(warm, 2.0)
+        body = client.get("/api/transactions?status=Running&limit=30").get_json()
+        self.assertEqual(body["total"], 11)
+
     def test_newest_created_first_regardless_of_write_time(self):
         rows, _total = self.store.list(limit=3)
         created = [r["created_at"] for r in rows]
