@@ -53,8 +53,9 @@ class ImportPageNavigationTests(unittest.TestCase):
     def test_top_level_import_owns_source_preview_and_review_queue(self):
         self.assertIn("Preview Import All", self.intake_source)
         self.assertIn("Import All", self.intake_source)
-        self.assertIn("Preview is read-only", self.intake_source)
-        self.assertIn("Unsafe matches stay in Review", self.intake_source)
+        # Design pass: the safety facts are one line of text, not state-coloured chips.
+        self.assertIn("Preview reads only and changes nothing", self.intake_source)
+        self.assertIn("unsafe matches stay in Review", self.intake_source)
         self.assertNotIn("Import Job Actions", self.import_source)
         self.assertIn("Retry failed imports", self.intake_source)
         # The retry targets this tab's batch import (recover with retry_failed),
