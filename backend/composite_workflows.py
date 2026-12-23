@@ -5302,9 +5302,26 @@ def plan_confirmed_import(
         operation_type="Import",
         status="Preview",
         summary=f"Confirmed import of {source} as MusicBrainz release {payload.get('mb_albumid') or '?'}",
+        rollback_reason="Nothing has been imported yet; rollback becomes available once the import has run.",
         metadata=data,
     )
     return {"ok": True, "operation_id": tx["id"], "token": tx["id"], "status": "Preview", **data}
+
+
+def _import_audit(album_id: int, item_paths: Dict[int, str], item_ids: List[int]) -> Dict[str, Any]:
+    """What a confirmed import created, for the audit record (Q1b-D10): one
+    change row per imported item with its library path, the counts, and
+    rollback availability, which matches rollback_import_folder's own gate
+    (an album row and its item rows)."""
+    changes = [{"action": "import_add", "album_id": int(album_id), "item_id": int(iid),
+                "path": item_paths.get(int(iid), "")} for iid in item_ids]
+    return {
+        "changes": changes,
+        "counts": {"items": len(item_ids), "files": sum(1 for c in changes if c["path"]),
+                   "changes": len(changes)},
+        "rollback": {"available": bool(album_id and item_ids), "reason": "" if album_id and item_ids else
+                     "This transaction recorded no imported rows, so the import cannot be taken back."},
+    }
 
 
 def apply_confirmed_import(
@@ -5350,8 +5367,17 @@ def apply_confirmed_import(
         if album_ids:
             engine["kept_album_ids"] = album_ids
         if undo:
-            engine.update(undo)
-        extra = {"metadata": {"engine_result": engine}} if engine else {}
+            engine.update({k: v for k, v in undo.items() if k != "item_paths"})
+        extra: Dict[str, Any] = {"metadata": {"engine_result": engine}}
+        if undo and undo.get("album_id") and undo.get("item_ids"):
+            extra.update(_import_audit(undo["album_id"], undo.get("item_paths") or {}, undo["item_ids"]))
+        elif mutated is False:
+            extra["rollback"] = {"available": False, "reason": "Nothing was imported, so there is nothing to roll back."}
+        else:
+            extra["rollback"] = {"available": False, "reason": (
+                "The import may have changed the library but recorded no rows to take back"
+                + (f" (album {', '.join(str(a) for a in album_ids)})" if album_ids else "")
+                + "; review the library.")}
         st.transition(operation_id, expected, "Failed", append_logs=[f"Apply failed ({code}): {error}"], **extra)
         return {"ok": False, "code": code, "operation_id": operation_id, "status": "Failed",
                 "mutated": mutated, "error": error, "album_ids": album_ids or []}
@@ -5424,8 +5450,11 @@ def apply_confirmed_import(
     #: are, and a moved import can be taken back to where it came from.
     move_files = not in_place
     try:
-        item_ids = [int(i.get("id")) for i in ad.find_all_items_by_album_id(album_id)
-                    if i.get("id") is not None]
+        first_items = [i for i in ad.find_all_items_by_album_id(album_id) if i.get("id") is not None]
+        item_ids = [int(i.get("id")) for i in first_items]
+        # Kept for every later failure path, so its audit counts the files
+        # too (QA-N8); replaced by the live paths once they are re-read.
+        item_paths = {int(i.get("id")): _s(i.get("path")) for i in first_items}
     except Exception as ex:
         return _fail("Running", "import_verify_failed",
                      f"The import finished but its rows could not be read: {type(ex).__name__}",
@@ -5444,19 +5473,21 @@ def apply_confirmed_import(
             # changed membership (the album was edited while the import
             # finished) is recorded with the live ids so rollback can still
             # address them, and no verification is reported as completed.
-            live_item_ids = [int(i.get("id")) for i in ad.find_all_items_by_album_id(album_id)
-                             if i.get("id") is not None]
+            live_items = [i for i in ad.find_all_items_by_album_id(album_id) if i.get("id") is not None]
+            live_item_ids = [int(i.get("id")) for i in live_items]
+            item_paths = {int(i.get("id")): _s(i.get("path")) for i in live_items}
             if set(live_item_ids) != set(item_ids):
                 return _fail("Running", "membership_changed",
                              f"Album {album_id} changed while the import was finishing; "
                              "review it before continuing.", mutated=True, album_ids=[album_id],
                              undo={"album_id": album_id, "item_ids": live_item_ids,
-                                   "move_files": move_files})
+                                   "move_files": move_files, "item_paths": item_paths})
             if planned_rg and got_rg != planned_rg:
                 return _fail("Running", "release_group_mismatch",
                              f"Beets imported album {album_id} with a different Release Group than the one confirmed; "
                              "review it before continuing.", mutated=True, album_ids=[album_id],
-                             undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files})
+                             undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files,
+                                   "item_paths": item_paths})
             relaxed = imported.get("partial_artist_relaxed") if isinstance(imported, dict) else None
             confirmed_relaxed = imported.get("confirmed_relaxed") if isinstance(imported, dict) else None
             confirmed_fp_primary = imported.get("confirmed_fingerprint_primary") if isinstance(imported, dict) else None
@@ -5478,9 +5509,14 @@ def apply_confirmed_import(
             elif confirmed_relaxed:
                 relax_logs.append(f"Beets accepted {confirmed_relaxed} on the explicit human-confirmed path at the medium "
                                   "bar (AcoustID matched every file to its mapped recording; the automatic gate is unchanged)")
+            audit = _import_audit(album_id, item_paths, item_ids)
             st.transition(operation_id, "Running", "Completed",
-                          append_logs=relax_logs,
-                          metadata={"engine_result": {"album_id": album_id, "item_ids": item_ids,
+                          append_logs=relax_logs, changes=audit["changes"], counts=audit["counts"],
+                          rollback=audit["rollback"],
+                          # Every confirmed-import caller writes its History
+                          # row with this transaction id (QA-N4/N11).
+                          metadata={"history_keyed": True,
+                                    "engine_result": {"album_id": album_id, "item_ids": item_ids,
                                                       "mb_releasegroupid": got_rg,
                                                       "move_files": move_files,
                                                       "in_place": in_place,
@@ -5492,16 +5528,160 @@ def apply_confirmed_import(
     except ResourceLockConflictError as exc:
         return _fail("Running", "resource_busy", _lock_busy(operation_id, exc)["error"], mutated=True,
                      album_ids=[album_id],
-                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files})
+                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files,
+                           "item_paths": item_paths})
     except Exception as ex:
         # Imported rows exist but verification could not finish. Record what
         # rollback needs rather than leaving the transaction Running.
         return _fail("Running", "import_verify_failed",
                      f"The import finished but its verification failed: {type(ex).__name__}",
                      mutated=True, album_ids=[album_id],
-                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files})
+                     undo={"album_id": album_id, "item_ids": item_ids, "move_files": move_files,
+                           "item_paths": item_paths})
     return {"ok": True, "operation_id": operation_id, "status": "Completed", "album_id": album_id,
             "item_ids": item_ids, "album_id_verified": True, "mb_releasegroupid": got_rg}
+
+
+#: The webmanager plugin's import-rollback refusals (QA-N1). Each is returned
+#: before the plugin moves or removes anything, so the rollback changed
+#: nothing; any other error (a 500, a lost connection) may have.
+_IMPORT_ROLLBACK_REFUSALS = {
+    "ITEM_PATH_INVALID": "An imported file is missing, or is outside the allowed folders.",
+    "ITEM_NOT_FOUND": "An imported track is no longer in the library.",
+    "ALBUM_NOT_FOUND": "The imported album is no longer in the library.",
+    "ITEM_NOT_IN_ALBUM": "The album's tracks changed since the import.",
+    "ALBUM_MEMBERSHIP_CHANGED": "The album's tracks changed since the import.",
+    "ITEM_PATH_CHANGED": "An imported file was moved since the import.",
+    "ITEM_CONTENT_CHANGED": "An imported file changed since the import.",
+    "ART_CHANGED": "The album's cover changed while the rollback was preparing.",
+    # QA F2: a failure that changed nothing, or that put everything back.
+    "ROLLBACK_NOT_STARTED": "The rollback could not start (a file could not be read).",
+    "ROLLBACK_COMPENSATED": "The rollback failed part-way and put everything back.",
+    "PINNED_FS_UNSUPPORTED": "This platform can't move files safely (no pinned directory operations).",
+    "LINK_UNSUPPORTED": "A folder the rollback moves files through has no hard links, which the safe move needs.",
+    "LINK_CHECK_FAILED": "A folder the rollback moves files through could not be checked (read-only or no access).",
+}
+
+
+def _import_rollback_refusal(exc: Exception) -> Optional[Dict[str, str]]:
+    """``{refusal_code, refusal_message}`` when ``exc`` is one of the plugin's
+    pre-mutation refusals, else None."""
+    code = _s(getattr(exc, "error_code", ""))
+    status = getattr(exc, "status_code", 0) or 0
+    if 400 <= int(status) < 500 and code in _IMPORT_ROLLBACK_REFUSALS:
+        return {"refusal_code": code,
+                "refusal_message": f"{_IMPORT_ROLLBACK_REFUSALS[code]} The rollback refuses and changes nothing."}
+    return None
+
+
+def preview_import_rollback(
+    operation_id: str,
+    adapter: Optional[BeetsAdapter] = None,
+    store: Optional[TransactionStore] = None,
+) -> Dict[str, Any]:
+    """What rollback_import_folder would do now, read-only (Q1b-D11): the album
+    and item rows it removes, the files and the album art it quarantines, the
+    engine quarantine folder they go to, and the folders it removes if they
+    end up empty. ``membership_matches`` false means the rollback will refuse
+    because the album changed since the import."""
+    ad = adapter or beets_adapter
+    st = _get_store(store)
+    tx = st.get(operation_id)
+    meta = tx.get("metadata") or {}
+    if meta.get("mutation_family") != CONFIRMED_IMPORT_FAMILY:
+        return {"ok": False, "code": "not_supported", "error": "No rollback preview for this transaction type."}
+    engine = meta.get("engine_result") or {}
+    try:
+        album_id = int(engine.get("album_id") or 0)
+    except (TypeError, ValueError):
+        album_id = 0
+    item_ids = sorted(int(i) for i in (engine.get("item_ids") or []) if str(i).strip())
+    move_files = bool(engine.get("move_files", True))
+    album = ad.get_album(album_id) if album_id else None
+    live = [i for i in (ad.find_all_items_by_album_id(album_id) if album else []) if i.get("id") is not None]
+    paths = [_s(i.get("path")) for i in live if int(i.get("id")) in set(item_ids)]
+    membership = album is not None and sorted(int(i.get("id")) for i in live) == item_ids
+    # The plugin's dry run walks the same code as the rollback, so the cover
+    # and the folders listed are exactly what it would quarantine and remove
+    # (#893 security review F5). Without it nothing is claimed.
+    plan: Dict[str, Any] = {}
+    refusal: Optional[Dict[str, str]] = None
+    def refused(code: str) -> Dict[str, str]:
+        return {"refusal_code": code, "refusal_message":
+                f"{_IMPORT_ROLLBACK_REFUSALS[code]} The rollback refuses and changes nothing."}
+
+    # The rollback refuses this too, so preview and apply agree (QA-N9).
+    if album_id and album is None:
+        refusal = refused("ALBUM_NOT_FOUND")
+    elif album is not None and item_ids:
+        # The plugin's dry run runs the rollback's own checks in the rollback's
+        # order (each recorded track first, then the album's membership), so
+        # the preview names the refusal the rollback will give (QA F5).
+        try:
+            dry = ad.preview_rollback_import(album_id, item_ids, move_files=move_files) or {}
+            if dry.get("membership_matches") is False:
+                refusal = refused("ALBUM_MEMBERSHIP_CHANGED")
+            elif move_files:
+                plan = dry
+        except BeetsError as exc:
+            # A refusal is the answer the user needs (QA-N1); other errors
+            # only mean the exact plan is unknown.
+            refusal = _import_rollback_refusal(exc)
+            log.warning("Import rollback dry run failed for %s: %s", operation_id, type(exc).__name__)
+        if refusal is None and not membership and not plan:
+            refusal = refused("ALBUM_MEMBERSHIP_CHANGED")  # the dry run could not say; the live rows do
+    return {
+        "ok": True, "operation_id": operation_id, "supported": True,
+        "album_id": album_id, "album_present": album is not None,
+        "album": {"albumartist": _s((album or {}).get("albumartist")), "album": _s((album or {}).get("album"))},
+        "items": len(item_ids),
+        "membership_matches": membership,
+        "move_files": move_files,
+        "files": [_s(p) for p in (plan.get("files") or paths)] if move_files else [],
+        "art": _s(plan.get("art")),
+        "quarantine_root": _s(plan.get("quarantine_root")) if move_files else "",
+        "folders_removed_if_empty": [_s(p) for p in (plan.get("pruned_dirs") or [])],
+        "plan_exact": bool(plan.get("dry_run")),
+        "refusal_code": (refusal or {}).get("refusal_code", ""),
+        "refusal_message": (refusal or {}).get("refusal_message", ""),
+        "tags_remain": not move_files and bool(engine.get("write_tags", True)),
+    }
+
+
+def while_import_stands(operation_id: str, bookkeeping: Callable[[], Any],
+                        store: Optional[TransactionStore] = None) -> bool:
+    """Run a confirmed import's own bookkeeping (its History row, its Review
+    cleanup) only while its transaction is still Completed, under the store
+    lock. A rollback claims the transaction with a compare-and-set under the
+    same lock, so the two never interleave: bookkeeping that ran first is
+    undone by the rollback's follow-up, and bookkeeping that comes after a
+    rollback writes nothing (#893 review F7). False when it was skipped."""
+    if not operation_id:
+        bookkeeping()
+        return True
+    ran: List[bool] = []
+
+    def change(tx: Dict[str, Any]) -> None:
+        if tx.get("status") == "Completed":
+            bookkeeping()
+            ran.append(True)
+        return None
+
+    try:
+        _get_store(store).mutate(operation_id, change)
+    except KeyError:
+        return False
+    return bool(ran)
+
+
+def _recent_import_key(meta: Dict[str, Any], removed: Any) -> Dict[str, str]:
+    """The legacy key of the Recently Imported row a rolled-back import
+    created (Q1b-D13): the release and the folder of its first removed file.
+    Only for a transaction recorded before rows carried the transaction id
+    (no ``history_keyed``; QA-N4/N11)."""
+    paths = [_s(r.get("original_path")) for r in (removed if isinstance(removed, list) else [])
+             if isinstance(r, dict)]
+    return {"mb_albumid": _s(meta.get("mb_albumid")), "aldir": os.path.dirname(paths[0]) if paths else ""}
 
 
 def rollback_import_folder(
@@ -5544,7 +5724,18 @@ def rollback_import_folder(
         try:
             res = ad.rollback_import(album_id, item_ids, move_files=move_files,
                                      idempotency_key=f"{operation_id}:rollback")
-        except Exception:
+        except Exception as exc:
+            refusal = _import_rollback_refusal(exc)
+            if refusal:
+                # The plugin refused before changing anything (QA-N1): the
+                # transaction keeps its status and can be rolled back once
+                # the cause is fixed. Only an unknown outcome is Recovery Required.
+                abandon_rollback(st, operation_id, status=claim["source"],
+                                 logs=[f"Rollback of the import was refused ({refusal['refusal_code']}): "
+                                       f"{refusal['refusal_message']}"])
+                return {"ok": False, "code": "rollback_refused", "operation_id": operation_id,
+                        "status": claim["source"], "mutated": False,
+                        "error": refusal["refusal_message"], **refusal}
             abandon_rollback(st, operation_id, status="Recovery Required",
                              logs=["Rollback of the import failed; the outcome is unknown."])
             raise
@@ -5581,22 +5772,36 @@ def rollback_import_folder(
         # pre-import file state; never report that as a full rollback.
         tags_remain = not move_files and bool(engine.get("write_tags", True))
         final = "Partially Rolled Back" if tags_remain else "Rolled Back"
+        quarantine_dir = _s(result.get("quarantine_dir"))
+        art = result.get("art") if isinstance(result.get("art"), dict) else None
+        pruned = [_s(d) for d in result.get("pruned_dirs") or [] if _s(d)]
         logs = [f"Removed the imported rows of album {album_id}"
-                + (" and moved the imported files into the engine's quarantine folder"
+                + (f" and moved the imported files into the engine's quarantine folder {quarantine_dir or '(not reported)'}"
                    if move_files else " (the files stayed where they were)")]
+        if art:
+            logs.append(f"Moved the album art {_s(art.get('original_path'))} into the same quarantine folder.")
+        if pruned:
+            logs.append("Removed the now-empty folder(s): " + ", ".join(pruned))
         if tags_remain:
             logs.append("The import wrote tags into the operator's own files; those tags were left in place. "
                         "The library no longer lists the album, but the files are not byte-identical to "
                         "their pre-import state.")
         out = finish_rollback_guard(
             st, operation_id, restored=1, failed=0, status=final,
-            metadata={"rollback_result": result, "file_tags_restored": not tags_remain},
+            # Recorded with the rollback: the History cleanup and Review
+            # requeue still have to run (QA-N4/N11). Only this mark makes a
+            # later request finish them.
+            metadata={"rollback_result": result, "file_tags_restored": not tags_remain,
+                      "rollback_followup": {"pending": True}},
             logs=logs,
         )
         if not out.get("recorded"):
             return _rollback_conflict(operation_id)
+    removed_paths = [_s(r.get("original_path")) for r in removed if isinstance(r, dict)]
     return {"ok": True, "operation_id": operation_id, "status": final,
             "album_id": album_id, "quarantine_id": _s(result.get("quarantine_id")),
+            "quarantine_dir": quarantine_dir, "files_quarantined": len(removed_paths) if move_files else 0,
+            "art_quarantined": bool(art), "pruned_dirs": pruned,
             "file_tags_restored": not tags_remain}
 
 

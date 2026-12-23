@@ -1,8 +1,9 @@
 """Authoritative Beets Plugin Manifest & Management Engine for Beets Web Manager.
 
 Beets runs inside Web Manager (backend/beets_embedded.py) and is the only
-engine. Its required plugins (webmanager, web, musicbrainz) ship in the image
-and always load; this module maintains the plugin manifest, makes the
+engine. Its required plugins (webmanager, web, musicbrainz) ship in the image;
+web and webmanager always load, musicbrainz loads when config.yaml lists it
+(Beets' default when there is no `plugins:` list). This module maintains the plugin manifest, makes the
 user-initiated opt-in config.yaml plugin edit safely, and reports the plugins
 the engine actually loaded (BeetsAdapter.get_plugin_status()).
 
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import datetime
 import difflib
+import hmac
 import importlib.util
 import json
 import logging
@@ -37,6 +39,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
+from backend.config_manager import EMBEDDED_SAFE_PLUGINS, ConfigConflictError, compute_revision
 from backend.config_layers import SECRET_CONFIG_KEYS, is_secret_config_key, mask_config_secret_values, url_userinfo_spans
 
 log = logging.getLogger("beets.plugins.manifest")
@@ -194,7 +197,11 @@ BEETS_PLUGIN_MANIFEST: Dict[str, PluginDefinition] = {
     "musicbrainz": PluginDefinition(
         name="musicbrainz",
         display_name="MusicBrainz Autotagger (Core)",
-        category=PluginCategory.RECOMMENDED,
+        # REQUIRED since Beets 2.4 made it a plugin: it is Beets' metadata
+        # source for the canonical mb_releasegroupid; without it every import
+        # finds no candidate (WB-01 Q1b-D01). Unlike web/webmanager it is never
+        # added in memory -- the user's `plugins:` list stays theirs.
+        category=PluginCategory.REQUIRED,
         plugin_type=PluginType.BUILTIN,
         description="Core MusicBrainz album matching, release queries, and track identification.",
         commands=[],
@@ -350,14 +357,87 @@ REQUIRED_PLUGIN_NAMES: List[str] = [
     name for name, p in BEETS_PLUGIN_MANIFEST.items() if p.category == PluginCategory.REQUIRED
 ]
 
-# Plugins Web Manager needs loaded: the transport plus `musicbrainz`.
-# Since Beets 2.4 MusicBrainz is a plugin; without it in `plugins:` the
-# importer finds no candidates and a quiet import skips every album. Older
-# Beets, where it is built in, only logs "plugin musicbrainz not found".
-REQUIRED_CONFIG_PLUGINS: List[str] = [
-    name for name, p in BEETS_PLUGIN_MANIFEST.items()
-    if p.category == PluginCategory.REQUIRED and name != "musicbrainz"
-] + ["musicbrainz"]
+# Required plugins the embedded engine adds in memory whatever config.yaml
+# says (backend/beets_embedded.py _REQUIRED_PLUGINS). musicbrainz is not one.
+IN_MEMORY_PLUGIN_NAMES = ("web", "webmanager")
+
+# How to apply a config.yaml change: Beets reads it only when it starts.
+RESTART_TO_APPLY = ("restart Web Manager to apply it (Restart app in the top-right menu, "
+                    "or restart the container)")
+
+# Apply refused because config.yaml changed after the preview (QA N7).
+_PREVIEW_STALE = "config.yaml changed since the preview; review the change again before applying it."
+
+
+def _disabled_names(disabled: Any) -> Optional[List[str]]:
+    """`disabled_plugins` as names; None when it is not a list or a string
+    (e.g. `disabled_plugins: true`), which Beets cannot use either (QA N10)."""
+    if disabled is None:
+        return []
+    if isinstance(disabled, str):
+        return disabled.split()
+    if isinstance(disabled, (list, tuple, set, frozenset)):
+        return [str(p) for p in disabled if isinstance(p, str)]
+    return None
+
+
+def musicbrainz_cause(listed: bool, disabled: Any, enabled_flag: Any) -> str:
+    """Why Beets did not load musicbrainz, machine-readable for the UI:
+    "config_invalid", "disabled_plugins", "enabled_false", "listed_not_loaded"
+    or "not_listed" (the first that applies; musicbrainz_fix lists every step).
+    ``listed``: in the effective `plugins:` list (Beets' default list counts);
+    ``disabled``: the raw `disabled_plugins` value;
+    ``enabled_flag``: the deprecated `musicbrainz.enabled` value, if set."""
+    names = _disabled_names(disabled)
+    if names is None:
+        return "config_invalid"
+    if "musicbrainz" in names:
+        return "disabled_plugins"
+    if enabled_flag is False:
+        return "enabled_false"
+    return "listed_not_loaded" if listed else "not_listed"
+
+
+def disabled_plugins_list_advice(listed_plugins: Iterable[str]) -> str:
+    """How to replace an invalid `disabled_plugins` with a list that
+    Settings › config.yaml accepts (#892 QA R2): the browser may not turn on a
+    plugin outside EMBEDDED_SAFE_PLUGINS, so those stay in the list."""
+    unsafe = sorted(set(listed_plugins) - EMBEDDED_SAFE_PLUGINS)
+    # safe_dump quotes names that would not read back as strings (`yes`, `123`), #892 QA X2.
+    value = f"`disabled_plugins: {yaml.safe_dump(unsafe, default_flow_style=True, width=1 << 20).strip()}`"
+    if not unsafe:
+        return f"use {value} for none"
+    return (f"use {value}, which keeps {', '.join(unsafe)} off: Settings cannot turn on plugins that "
+            "run commands, so remove names on the server to enable them")
+
+
+def musicbrainz_fix(listed: bool, disabled: Any, enabled_flag: Any,
+                    listed_plugins: Iterable[str] = (), has_include: bool = False) -> str:
+    """What to change when Beets did not load musicbrainz: one note naming
+    every step that applies, not only the first cause (QA N2, N6).
+    ``listed_plugins``: the `plugins:` names; ``has_include``: config.yaml has
+    `include:`, so an invalid `disabled_plugins` can only be fixed on the server."""
+    names = _disabled_names(disabled)
+    steps = []
+    where = "in config.yaml (Settings › config.yaml)"
+    if names is None:
+        if has_include:
+            where = "in config.yaml on the server (it has `include:`, so Settings cannot check this change)"
+            steps.append("make `disabled_plugins:` a list of plugin names (it is not a list, so "
+                         "Beets cannot read it)")
+        else:
+            steps.append("make `disabled_plugins:` a list of plugin names (it is not a list, so "
+                         f"Beets cannot read it; {disabled_plugins_list_advice(listed_plugins)})")
+    elif "musicbrainz" in names:
+        steps.append("remove `musicbrainz` from `disabled_plugins:`")
+    if enabled_flag is False:
+        steps.append("remove the deprecated `musicbrainz.enabled: no`")
+    if not listed:
+        steps.append("add `musicbrainz` to `plugins:`")
+    if not steps:
+        return f"It is listed in `plugins:`: {RESTART_TO_APPLY}. If it still does not load, see the log."
+    todo = steps[0] if len(steps) == 1 else ", ".join(steps[:-1]) + " and " + steps[-1]
+    return f"{todo[0].upper()}{todo[1:]} {where}, then {RESTART_TO_APPLY}."
 
 # Feature plugins Web Manager recommends but never adds to an existing
 # config.yaml on its own (BI-5). Fresh installs still get them from
@@ -366,8 +446,13 @@ RECOMMENDED_PLUGIN_NAMES: List[str] = [
     name for name, p in BEETS_PLUGIN_MANIFEST.items() if p.category == PluginCategory.RECOMMENDED
 ]
 
+# What the explicit opt-in config.yaml edit (preview/apply) may add:
+# musicbrainz first (the one required plugin not added in memory -- this edit
+# is its fix path), then the recommended plugins the code-execution guard
+# allows the browser to add. The others (mbsubmit, replaygain) run commands,
+# so offering them made "apply all missing" always 403 (#892 security N1).
 RECOMMENDED_CONFIG_PLUGINS: List[str] = [
-    name for name in RECOMMENDED_PLUGIN_NAMES if name != "musicbrainz"
+    name for name in ["musicbrainz"] + RECOMMENDED_PLUGIN_NAMES if name in EMBEDDED_SAFE_PLUGINS
 ]
 
 OPTIONAL_PLUGIN_NAMES: List[str] = [
@@ -396,6 +481,9 @@ class PluginHealthStatus:
     template_fields_available: Dict[str, bool] = field(default_factory=dict)
     errors: List[str] = field(default_factory=list)
     note: str = ""
+    # musicbrainz only: why Beets did not load it (musicbrainz_cause()), or
+    # None when it is loaded. The UI reads this, never the note text.
+    cause: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -614,6 +702,10 @@ def _plan_config_yaml_plugins(
     """
     changed = False
     original_text = text
+    if plugins_to_ensure and not _PLUGINS_RE.search(text):
+        # No `plugins:` key: Beets loads its default [musicbrainz]. Writing a
+        # list without it would silently drop it (QA N1), so list it too.
+        plugins_to_ensure = ["musicbrainz"] + [p for p in plugins_to_ensure if p != "musicbrainz"]
     current_plugins = parse_configured_plugins(text)
     current_pluginpath = parse_configured_pluginpath(text)
 
@@ -804,7 +896,9 @@ def _write_config_text(
         except Exception as exc:
             raise BeetsConfigEditError(f"Could not re-read {path.name}: {type(exc).__name__}") from exc
         if original is not None and current != original:
-            raise BeetsConfigEditError(f"{path.name} changed while it was being edited; try again")
+            # A save landed between the read (or preview) and this lock: the
+            # same conflict as a stale preview revision (#892 QA F4).
+            raise ConfigConflictError(_PREVIEW_STALE)
         # ADR 0006 / S1 on #457: every Web Manager writer passes the embedded allowlist.
         refuse_code_execution_edits(current.decode("utf-8", "replace"), text)
         if backup_prefix:
@@ -869,7 +963,7 @@ _is_secret_key = is_secret_config_key
 
 
 def _mask_url_userinfo(body: str) -> str:
-    """``scheme://user:pass@host`` -> ``scheme://user:********@host`` (linear).
+    """``scheme://user:pass@host`` -> ``scheme://********@host`` (linear).
 
     The userinfo ends at the LAST ``@`` before the next quote or line end
     (config_layers.url_userinfo_spans), so a password holding a raw ``@`` or
@@ -878,10 +972,9 @@ def _mask_url_userinfo(body: str) -> str:
     out: List[str] = []
     pos = 0
     for start, end in url_userinfo_spans(body, spaces_end_url=False):
-        colon = body.find(":", start, end)
-        if colon >= 0:
-            out.append(body[pos:colon + 1] + _SECRET_MASK)
-            pos = end
+        # The whole span: a user-only userinfo is often a token (#892, from #896).
+        out.append(body[pos:start] + _SECRET_MASK)
+        pos = end
     out.append(body[pos:])
     return "".join(out)
 
@@ -917,19 +1010,91 @@ def _mask_secret_config_line(body: str) -> Tuple[Optional[str], bool]:
     return (body if has_key else None), False
 
 
-def _mask_config_diff(lines: Iterable[str]) -> str:
+# A YAML comment: `#` at the start of the line or after whitespace.
+_YAML_COMMENT = re.compile(r"(?:^|(?<=[ \t]))#")
+
+
+def _plugin_item_lines(text: str) -> set:
+    """1-based numbers of the lines that show a plugin name in a top-level
+    block `plugins:` / `disabled_plugins:` list (#892 QA R5): plugin names are
+    not secrets, so the preview shows them.
+
+    Decided by YAML's own node tree, not by text (#892 security N1, QA N-1,
+    N-2): the key may be quoted or carry a comment; the last occurrence of a
+    duplicate key wins, as when Beets loads it. A line is shown only when it
+    is exactly ``- name`` for a plain, single-line string item of that block
+    sequence. An item with an anchor, alias, quotes, escape, tag, comment or
+    fold is not shown, and does not hide the items after it."""
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except Exception:  # unparsable, or several documents: show nothing unmasked
+        return set()
+    if not isinstance(root, yaml.MappingNode):
+        return set()
+    lists = {}
+    for key, value in root.value:
+        if isinstance(key, yaml.ScalarNode) and key.value in ("plugins", "disabled_plugins"):
+            lists[key.value] = (key, value)
+    lines = text.splitlines()
+    found = set()
+    for key, seq in lists.values():
+        # A block sequence written under this key (an alias's node sits elsewhere).
+        if (not isinstance(seq, yaml.SequenceNode) or seq.flow_style
+                or seq.start_mark.line <= key.start_mark.line):
+            continue
+        for item in seq.value:
+            line = item.start_mark.line
+            if (isinstance(item, yaml.ScalarNode) and item.tag == "tag:yaml.org,2002:str"
+                    and item.style is None and item.end_mark.line == line
+                    and seq.start_mark.line <= line < len(lines)
+                    and item.value and all(c.isalnum() or c in "_-" for c in item.value)
+                    and lines[line].strip() == f"- {item.value}"):
+                found.add(line + 1)
+    return found
+
+
+def _mask_config_diff(lines: Iterable[str], shown_old: Iterable[int] = (), shown_new: Iterable[int] = ()) -> str:
+    """``shown_old`` / ``shown_new``: line numbers (old / new file) that are
+    shown unmasked (plugin names, _plugin_item_lines)."""
+    shown_old, shown_new = set(shown_old), set(shown_new)
     out: List[str] = []
     block_indent: Optional[int] = None
+    old_no = new_no = 0
     for index, line in enumerate(lines):
         # Only the first two lines are file headers; a removed "--- x" or
         # added "+++ x" content line further down is masked like any other.
         if (index < 2 and line.startswith(("---", "+++"))) or line.startswith("@@") or not line:
+            if line.startswith("@@"):
+                # "@@ -a[,b] +c[,d] @@": the next "-" line is old line a, "+" line new line c.
+                try:
+                    old_part, new_part = line.split(" ")[1:3]
+                    old_no = int(old_part[1:].split(",")[0])
+                    new_no = int(new_part[1:].split(",")[0])
+                except ValueError:  # not difflib's header: show nothing unmasked
+                    old_no = new_no = 0
             block_indent = None
             out.append(line)
             continue
         sign, rest = line[0], line[1:]
+        number = old_no if sign == "-" else new_no
+        if sign == "-":
+            old_no += 1
+        else:
+            new_no += 1
+        if number in (shown_old if sign == "-" else shown_new):
+            block_indent = None
+            out.append(line)
+            continue
         body = rest.rstrip("\r\n")
         ending = rest[len(body):]
+        # #892 review 7: a comment is free text the value masker cannot judge;
+        # hide it. Over-matches a `#` inside a quoted value, which only masks more.
+        comment = _YAML_COMMENT.search(body)
+        if comment:
+            body = body[:comment.start()].rstrip(" \t")
+            if not body.strip():
+                out.append(f"{sign}{body}# {_SECRET_MASK}{ending}")
+                continue
         stripped = body.lstrip(" \t")
         indent = len(body) - len(stripped)
         if not stripped:
@@ -950,15 +1115,18 @@ def _mask_config_diff(lines: Iterable[str]) -> str:
     return "".join(out)
 
 
-def preview_recommended_plugins(config_path: Path | str) -> Dict[str, Any]:
-    """Read-only preview of enabling the missing RECOMMENDED plugins (BI-5)."""
-    path = Path(config_path)
-    text, _original = _read_config_text(path)
-    configured = parse_configured_plugins(text)
-    missing = [p for p in RECOMMENDED_CONFIG_PLUGINS if p not in configured]
-    new_text, _added, _changed = _plan_config_yaml_plugins(
-        text, missing, parse_configured_pluginpath(text) or ["/config/beetsplug"]
-    )
+def _selected_plugins(plugins: Iterable[str]) -> List[str]:
+    """The opt-in selection in canonical order; ValueError for an empty
+    selection or a name outside RECOMMENDED_CONFIG_PLUGINS."""
+    requested = [str(p).strip() for p in plugins]
+    unknown = sorted({p for p in requested if p not in RECOMMENDED_CONFIG_PLUGINS})
+    if unknown or not requested:
+        raise ValueError("unsupported plugin selection")
+    return [p for p in RECOMMENDED_CONFIG_PLUGINS if p in requested]
+
+
+def _preview_diff(text: str, new_text: str) -> str:
+    """The masked unified diff the preview shows for ``text`` -> ``new_text``."""
     # F2n: without a trailing newline the last line always differs ("X" vs
     # "X\n") and would be shown on its own, out of its block context.
     def _lines(t: str) -> List[str]:
@@ -971,47 +1139,76 @@ def preview_recommended_plugins(config_path: Path | str) -> Dict[str, Any]:
             fromfile="config.yaml",
             tofile="config.yaml (proposed)",
             n=0,
-        )
+        ),
+        _plugin_item_lines(text),
+        _plugin_item_lines(new_text),
     )
     # SEC-237-6: the line masker cannot see a secret read through an anchor
     # alias, a URL query secret, or a folded continuation; mask every secret
     # value YAML finds in the file, and show no diff if that cannot be proven.
     try:
-        diff = mask_config_secret_values(text, diff, _SECRET_MASK)
+        return mask_config_secret_values(text, diff, _SECRET_MASK)
     except ValueError:
-        diff = "(diff hidden: config.yaml secrets could not be masked)\n"
+        return "(diff hidden: config.yaml secrets could not be masked)\n"
+
+
+def preview_recommended_plugins(config_path: Path | str, plugins: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """Read-only preview of enabling the missing RECOMMENDED plugins (BI-5).
+
+    With ``plugins`` (validated like apply), ``missing``, ``would_change`` and
+    ``diff`` describe exactly what apply_recommended_plugins(plugins) would
+    write: the same planner on the same text. Without it, every missing one.
+
+    Preview and apply never add a `pluginpath:`: the image ships its own
+    plugins, and the code-execution guard refuses a pluginpath edit, so adding
+    one made every apply on a config without it fail (WB-01 Q1b-D01 (c))."""
+    selection = _selected_plugins(plugins) if plugins is not None else None
+    path = Path(config_path)
+    text, _original = _read_config_text(path)
+    configured = parse_configured_plugins(text)
+    missing = [p for p in RECOMMENDED_CONFIG_PLUGINS if p not in configured]
+    new_text, added, _changed = _plan_config_yaml_plugins(
+        text, missing if selection is None else selection, parse_configured_pluginpath(text)
+    )
     return {
         "recommended": list(RECOMMENDED_CONFIG_PLUGINS),
         "configured": [p for p in RECOMMENDED_CONFIG_PLUGINS if p in configured],
-        "missing": missing,
+        "missing": missing if selection is None else added,
         "would_change": new_text != text,
-        "diff": diff,
+        "diff": _preview_diff(text, new_text),
+        # Apply takes this back and refuses a file changed since (QA N7).
+        "revision": compute_revision(text),
     }
 
 
-def apply_recommended_plugins(config_path: Path | str, plugins: Iterable[str]) -> Dict[str, Any]:
+def apply_recommended_plugins(config_path: Path | str, plugins: Iterable[str],
+                              expected_revision: Optional[str] = None) -> Dict[str, Any]:
     """Explicit opt-in: add the selected RECOMMENDED plugins to config.yaml.
 
     Only names from RECOMMENDED_CONFIG_PLUGINS are accepted (ValueError
     otherwise). Existing plugin settings blocks are never rewritten. Takes a
     timestamped backup (a failed backup aborts the write) and writes
     atomically. Beets must be restarted to load newly enabled plugins.
+
+    ``expected_revision`` is the preview's ``revision``: when given and the
+    file changed since, ConfigConflictError (409) and nothing is written, so
+    apply never writes a plan the user did not see (QA N7). The route
+    requires it; direct callers may omit it.
     """
-    requested = [str(p).strip() for p in plugins]
-    unknown = sorted({p for p in requested if p not in RECOMMENDED_CONFIG_PLUGINS})
-    if unknown or not requested:
-        raise ValueError("unsupported plugin selection")
-    ordered = [p for p in RECOMMENDED_CONFIG_PLUGINS if p in requested]
+    ordered = _selected_plugins(plugins)
 
     path = Path(config_path)
     text, original = _read_config_text(path)
+    if expected_revision is not None and not hmac.compare_digest(str(expected_revision), compute_revision(text)):
+        raise ConfigConflictError(_PREVIEW_STALE)
     new_text, added, changed = _plan_config_yaml_plugins(
-        text, ordered, parse_configured_pluginpath(text) or ["/config/beetsplug"]
+        text, ordered, parse_configured_pluginpath(text)
     )
     if not changed:
         return {"ok": True, "changed": False, "added": [], "backup": None, "restart_required": False}
     backup = _write_config_text(path, new_text, backup_prefix=_timestamped_backup_prefix(path), original=original)
-    return {"ok": True, "changed": True, "added": added, "backup": backup, "restart_required": True}
+    return {"ok": True, "changed": True, "added": added, "backup": backup, "restart_required": True,
+            "message": f"Saved config.yaml: {RESTART_TO_APPLY}."}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1055,8 +1252,12 @@ def verify_plugin(
     loaded_plugins: Set[str],
     config_dir: Optional[Path | str] = None,
     available_binaries: Optional[Dict[str, bool]] = None,
+    not_loaded_fix: str = "",
 ) -> PluginHealthStatus:
-    """Perform comprehensive health verification for a single plugin."""
+    """Perform comprehensive health verification for a single plugin.
+
+    ``not_loaded_fix`` (musicbrainz only) is the cause-specific instruction
+    from musicbrainz_fix()."""
     name = plugin_def.name
     cfg_dir = Path(config_dir) if config_dir else DEFAULT_CONFIG_DIR
     beetsplug_dir = cfg_dir / "beetsplug"
@@ -1097,10 +1298,16 @@ def verify_plugin(
 
     # 4. Configuration and Loaded Status
     if plugin_def.category == PluginCategory.REQUIRED:
-        if not enabled:
+        if name == "musicbrainz" and not loaded:
+            errors.append(
+                "Not loaded, so Beets has no metadata source and imports cannot find matches. "
+                + (not_loaded_fix or musicbrainz_fix(enabled, (), None))
+            )
+        elif not enabled:
             errors.append(f"Plugin '{name}' is required by Web Manager but not enabled in config.yaml.")
         elif not loaded and not errors:
-            errors.append(f"Plugin '{name}' is enabled in config.yaml but failed to load in the Beets runtime.")
+            errors.append(f"Plugin '{name}' is enabled in config.yaml but not loaded: "
+                          f"{RESTART_TO_APPLY}. If it still does not load, see the log.")
 
     # 5. Commands
     for cmd in plugin_def.commands:
@@ -1129,13 +1336,14 @@ def verify_plugin(
         if plugin_def.category == PluginCategory.INTEGRATION:
             note = "Optional integration (disabled / not configured)"
         elif plugin_def.category == PluginCategory.RECOMMENDED:
-            note = "Recommended (not enabled in config.yaml; opt in via preview)"
+            note = ("Recommended (not enabled: add it to `plugins:` in config.yaml, "
+                    "then restart Web Manager)")
         elif plugin_def.category == PluginCategory.OPTIONAL:
             note = "Optional (disabled in config.yaml)"
         else:
             note = "; ".join(errors) if errors else "Disabled"
     elif not loaded:
-        note = "; ".join(errors) if errors else "Enabled but not loaded by Beets engine"
+        note = "; ".join(errors) if errors else f"Enabled in config.yaml but not loaded: {RESTART_TO_APPLY}"
     elif healthy:
         note = "Ready"
     else:
@@ -1191,7 +1399,7 @@ def verify_all_plugins(
     # config so a fresh/config-less install is not reported as missing its
     # required plugins; a required plugin that still fails to LOAD remains
     # unhealthy (verify_plugin: enabled-but-not-loaded).
-    configured |= set(REQUIRED_PLUGIN_NAMES)
+    configured |= set(IN_MEMORY_PLUGIN_NAMES)
 
     # Plugin status as the engine reports it via BeetsAdapter
     loaded: Set[str] = set(loaded_plugins) if loaded_plugins is not None else set()
@@ -1226,9 +1434,34 @@ def verify_all_plugins(
     if "ffmpeg" not in binaries and isinstance(remote_status, dict) and "ffmpeg_available" in remote_status:
         binaries["ffmpeg"] = bool(remote_status.get("ffmpeg_available"))
 
+    # Beets also enables musicbrainz without a `plugins:` entry (its default
+    # list, or the deprecated `musicbrainz.enabled`); loaded means enabled.
+    configured |= {"musicbrainz"} & loaded
+
+    # Why musicbrainz is off, from the same file (QA N2). No `plugins:` key
+    # means Beets' default list, which holds musicbrainz.
+    try:
+        doc = yaml.safe_load(config_text) if config_text.strip() else {}
+    except yaml.YAMLError:
+        doc = {}
+    doc = doc if isinstance(doc, dict) else {}
+    mb_section = doc.get("musicbrainz") if isinstance(doc.get("musicbrainz"), dict) else {}
+    mb_inputs = (
+        "musicbrainz" in configured or "plugins" not in doc,
+        doc.get("disabled_plugins"),  # raw: a non-list is the "config_invalid" cause (QA N10)
+        mb_section.get("enabled"),
+    )
+    raw_plugins = doc.get("plugins") if "plugins" in doc else ["musicbrainz"]
+    listed_names = (raw_plugins.split() if isinstance(raw_plugins, str)
+                    else [str(p) for p in raw_plugins] if isinstance(raw_plugins, list) else [])
+    mb_fix = musicbrainz_fix(*mb_inputs, listed_plugins=listed_names, has_include="include" in doc)
+
     results: List[PluginHealthStatus] = []
     for name, pdef in BEETS_PLUGIN_MANIFEST.items():
-        st = verify_plugin(pdef, configured, loaded, cfg_dir, available_binaries=binaries)
+        st = verify_plugin(pdef, configured, loaded, cfg_dir, available_binaries=binaries,
+                           not_loaded_fix=mb_fix if name == "musicbrainz" else "")
+        if name == "musicbrainz" and not st.loaded:
+            st.cause = musicbrainz_cause(*mb_inputs)
         results.append(st)
 
     required_statuses = [r for r in results if r.category == PluginCategory.REQUIRED]

@@ -38,6 +38,12 @@ from beets.plugins import BeetsPlugin
 from beetsplug.web import app as beets_web_app
 from beetsplug.webmanager import WebManagerPlugin
 from beetsplug.webmanager.auth import set_api_key
+from beetsplug.webmanager import pinned_fs
+
+# The import rollback, its undo and the exact-path restore move files only
+# through pinned directory descriptors; a platform without dir_fd refuses
+# them (PINNED_FS_UNSUPPORTED), so their real tests run on Linux (#893 P8).
+needs_pinned_fs = unittest.skipUnless(pinned_fs.supported(), "needs dir_fd (Linux, the supported platform)")
 from beetsplug.webmanager.engine_common import (
     _restore_album_row,
     set_quarantine_root,
@@ -370,6 +376,7 @@ class AlbumRowRestoreTests(RealRestoreBase):
         self.assertEqual(live.album, "Different Album")
 
 
+@needs_pinned_fs
 class ImportRollbackRestoreTests(RealRestoreBase):
     def test_moved_rollback_and_undo_restore_rows_bytes_and_membership(self):
         album, paths = self._add_wav_album()
@@ -430,6 +437,8 @@ class ImportRollbackRestoreTests(RealRestoreBase):
         # Simulate a crash after one quarantine move and before the final
         # status write: one original is back, both rows are still absent.
         first = body["removed"][0]
+        # A crash mid-apply happens before the emptied folders are pruned.
+        os.makedirs(os.path.dirname(first["original_path"]), exist_ok=True)
         os.replace(first["quarantine_path"], first["original_path"])
         manifest = self._read_manifest(quarantine_id)
         manifest["status"] = "applying"
@@ -467,6 +476,7 @@ class ImportRollbackRestoreTests(RealRestoreBase):
         response = self._post("/webmanager/import/rollback",
                               {"album_id": album.id, "item_ids": item_ids, "move_files": True})
         quarantine_id = response.get_json()["quarantine_id"]
+        os.makedirs(os.path.dirname(paths[0]), exist_ok=True)  # the rollback pruned the emptied folder
         with open(paths[0], "wb") as fh:
             fh.write(b"an operator put a different file here")
         response = self._post("/webmanager/import/rollback/undo", {"quarantine_id": quarantine_id})
@@ -558,8 +568,10 @@ class ImportRollbackRestoreTests(RealRestoreBase):
         with mock.patch.object(restore_ops, "_move_no_clobber", side_effect=move_then_crash):
             response = self._post("/webmanager/import/rollback",
                                   {"album_id": album.id, "item_ids": item_ids, "move_files": True})
-        self.assertEqual(response.status_code, 500, response.get_json())
-        self.assertEqual(response.get_json()["error_code"], "ROLLBACK_FAILED")
+        # Everything was put back, so nothing changed: a refusal the same key
+        # may retry (#893 QA F2), not a recorded 500.
+        self.assertEqual(response.status_code, 409, response.get_json())
+        self.assertEqual(response.get_json()["error_code"], "ROLLBACK_COMPENSATED")
         # The compensation put the moved file and every row back.
         live_album = self.lib.get_album(album.id)
         self.assertIsNotNone(live_album)
@@ -600,8 +612,8 @@ class ImportRollbackRestoreTests(RealRestoreBase):
         item_ids = sorted(item.id for item in album.items())
         real_move = restore_ops._move_no_clobber
 
-        def move_then_stop(src, dst):
-            real_move(src, dst)
+        def move_then_stop(src, dst, *args):
+            real_move(src, dst, *args)
             raise ProcessStopped()
 
         with mock.patch.object(restore_ops, "_move_no_clobber", side_effect=move_then_stop):
@@ -1099,6 +1111,7 @@ class ConcurrencyLockTests(RealRestoreBase):
 # (h) exact-path restore op, security and resume
 # ---------------------------------------------------------------------------
 
+@needs_pinned_fs
 class ExactPathRestoreTests(RealRestoreBase):
     def test_uses_the_containment_resolvers_canonical_destination(self):
         album, paths = self._add_wav_album(count=1, folder="Artist/CanonicalSource")
@@ -1216,6 +1229,7 @@ class ArtistFolderRestoreTests(RealRestoreBase):
         self.assertFalse(cw._artist_paths_restored(self.adapter, {"album_id": album.id,
                                                                 "albumartist": "Artist"}))
 
+    @needs_pinned_fs
     def test_apply_and_rollback_restore_exact_paths_audio_and_tags(self):
         album, paths = self._add_wav_album(count=2, folder="Old Artist/Album",
                                            artist="Old Artist", albumartist="Old Artist")

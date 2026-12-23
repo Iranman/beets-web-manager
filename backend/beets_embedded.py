@@ -80,6 +80,7 @@ _STARTER_CONFIG_TEMPLATE = """\
 {library_line}
 
 plugins:
+  - musicbrainz   # Beets' metadata source: without it imports find no matches
   - web
   - webmanager
   - chroma        # AcoustID fingerprinting (needs fpcalc -- included in the image)
@@ -92,6 +93,31 @@ import:
   resume: ask
   duplicate_action: skip
 """
+
+
+def _write_new_file(target: str, body: str) -> None:
+    """Create ``target`` O_EXCL and write ``body``. If the write fails, remove
+    the short file, but only while it is still the one created here (same
+    device and inode), never a file someone else put there (#892 security F4)."""
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    ours = os.fstat(fd)
+    try:
+        data = body.encode("utf-8")
+        while data:
+            data = data[os.write(fd, data):]
+        os.fsync(fd)
+    except BaseException:
+        os.close(fd)  # first: Windows cannot unlink an open file
+        try:
+            # ponytail: lstat->unlink is not atomic; a swap in that window needs write
+            # access to the config dir, which already allows replacing config.yaml.
+            now = os.lstat(target)
+            if (now.st_dev, now.st_ino) == (ours.st_dev, ours.st_ino):
+                os.unlink(target)
+        except OSError:
+            pass
+        raise
+    os.close(fd)
 
 
 def write_starter_config_if_missing() -> Optional[str]:
@@ -145,7 +171,28 @@ def write_starter_config_if_missing() -> Optional[str]:
             f.write(body)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, target)  # atomic; never clobbers via a partial write
+        # Publish without clobbering (#892 review 5): link() fails with
+        # FileExistsError if a config.yaml appeared after the isfile() check
+        # above (the user, or a second worker), where replace() would have
+        # overwritten it. Complete content either way, never a partial file.
+        try:
+            try:
+                os.link(tmp, target)
+            except FileExistsError:
+                raise
+            except OSError:
+                # A mount without hard links: create the file O_EXCL instead
+                # (still never replaces one).
+                _write_new_file(target, body)
+        except FileExistsError:
+            log.info("A Beets config appeared at %s while the starter was written; keeping it", target)
+            return None
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            tmp = None
         log.info("Wrote a starter Beets config at %s (first setup); edit it freely", target)
         return target
     except Exception:
@@ -263,6 +310,24 @@ class EmbeddedBeets:
             dbpath = os.fsdecode(config["library"].as_filename())
             directory = os.fsdecode(config["directory"].as_filename())
             configured = list(config["plugins"].as_str_seq())
+            # #892 review 2: an unreadable `disabled_plugins` (e.g. `true`) used to
+            # raise below, outside this guard, and fail the whole engine. Read it
+            # here; when it is not a list or string, keep the library open and
+            # load only the required plugins (fail closed: never guess which of
+            # the listed plugins the user meant to switch off).
+            import confuse
+            try:  # older configs have no `disabled_plugins` default at all
+                disabled_raw = config["disabled_plugins"].get()
+            except confuse.NotFoundError:
+                disabled_raw = []
+            disabled_invalid = disabled_raw is not None and not isinstance(disabled_raw, (str, list))
+            if disabled_invalid:
+                # + musicbrainz: Beets force-enables it for the deprecated
+                # `musicbrainz.enabled: yes` (#892 QA R6).
+                disabled = list(configured) + ["musicbrainz"]
+            else:
+                disabled = (disabled_raw.split() if isinstance(disabled_raw, str)
+                            else [str(p) for p in disabled_raw or []])
         except Exception as ex:  # confuse.ConfigError and YAML errors
             # The raw exception text can carry config-file contents/paths; keep
             # it server-side and return only the bounded type name (SEC-007).
@@ -272,7 +337,20 @@ class EmbeddedBeets:
                    f"{type(ex).__name__}. Fix the file and restart Web Manager (see the log for detail).")
             self.status = _summary(checks, beets_version=version)
             raise EmbeddedBeetsUnavailable(self.status)
-        _check(checks, "config_invalid", True, "")
+        from backend.beets_plugins import disabled_plugins_list_advice
+        try:  # `include:` hides the effective plugin list from Settings' check (#892 security F1)
+            has_include = bool(config["include"].exists())
+        except Exception:
+            has_include = True  # unknown: point to the server
+        _check(checks, "config_invalid", not disabled_invalid,
+               f"`disabled_plugins:` in Beets config {config_path} is not a list of plugin names, so "
+               "only Web Manager's required plugins were loaded. "
+               + ("Make it a list of plugin names in config.yaml on the server (it has `include:`)"
+                  if has_include else
+                  "Make it a list (" + disabled_plugins_list_advice(configured) + ") in Settings › "
+                  "config.yaml or on the server")
+               + ", then restart Web Manager.",
+               severity="warning" if disabled_invalid else "error")
         _check(checks, "config_missing", os.path.isfile(config_path),
                f"No Beets config at {config_path}; Beets defaults are in use, with the library "
                "at musiclibrary.blb beside it and MUSIC_ROOT as the music folder. If you have a "
@@ -281,8 +359,6 @@ class EmbeddedBeets:
         # In-memory overlays only; the user's config.yaml is never rewritten.
         # web and webmanager are required, so `disabled_plugins` cannot remove them.
         config["plugins"].set(configured + [p for p in _REQUIRED_PLUGINS if p not in configured])
-        # Older configs have no `disabled_plugins` default at all.
-        disabled = config["disabled_plugins"].as_str_seq() if config["disabled_plugins"].exists() else []
         config["disabled_plugins"].set([p for p in disabled if p not in _REQUIRED_PLUGINS])
         config["web"]["include_paths"].set(True)
 
@@ -308,6 +384,23 @@ class EmbeddedBeets:
                f"Beets plugin(s) {', '.join(failed)} failed to load (see the log for the import "
                "error). Check the names in config.yaml `plugins:`; a plugin with extra Python "
                "dependencies needs them in the image.")
+        # Since Beets 2.4 MusicBrainz is a plugin. Without it Beets has no
+        # metadata source for Web Manager's canonical identity
+        # (mb_releasegroupid), so every import finds no candidate (WB-01
+        # Q1b-D01). A warning, not an error: the library still opens and
+        # browses. Never added in memory: the user's `plugins:` list is theirs.
+        mb_fix = ""
+        if "musicbrainz" not in loaded:
+            from backend.beets_plugins import musicbrainz_fix
+            try:
+                mb_enabled = config["musicbrainz"].flatten().get("enabled")
+            except Exception:
+                mb_enabled = None
+            mb_fix = musicbrainz_fix("musicbrainz" in configured, disabled_raw if disabled_invalid else disabled,
+                                     mb_enabled, listed_plugins=configured, has_include=has_include)
+        _check(checks, "musicbrainz_not_loaded", "musicbrainz" in loaded,
+               "The musicbrainz plugin is not loaded, so Beets has no metadata source and "
+               "imports cannot find matches. " + mb_fix, severity="warning")
 
         existed = os.path.isfile(dbpath)
         lib = None

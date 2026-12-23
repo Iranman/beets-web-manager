@@ -235,14 +235,14 @@ class FrontendOwnershipTests(unittest.TestCase):
             self.assertNotIn(forbidden, MIRROR)
 
     def test_the_apply_path_asks_the_backend_and_fails_closed(self):
-        start = PAGE.index("const runApply = useCallback(async (item: ReviewItem, mbid: string) => {")
-        body = PAGE[start:PAGE.index("const representativeId", start)]
+        start = PAGE.index("const runApply = useCallback(async (item: ReviewItem, snapshot: ApplySnapshot) => {")
+        body = PAGE[start:PAGE.index("const submission = applySubmission(item, snapshot)", start)]
         self.assertIn("await decideImportReviewRemote([{", body)
         self.assertIn("if (!verdict || !verdict.can_apply) {", body)
         self.assertIn("nothing was started", body)
         self.assertEqual(body.count("return;"), 3)  # already running, blocked verdict, unreachable backend
-        self.assertLess(body.index("await decideImportReviewRemote"), body.index("const representativeId")
-                        if "const representativeId" in body else len(body))
+        # The verdict is awaited before the request is built or sent.
+        self.assertNotIn("sendSubmission(", body)
         client = (ROOT / "frontend" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
         self.assertIn("'/api/import-review/decision'", client)
 

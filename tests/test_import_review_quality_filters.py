@@ -180,8 +180,10 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
         self.assertIn('_is_music_format_policy_handled_error(last)', app_source)
         self.assertIn('markPolicyHandled', review_source)
         self.assertIn('if (rec.handled)', review_source)
-        self.assertIn('if (rec?.handled)', review_source)
-        self.assertIn("rec.status === 'returned_to_review' || rec.status === 'not_found' || rec.status === 'import_job_missing' || rec.retryable", review_source)
+        # A policy answer counts only when it is about this job (PR #891 C1).
+        self.assertIn('if (rec?.handled && !reconcileUnproven(rec, requestKind, currentJobId))', review_source)
+        # Only answers that prove the job ended return the item; others stay unknown (PR #891 N4).
+        self.assertIn("['returned_to_review', 'not_found', 'import_job_missing', 'cancelled'].includes(rec.status)", review_source)
         self.assertIn("Connection lost — retrying ${consecutiveErrors}/3", review_source)
         self.assertIn("Status unknown — reconciliation needed.", review_source)
         self.assertIn("Job missing — returned to review.", review_source)
@@ -328,8 +330,9 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
         self.assertIn("Reconcile all", review_source)
         self.assertIn("onReconcileAll", review_source)
         self.assertNotIn("Refresh queue", review_source)
-        self.assertIn("const clearable = list.filter((j) => !isActiveBgJob(j)).length", review_source)
-        self.assertIn("if (isActiveBgJob(job)) next[itemId] = job", review_source)
+        # An unknown outcome may still be running: it is not clearable (PR #891).
+        self.assertIn("const clearable = list.filter((j) => !isActiveBgJob(j) && !isUnresolvedBgJob(j)).length", review_source)
+        self.assertIn("if (isActiveBgJob(job) || isUnresolvedBgJob(job)) next[itemId] = job", review_source)
         self.assertIn("else submittedItemIdsRef.current.delete(itemId)", review_source)
         self.assertIn("status: 'status_unknown'", review_source)
         self.assertIn("'import_job_missing'", review_source)

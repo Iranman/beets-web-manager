@@ -211,7 +211,10 @@ class ImportReviewManualIdFrontendTests(unittest.TestCase):
         self.assertIn("handleFocusManualEntry()", keyboard)
 
     def test_manual_validation_updates_backend_owned_selected_match(self):
-        fn = _section(IMPORT_REVIEW_SOURCE, "const handleValidateManualId = useCallback(", "useEffect(() => {")
+        handler = _section(IMPORT_REVIEW_SOURCE, "const handleValidateManualId = useCallback(", "useEffect(() => {")
+        # A late answer for text the user has typed past is dropped (PR #891 E2).
+        self.assertIn("await validateManualId(activeItem, value, staleInput(activeItem.id, value));", handler)
+        fn = _section(IMPORT_REVIEW_SOURCE, "const validateManualId = useCallback(", "const startApply = useCallback(")
         self.assertIn("validateManualMusicBrainzId({", fn)
         self.assertIn("musicbrainz_id: value", fn)
         self.assertIn("target_kind: item.target_kind", fn)
@@ -225,14 +228,18 @@ class ImportReviewManualIdFrontendTests(unittest.TestCase):
         self.assertNotIn("if (!importLike || !selectedMatch || selectedMatch.source === 'manual') return '';", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("if (!selectedMatch || selectedMatch.source === 'manual') return false", IMPORT_REVIEW_SOURCE)
         self.assertNotIn("selectedMatch && selectedMatch.source !== 'manual'", IMPORT_REVIEW_SOURCE)
-        preview_effect = _section(IMPORT_REVIEW_SOURCE, "// Target path preview", "// Auto-start Find Match")
+        preview_effect = _section(IMPORT_REVIEW_SOURCE, "// Target path preview", "// Find Match is never started by viewing")
         self.assertIn("if (!selectedMatch) return;", preview_effect)
         self.assertIn("previewImportTarget({", preview_effect)
+        # One function builds the request; the dialog and runApply both use it (PR #891 F-R3).
+        submission = _section(IMPORT_REVIEW_SOURCE, "export function applySubmission(", "export function confirmImportSubmission(")
+        self.assertIn("mb_albumid: representativeId", submission)
+        self.assertIn("mb_releasegroupid: releaseGroupId || undefined", submission)
+        self.assertIn("track_mapping: sm?.track_mapping", submission)
+        self.assertIn("request: { kind: 'attach_recording', itemId: item.item_id, recordingId: representativeId }", submission)
         run_apply = _section(IMPORT_REVIEW_SOURCE, "const runApply = useCallback(", "const requestDismiss = useCallback(")
-        self.assertIn("mb_albumid: representativeId", run_apply)
-        self.assertIn("mb_releasegroupid: releaseGroupId || undefined", run_apply)
-        self.assertIn("track_mapping: sm?.track_mapping", run_apply)
-        self.assertIn("started = await attachRecording(item.item_id, representativeId);", run_apply)
+        self.assertIn("const submission = applySubmission(item, snapshot);", run_apply)
+        self.assertIn("await sendSubmission(request)", run_apply)
 
 
 
@@ -275,12 +282,14 @@ class ImportReviewMatchingSafetyUiTests(unittest.TestCase):
         self.assertNotIn("setSelectedMatches((current) => ({ ...current, [item.id]: buildCandidateSelectedMatch", IMPORT_REVIEW_SOURCE)
 
     def test_find_match_consumes_deterministic_selected_match_and_ai_warning(self):
-        fn = _section(IMPORT_REVIEW_SOURCE, "const handleSuggest = useCallback(", "const startApply = useCallback(")
+        fn = _section(IMPORT_REVIEW_SOURCE, "const runSuggest = useCallback(", "const startApply = useCallback(")
         self.assertIn("const backendSelectedMatch = response.selected_match as unknown as SelectedMatch | undefined", fn)
         self.assertIn("setSelectedMatches((current) => ({ ...current, [item.id]: backendSelectedMatch }))", fn)
         self.assertIn("aiAvailable === false ? 'warning' : 'success'", fn)
         self.assertIn("Matched using MusicBrainz and AcoustID", fn)
-        self.assertIn("optionalAiWarning(message)", fn)
+        self.assertIn("optionalAiWarning(errorMessage(err))", fn)
+        # Raw error text never reaches the page (PR #891 review R4).
+        self.assertIn("findMatchFailureMessage(err)", fn)
         self.assertIn("AI ranking was skipped because no provider is configured.", IMPORT_REVIEW_SOURCE)
 
 class ImportReviewManualIdBehaviorTests(unittest.TestCase):

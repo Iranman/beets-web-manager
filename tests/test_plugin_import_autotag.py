@@ -693,7 +693,8 @@ class MusicbrainzProvisioningTests(unittest.TestCase):
     YAML form, and refuses forms it cannot edit safely."""
 
     def test_musicbrainz_added_and_user_entries_kept(self):
-        from backend.beets_plugins import REQUIRED_CONFIG_PLUGINS, _plan_config_yaml_plugins, parse_configured_plugins
+        from backend.beets_plugins import _plan_config_yaml_plugins, parse_configured_plugins
+        ensure = ["web", "webmanager", "musicbrainz"]
         import yaml
         for text, kept in (
             ("plugins: fetchart web  # mine\n", ["fetchart", "web"]),
@@ -701,7 +702,7 @@ class MusicbrainzProvisioningTests(unittest.TestCase):
             ("plugins:\n  - lastgenre # mine\n  - \"webmanager\"\nother: 1\n", ["lastgenre", "webmanager"]),
             ("directory: /music\n", []),
         ):
-            new, _, changed = _plan_config_yaml_plugins(text, REQUIRED_CONFIG_PLUGINS, ["/config/beetsplug"])
+            new, _, changed = _plan_config_yaml_plugins(text, ensure, ["/config/beetsplug"])
             self.assertTrue(changed)
             listed = yaml.safe_load(new)["plugins"]
             listed = listed.split() if isinstance(listed, str) else listed
@@ -709,7 +710,7 @@ class MusicbrainzProvisioningTests(unittest.TestCase):
             self.assertTrue({"web", "webmanager", "musicbrainz"} <= set(listed), text)
             self.assertEqual(parse_configured_plugins(new), listed)
         unchanged = "plugins: musicbrainz web webmanager\npluginpath:\n  - /config/beetsplug\nweb:\n  include_paths: yes\n"
-        self.assertFalse(_plan_config_yaml_plugins(unchanged, REQUIRED_CONFIG_PLUGINS, ["/config/beetsplug"])[2])
+        self.assertFalse(_plan_config_yaml_plugins(unchanged, ensure, ["/config/beetsplug"])[2])
 
     def test_opt_in_apply_shares_the_check(self):
         from backend.beets_plugins import BeetsConfigEditError, apply_recommended_plugins

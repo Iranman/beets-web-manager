@@ -103,7 +103,7 @@ class ImportReviewButtonContrastTests(unittest.TestCase):
         self.assertNotIn("blockedPanelActionButtonSx", page)
         self.assertNotIn("blockedPanelWarningButtonSx", page)
         self.assertNotRegex(page, r"(backgroundColor|borderColor|color): '#[0-9a-fA-F]{3,8}'")
-        self.assertIn('<Button size="small" variant="outlined" onClick={onSuggest} disabled={busy}>', page)
+        self.assertIn('<Button size="small" variant="outlined" onClick={onSuggest} disabled={busy || suggesting}>', page)
         self.assertIn('variant="outlined"\n                      color="warning"', page)
         self.assertIn("backgroundColor: button.secondaryBg", THEME_SOURCE)
         self.assertIn("borderColor: button.secondaryBorder", THEME_SOURCE)

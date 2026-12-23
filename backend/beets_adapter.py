@@ -787,6 +787,14 @@ class BeetsAdapter:
         return self._request("POST", "/webmanager/import/rollback", json_data=payload, headers=headers,
                              timeout=max(self.timeout or 0, 300))
 
+    def preview_rollback_import(self, album_id: int, item_ids: List[int], move_files: bool = True) -> Dict[str, Any]:
+        """Dry run of rollback_import (plugin 1.29.2): the files and cover it
+        would quarantine and the folders it would prune, from the plugin's own
+        rollback code. Changes nothing."""
+        payload = {"album_id": int(album_id), "item_ids": [int(i) for i in (item_ids or [])],
+                   "move_files": bool(move_files), "dry_run": True}
+        return self._request("POST", "/webmanager/import/rollback", json_data=payload)
+
     def undo_import_rollback(
         self,
         quarantine_id: str,

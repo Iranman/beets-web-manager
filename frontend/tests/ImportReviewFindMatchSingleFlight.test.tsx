@@ -1,5 +1,6 @@
-// Automatic Find Match runs one request at a time: each holds a server worker
-// for seconds, so stepping through the Review queue must not start one per item.
+// Find Match runs only on an explicit click (WB-01 PD-01) and never starts a
+// second request for the same item while one is in flight. A busy server is a
+// retryable warning, and nothing retries on its own.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,6 +52,8 @@ async function settle() {
 }
 
 async function moveTo(album: string) {
+  // Let the queue settle first: a key pressed before the page is ready is missed.
+  await settle();
   fireEvent.keyDown(window, { key: ']' });
   await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: new RegExp(album) })).toBeTruthy());
 }
@@ -70,23 +73,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Import Review automatic Find Match', () => {
-  it('runs one at a time and then serves the item under the cursor', async () => {
-    const answers: Array<(value: unknown) => void> = [];
-    mocked.suggestFolder.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+describe('Import Review Find Match', () => {
+  it('never starts on its own while stepping through items', async () => {
+    mocked.suggestFolder.mockImplementation(() => new Promise(() => undefined));
     renderPage();
     await screen.findAllByText('First Album');
-    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(1));
-    expect(mocked.suggestFolder).toHaveBeenLastCalledWith('/downloads/Artist/First Album');
-
     await moveTo('Second Album');
     await moveTo('Third Album');
     await settle();
-    expect(mocked.suggestFolder).toHaveBeenCalledTimes(1);
-
-    await act(async () => { answers[0]({ ok: true, suggestion: { mb_valid: false, reason: 'No match.' } }); });
-    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(2));
-    expect(mocked.suggestFolder).toHaveBeenLastCalledWith('/downloads/Artist/Third Album');
+    expect(mocked.suggestFolder).not.toHaveBeenCalled();
   });
 
   it('shows a busy server as a retryable warning and does not retry in a loop', async () => {
@@ -97,6 +92,7 @@ describe('Import Review automatic Find Match', () => {
     mocked.suggestFolder.mockRejectedValue(busy);
     renderPage();
     await screen.findAllByText('First Album');
+    fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
     const alert = (await screen.findByText(BUSY_TEXT)).closest('[role="alert"]');
     expect(alert?.className).toMatch(/warning/i);
     await settle();
@@ -104,16 +100,21 @@ describe('Import Review automatic Find Match', () => {
     expect(mocked.suggestFolder).toHaveBeenCalledTimes(1);
   });
 
-  it('tries a failed request again when the operator comes back to the item', async () => {
+  it('runs again only when the operator clicks again after a failure', async () => {
     mocked.suggestFolder.mockRejectedValue(new Error('Could not reach Beets Web Manager.'));
     renderPage();
     await screen.findAllByText('First Album');
-    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
+    // Shown in plain words with a next step, not the raw error text.
+    await screen.findByText(/Find Match could not reach the server/);
     await moveTo('Second Album');
-    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(2));
+    await settle();
     fireEvent.keyDown(window, { key: '[' });
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /First Album/ })).toBeTruthy());
-    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(3));
+    await settle();
+    expect(mocked.suggestFolder).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Find Match' }));
+    await waitFor(() => expect(mocked.suggestFolder).toHaveBeenCalledTimes(2));
     expect(mocked.suggestFolder).toHaveBeenLastCalledWith('/downloads/Artist/First Album');
   });
 });
