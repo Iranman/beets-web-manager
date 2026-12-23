@@ -1,7 +1,8 @@
 // D04 (ARCH-005): Review must never say "ready" / "passed" while the backend album preflight
 // refused the match. The candidate track probe's own preflight.ok (any title matched) and the
 // count of importable mapping rows used to turn a refused preflight into "Partial import ready".
-// Every case here fails on 05456ea4.
+// Every case fails on 05456ea4 except "keeps Partial import ready when the same match has a safe
+// preview", which is the positive control.
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';

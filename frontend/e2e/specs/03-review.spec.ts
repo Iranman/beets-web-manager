@@ -162,7 +162,7 @@ test('Use this release validates the chosen release and unblocks Import (album t
   await expect(panel.getByRole('heading', { name: 'Review Album', level: 2 })).toBeVisible();
 
   // Before: the album-target Import action is blocked (no visible match selected).
-  const importAction = panel.getByRole('button', { name: /Import with ID|Complete Verified Import/ }).first();
+  const importAction = panel.getByRole('button', { name: /Import blocked|Import with ID|Complete Verified Import/ }).first();
   await expect(importAction).toBeDisabled();
 
   // Act: use the best-verified ranked candidate.

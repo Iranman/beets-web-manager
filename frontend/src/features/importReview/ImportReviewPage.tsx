@@ -1935,6 +1935,13 @@ export interface RevalidationVerdict {
   preflight_reason?: string;
 }
 
+/** D04: the target preview says Blocked, or could not be built. No "ready" wording then. */
+function isTargetPreviewBlocked(state?: TargetPreviewState): boolean {
+  return state?.status === 'error' || (state?.status === 'ready' && state.preview?.safe !== true);
+}
+
+const TARGET_PREVIEW_BLOCKED_TEXT = 'The match itself passed, but the target path preview refused this import.';
+
 const PREFLIGHT_NOT_RUN_REASON = 'Import blocked: the backend has not checked this candidate\'s album identity yet. Enter its Release Group ID and click Validate ID, or run Find Match.';
 
 /** D04 / ARCH-005: whether a match may import, mirrored from the backend album preflight (`ap`),
@@ -2758,6 +2765,7 @@ export function CandidateCarousel({
   onUseCandidate,
   onSelectMatch,
   identityRejection,
+  targetPreviewBlocked = false,
 }: {
   candidates: ReviewCandidate[];
   selectedMbid?: string;
@@ -2769,6 +2777,8 @@ export function CandidateCarousel({
   onSelectMatch?: (match: SelectedMatch) => void;
   /** The suggestion whose identity rejection must survive a rebuilt match. */
   identityRejection?: IdentityRejectionSource;
+  /** D04: the card's target preview is Blocked; no "ready" chip, text or green tone. */
+  targetPreviewBlocked?: boolean;
 }) {
   const initialIndex = useMemo(() => {
     if (!selectedMbid) return 0;
@@ -2921,7 +2931,7 @@ export function CandidateCarousel({
                   ? `${confidenceLabel(visibleConfidence)} (${formatPercent(normalizedScore)})`
                   : confidenceLabel(visibleConfidence)}
               />
-              {visibleMatch.auto_fix_eligible && visibleMatch.identity_validated === true ? (
+              {visibleMatch.auto_fix_eligible && visibleMatch.identity_validated === true && !targetPreviewBlocked ? (
                 <Chip
                   size="small"
                   color="success"
@@ -2955,11 +2965,11 @@ export function CandidateCarousel({
             ) : null}
             {visibleMatch.auto_fix_reason ? (
               <div className={`mt-2 rounded border px-2 py-1 text-xs ${
-                visibleMatch.auto_fix_eligible
+                visibleMatch.auto_fix_eligible && !targetPreviewBlocked
                   ? 'border-emerald-500/30 bg-emerald-950/40 text-emerald-200'
                   : 'border-graphite-700 bg-graphite-850 text-muted'
               }`}>
-                {visibleMatch.auto_fix_reason}
+                {targetPreviewBlocked && visibleMatch.is_importable ? TARGET_PREVIEW_BLOCKED_TEXT : visibleMatch.auto_fix_reason}
               </div>
             ) : null}
             {current.acoustid_hits || current.acoustid_release_hits ? (
@@ -3120,11 +3130,13 @@ function AiSuggestionPanel({
   folder,
   onUseCandidate,
   onSelectMatch,
+  targetPreviewBlocked = false,
 }: {
   response?: AiSuggestResponse;
   folder?: string;
   onUseCandidate: (mbid: string) => void;
   onSelectMatch?: (match: SelectedMatch) => void;
+  targetPreviewBlocked?: boolean;
 }) {
   if (!response) return null;
   const suggestion = response.suggestion;
@@ -3185,6 +3197,7 @@ function AiSuggestionPanel({
           onUseCandidate={onUseCandidate}
           onSelectMatch={onSelectMatch}
           identityRejection={suggestion}
+          targetPreviewBlocked={targetPreviewBlocked}
         />
       ) : null}
     </div>
@@ -3497,8 +3510,7 @@ export function ReviewCard({
   const matchBucket = itemMatchBucket(item);
   const selectedMatchActive = Boolean(selectedMatch);
   // D04: no "ready" wording while the target preview says Blocked (or could not be built).
-  const targetPreviewBlocked = targetPreviewState?.status === 'error'
-    || (targetPreviewState?.status === 'ready' && targetPreviewState.preview?.safe !== true);
+  const targetPreviewBlocked = isTargetPreviewBlocked(targetPreviewState);
   // #584: an unresolved artist identity is never shown as auto-import ready.
   const autoFixShown = Boolean(selectedMatch?.auto_fix_eligible && selectedMatch.identity_validated === true && !targetPreviewBlocked);
   const partialImportReady = Boolean(selectedMatch?.is_partial_import && selectedMatch.is_importable && !targetPreviewBlocked);
@@ -3887,11 +3899,10 @@ export function ReviewCard({
                   <span>Selected candidate: </span>
                   {selectedMatch.track_match_count !== null && selectedMatch.total_tracks !== null ? (
                     <strong className={
-                      selectedMatch.preflight_status === 'passed'
+                      // A count is not a verdict: green only when this match can import (N5).
+                      selectedMatch.preflight_status === 'passed' && selectedMatch.is_importable && !targetPreviewBlocked
                         ? 'text-emerald-300'
-                        : selectedMatch.preflight_status === 'failed'
-                          ? 'text-rose-300'
-                          : 'text-amber-400'
+                        : 'text-graphite-100'
                     }>
                       {selectedMatch.track_match_count}/{selectedMatch.total_tracks} tracks matched
                     </strong>
@@ -3926,7 +3937,7 @@ export function ReviewCard({
                   </div>
                   <div className="mt-0.5">
                     {targetPreviewBlocked && selectedMatch.is_importable
-                      ? 'The match itself passed, but the target path preview below refused this import.'
+                      ? TARGET_PREVIEW_BLOCKED_TEXT
                       : selectedMatch.auto_fix_reason}
                   </div>
                   {/* No "Incomplete: N still need import" line here: outside a partial import that count is
@@ -3948,6 +3959,7 @@ export function ReviewCard({
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
                 identityRejection={item.suggestion}
+                targetPreviewBlocked={targetPreviewBlocked}
               />
             ) : null}
             {!isRecordingReview ? (
@@ -3956,6 +3968,7 @@ export function ReviewCard({
                 folder={item.path}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
+                targetPreviewBlocked={targetPreviewBlocked}
               />
             ) : null}
             <TargetPathPreviewPanel state={targetPreviewState} />
@@ -4139,7 +4152,10 @@ export function ReviewCard({
                   disabled={busy || upgradeRow || manualChecking || Boolean(applyBlockedReason)}
                   aria-describedby={upgradeRow ? upgradeReasonId : undefined}
                 >
-                  {actionLabel(item, selectedMatch, targetPreviewState?.preview)}
+                  {/* A disabled primary never promises "Import 8 matched tracks"; the reason is shown above. */}
+                  {applyBlockedReason
+                    ? existingAlbumId(item) ? 'Repair blocked' : 'Import blocked'
+                    : actionLabel(item, selectedMatch, targetPreviewState?.preview)}
                 </Button>
               )}
             </div>
