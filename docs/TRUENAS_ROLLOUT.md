@@ -49,11 +49,12 @@ docker image inspect ghcr.io/iranman/beets-web-manager:<VERSION> \
 ### Compose image line
 
 The shipped Compose files use the literal `image: ghcr.io/iranman/beets-web-manager:latest`,
-and the script never edits that line or the stack `.env`. It accepts three layouts:
+and the script never edits that line or the stack `.env`. It accepts four layouts:
 
 | Compose image line | What the rollout does |
 |---|---|
 | `...:latest` (shipped) | pulls `:latest` and deploys it only if its `org.opencontainers.image.version` label is `VERSION` (and its revision label is `EXPECTED_REVISION`, when set). If `:latest` does not carry `VERSION` yet, or already carries a newer release, it stops with reason code `latest_image_not_requested_version` before anything in the stack changes. |
+| `...:edge` (main-branch channel) | see [Edge channel](#edge-channel) below: deploys `:edge` only when its revision label is `EXPECTED_REVISION` (required) and its registry digest is the one QA approved for that commit. |
 | `...:<VERSION>` (pinned by you) | pulls and verifies that tag. A tag pinned to any other version is refused (`compose_image_mismatch`); change the line yourself. |
 | `...:${BEETS_WEB_MANAGER_VERSION...}` (older stacks) | exports the variable for its own Compose calls and, after a verified deploy, rewrites that one line of the stack `.env` (see step 9). |
 
@@ -73,6 +74,51 @@ from the same build arguments as the OCI labels), the image's revision label`
 (`running_revision_mismatch`). The `` layout still
 works but is deprecated, and the run warns about it: it is the only layout in which
 the script writes a version into `.env`. Switch the image line to `:latest`.
+
+### Edge channel
+
+`:edge` is rebuilt on every push to `main` and is labelled
+`org.opencontainers.image.version=edge`, so a release number cannot identify
+it. A stack that names `:edge` is deployed only on exact proof of which
+build it gets:
+
+1. `EXPECTED_REVISION` must be the full 40-hex commit (for a numbered
+   release, the commit the `vX.Y.Z` tag points at). Without it the run stops
+   at `compose-image-verification` (`edge_requires_revision`).
+2. The pulled `:edge` image's `org.opencontainers.image.revision` label must be
+   that commit (`image_revision_label_mismatch`). This is what refuses an
+   `:edge` that has moved on to a newer `main` push.
+3. Its registry digest (`RepoDigests`) must be the digest that passed QA for
+   that commit (`image_digest_mismatch`), so a rebuild of the same commit is
+   refused too. The approved digest comes from `EXPECTED_IMAGE_DIGEST`
+   (`sha256:<64 hex>`, optionally prefixed with the repository and `@`), or,
+   when that is unset, from the line for the commit in `EDGE_APPROVAL_FILE`
+   (default `$STACK_DIR/_backups/edge-qa-approved.txt`):
+
+   ```text
+   # <revision> <digest>   -- one line per QA-approved edge build
+   <40-hex release commit> sha256:<64-hex index digest QA tested>
+   ```
+
+   The file must be a regular file (not a link) owned by root or the user
+   running the script, and not writable by group or others. A missing file,
+   a missing line or a bad file stops the run with `edge_digest_not_approved`.
+   Record the digest QA tested (`docker buildx imagetools inspect
+   ghcr.io/iranman/beets-web-manager:edge` shows the index digest) only after
+   QA passed on that exact digest.
+4. The dry run makes all three checks and fails (`edge_image_unverified`) if
+   it cannot pull or inspect `:edge`, so a passing dry run is proof.
+5. The recreate runs `up --pull never` on the local `:edge` tag only after
+   re-checking that it still names the verified image ID (`image_tag_moved`
+   otherwise), then checks the running container's image ID
+   (`recreated_image_unverified`) and that `/health/live` reports version
+   `edge` and revision `EXPECTED_REVISION` (`running_version_mismatch`,
+   `running_revision_mismatch`). The Compose file and `.env` are not edited.
+6. Any stop before the recreate, and every dry run, points the local `:edge`
+   back at the image it named before the pull. `--rollback` restores the
+   previous image by its recorded image ID, re-pulling it by its recorded
+   registry digest if it was pruned, and re-tags `:edge` to it. The backup's
+   `deploy-image.txt` records the deployed ref, image ID, digest and revision.
 
 ## Expected host layout (verify, don't trust)
 
@@ -420,7 +466,11 @@ meaning gets a new code.
 | `webmgr_data_dir_unmounted` | `mount-discovery` | the container sets `WEB_MANAGER_DATA_DIR`, but nothing is mounted at exactly that path (a mount of a parent folder does not count), or the value is empty, is not a plain absolute path, or contains `.` or `..` segments; checked before anything changes |
 | `webmgr_data_source_without_token` | `token-inspection` | the resolved Web Manager data folder holds no `.auth_token` (and no legacy token to migrate) while an unauthenticated `/api/library` does not answer 200. Either this is not the folder the app uses, or the token comes from `BEETS_WEB_AUTH_TOKEN` / `BEETS_WEB_AUTH_TOKEN_FILE` (not supported by the rollout script), or the app is unreachable (HTTP 000); checked before anything changes |
 | `backup_data_source_mismatch` | `rollback` | `--rollback`: the backup's Web Manager state came from another folder than the one the data folder resolves to now; nothing was stopped or changed |
-| `compose_image_mismatch` | `compose-image-verification` | the Compose file names neither `:latest` nor `:<VERSION>` |
+| `compose_image_mismatch` | `compose-image-verification` | the Compose file names none of `:latest`, `:edge` or `:<VERSION>` |
+| `edge_requires_revision` | `compose-image-verification` | the Compose file names `:edge` and `EXPECTED_REVISION` is not a full 40-hex commit |
+| `edge_digest_not_approved` | `image-pull-verification` | `:edge`: no valid QA-approved digest for `EXPECTED_REVISION` (`EXPECTED_IMAGE_DIGEST` unset and `EDGE_APPROVAL_FILE` missing, unsafe, or without a line for the commit) |
+| `image_digest_mismatch` | `image-pull-verification` | `:edge`: the pulled image's registry digest is not the QA-approved one |
+| `edge_image_unverified` | dry run | `:edge` could not be pulled or inspected, so it was not verified |
 | `latest_image_not_requested_version` | `image-pull-verification` | the pulled `:latest` image's version label is not `VERSION` |
 | `image_version_label_mismatch` | `image-pull-verification` | the pulled `:<VERSION>` image's version label is not `VERSION` |
 | `image_revision_label_mismatch` | `image-pull-verification` | the revision label is not `EXPECTED_REVISION` |
@@ -508,7 +558,9 @@ pruning old ones also limits how long old secrets stay on disk.
 ```text
 STACK_DIR              required (your deployment's stack directory), no default
 VERSION                required for --dry-run/rollout only, no default (e.g. 1.0.0)
-EXPECTED_REVISION       strongly recommended; when set, validates exact Git commit revision label
+EXPECTED_REVISION       required for :edge; strongly recommended otherwise; when set, validates exact Git commit revision label
+EXPECTED_IMAGE_DIGEST   :edge only: the QA-approved registry digest (sha256:<64 hex>); else read from EDGE_APPROVAL_FILE
+EDGE_APPROVAL_FILE      :edge only: default $STACK_DIR/_backups/edge-qa-approved.txt ("<revision> <digest>" lines)
 SERVICE                default beets-web-manager
 ENGINE_SERVICE          default beets; only used when the Compose file has that service (two-container layout)
 COMPOSE_FILE            auto-detected: tries a legacy `docker-compose.arrs.yml` name first (a combined-stack convention from one earlier deployment, not a Beets Web Manager requirement), then `docker-compose.yml`. Set this explicitly -- to whatever your own Compose file is actually named -- rather than relying on auto-detection.
