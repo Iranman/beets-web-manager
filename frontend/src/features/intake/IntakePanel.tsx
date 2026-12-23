@@ -1238,7 +1238,10 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               ) : null}
             </div>
           ) : (
-          <div className="flex flex-col gap-3 lg:flex-row">
+          <>
+          {/* Two rows (#905 follow-up): the path with the shortcuts that fill it, then the actions on it.
+              One wrapping group squeezed beside a full-width field broke into ragged right-hand rows. */}
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
             <TextField
               fullWidth
               label="Import/source path"
@@ -1248,20 +1251,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               onKeyDown={(event) => event.key === 'Enter' && void scan()}
               slotProps={{ input: { style: { fontFamily: 'monospace', fontSize: '0.82rem' } } }}
             />
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={scanning || Boolean(jobId) || !(path.trim() || downloadsRoot)} variant="outlined" onClick={() => void scan()}>
-                {scanning ? `Previewing… ${scanElapsedSeconds}s` : 'Preview Import All'}
-              </Button>
-              {!jobId && !preflight ? (
-                <Button
-                  disabled={importing || scanning || !preflight || newFolderCount === 0}
-                  title={!preflight ? 'Preview Import All first' : newFolderCount === 0 ? 'No new source folders in the latest preview' : ''}
-                  variant="contained"
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  Import All
-                </Button>
-              ) : null}
+            <div className="flex flex-wrap gap-2 lg:shrink-0">
               <Button
                 disabled={scanning || Boolean(jobId) || !downloadsRoot}
                 title={downloadsRoot ? `Use the configured downloads folder (${downloadsRoot})` : 'Configured downloads folder not available'}
@@ -1284,6 +1274,22 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               >
                 Use failed imports folder
               </Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+              <Button disabled={scanning || Boolean(jobId) || !(path.trim() || downloadsRoot)} variant="outlined" onClick={() => void scan()}>
+                {scanning ? `Previewing… ${scanElapsedSeconds}s` : 'Preview Import All'}
+              </Button>
+              {!jobId && !preflight ? (
+                <Button
+                  disabled={importing || scanning || !preflight || newFolderCount === 0}
+                  title={!preflight ? 'Preview Import All first' : newFolderCount === 0 ? 'No new source folders in the latest preview' : ''}
+                  variant="contained"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  Import All
+                </Button>
+              ) : null}
               <Button
                 color="warning"
                 disabled={scanning || Boolean(jobId) || retryingFailed}
@@ -1293,8 +1299,8 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               >
                 {retryingFailed ? 'Retrying…' : 'Retry failed imports'}
               </Button>
-            </div>
           </div>
+          </>
           )}
           {source === 'qbittorrent' && importError ? <Alert severity="error">{importError}</Alert> : null}
 
