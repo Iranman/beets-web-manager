@@ -80,6 +80,8 @@ export interface Job {
   result?: Record<string, unknown>;
   result_summary?: JobResultSummary;
   state?: JobState;
+  /** Set only when the release-art cache already holds the cover of metadata.mb_releasegroupid. */
+  cover_art_url?: string;
   /** Set when a restart stopped this job; it is never re-run (status
    * recovery_required for mutating jobs, failed for read-only ones). */
   interrupted?: boolean;
