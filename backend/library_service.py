@@ -1890,6 +1890,8 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
 
             if album_id > 0:
                 album_ids_seen.add(album_id)
+                if album.get("folder_fragment_of"):
+                    continue  # its tracks are already counted as rows of its folder's card
                 # track_count is the card's total file count -- imported +
                 # not-yet-imported extras + missing-on-disk (see
                 # _build_library_payload: "track_count": len(tracks), where

@@ -23847,27 +23847,28 @@
    "module": "backend/library_service.py",
    "lines": [
     1848,
-    1915
+    1917
    ],
-   "size": 68,
-   "body_lines": 42,
+   "size": 70,
+   "body_lines": 44,
    "route": null,
    "mutation_capable": false,
    "domain": "LIBRARY",
    "desired_owner": "backend/library_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_library_payload_for_response"
+    "_library_payload_for_response",
+    "_with_engine_totals"
    ],
-   "caller_count": 1,
+   "caller_count": 2,
    "dependencies": []
   },
   {
    "name": "_library_track_dict",
    "module": "backend/library_service.py",
    "lines": [
-    1918,
-    1945
+    1920,
+    1947
    ],
    "size": 28,
    "body_lines": 27,
@@ -23889,8 +23890,8 @@
    "name": "_library_reconcile_job",
    "module": "backend/library_service.py",
    "lines": [
-    1948,
-    1961
+    1950,
+    1963
    ],
    "size": 14,
    "body_lines": 8,
@@ -23912,8 +23913,8 @@
    "name": "_schedule_library_reconcile",
    "module": "backend/library_service.py",
    "lines": [
-    1964,
-    1979
+    1966,
+    1981
    ],
    "size": 16,
    "body_lines": 11,
@@ -23934,8 +23935,8 @@
    "name": "_build_library_payload_fast",
    "module": "backend/library_service.py",
    "lines": [
-    1982,
-    2154
+    1984,
+    2156
    ],
    "size": 173,
    "body_lines": 157,
@@ -23963,11 +23964,11 @@
    "name": "_with_engine_totals",
    "module": "backend/library_service.py",
    "lines": [
-    2157,
-    2179
+    2159,
+    2185
    ],
-   "size": 23,
-   "body_lines": 10,
+   "size": 27,
+   "body_lines": 14,
    "route": null,
    "mutation_capable": false,
    "domain": "UNCLASSIFIED",
@@ -23978,6 +23979,7 @@
    ],
    "caller_count": 1,
    "dependencies": [
+    "_library_stats_for_artists",
     "albums"
    ]
   },
@@ -23985,8 +23987,8 @@
    "name": "get_library_payload",
    "module": "backend/library_service.py",
    "lines": [
-    2182,
-    2186
+    2188,
+    2192
    ],
    "size": 5,
    "body_lines": 2,
@@ -24009,8 +24011,8 @@
    "name": "_get_library_payload",
    "module": "backend/library_service.py",
    "lines": [
-    2189,
-    2226
+    2195,
+    2232
    ],
    "size": 38,
    "body_lines": 22,
@@ -24034,8 +24036,8 @@
    "name": "_refresh_library_cache",
    "module": "backend/library_service.py",
    "lines": [
-    2229,
-    2241
+    2235,
+    2247
    ],
    "size": 13,
    "body_lines": 3,
@@ -24059,8 +24061,8 @@
    "name": "_folder_fragment_cards",
    "module": "backend/library_service.py",
    "lines": [
-    2254,
-    2293
+    2260,
+    2299
    ],
    "size": 40,
    "body_lines": 29,
@@ -24083,8 +24085,8 @@
    "name": "_build_library_payload",
    "module": "backend/library_service.py",
    "lines": [
-    2296,
-    2908
+    2302,
+    2914
    ],
    "size": 613,
    "body_lines": 603,
@@ -24114,8 +24116,8 @@
    "name": "_album_db_folder_from_item_paths",
    "module": "backend/library_service.py",
    "lines": [
-    2911,
-    2925
+    2917,
+    2931
    ],
    "size": 15,
    "body_lines": 14,
@@ -24137,8 +24139,8 @@
    "name": "_target_preview_year",
    "module": "backend/library_service.py",
    "lines": [
-    2928,
-    2930
+    2934,
+    2936
    ],
    "size": 3,
    "body_lines": 2,
@@ -24160,8 +24162,8 @@
    "name": "_target_preview_artist_folder",
    "module": "backend/library_service.py",
    "lines": [
-    2933,
-    2950
+    2939,
+    2956
    ],
    "size": 18,
    "body_lines": 17,
@@ -24186,8 +24188,8 @@
    "name": "_legacy_local_scan_enabled",
    "module": "backend/library_service.py",
    "lines": [
-    2958,
-    2961
+    2964,
+    2967
    ],
    "size": 4,
    "body_lines": 3,
@@ -24207,8 +24209,8 @@
    "name": "_get_last_scan",
    "module": "backend/library_service.py",
    "lines": [
-    2964,
-    2969
+    2970,
+    2975
    ],
    "size": 6,
    "body_lines": 4,
@@ -24228,8 +24230,8 @@
    "name": "_record_scan",
    "module": "backend/library_service.py",
    "lines": [
-    2972,
-    2984
+    2978,
+    2990
    ],
    "size": 13,
    "body_lines": 12,
@@ -24251,8 +24253,8 @@
    "name": "_album_genre_value_by_id",
    "module": "backend/library_service.py",
    "lines": [
-    2987,
-    3007
+    2993,
+    3013
    ],
    "size": 21,
    "body_lines": 19,
@@ -24275,8 +24277,8 @@
    "name": "_album_genre_value",
    "module": "backend/library_service.py",
    "lines": [
-    3010,
-    3015
+    3016,
+    3021
    ],
    "size": 6,
    "body_lines": 5,
@@ -24300,8 +24302,8 @@
    "name": "_apply_genre_to_album",
    "module": "backend/library_service.py",
    "lines": [
-    3018,
-    3030
+    3024,
+    3036
    ],
    "size": 13,
    "body_lines": 10,
@@ -24323,8 +24325,8 @@
    "name": "start_library_fix_genres",
    "module": "backend/library_service.py",
    "lines": [
-    3035,
-    3133
+    3041,
+    3139
    ],
    "size": 99,
    "body_lines": 96,
@@ -24352,8 +24354,8 @@
    "name": "_artist_alias_group_reject_key",
    "module": "backend/library_service.py",
    "lines": [
-    3142,
-    3150
+    3148,
+    3156
    ],
    "size": 9,
    "body_lines": 8,
@@ -24375,8 +24377,8 @@
    "name": "_artist_alias_rejected_map",
    "module": "backend/library_service.py",
    "lines": [
-    3153,
-    3166
+    3159,
+    3172
    ],
    "size": 14,
    "body_lines": 13,
@@ -24395,8 +24397,8 @@
    "name": "_artist_id_alias_groups",
    "module": "backend/library_service.py",
    "lines": [
-    3169,
-    3187
+    3175,
+    3193
    ],
    "size": 19,
    "body_lines": 18,
@@ -24419,8 +24421,8 @@
    "name": "_resolve_artist_alias_mbid",
    "module": "backend/library_service.py",
    "lines": [
-    3190,
-    3228
+    3196,
+    3234
    ],
    "size": 39,
    "body_lines": 36,
@@ -24444,8 +24446,8 @@
    "name": "_run_normalize_artists_if_needed",
    "module": "backend/library_service.py",
    "lines": [
-    3231,
-    3294
+    3237,
+    3300
    ],
    "size": 64,
    "body_lines": 56,
@@ -24467,8 +24469,8 @@
    "name": "_scan_scope_label",
    "module": "backend/library_service.py",
    "lines": [
-    3297,
-    3306
+    3303,
+    3312
    ],
    "size": 10,
    "body_lines": 9,
@@ -24489,8 +24491,8 @@
    "name": "_album_source_folder",
    "module": "backend/library_service.py",
    "lines": [
-    3309,
-    3320
+    3315,
+    3326
    ],
    "size": 12,
    "body_lines": 11,
@@ -24513,8 +24515,8 @@
    "name": "_rgid_group_albums",
    "module": "backend/library_service.py",
    "lines": [
-    3330,
-    3340
+    3336,
+    3346
    ],
    "size": 11,
    "body_lines": 10,
@@ -24537,8 +24539,8 @@
    "name": "_artist_folder_db_counts",
    "module": "backend/library_service.py",
    "lines": [
-    3343,
-    3347
+    3349,
+    3353
    ],
    "size": 5,
    "body_lines": 4,
@@ -24557,8 +24559,8 @@
    "name": "_scan_artist_folder_groups",
    "module": "backend/library_service.py",
    "lines": [
-    3350,
-    3440
+    3356,
+    3446
    ],
    "size": 91,
    "body_lines": 89,
@@ -24585,8 +24587,8 @@
    "name": "_try_resolve_leaked_path",
    "module": "backend/library_service.py",
    "lines": [
-    3443,
-    3473
+    3449,
+    3479
    ],
    "size": 31,
    "body_lines": 24,
@@ -24605,8 +24607,8 @@
    "name": "_scan_leaked_db_paths",
    "module": "backend/library_service.py",
    "lines": [
-    3476,
-    3646
+    3482,
+    3652
    ],
    "size": 171,
    "body_lines": 161,
@@ -24630,8 +24632,8 @@
    "name": "_folder_placeholder_summary",
    "module": "backend/library_service.py",
    "lines": [
-    3649,
-    3663
+    3655,
+    3669
    ],
    "size": 15,
    "body_lines": 12,
@@ -24652,8 +24654,8 @@
    "name": "_scan_folder_name_placeholders",
    "module": "backend/library_service.py",
    "lines": [
-    3666,
-    3900
+    3672,
+    3906
    ],
    "size": 235,
    "body_lines": 226,
@@ -24679,8 +24681,8 @@
    "name": "_placeholder_norm_path",
    "module": "backend/library_service.py",
    "lines": [
-    3903,
-    3906
+    3909,
+    3912
    ],
    "size": 4,
    "body_lines": 1,
@@ -24702,8 +24704,8 @@
    "name": "_placeholder_folder_db",
    "module": "backend/library_service.py",
    "lines": [
-    3909,
-    3936
+    3915,
+    3942
    ],
    "size": 28,
    "body_lines": 24,
@@ -24723,8 +24725,8 @@
    "name": "_placeholder_folder_tracked",
    "module": "backend/library_service.py",
    "lines": [
-    3939,
-    3963
+    3945,
+    3969
    ],
    "size": 25,
    "body_lines": 9,
@@ -24744,8 +24746,8 @@
    "name": "_ops_cover_source",
    "module": "backend/library_service.py",
    "lines": [
-    3966,
-    3971
+    3972,
+    3977
    ],
    "size": 6,
    "body_lines": 3,
@@ -24766,8 +24768,8 @@
    "name": "_find_applied_folder_op",
    "module": "backend/library_service.py",
    "lines": [
-    3974,
-    4002
+    3980,
+    4008
    ],
    "size": 29,
    "body_lines": 17,
@@ -24789,8 +24791,8 @@
    "name": "_run_folder_rename_batch",
    "module": "backend/library_service.py",
    "lines": [
-    4005,
-    4247
+    4011,
+    4253
    ],
    "size": 243,
    "body_lines": 216,
@@ -24814,8 +24816,8 @@
    "name": "_apply_folder_name_placeholders",
    "module": "backend/library_service.py",
    "lines": [
-    4250,
-    4331
+    4256,
+    4337
    ],
    "size": 82,
    "body_lines": 41,
@@ -24840,8 +24842,8 @@
    "name": "_rollback_folder_placeholder_apply",
    "module": "backend/library_service.py",
    "lines": [
-    4334,
-    4405
+    4340,
+    4411
    ],
    "size": 72,
    "body_lines": 54,
@@ -24863,8 +24865,8 @@
    "name": "_artist_mbid_from_folder",
    "module": "backend/library_service.py",
    "lines": [
-    4420,
-    4426
+    4426,
+    4432
    ],
    "size": 7,
    "body_lines": 4,
@@ -24885,8 +24887,8 @@
    "name": "_iter_album_folders",
    "module": "backend/library_service.py",
    "lines": [
-    4429,
-    4448
+    4435,
+    4454
    ],
    "size": 20,
    "body_lines": 17,
@@ -24905,8 +24907,8 @@
    "name": "_album_rgid_via_adapter",
    "module": "backend/library_service.py",
    "lines": [
-    4451,
-    4465
+    4457,
+    4471
    ],
    "size": 15,
    "body_lines": 11,
@@ -24927,8 +24929,8 @@
    "name": "_album_db_paths_stale",
    "module": "backend/library_service.py",
    "lines": [
-    4468,
-    4492
+    4474,
+    4498
    ],
    "size": 25,
    "body_lines": 12,
@@ -24947,8 +24949,8 @@
    "name": "_apply_folder_mbid_names",
    "module": "backend/library_service.py",
    "lines": [
-    4495,
-    4639
+    4501,
+    4645
    ],
    "size": 145,
    "body_lines": 94,
@@ -24978,8 +24980,8 @@
    "name": "_root_folder_repair_scan",
    "module": "backend/library_service.py",
    "lines": [
-    4642,
-    4734
+    4648,
+    4740
    ],
    "size": 93,
    "body_lines": 84,
@@ -25001,8 +25003,8 @@
    "name": "_root_folder_repair_apply_safe",
    "module": "backend/library_service.py",
    "lines": [
-    4737,
-    4870
+    4743,
+    4876
    ],
    "size": 134,
    "body_lines": 125,
@@ -25027,8 +25029,8 @@
    "name": "_album_cleanup_duplicate_file_choice",
    "module": "backend/library_service.py",
    "lines": [
-    4873,
-    4880
+    4879,
+    4886
    ],
    "size": 8,
    "body_lines": 5,
@@ -25049,8 +25051,8 @@
    "name": "_root_folder_repair_save_report",
    "module": "backend/library_service.py",
    "lines": [
-    4883,
-    4890
+    4889,
+    4896
    ],
    "size": 8,
    "body_lines": 7,
@@ -25071,8 +25073,8 @@
    "name": "_merge_artist_dir_contents",
    "module": "backend/library_service.py",
    "lines": [
-    4893,
-    4952
+    4899,
+    4958
    ],
    "size": 60,
    "body_lines": 51,
@@ -25097,8 +25099,8 @@
    "name": "_artist_folder_repair_root",
    "module": "backend/library_service.py",
    "lines": [
-    4955,
-    4993
+    4961,
+    4999
    ],
    "size": 39,
    "body_lines": 25,
@@ -25123,8 +25125,8 @@
    "name": "_apply_artist_folder_groups",
    "module": "backend/library_service.py",
    "lines": [
-    4996,
-    5135
+    5002,
+    5141
    ],
    "size": 140,
    "body_lines": 137,
@@ -25153,8 +25155,8 @@
    "name": "_artist_folder_mbid_from_name",
    "module": "backend/library_service.py",
    "lines": [
-    5144,
-    5146
+    5150,
+    5152
    ],
    "size": 3,
    "body_lines": 2,
@@ -25175,8 +25177,8 @@
    "name": "_artist_folder_canonical_name",
    "module": "backend/library_service.py",
    "lines": [
-    5149,
-    5155
+    5155,
+    5161
    ],
    "size": 7,
    "body_lines": 5,
@@ -25198,8 +25200,8 @@
    "name": "_stamp_artist_folder_scan",
    "module": "backend/library_service.py",
    "lines": [
-    5158,
-    5418
+    5164,
+    5424
    ],
    "size": 261,
    "body_lines": 252,
@@ -25231,8 +25233,8 @@
    "name": "_append_stamp_candidate_log",
    "module": "backend/library_service.py",
    "lines": [
-    5421,
-    5433
+    5427,
+    5439
    ],
    "size": 13,
    "body_lines": 12,
@@ -25251,8 +25253,8 @@
    "name": "_append_stamp_skipped_log",
    "module": "backend/library_service.py",
    "lines": [
-    5436,
-    5454
+    5442,
+    5460
    ],
    "size": 19,
    "body_lines": 12,
@@ -25272,8 +25274,8 @@
    "name": "item_dict",
    "module": "backend/library_service.py",
    "lines": [
-    5457,
-    5470
+    5463,
+    5476
    ],
    "size": 14,
    "body_lines": 13,
@@ -25297,8 +25299,8 @@
    "name": "item_dict_full",
    "module": "backend/library_service.py",
    "lines": [
-    5473,
-    5481
+    5479,
+    5487
    ],
    "size": 9,
    "body_lines": 8,
@@ -25320,8 +25322,8 @@
    "name": "album_dict",
    "module": "backend/library_service.py",
    "lines": [
-    5484,
-    5494
+    5490,
+    5500
    ],
    "size": 11,
    "body_lines": 10,
@@ -25345,8 +25347,8 @@
    "name": "start_fetch_missing_art",
    "module": "backend/library_service.py",
    "lines": [
-    5499,
-    5570
+    5505,
+    5576
    ],
    "size": 72,
    "body_lines": 70,
@@ -25372,8 +25374,8 @@
    "name": "_missing_mb_album_row",
    "module": "backend/library_service.py",
    "lines": [
-    5586,
-    5614
+    5592,
+    5620
    ],
    "size": 29,
    "body_lines": 28,
@@ -25395,8 +25397,8 @@
    "name": "_missing_mb_item_row",
    "module": "backend/library_service.py",
    "lines": [
-    5617,
-    5674
+    5623,
+    5680
    ],
    "size": 58,
    "body_lines": 57,
@@ -25418,8 +25420,8 @@
    "name": "_missing_mb_rows",
    "module": "backend/library_service.py",
    "lines": [
-    5685,
-    5739
+    5691,
+    5745
    ],
    "size": 55,
    "body_lines": 52,
@@ -25445,8 +25447,8 @@
    "name": "library_missing_mb_payload",
    "module": "backend/library_service.py",
    "lines": [
-    5742,
-    5763
+    5748,
+    5769
    ],
    "size": 22,
    "body_lines": 12,
@@ -25469,8 +25471,8 @@
    "name": "library_mbid_status_payload",
    "module": "backend/library_service.py",
    "lines": [
-    5766,
-    5874
+    5772,
+    5880
    ],
    "size": 109,
    "body_lines": 107,
@@ -25493,8 +25495,8 @@
    "name": "album_tracks_with_disk_files",
    "module": "backend/library_service.py",
    "lines": [
-    5877,
-    5962
+    5883,
+    5968
    ],
    "size": 86,
    "body_lines": 83,

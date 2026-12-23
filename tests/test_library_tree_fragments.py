@@ -97,7 +97,10 @@ class LibraryTreeFragmentTests(unittest.TestCase):
         self.assertEqual(seen_items, {r["id"] for r in self.items})
         self.assertEqual(seen_albums, {r["id"] for r in self.albums})
         stats = ls._library_stats_for_artists(self.payload["artists"])
-        self.assertEqual(stats["albums"], 3)
+        # Engine-down fallback counts: fragment track 3 is not counted twice (items 1-4;
+        # the Israel Vibration folder holds a never-imported file, so its card is
+        # disk-only and its two missing items stay out of the tree count, as before).
+        self.assertEqual((stats["albums"], stats["tracks"]), (3, 4))
 
     def test_disk_only_folder_unchanged(self):
         other = [c for c in self._cards("The Wailers") if c["album"] == "Other"]
