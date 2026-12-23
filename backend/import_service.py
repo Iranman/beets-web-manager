@@ -2878,7 +2878,37 @@ def _cached_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     return preview
 
 
-def _beets_destination_preview(album: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _beets_track_positions(release: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, int]], Dict[str, Any]]:
+    """Beets' numbering for each recording on the cached release, as
+    beetsplug.musicbrainz assigns it: the release-wide index (``track``),
+    ``disc``, the position on the disc and the disc's track count; plus the
+    release's disc and track totals and media formats. Empty when the release
+    is not cached or Beets would number it differently (a pregap, data or
+    video track). A recording that appears twice gets no number."""
+    media = (release.get("beets_release") or {}).get("media")
+    tracks = release.get("tracks")
+    if not media or not isinstance(tracks, list) or any(m.get("special_tracks") for m in media):
+        return {}, {}
+    totals = {m.get("position"): m.get("track_count") for m in media}
+    positions: Dict[str, Dict[str, int]] = {}
+    repeated = set()
+    for index, track in enumerate(tracks, 1):
+        recording = _s(track.get("mb_trackid")).strip().lower() if isinstance(track, dict) else ""
+        disc = int(track.get("disc") or 0) if isinstance(track, dict) else 0
+        if not recording or disc not in totals:
+            return {}, {}
+        if recording in positions:
+            repeated.add(recording)
+        positions[recording] = {"track": index, "disc": disc, "medium_index": int(track.get("track") or 0),
+                                "medium_total": int(totals[disc] or 0)}
+    for recording in repeated:
+        positions.pop(recording)
+    return positions, {"disctotal": len(media), "tracktotal": len(tracks),
+                       "media_formats": sorted({_s(m.get("format")) for m in media})}
+
+
+def _beets_destination_preview(album: Dict[str, Any], items: List[Dict[str, Any]],
+                               media_formats: Optional[List[str]] = None) -> Dict[str, Any]:
     """Beets' own destinations for prospective tracks, or ``reliable`` False
     with a reason when Beets cannot say (unavailable, refused, malformed)."""
     album_fields = {k: v for k, v in album.items() if v not in (None, "")}
@@ -2888,7 +2918,7 @@ def _beets_destination_preview(album: Dict[str, Any], items: List[Dict[str, Any]
         except (TypeError, ValueError):
             album_fields.pop("year")
     try:
-        res = beets_adapter.preview_destinations(album_fields, items)
+        res = beets_adapter.preview_destinations(album_fields, items, media_formats or [])
     except BeetsError as ex:
         logging.getLogger(__name__).warning("Beets destination preview unavailable (%s)", getattr(ex, "error_code", type(ex).__name__))
         return {"reliable": False, "reasons": ["Beets is not available to compute it"], "items": []}
@@ -2914,8 +2944,6 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     representative_release_id = _extract_mb_uuid(
         _s(payload.get("representative_release_id") or payload.get("mb_albumid"))
     )
-    album = _s(payload.get("album")).strip()
-    year = _target_preview_year(payload.get("year"))
     try:
         existing_album_id = int(payload.get("existing_album_id") or payload.get("album_id") or 0)
     except Exception:
@@ -2972,6 +3000,7 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     tracks: List[Dict[str, Any]] = []
     # Importable rows; their target paths are filled in from Beets below.
     pending: List[Tuple[Dict[str, Any], Path, Dict[str, Any]]] = []
+    recordings: List[str] = []
     for idx, raw_row in enumerate(track_mapping):
         row = raw_row if isinstance(raw_row, dict) else {}
         status = _s(row.get("status")).strip().lower()
@@ -3034,7 +3063,9 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
 
         # Beets names the track from the release's title; a local title is
         # not what Beets writes, so it is left out (the preview then says so).
-        beets_fields: Dict[str, Any] = {"track": track_num, "ext": (source_file.suffix or ".")[1:]}
+        # Numbering comes from the cached release below (Beets numbers by
+        # release-wide index, not the per-disc position in "num").
+        beets_fields: Dict[str, Any] = {"ext": (source_file.suffix or ".")[1:]}
         mb_title = _s(row.get("mb_title")).strip()
         if mb_title:
             beets_fields["title"] = mb_title
@@ -3053,17 +3084,27 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         }
         tracks.append(entry)
         pending.append((entry, source_file, beets_fields))
+        recordings.append(_s(row.get("mb_trackid")).strip().lower())
 
     # Beets writes the release's canonical artist name (or its credit text
-    # with `artist_credit` on), not the credit text the match shows, so the
-    # names come from the cached release. Not cached: albumartist stays
-    # unknown and Beets reports the path as not computable.
-    beets_artist = (_cached_mb_release_tracklist(representative_release_id) or {}).get("release_artist_beets") or {}
+    # with `artist_credit` on), its title, date and track numbering, not what
+    # the match shows, so they come from the cached release. Not cached: those
+    # fields stay unknown and Beets reports the path as not computable.
+    release = _cached_mb_release_tracklist(representative_release_id) or {}
+    beets_release = release.get("beets_release") or {}
+    positions, release_fields = _beets_track_positions(release)
+    for (_entry, _src, fields), recording in zip(pending, recordings):
+        fields.update(positions.get(recording) or {})
+    album_fields = {
+        "albumartist": beets_release.get("artist"), "albumartist_credit": beets_release.get("artist_credit"),
+        "mb_albumartistid": beets_release.get("artist_id"),
+        "album": _s(release.get("release_title")) if beets_release else "",
+        "year": _target_preview_year(release.get("date")) if beets_release else "",
+        "mb_releasegroupid": release_group_id, "mb_albumid": representative_release_id,
+        **{k: v for k, v in release_fields.items() if k != "media_formats"},
+    }
     destination = _beets_destination_preview(
-        {"albumartist": beets_artist.get("artist"), "albumartist_credit": beets_artist.get("artist_credit"),
-         "mb_albumartistid": beets_artist.get("artist_id"), "album": album, "year": year,
-         "mb_releasegroupid": release_group_id, "mb_albumid": representative_release_id},
-        [fields for _entry, _src, fields in pending],
+        album_fields, [fields for _entry, _src, fields in pending], release_fields.get("media_formats"),
     ) if pending and not identity_invalid else {"reliable": False, "reasons": [], "items": []}
     destinations: List[Path] = []
     if destination["reliable"]:

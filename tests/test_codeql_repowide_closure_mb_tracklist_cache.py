@@ -84,7 +84,7 @@ class MbReleaseTracklistCachePathContainmentTests(unittest.TestCase):
             mbid = "11111111-2222-3333-4444-555555555555"
             with patch_app_family(app_module, "_MB_RELEASE_TRACKLIST_CACHE_DIR", cache_dir), \
                  patch_app_family(app_module, "_MB_RELEASE_TRACKLIST_DISK_CACHE_TTL", 604800):
-                good = {"tracks": ["a"], "release_artist": "X", "release_artist_beets": {"artist": "X"}}
+                good = {"tracks": ["a"], "release_artist": "X", "beets_release": {"artist": "X"}}
                 app_module._mb_release_tracklist_write_disk(mbid, good)
                 cached = app_module._mb_release_tracklist_read_disk(mbid, __import__("time").time())
                 app_module._mb_release_tracklist_write_disk(mbid, {"tracks": ["a"]})

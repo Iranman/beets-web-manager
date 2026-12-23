@@ -2584,7 +2584,7 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
                 : 'chosen by Beets at import (it could not be computed ahead of time)'}
             </div>
             <div><span className="font-medium">Release Group ID:</span> <span className="font-mono">{preview.release_group_id || 'missing'}</span></div>
-            <div><span className="font-medium">Target folder exists:</span> {preview.target_folder_exists ? 'yes' : 'no'}</div>
+            <div><span className="font-medium">Target folder exists:</span> {preview.destination_source === 'unavailable' ? 'unknown' : preview.target_folder_exists ? 'yes' : 'no'}</div>
             <div><span className="font-medium">Tracks to import:</span> {importCount}</div>
             <div><span className="font-medium">Unmatched left behind:</span> {unmatchedCount}</div>
             {preview.rejected_cleanup_count ? (

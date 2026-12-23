@@ -34,6 +34,17 @@ JAYZ = {**ALBUM, "albumartist": "Jay-Z", "albumartist_credit": "JAY-Z", "album":
 TRACKS = [{"title": "Intro", "track": 1, "ext": "mp3"}, {"title": "Dance / Grind", "track": 2, "ext": "mp3"}]
 
 
+def cached_release(artist="112", credit="112", title="Forever", date="2020-05-01",
+                   discs=((("rec-1", "Intro"), ("rec-2", "Dance / Grind")),), special=0):
+    """A cached MusicBrainz release as _fetch_mb_release_tracklist stores it."""
+    tracks = [{"track": pos, "disc": d, "title": t, "mb_trackid": rec}
+              for d, disc in enumerate(discs, 1) for pos, (rec, t) in enumerate(disc, 1)]
+    media = [{"position": d, "format": "CD", "track_count": len(disc), "special_tracks": special}
+             for d, disc in enumerate(discs, 1)]
+    return {"ok": True, "tracks": tracks, "release_title": title, "date": date,
+            "beets_release": {"artist": artist, "artist_credit": credit, "artist_id": ARTIST_ID, "media": media}}
+
+
 def setUpModule():
     cfg = tempfile.mkdtemp()  # backend.app_runtime defaults BEETSDIR to /config
     patcher = mock.patch.dict(os.environ, {"BEETSDIR": cfg})
@@ -188,14 +199,14 @@ class DestinationPreviewOperationTests(_PluginCase):
         self.assertIn("destination_preview", status.get_json()["capabilities"])
 
 
-class ImportTargetPreviewUsesBeetsTests(_PluginCase):
+class _BackendCase(_PluginCase):
     """Web Manager side: adapter + _build_import_target_preview end to end."""
 
     def setUp(self):
         super().setUp()
         self.adapter = BeetsAdapter()
         self.adapter._request = self._request
-        self.release = {"release_artist_beets": {"artist": "112", "artist_credit": "112", "artist_id": ARTIST_ID}}
+        self.release = cached_release()
         self.src = Path(self.td) / "downloads" / "112 - Forever"
         self.src.mkdir(parents=True)
         self.files = [self.src / "01 intro.mp3", self.src / "02 dance.mp3"]
@@ -225,11 +236,14 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
             "path": str(self.src), "release_group_id": RG, "representative_release_id": REL,
             "artist": "112", "album": "Forever", "year": "2020", "identity_validated": True,
             "track_mapping": [
-                {"num": 1, "status": "matched", "mb_title": "Intro", "local_title": "intro"},
-                {"num": 2, "status": "matched", "mb_title": "Dance / Grind", "local_title": "dance"},
+                {"num": 1, "status": "matched", "mb_title": "Intro", "local_title": "intro", "mb_trackid": "rec-1"},
+                {"num": 2, "status": "matched", "mb_title": "Dance / Grind", "local_title": "dance", "mb_trackid": "rec-2"},
             ],
         }
 
+
+
+class ImportTargetPreviewUsesBeetsTests(_BackendCase):
     def test_preview_is_the_folder_beets_writes(self):
         preview = import_service._build_import_target_preview(self.payload())
         self.assertEqual(preview["destination_source"], "beets")
@@ -248,7 +262,7 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
         self.assertEqual(preview["album_folder"], "112/2020 - Forever")
 
     def test_jay_z_credit_previews_the_canonical_folder(self):
-        self.release = {"release_artist_beets": {"artist": "Jay-Z", "artist_credit": "JAY-Z", "artist_id": ARTIST_ID}}
+        self.release = cached_release(artist="Jay-Z", credit="JAY-Z", title="The Blueprint")
         payload = {**self.payload(), "artist": "JAY-Z", "album": "The Blueprint"}  # the match shows the credit
         preview = import_service._build_import_target_preview(payload)
         self.assertEqual(preview["destination_source"], "beets")
@@ -313,11 +327,8 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
         self.assertIn("target album folder already exists", preview["blocked_reasons"])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
-
-class AutoImportNeedsBeetsDestinationTests(ImportTargetPreviewUsesBeetsTests):
+class AutoImportNeedsBeetsDestinationTests(_BackendCase):
     """Unattended imports (auto-enqueue, reconcile, Import All) go through
     evaluate_import_eligibility; with no Beets-computed folder the existing-
     folder check cannot run, so they must wait for a manual confirmation."""
@@ -373,3 +384,99 @@ class BeetsReleaseArtistTests(unittest.TestCase):
         with mock.patch.object(ms, "_mb_release_tracklist_read_disk", return_value=None), \
                 mock.patch("backend.provider_boundary.call_with_retry", side_effect=AssertionError("network")):
             self.assertIsNone(ms._cached_mb_release_tracklist("33333333-3333-4333-8333-333333333333"))
+
+
+class MultiDiscNumberingTests(_BackendCase):
+    """QA #906 B1: Beets numbers tracks by release-wide index (TrackInfo.index)
+    unless per_disc_numbering is on; "num" in the mapping is the position on
+    the disc. Disc 1 #1 "Intro" + disc 2 #1 "Outro"."""
+
+    def setUp(self):
+        super().setUp()
+        self.release = cached_release(discs=((("rec-1", "Intro"),), (("rec-2", "Outro"),)))
+
+    def payload(self):
+        p = super().payload()
+        p["track_mapping"] = [{"num": 1, "status": "matched", "mb_title": "Intro", "mb_trackid": "rec-1"},
+                              {"num": 1, "status": "matched", "mb_title": "Outro", "mb_trackid": "rec-2"}]
+        return p
+
+    def _beets_track(self, per_disc):
+        from beets.autotag.hooks import TrackInfo
+        beets_config["per_disc_numbering"] = per_disc
+        return TrackInfo(title="Outro", track_id="x", index=2, medium=2, medium_index=1, medium_total=1).item_data["track"]
+
+    def test_disc2_track_number_matches_what_beets_writes(self):
+        beets_track = self._beets_track(False)
+        preview = import_service._build_import_target_preview(self.payload())
+        self.assertEqual(preview["destination_source"], "beets", preview["warnings"])
+        self.assertEqual(beets_track, 2)
+        self.assertEqual(Path(preview["tracks"][1]["target_path"]).name, "02 Outro.mp3")
+
+    def test_per_disc_numbering_uses_the_position_on_the_disc(self):
+        beets_track = self._beets_track(True)
+        beets_config["paths"]["default"] = "$albumartist/$album/$disc-$track $title"
+        preview = import_service._build_import_target_preview(self.payload())
+        self.assertEqual(preview["destination_source"], "beets", preview["warnings"])  # N2: known, so reliable
+        self.assertEqual(Path(preview["tracks"][1]["target_path"]).name, f"02-{beets_track:02d} Outro.mp3")
+
+    def test_recording_not_on_the_cached_release_is_not_reliable(self):
+        p = self.payload()
+        p["track_mapping"][1]["mb_trackid"] = "rec-elsewhere"
+        preview = import_service._build_import_target_preview(p)
+        self.assertEqual(preview["destination_source"], "unavailable")
+        self.assertTrue(any("$track" in w for w in preview["warnings"]), preview["warnings"])
+
+    def test_pregap_data_or_video_tracks_are_not_reliable(self):
+        self.release = cached_release(discs=((("rec-1", "Intro"),), (("rec-2", "Outro"),)), special=1)
+        preview = import_service._build_import_target_preview(self.payload())
+        self.assertEqual(preview["destination_source"], "unavailable")
+
+    def test_ignored_media_is_not_reliable(self):
+        beets_config["match"]["ignored_media"] = ["CD"]
+        preview = import_service._build_import_target_preview(self.payload())
+        self.assertEqual(preview["destination_source"], "unavailable")
+
+
+class ImportTimePluginTests(_PluginCase):
+    """QA #906 B2: a loaded plugin that rewrites a path field at import."""
+
+    def plugins(self, *names):
+        import beetsplug.webmanager.operations as ops_mod
+        p = mock.patch.object(ops_mod, "get_loaded_plugin_names", return_value=["webmanager", *names])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_ftintitle_makes_title_unknown(self):
+        self.plugins("ftintitle")
+        res = self.preview()
+        self.assertFalse(res["reliable"])
+        self.assertTrue(any("ftintitle" in r and "$title" in r for r in res["reasons"]), res["reasons"])
+
+    def test_ftintitle_without_title_in_the_format_is_reliable(self):
+        self.plugins("ftintitle")
+        beets_config["paths"]["default"] = "$albumartist/$album/$track"
+        self.assertTrue(self.preview()["reliable"])
+
+    def test_unknown_plugin_is_not_reliable(self):
+        self.plugins("somethingnew")
+        res = self.preview()
+        self.assertFalse(res["reliable"])
+        self.assertTrue(any("somethingnew" in r for r in res["reasons"]), res["reasons"])
+
+    def test_plugins_that_do_not_rewrite_path_fields_stay_reliable(self):
+        self.plugins("fetchart", "embedart", "lastgenre", "chroma", "scrub", "zero", "musicbrainz")
+        res = self.preview()
+        self.assertTrue(res["reliable"], res["reasons"])
+
+    def test_zero_with_update_database_counts_its_fields(self):
+        self.plugins("zero")
+        beets_config["zero"]["update_database"] = True
+        beets_config["zero"]["fields"] = ["title"]
+        res = self.preview()
+        self.assertFalse(res["reliable"])
+        self.assertTrue(any("zero" in r for r in res["reasons"]), res["reasons"])
+
+
+if __name__ == "__main__":
+    unittest.main()
