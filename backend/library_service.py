@@ -2148,8 +2148,38 @@ def _build_library_payload_fast() -> dict:
     }
 
 
+def _with_engine_totals(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Overwrite the payload's album/track totals with the engine's own counts
+    (the numbers GET /api/stats reports).
+
+    The tree cannot supply them: each disk-folder card carries ONE album_id, so
+    a second Beets album whose files share that folder (an import fragment of
+    the same release) shows up only as "other_album" tracks on the first card
+    and is never counted, and imported tracks inside a mostly not-imported
+    folder land on a disk-only card that is excluded from "tracks". Artist
+    count stays tree-derived: it is the number of artist rows listed (and
+    drives the empty-library state). On an engine failure the tree-derived
+    counts are kept rather than failing the page load."""
+    try:
+        engine = beets_adapter.get_stats()
+        albums, tracks = int(engine["albums"]), int(engine["items"])
+    except Exception as exc:
+        _app_logger.warning("Library totals: engine stats unavailable (%s); using tree counts", type(exc).__name__)
+        return payload
+    out = dict(payload)
+    out["stats"] = {**(payload.get("stats") or {}), "albums": albums, "tracks": tracks}
+    return out
+
+
 def get_library_payload(*, force: bool = False, include_tracks: bool = False,
                         include_disk_only: bool = False, block: bool = True) -> Dict[str, Any]:
+    """See _get_library_payload; the header totals come from the engine (_with_engine_totals)."""
+    return _with_engine_totals(_get_library_payload(
+        force=force, include_tracks=include_tracks, include_disk_only=include_disk_only, block=block))
+
+
+def _get_library_payload(*, force: bool = False, include_tracks: bool = False,
+                         include_disk_only: bool = False, block: bool = True) -> Dict[str, Any]:
     """Library page payload (ARCH-001). Request-free service behind GET /api/library.
 
     block=True (the default, pre-existing synchronous behavior): serve a fresh
