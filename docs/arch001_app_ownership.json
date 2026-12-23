@@ -29286,10 +29286,10 @@
    "module": "backend/import_service.py",
    "lines": [
     3305,
-    3433
+    3437
    ],
-   "size": 129,
-   "body_lines": 127,
+   "size": 133,
+   "body_lines": 131,
    "route": null,
    "mutation_capable": false,
    "domain": "IMPORT",
@@ -29317,8 +29317,8 @@
    "name": "_folder_import_parse_ids",
    "module": "backend/import_service.py",
    "lines": [
-    3455,
-    3477
+    3459,
+    3481
    ],
    "size": 23,
    "body_lines": 21,
@@ -29340,8 +29340,8 @@
    "name": "_folder_import_carrier_identity",
    "module": "backend/import_service.py",
    "lines": [
-    3480,
-    3499
+    3484,
+    3503
    ],
    "size": 20,
    "body_lines": 10,
@@ -29364,8 +29364,8 @@
    "name": "_folder_import_reentry_identity",
    "module": "backend/import_service.py",
    "lines": [
-    3502,
-    3520
+    3506,
+    3524
    ],
    "size": 19,
    "body_lines": 11,
@@ -29386,8 +29386,8 @@
    "name": "_folder_import_review_and_raise",
    "module": "backend/import_service.py",
    "lines": [
-    3523,
-    3539
+    3527,
+    3543
    ],
    "size": 17,
    "body_lines": 15,
@@ -29410,8 +29410,8 @@
    "name": "_folder_import_review_payload",
    "module": "backend/import_service.py",
    "lines": [
-    3542,
-    3596
+    3546,
+    3600
    ],
    "size": 55,
    "body_lines": 52,
@@ -29435,8 +29435,8 @@
    "name": "_folder_import_queue_library_review",
    "module": "backend/import_service.py",
    "lines": [
-    3599,
-    3609
+    3603,
+    3613
    ],
    "size": 11,
    "body_lines": 9,
@@ -29458,8 +29458,8 @@
    "name": "_folder_import_handoff_useful_files",
    "module": "backend/import_service.py",
    "lines": [
-    3612,
-    3654
+    3616,
+    3658
    ],
    "size": 43,
    "body_lines": 41,
@@ -29485,8 +29485,8 @@
    "name": "_folder_import_handoff",
    "module": "backend/import_service.py",
    "lines": [
-    3657,
-    3723
+    3661,
+    3727
    ],
    "size": 67,
    "body_lines": 64,
@@ -29511,8 +29511,8 @@
    "name": "_folder_import_library_handoff",
    "module": "backend/import_service.py",
    "lines": [
-    3726,
-    3754
+    3730,
+    3758
    ],
    "size": 29,
    "body_lines": 26,
@@ -29535,8 +29535,8 @@
    "name": "_folder_import_recovery_handoff",
    "module": "backend/import_service.py",
    "lines": [
-    3757,
-    3771
+    3761,
+    3775
    ],
    "size": 15,
    "body_lines": 8,
@@ -29557,8 +29557,8 @@
    "name": "_selected_sources_need_copy",
    "module": "backend/import_service.py",
    "lines": [
-    3774,
-    3789
+    3778,
+    3793
    ],
    "size": 16,
    "body_lines": 10,
@@ -29577,8 +29577,8 @@
    "name": "_folder_import_selected_sources",
    "module": "backend/import_service.py",
    "lines": [
-    3792,
-    3806
+    3796,
+    3810
    ],
    "size": 15,
    "body_lines": 13,
@@ -29600,8 +29600,8 @@
    "name": "_folder_import_settle_release_group",
    "module": "backend/import_service.py",
    "lines": [
-    3809,
-    3832
+    3813,
+    3836
    ],
    "size": 24,
    "body_lines": 21,
@@ -29624,8 +29624,8 @@
    "name": "_folder_import_log_native_diagnostics",
    "module": "backend/import_service.py",
    "lines": [
-    3835,
-    3855
+    3839,
+    3859
    ],
    "size": 21,
    "body_lines": 7,
@@ -29644,8 +29644,8 @@
    "name": "_folder_import_refuse_failed_apply",
    "module": "backend/import_service.py",
    "lines": [
-    3858,
-    3907
+    3862,
+    3911
    ],
    "size": 50,
    "body_lines": 48,
@@ -29670,8 +29670,8 @@
    "name": "_is_app_staging_folder",
    "module": "backend/import_service.py",
    "lines": [
-    3913,
-    3917
+    3917,
+    3921
    ],
    "size": 5,
    "body_lines": 2,
@@ -29690,8 +29690,8 @@
    "name": "_folder_import_clean_source",
    "module": "backend/import_service.py",
    "lines": [
-    3920,
-    3976
+    3924,
+    3980
    ],
    "size": 57,
    "body_lines": 50,
@@ -29713,8 +29713,8 @@
    "name": "_folder_import_dedupe_artist_folders",
    "module": "backend/import_service.py",
    "lines": [
-    3979,
-    3988
+    3983,
+    3992
    ],
    "size": 10,
    "body_lines": 9,
@@ -29736,8 +29736,8 @@
    "name": "_folder_import_record_ai_history",
    "module": "backend/import_service.py",
    "lines": [
-    3991,
-    4005
+    3995,
+    4009
    ],
    "size": 15,
    "body_lines": 11,
@@ -29759,8 +29759,8 @@
    "name": "_folder_import_in_slot",
    "module": "backend/import_service.py",
    "lines": [
-    4008,
-    4060
+    4012,
+    4064
    ],
    "size": 53,
    "body_lines": 49,
@@ -29784,8 +29784,8 @@
    "name": "_multi_disc_part_refusal",
    "module": "backend/import_service.py",
    "lines": [
-    4065,
-    4091
+    4069,
+    4095
    ],
    "size": 27,
    "body_lines": 18,
@@ -29807,8 +29807,8 @@
    "name": "start_folder_import_with_id",
    "module": "backend/import_service.py",
    "lines": [
-    4094,
-    4552
+    4098,
+    4556
    ],
    "size": 459,
    "body_lines": 448,
@@ -29869,8 +29869,8 @@
    "name": "_coerce_library_import_all_album",
    "module": "backend/import_service.py",
    "lines": [
-    4561,
-    4588
+    4565,
+    4592
    ],
    "size": 28,
    "body_lines": 27,
@@ -29894,8 +29894,8 @@
    "name": "_library_import_all_retry_payload",
    "module": "backend/import_service.py",
    "lines": [
-    4591,
-    4599
+    4595,
+    4603
    ],
    "size": 9,
    "body_lines": 8,
@@ -29917,8 +29917,8 @@
    "name": "_library_import_all_record",
    "module": "backend/import_service.py",
    "lines": [
-    4602,
-    4613
+    4606,
+    4617
    ],
    "size": 12,
    "body_lines": 10,
@@ -29941,8 +29941,8 @@
    "name": "_library_import_all_read_last",
    "module": "backend/import_service.py",
    "lines": [
-    4616,
-    4624
+    4620,
+    4628
    ],
    "size": 9,
    "body_lines": 8,
@@ -29962,8 +29962,8 @@
    "name": "_library_import_all_write_last",
    "module": "backend/import_service.py",
    "lines": [
-    4627,
-    4632
+    4631,
+    4636
    ],
    "size": 6,
    "body_lines": 5,
@@ -29982,8 +29982,8 @@
    "name": "_resolve_import_source_path",
    "module": "backend/import_service.py",
    "lines": [
-    4640,
-    4674
+    4644,
+    4678
    ],
    "size": 35,
    "body_lines": 16,

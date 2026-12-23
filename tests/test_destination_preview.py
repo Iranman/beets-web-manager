@@ -317,6 +317,45 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class AutoImportNeedsBeetsDestinationTests(ImportTargetPreviewUsesBeetsTests):
+    """Unattended imports (auto-enqueue, reconcile, Import All) go through
+    evaluate_import_eligibility; with no Beets-computed folder the existing-
+    folder check cannot run, so they must wait for a manual confirmation."""
+
+    REASON = "Beets could not compute the target folder; confirm this import manually"
+
+    def eligibility(self):
+        import_service._IMPORT_TARGET_PREVIEW_CACHE.clear()
+        payload = {**self.payload(), "mb_albumid": REL, "mb_releasegroupid": RG, "confidence_score": 0.95,
+                   "selected_match": {"preflight_status": "passed", "is_importable": True, "identity_validated": True}}
+        with mock.patch.object(import_service, "_pending_review_is_quality_upgrade", return_value=False), \
+                mock.patch.object(import_service, "_import_review_selected_source_files", return_value=self.files):
+            return import_service.evaluate_import_eligibility(payload)
+
+    def test_beets_computed_new_folder_stays_eligible(self):
+        result = self.eligibility()
+        self.assertEqual(result["target_preview"]["destination_source"], "beets")
+        self.assertFalse(result["target_preview"]["target_folder_exists"])
+        self.assertTrue(result["eligible"], result["blocking_reasons"])
+
+    def test_unreliable_destination_is_not_auto_imported(self):
+        with mock.patch.object(self.adapter, "preview_destinations", return_value={
+                "reliable": False, "reasons": ["Beets' path format uses $label"], "items": [{}, {}]}):
+            result = self.eligibility()
+        self.assertFalse(result["eligible"])
+        self.assertIn(self.REASON, result["blocking_reasons"])
+        self.assertTrue(result["target_preview"]["safe"])  # manual Import with ID is unchanged
+        self.assertNotIn(self.REASON, result["target_preview"]["blocked_reasons"])
+
+    def test_beets_unavailable_is_not_auto_imported(self):
+        from backend.beets_adapter import BeetsUnavailableError
+        with mock.patch.object(self.adapter, "preview_destinations", side_effect=BeetsUnavailableError("down")):
+            result = self.eligibility()
+        self.assertFalse(result["eligible"])
+        self.assertIn(self.REASON, result["blocking_reasons"])
+        self.assertTrue(result["target_preview"]["safe"])
+
+
 class BeetsReleaseArtistTests(unittest.TestCase):
     """The release artist strings, built as Beets' MusicBrainz source does."""
 

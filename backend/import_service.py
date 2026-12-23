@@ -3403,6 +3403,10 @@ def evaluate_import_eligibility(payload: Dict[str, Any]) -> Dict[str, Any]:
         blockers.append("real target conflicts exist")
     if preview_import_count < 1:
         blockers.append("no safe verified tracks selected for import")
+    if preview_import_count > 0 and preview.get("destination_source") != "beets":
+        # Unattended imports need a known target folder (its existing-folder
+        # check cannot run otherwise); manual Import with ID stays allowed.
+        blockers.append("Beets could not compute the target folder; confirm this import manually")
     if selected_files and preview_import_count != len(selected_files):
         blockers.append("selected file count does not match target preview")
     warnings.extend(_s(reason) for reason in (preview.get("warnings") or []))
