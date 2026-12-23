@@ -55,6 +55,13 @@ class LibraryHeaderTotalsTests(unittest.TestCase):
             stats = self._payload()["stats"]
         self.assertEqual((stats["artists"], stats["albums"], stats["tracks"]), (2, 1, 3))
 
+    def test_engine_failure_with_tracks_never_serves_raw_card_totals(self):
+        # include_tracks+include_disk_only used to pass the builder's per-card
+        # totals through (production: 13,981 albums / 168,662 tracks).
+        with mock.patch.object(ls.beets_adapter, "get_stats", side_effect=BeetsUnavailableError("down")):
+            stats = self._payload(include_tracks=True)["stats"]
+        self.assertEqual((stats["albums"], stats["tracks"]), (1, 3))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2167,7 +2167,11 @@ def _with_engine_totals(payload: Dict[str, Any]) -> Dict[str, Any]:
         artists = len(beets_adapter.get_artists())
     except Exception as exc:
         _app_logger.warning("Library totals: engine stats unavailable (%s); using tree counts", type(exc).__name__)
-        return payload
+        # The include_tracks+include_disk_only payload still carries the builder's
+        # raw per-card totals (disk-only cards included); recount from the tree.
+        out = dict(payload)
+        out["stats"] = {**(payload.get("stats") or {}), **_library_stats_for_artists(payload.get("artists") or [])}
+        return out
     out = dict(payload)
     out["stats"] = {**(payload.get("stats") or {}), "artists": artists, "albums": albums, "tracks": tracks}
     return out
