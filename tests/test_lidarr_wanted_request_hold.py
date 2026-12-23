@@ -13,7 +13,15 @@ import unittest
 from unittest import mock
 
 import tests.test_acquisition_queue_cache as base
+from tests._batch_slot import free_download_all_slot
 from tests.test_acquisition_queue_cache import _CacheCase, _wanted
+
+LOCAL_LIBRARY = {"ok": True, "library_version": 4, "artists": [
+    {"name": "Local Artist", "albums": [
+        {"albumartist": "Local Artist", "album": "Local Album", "year": 2002,
+         "album_id": 7, "aldir": "/m/Local Artist/Local Album", "track_count": 10,
+         "tracks": [], "mb_albumid": "bbbbbbbb-0000-4000-8000-000000000000",
+         "mb_releasegroupid": "aaaaaaaa-0000-4000-8000-000000000000"}]}]}
 
 TIMEOUT = "Lidarr did not respond in time (wanted list)"
 DOWN = "Could not reach Lidarr"
@@ -109,6 +117,16 @@ class WantedRouteDoesNotHoldARequestThreadTests(_CacheCase):
                 self.assertTrue(body["lidarr"]["rows_from_last_good"])
                 self.assertEqual(body["lidarr"]["last_good"]["fetched_at"], good_at)
 
+    def test_reconstructed_rows_are_reported_stale(self):  # QA #921 F4
+        self.wanted = [_wanted(i) for i in range(1, 4)]
+        self._build()
+        snap = dict(_acq()._acq_queue["snapshot"])
+        snap.pop("lidarr_rows")
+        _acq()._acq_queue["snapshot"] = snap
+        status, body = self._wanted_get()
+        self.assertEqual((status, body["total"], body["stale"], body["lidarr"]["rows_reconstructed"]),
+                         (200, 3, True, True))
+
 
 class FindMusicKeepsTheLastGoodLidarrListTests(_CacheCase):
     def test_a_failed_fetch_keeps_the_lidarr_rows_and_labels_them(self):
@@ -157,6 +175,62 @@ class FindMusicKeepsTheLastGoodLidarrListTests(_CacheCase):
         self._build(force=True)
         body = self._get("?limit=50")[1]
         self.assertEqual((body["total"], body["lidarr"]["state"]), (0, "not_configured"))
+
+
+class DownloadAllSkipsCachedLidarrRowsTests(_CacheCase):
+    """QA #921 F2: while Lidarr is unavailable, its last good rows are shown but never
+    bulk-downloaded (Lidarr may have unmonitored or deleted them since)."""
+
+    def setUp(self):
+        super().setUp()
+        import routes_acquisition as routes
+        self.started = mock.Mock(return_value=mock.Mock(job_id="dl"))
+        patcher = mock.patch.object(routes.jobs, "start_python", self.started)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(free_download_all_slot)
+        self.library = LOCAL_LIBRARY
+        self.wanted = [_wanted(i) for i in range(1, 4)]
+
+    def _download_all(self, **body):
+        res = self.client.post("/api/acquisition/download-all", json=body)
+        return res.status_code, res.get_json()
+
+    def test_fresh_lidarr_rows_and_library_rows_are_taken(self):
+        self._build()
+        status, body = self._download_all()
+        self.assertEqual((status, body["count"], body["skipped_lidarr_cached"], body["notice"]), (200, 4, 0, ""))
+
+    def test_cached_lidarr_only_rows_are_skipped_and_library_rows_kept(self):
+        self._build()
+        self.wanted_error = TIMEOUT
+        self._build(force=True)
+        items = _acq().acquisition_queue_snapshot()[0]["items"]
+        self.assertEqual(sum(bool(row.get("lidarr_cached")) for row in items), 3)
+        self.assertFalse(any(row.get("lidarr_cached") for row in items if row.get("local")))
+        status, body = self._download_all()
+        self.assertEqual((status, body["count"], body["skipped_lidarr_cached"]), (200, 1, 3))
+        self.assertEqual(body["notice"],
+                         "Lidarr is unavailable; 3 Lidarr album(s) from its last list were not included.")
+        self.assertEqual(self.started.call_args.kwargs["metadata"]["count"], 1)
+
+    def test_only_cached_rows_selected_says_why(self):
+        self._build()
+        self.wanted_error = DOWN
+        self._build(force=True)
+        key = next(row["key"] for row in _acq().acquisition_queue_snapshot()[0]["items"] if row.get("lidarr_cached"))
+        status, body = self._download_all(keys=[key])
+        self.assertEqual((status, body["skipped_lidarr_cached"]), (400, 1))
+        self.assertIn("Lidarr is unavailable", body["error"])
+        self.started.assert_not_called()
+
+    def test_a_good_fetch_clears_the_mark(self):
+        self._build()
+        self.wanted_error = BAD
+        self._build(force=True)
+        self.wanted_error = ""
+        self._build(force=True)
+        self.assertFalse(any(row.get("lidarr_cached") for row in _acq().acquisition_queue_snapshot()[0]["items"]))
 
 
 if __name__ == "__main__":

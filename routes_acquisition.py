@@ -394,8 +394,15 @@ def acquisition_download_all():
 
     selected: List[Dict[str, Any]] = []
     skipped = 0
+    skipped_lidarr_cached = 0
     for item in queue_items:
         if selected_keys and _s(item.get("key")) not in selected_keys:
+            continue
+        if item.get("lidarr_cached"):
+            # Owner rule: bulk downloads take only confirmed-missing albums. A Lidarr-only row
+            # from the last good list (Lidarr unavailable now) is unconfirmed; one Get still works.
+            skipped += 1
+            skipped_lidarr_cached += 1
             continue
         local = item.get("local") or {}
         wanted = item.get("wanted") or {}
@@ -434,14 +441,18 @@ def acquisition_download_all():
     if limit:
         selected = selected[:limit]
 
+    lidarr_notice = (f"Lidarr is unavailable; {skipped_lidarr_cached} Lidarr album(s) from its last list "
+                     "were not included." if skipped_lidarr_cached else "")
     if not selected:
-        return jsonify({"ok": False, "error": "No downloadable Acquire rows matched the request"}), 400
+        return jsonify({"ok": False, "error": lidarr_notice or "No downloadable Acquire rows matched the request",
+                        "skipped_lidarr_cached": skipped_lidarr_cached}), 400
 
     entries = [acq_batch_entry(row, method, try_source_fallback) for row in selected]
     job_id = _start_download_batch(entries, method=method, skipped=skipped, try_source_fallback=try_source_fallback)
     if not job_id:
         return jsonify({"ok": False, "error": "An Acquire Download All job is already running"}), 409
-    return jsonify({"ok": True, "job_id": job_id, "count": len(selected), "skipped": skipped})
+    return jsonify({"ok": True, "job_id": job_id, "count": len(selected), "skipped": skipped,
+                    "skipped_lidarr_cached": skipped_lidarr_cached, "notice": lidarr_notice})
 
 
 def _start_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: int, try_source_fallback: bool,

@@ -3252,6 +3252,10 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             "wanted": wanted,
             "sources": ["lidarr"],
         }
+        if lidarr_rows_cached:
+            # From the last good Lidarr list, not a fresh one: Lidarr may have unmonitored
+            # or deleted it since, so no bulk or automatic download takes it (one Get still can).
+            item["lidarr_cached"] = True
         item["actions"] = _acq_action_flags(item)
         _add(item)
 
@@ -3544,6 +3548,8 @@ def lidarr_wanted_from_snapshot() -> Tuple[Optional[List[Dict[str, Any]]], str, 
     ensure_acquisition_queue_fresh()
     snap, cache = acquisition_queue_snapshot()
     status = acquisition_lidarr_status(snap)
+    # A snapshot from before lidarr_rows existed only has its list's Lidarr rows: a subset.
+    status["rows_reconstructed"] = bool(snap) and not isinstance(snap.get("lidarr_rows"), list)
     status["job_id"] = cache.get("job_id")
     status["refreshing"] = bool(cache.get("refreshing"))
     return _acq_cached_lidarr_rows(snap), _s((snap or {}).get("wanted_error")), status

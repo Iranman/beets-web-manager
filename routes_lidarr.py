@@ -201,16 +201,18 @@ def wanted_lidarr():
     # texts (QA D13); anything else is never echoed (CodeQL #407).
     safe_error = _wanted_error_text(error) if error else None
     lidarr = {key: status.get(key) for key in ("state", "fetched_at", "age_seconds", "last_good",
-                                               "rows_from_last_good", "job_id", "refreshing")}
+                                               "rows_from_last_good", "rows_reconstructed", "job_id", "refreshing")}
     if rows is None:
         if error:
             return jsonify({"ok": False, "error": safe_error, "missing": [], "total": 0, "lidarr": lidarr}), 502
         # Nothing fetched yet: say so instead of answering an empty list.
         return jsonify({"ok": False, "pending": True, "missing": [], "total": None, "lidarr": lidarr,
                         "error": "The Lidarr wanted list is being fetched in the background; try again shortly."}), 202
-    # stale: rows are the last good fetch's, because the latest fetch failed or is old.
+    # stale: rows are the last good fetch's (the latest fetch failed or is old), or only the
+    # Lidarr rows a pre-upgrade list kept.
+    stale = bool(error) or status.get("state") == "stale" or bool(status.get("rows_reconstructed"))
     return jsonify({"ok": True, "missing": rows, "total": len(rows), "lidarr": lidarr, "error": safe_error,
-                    "stale": bool(error) or status.get("state") == "stale"})
+                    "stale": stale})
 
 
 @app.get("/api/lidarr/artist-albums-by-name")
