@@ -75,6 +75,7 @@ import { MusicBrainzUnavailableNotice, acoustidNotCheckedText, fingerprintNotChe
 import { BlankSleeve } from '../../components/SleeveArt';
 import type {
   AiSuggestResponse,
+  ReviewPreflight,
   AiSuggestion,
   AttachRecordingResponse,
   DeleteReviewFolderResponse,
@@ -3011,6 +3012,27 @@ function DiscogsHint({ candidate }: { candidate: NonNullable<AiSuggestion['disco
   );
 }
 
+/** One sentence for a failed preflight: what blocked the import, the count it refers to, and the
+ * next safe step. It only words the backend's own fields (`error`, `tracklist_ok`,
+ * `matching_decision`); it never decides importability. */
+export function preflightBlockedVerdict(preflight: ReviewPreflight): string {
+  const matched = preflight.matches ?? 0;
+  const expected = preflight.expected ?? 0;
+  const counted = `${matched} of ${expected} release track${expected === 1 ? '' : 's'} matched`;
+  const error = (preflight.error || '').trim();
+  if (error) {
+    return `Import blocked: the check could not finish (${error.replace(/[.\s]+$/, '')}). Run Find Match again, or enter a MusicBrainz ID by hand.`;
+  }
+  if (preflight.tracklist_ok === true) {
+    const why = (preflight.matching_decision?.explanation || '').trim().replace(/[.\s]+$/, '');
+    return `Import blocked: the tracklist passed (${counted}), but the album identity is not confirmed${why ? `: ${why}` : ''}. Check the track evidence below, then confirm the match by hand or choose another candidate.`;
+  }
+  if (preflight.tracklist_ok === false && preflight.min_required) {
+    return `Import blocked: only ${counted}; at least ${preflight.min_required} must match. Check that the folder holds this album, or choose another candidate.`;
+  }
+  return `Import blocked: ${counted}. Check the track evidence below, or choose another candidate.`;
+}
+
 function AiSuggestionPanel({
   response,
   folder,
@@ -3060,8 +3082,8 @@ function AiSuggestionPanel({
             ) : null}
           </div>
           {suggestionPreflightFailed && suggestion.preflight ? (
-            <p className="mt-1 text-xs font-medium text-rose-300">
-              {`Tracklist check: ${suggestion.preflight.matches ?? 0} of ${suggestion.preflight.expected ?? 0} tracks matched — import blocked.`}
+            <p className="mt-1 max-w-prose text-xs font-medium text-pretty text-rose-300">
+              {preflightBlockedVerdict(suggestion.preflight)}
             </p>
           ) : null}
           {/* During a MusicBrainz outage "no match" is unproven: no Discogs hint. */}
@@ -3813,11 +3835,9 @@ export function ReviewCard({
                         : confidenceLabel(selectedMatch.confidence_level)}
                   </div>
                   <div className="mt-0.5">{selectedMatch.auto_fix_reason}</div>
-                  {!selectedMatch.is_partial_import && selectedMatch.missing_track_count > 0 ? (
-                    <div className="mt-1 font-medium text-amber-200">
-                      Incomplete: {selectedMatch.missing_track_count} release track{selectedMatch.missing_track_count === 1 ? '' : 's'} still need import/acquisition.
-                    </div>
-                  ) : null}
+                  {/* No "Incomplete: N still need import" line here: outside a partial import that count is
+                     release tracks minus importable rows, i.e. every track when nothing is importable, so it
+                     contradicted the preflight's own "8 of 9 matched". A partial import states its count above. */}
                 </div>
               </div>
             ) : (
