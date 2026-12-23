@@ -12,7 +12,7 @@
  * (frontend/tests/fixtures/import_review_decision_cases.json), so a rule changed on
  * one side only fails the build.
  */
-import type { ImportTargetPreviewResponse, ReviewEvidence, ReviewItem, ReviewPreflight } from '../../api/types';
+import type { ImportTargetPreviewResponse, ReviewEvidence, ReviewItem } from '../../api/types';
 
 export type MatchBucket = 'ready' | 'blocked' | 'audio_mismatch' | 'failed' | 'no_candidate' | 'needs_id';
 
@@ -264,7 +264,7 @@ export type IdentityRejectionSource = {
   representative_mb_albumid?: string;
   mb_albumid?: string;
   /** The suggestion's backend album preflight: authoritative for this same candidate (D04). */
-  preflight?: ReviewPreflight | null;
+  preflight?: ReviewEvidence['preflight'] | null;
   preflight_note?: string;
   review_evidence?: Pick<ReviewEvidence, 'deterministic_decision'>;
 };
