@@ -415,6 +415,10 @@ body {
     --sleeve-ink-soft: #5b4733;
     --sleeve-ink-mark: #8a2c1d;
     --sleeve-paper: #e8dcc0;
+    /* The global :focus-visible ring is unlayered, so it wins over the component rings below; it
+       reads --bw-focus, so on the back cover the ring is printed in the sleeve ink (brass on this
+       paper was about 1:1). With art, --sleeve-ink is the pale print, so the ring follows it. */
+    --bw-focus: var(--sleeve-ink);
     --sleeve-font: "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
     --sleeve-mono: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Courier New", monospace;
     container-type: inline-size;
@@ -605,6 +609,7 @@ body {
     height: var(--sleeve-play-h);
     align-self: center;
     place-items: center;
+    border-radius: 999px;
     color: var(--sleeve-ink);
   }
   .sleeve-play-disc {
@@ -622,13 +627,6 @@ body {
   }
   .sleeve-play:active:not(:disabled) .sleeve-play-disc {
     background: color-mix(in srgb, var(--sleeve-ink) 18%, transparent);
-  }
-  .sleeve-play:focus-visible {
-    outline: none;
-  }
-  .sleeve-play:focus-visible .sleeve-play-disc {
-    outline: 2px solid var(--sleeve-ink);
-    outline-offset: 2px;
   }
   /* Playing or loading: the disc is printed solid, hover included. */
   .sleeve-play[data-status='playing'] .sleeve-play-disc,

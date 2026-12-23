@@ -197,9 +197,26 @@ def api_search():
 @app.get("/api/item/<int:iid>/file")
 def item_audio_file(iid: int):
     """Proxy audio file stream from stock Beets to browser without buffering in memory."""
+    from flask import Response as _FlaskResponse
+    from werkzeug.http import parse_range_header
+    range_header = request.headers.get("Range", "")
     try:
         # Range is passed on so the Library player can seek (206 + Content-Range).
-        upstream_resp = beets_adapter.open_item_file(iid, request.headers.get("Range", ""))
+        upstream_resp = beets_adapter.open_item_file(iid, range_header)
+        if upstream_resp.status == 416:
+            content_range = upstream_resp.headers.get("Content-Range")
+            upstream_resp.close()
+            if parse_range_header(range_header) is not None:
+                # A well-formed range past the end of the file: 416 with only
+                # Content-Range (bytes */<length>), as RFC 9110 15.5.17 says.
+                out = _FlaskResponse(status=416)
+                del out.headers["Content-Type"]  # empty body: no type to claim
+                if content_range:
+                    out.headers["Content-Range"] = content_range
+                return out
+            # RFC 9110 14.2: a Range that cannot be parsed is ignored, so
+            # serve the whole file (Werkzeug answers 416 for it).
+            upstream_resp = beets_adapter.open_item_file(iid)
     except BeetsAdapterNotFoundError:
         return jsonify({"ok": False, "error": "Item audio file not found"}), 404
     except (BeetsAdapterConnectionError, BeetsAdapterTimeoutError) as ex:
@@ -229,7 +246,6 @@ def item_audio_file(iid: int):
     if "Content-Disposition" in upstream_resp.headers:
         headers["Content-Disposition"] = upstream_resp.headers["Content-Disposition"]
 
-    from flask import Response as _FlaskResponse
     return _FlaskResponse(generate_stream(), status=upstream_resp.status, mimetype=content_type, headers=headers)
 
 

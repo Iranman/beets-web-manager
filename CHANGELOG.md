@@ -12,7 +12,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- **Seeking in the item audio stream.** `GET /api/items/<id>/audio` (also `/file`) now passes the browser's `Range` header on to embedded Beets, which answers `206 Partial Content` with `Content-Range`. Before this change every request got the whole file with `200`, so an audio element could not seek.
+- **Seeking in the item audio stream.** `GET /api/items/<id>/audio` (also `/file`) now passes the browser's `Range` header on to embedded Beets, which answers `206 Partial Content` with `Content-Range`. Before this change every request got the whole file with `200`, so an audio element could not seek. A range past the end of the file now gets `416` with only `Content-Range` instead of a generic `500`. A `Range` header that cannot be parsed is ignored, as RFC 9110 requires, and the whole file is served with `200`. On the back cover, keyboard focus rings are now printed in the sleeve ink: the brass ring was about 1:1 against the paper.
 
 ## v0.19.0 - 2026-12-23
 
