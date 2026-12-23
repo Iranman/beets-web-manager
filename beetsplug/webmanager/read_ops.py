@@ -83,7 +83,10 @@ def read_fields(entity: str):
 # disambiguator. Otherwise the caller must not show the path as fact.
 # ---------------------------------------------------------------------------
 
-_DEST_ALBUM_FIELDS = ("albumartist", "album", "year", "mb_releasegroupid", "mb_albumid")
+_DEST_ALBUM_FIELDS = ("albumartist", "albumartist_credit", "mb_albumartistid", "album", "year",
+                      "mb_releasegroupid", "mb_albumid")
+# beetsplug.musicbrainz.VARIOUS_ARTISTS_ID
+_VA_ARTIST_ID = "89ad4ac3-39f7-470e-963a-56509c546377"
 _DEST_ITEM_FIELDS = ("title", "track")
 _DEST_MAX_ITEMS = 1000
 _DEST_MAX_TEXT = 1000
@@ -143,17 +146,29 @@ def destination_preview():
         return _bad(f"{field} has an invalid value", "INVALID_FIELD")
 
     lib = g.lib
-    # Beets' MusicBrainz source names a Various Artists release `va_name`
-    # and marks it comp, so the default `comp:` format applies to it.
-    # ponytail: a non-VA release credited literally as va_name reads as comp.
-    comp = album.get("albumartist", "") == beets_config["va_name"].as_str()
-    known = set(album) | {"comp", "album_id"}
+    # What Beets' MusicBrainz source and autotag write: a Various Artists
+    # release (by artist id) is comp with albumartist `va_name`; otherwise
+    # albumartist is the canonical name, or the credit text when the
+    # `artist_credit` option is on.
+    known = set(album) | {"album_id"}
+    comp = False
+    if "mb_albumartistid" in album:
+        known.add("comp")
+        comp = album["mb_albumartistid"] == _VA_ARTIST_ID
+    if comp:
+        album["albumartist"] = album["albumartist_credit"] = beets_config["va_name"].as_str()
+        known |= {"albumartist", "albumartist_credit"}
+    elif beets_config["artist_credit"].get(bool) and album.get("albumartist_credit"):
+        album["albumartist"] = album["albumartist_credit"]
     # Values the import rewrites from options Web Manager does not model.
     unknown_after_import = set()
     if beets_config["original_date"].get(bool):
         unknown_after_import.add("year")  # the import writes original_year to year
     if beets_config["per_disc_numbering"].get(bool):
         unknown_after_import.add("track")  # numbered per disc, not per release
+    if beets_config["import"]["languages"].as_str_seq():
+        # Beets may use a localized alias for names and titles.
+        unknown_after_import |= {"albumartist", "albumartist_credit", "album", "title"}
 
     reasons = set()
     out = []

@@ -2003,8 +2003,10 @@ def _mb_release_tracklist_read_disk(mb_albumid: str, now: float) -> Optional[Dic
         payload = cached.get("payload")
         ts = float(cached.get("ts") or 0)
         # Entries without release_artist were fetched without artist-credits
-        # (before that inc was added) and are refetched.
+        # (before that inc was added), and entries without release_artist_beets
+        # before the target preview needed Beets' artist names; both are refetched.
         if (isinstance(payload, dict) and payload.get("release_artist")
+                and payload.get("release_artist_beets")
                 and (now - ts) < _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL):
             return copy.deepcopy(payload)
     except Exception:
@@ -2030,6 +2032,40 @@ def _mb_release_tracklist_write_disk(mb_albumid: str, payload: Dict[str, Any]) -
         pass
 
 
+def _beets_release_artist(credits: Any) -> Dict[str, str]:
+    """The release artist strings Beets' MusicBrainz source builds
+    (beetsplug.musicbrainz _flatten_artist_credit, without aliases):
+    ``artist`` from each credited artist's canonical name, ``artist_credit``
+    from the credit text, joinphrases kept. Beets writes ``artist`` to
+    albumartist unless its ``artist_credit`` option is on."""
+    artist, credit, first_id = [], [], ""
+    for el in credits or []:
+        if not isinstance(el, dict):
+            continue
+        data = el.get("artist") if isinstance(el.get("artist"), dict) else {}
+        join = _s(el.get("joinphrase"))
+        artist += [_s(data.get("name")), join]
+        credit += [_s(el.get("name") or data.get("name")), join]
+        first_id = first_id or _s(data.get("id")).strip().lower()
+    return {"artist": "".join(artist), "artist_credit": "".join(credit), "artist_id": first_id}
+
+
+def _cached_mb_release_tracklist(mb_albumid: str) -> Optional[Dict[str, Any]]:
+    """The cached release (memory, then disk) with Beets' artist names, or
+    None. Never calls MusicBrainz."""
+    mb_albumid = (mb_albumid or "").strip().lower()
+    if not _MB_UUID_RE.match(mb_albumid):
+        return None
+    now = time.time()
+    with _MB_RELEASE_TRACKLIST_CACHE_LOCK:
+        cached = _MB_RELEASE_TRACKLIST_CACHE.get(mb_albumid)
+        if cached and (now - float(cached.get("ts") or 0)) < _MB_RELEASE_TRACKLIST_CACHE_TTL:
+            payload = cached.get("payload") or {}
+            if payload.get("release_artist_beets"):
+                return copy.deepcopy(payload)
+    return _mb_release_tracklist_read_disk(mb_albumid, now)
+
+
 def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None) -> Dict[str, Any]:
     mb_albumid = (mb_albumid or "").strip().lower()
     if not _MB_UUID_RE.match(mb_albumid):
@@ -2037,7 +2073,8 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
     now = time.time()
     with _MB_RELEASE_TRACKLIST_CACHE_LOCK:
         cached = _MB_RELEASE_TRACKLIST_CACHE.get(mb_albumid)
-        if cached and (now - float(cached.get("ts") or 0)) < _MB_RELEASE_TRACKLIST_CACHE_TTL:
+        if (cached and (now - float(cached.get("ts") or 0)) < _MB_RELEASE_TRACKLIST_CACHE_TTL
+                and (cached.get("payload") or {}).get("release_artist_beets")):
             return copy.deepcopy(cached.get("payload") or {})
     disk_cached = _mb_release_tracklist_read_disk(mb_albumid, now)
     if disk_cached is not None:
@@ -2095,6 +2132,7 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
         "tracks": tracks,
         "release_title": _s(mb_data.get("title", "")).strip(),
         "release_artist": release_artist,
+        "release_artist_beets": _beets_release_artist(mb_data.get("artist-credit") or []),
         "release_artist_id": release_artist_info.get("mb_albumartistid", ""),
         "release_artistids": release_artist_info.get("mb_albumartistids", ""),
         "release_group": release_group.get("id", ""),

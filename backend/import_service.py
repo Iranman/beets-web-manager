@@ -38,7 +38,7 @@ from backend.acoustid_service import (ACOUSTID_FAILURE_MESSAGES, _acoustid_finge
                                       acoustid_failure_status)
 from backend.artwork_service import _ART_EXTS, _move_artwork_to_target
 from backend.slskd_service import _normalise_wanted_tracks, _slskd_title_norm, _wanted_track_label
-from backend.matching_service import BEETS_SKIP_REASON_CODES, EXISTING_ALBUM_MERGE_FAILED, EXISTING_ALBUM_MERGE_FAILED_MESSAGE, _album_mb_completeness, _album_track_score, _artist_folder_name_without_mbid, _best_album_track_match, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _match_tracks_from_mb, _preflight_review_reason, _repair_album_mbid_sticking_once
+from backend.matching_service import BEETS_SKIP_REASON_CODES, EXISTING_ALBUM_MERGE_FAILED, EXISTING_ALBUM_MERGE_FAILED_MESSAGE, _album_mb_completeness, _album_track_score, _artist_folder_name_without_mbid, _best_album_track_match, _cached_mb_release_tracklist, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _match_tracks_from_mb, _preflight_review_reason, _repair_album_mbid_sticking_once
 from backend.app_runtime import jobs
 from backend.job_service import _wait_for_child_job
 from backend.musicbrainz_service import _mb_release_track_count
@@ -2914,7 +2914,6 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     representative_release_id = _extract_mb_uuid(
         _s(payload.get("representative_release_id") or payload.get("mb_albumid"))
     )
-    artist = _s(payload.get("artist") or payload.get("albumartist")).strip()
     album = _s(payload.get("album")).strip()
     year = _target_preview_year(payload.get("year"))
     try:
@@ -3055,9 +3054,15 @@ def _build_import_target_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         tracks.append(entry)
         pending.append((entry, source_file, beets_fields))
 
+    # Beets writes the release's canonical artist name (or its credit text
+    # with `artist_credit` on), not the credit text the match shows, so the
+    # names come from the cached release. Not cached: albumartist stays
+    # unknown and Beets reports the path as not computable.
+    beets_artist = (_cached_mb_release_tracklist(representative_release_id) or {}).get("release_artist_beets") or {}
     destination = _beets_destination_preview(
-        {"albumartist": artist, "album": album, "year": year, "mb_releasegroupid": release_group_id,
-         "mb_albumid": representative_release_id},
+        {"albumartist": beets_artist.get("artist"), "albumartist_credit": beets_artist.get("artist_credit"),
+         "mb_albumartistid": beets_artist.get("artist_id"), "album": album, "year": year,
+         "mb_releasegroupid": release_group_id, "mb_albumid": representative_release_id},
         [fields for _entry, _src, fields in pending],
     ) if pending and not identity_invalid else {"reliable": False, "reasons": [], "items": []}
     destinations: List[Path] = []

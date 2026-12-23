@@ -26,7 +26,11 @@ from backend.beets_adapter import BeetsAdapter, BeetsAdapterError, BeetsAdapterN
 
 RG = "11111111-1111-4111-8111-111111111111"
 REL = "44444444-4444-4444-8444-444444444444"
-ALBUM = {"albumartist": "112", "album": "Forever", "year": 2020, "mb_releasegroupid": RG, "mb_albumid": REL}
+ARTIST_ID = "22222222-2222-4222-8222-222222222222"
+VA_ID = "89ad4ac3-39f7-470e-963a-56509c546377"
+ALBUM = {"albumartist": "112", "albumartist_credit": "112", "mb_albumartistid": ARTIST_ID,
+         "album": "Forever", "year": 2020, "mb_releasegroupid": RG, "mb_albumid": REL}
+JAYZ = {**ALBUM, "albumartist": "Jay-Z", "albumartist_credit": "JAY-Z", "album": "The Blueprint"}
 TRACKS = [{"title": "Intro", "track": 1, "ext": "mp3"}, {"title": "Dance / Grind", "track": 2, "ext": "mp3"}]
 
 
@@ -98,11 +102,39 @@ class DestinationPreviewOperationTests(_PluginCase):
         self.assertEqual(Path(got[0]).parent, self.root / "112" / f"[2020] Forever {{{RG}}}")
 
     def test_various_artists_release_uses_beets_comp_format(self):
-        va = {**ALBUM, "albumartist": beets_config["va_name"].as_str()}
+        va = {**ALBUM, "albumartist": "Various Artists", "albumartist_credit": "Various Artists", "mb_albumartistid": VA_ID}
         res = self.preview(album=va)
         self.assertTrue(res["reliable"], res["reasons"])
         self.assertEqual(res["path_query"], "comp:true")
         self.assertEqual(Path(res["items"][0]["destination"]).parent, self.root / "Compilations" / "Forever")
+
+    def test_credit_text_is_not_the_folder_beets_writes(self):
+        # MusicBrainz credits the release "JAY-Z"; Beets writes the canonical
+        # artist name "Jay-Z" unless its artist_credit option is on.
+        res = self.preview(album=JAYZ)
+        self.assertTrue(res["reliable"], res["reasons"])
+        got = [r["destination"] for r in res["items"]]
+        self.assertEqual(Path(got[0]).parent, self.root / "Jay-Z" / "The Blueprint")
+        self.assertEqual(got, self.beets_destinations(album=JAYZ))
+
+    def test_artist_credit_option_uses_the_credit_text(self):
+        beets_config["artist_credit"] = True
+        res = self.preview(album=JAYZ)
+        self.assertTrue(res["reliable"], res["reasons"])
+        self.assertEqual(Path(res["items"][0]["destination"]).parent, self.root / "JAY-Z" / "The Blueprint")
+        self.assertEqual([r["destination"] for r in res["items"]],
+                         self.beets_destinations(album={**JAYZ, "albumartist": "JAY-Z"}))
+
+    def test_unknown_album_artist_is_not_reliable(self):
+        res = self.preview(album={k: v for k, v in ALBUM.items() if k not in ("albumartist", "albumartist_credit")})
+        self.assertFalse(res["reliable"])
+        self.assertTrue(any("$albumartist" in r for r in res["reasons"]), res["reasons"])
+
+    def test_localized_aliases_make_names_unknown(self):
+        beets_config["import"]["languages"] = ["en"]
+        res = self.preview()
+        self.assertFalse(res["reliable"])
+        self.assertTrue(any("$albumartist" in r for r in res["reasons"]), res["reasons"])
 
     def test_field_known_only_after_import_is_not_reliable(self):
         beets_config["paths"]["default"] = "$albumartist/$album ($label)/$track $title"
@@ -163,6 +195,7 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
         super().setUp()
         self.adapter = BeetsAdapter()
         self.adapter._request = self._request
+        self.release = {"release_artist_beets": {"artist": "112", "artist_credit": "112", "artist_id": ARTIST_ID}}
         self.src = Path(self.td) / "downloads" / "112 - Forever"
         self.src.mkdir(parents=True)
         self.files = [self.src / "01 intro.mp3", self.src / "02 dance.mp3"]
@@ -172,6 +205,7 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
             mock.patch.object(import_service, "beets_adapter", self.adapter),
             mock.patch.object(import_service, "_resolve_import_review_source_path", return_value=(self.src, None)),
             mock.patch.object(import_service, "_target_preview_source_files", return_value=self.files),
+            mock.patch.object(import_service, "_cached_mb_release_tracklist", side_effect=lambda _rid: self.release),
         ):
             p.start()
             self.addCleanup(p.stop)
@@ -212,6 +246,22 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
         expected = self.beets_destinations()
         self.assertEqual([t["target_path"] for t in preview["tracks"]], [str(Path(p)) for p in expected])
         self.assertEqual(preview["album_folder"], "112/2020 - Forever")
+
+    def test_jay_z_credit_previews_the_canonical_folder(self):
+        self.release = {"release_artist_beets": {"artist": "Jay-Z", "artist_credit": "JAY-Z", "artist_id": ARTIST_ID}}
+        payload = {**self.payload(), "artist": "JAY-Z", "album": "The Blueprint"}  # the match shows the credit
+        preview = import_service._build_import_target_preview(payload)
+        self.assertEqual(preview["destination_source"], "beets")
+        self.assertEqual(preview["album_folder"], "Jay-Z/The Blueprint")
+        expected = self.beets_destinations(album={**JAYZ})
+        self.assertEqual([t["target_path"] for t in preview["tracks"]], [str(Path(p)) for p in expected])
+
+    def test_release_not_cached_shows_no_path(self):
+        self.release = None
+        preview = import_service._build_import_target_preview(self.payload())
+        self.assertEqual(preview["destination_source"], "unavailable")
+        self.assertEqual(preview["album_path"], "")
+        self.assertTrue(any("$albumartist" in w for w in preview["warnings"]), preview["warnings"])
 
     def test_unreliable_destination_shows_no_path_and_says_why(self):
         beets_config["paths"]["default"] = "$albumartist/$album ($label)/$track $title"
@@ -265,3 +315,22 @@ class ImportTargetPreviewUsesBeetsTests(_PluginCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BeetsReleaseArtistTests(unittest.TestCase):
+    """The release artist strings, built as Beets' MusicBrainz source does."""
+
+    def test_canonical_and_credit_names_with_joinphrases(self):
+        from backend.matching_service import _beets_release_artist
+        credits = [
+            {"name": "JAY-Z", "joinphrase": " & ", "artist": {"id": ARTIST_ID.upper(), "name": "Jay-Z"}},
+            {"name": "Kanye West", "joinphrase": "", "artist": {"id": "x", "name": "Ye"}},
+        ]
+        self.assertEqual(_beets_release_artist(credits),
+                         {"artist": "Jay-Z & Ye", "artist_credit": "JAY-Z & Kanye West", "artist_id": ARTIST_ID})
+
+    def test_cache_only_read_never_fetches(self):
+        import backend.matching_service as ms
+        with mock.patch.object(ms, "_mb_release_tracklist_read_disk", return_value=None), \
+                mock.patch("backend.provider_boundary.call_with_retry", side_effect=AssertionError("network")):
+            self.assertIsNone(ms._cached_mb_release_tracklist("33333333-3333-4333-8333-333333333333"))
