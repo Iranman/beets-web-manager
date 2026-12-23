@@ -177,7 +177,7 @@ afterEach(() => {
 });
 
 describe('F-R3: each confirmation dialog shows exactly the request it sends', () => {
-  it('Complete Verified Import: ids, files and destination equal the import body', async () => {
+  it('Complete Verified Import: ids and files equal the import body; preview.album_path is not shown as the destination', async () => {
     renderPage();
     await screen.findAllByText('First Album');
     await validateId(RG);
@@ -193,7 +193,8 @@ describe('F-R3: each confirmation dialog shows exactly the request it sends', ()
     expect(shown).toEqual(sentIds(body));
     expect(body.selected_source_files).toEqual([TRACK]);
     for (const file of body.selected_source_files ?? []) expect(text).toContain(file);
-    expect(text).toContain(DESTINATION);
+    expect(text).not.toContain(DESTINATION);
+    expect(text).toContain('the folder your Beets path template gives this album');
   });
 
   it('Match album with a stored Release Group: the dialog shows the stored Release that is sent (QA probe 891g)', async () => {
@@ -230,7 +231,7 @@ describe('F-R3: each confirmation dialog shows exactly the request it sends', ()
     expect(text).toMatch(/the server picks the first Official release from this Release Group/);
   });
 
-  it('Confirm match & import: the file subset and destination come from the snapshot and equal the body', async () => {
+  it('Confirm match & import: the file subset comes from the snapshot and equals the body; preview.album_path is not shown as the destination', async () => {
     mocked.validateManualMusicBrainzId.mockResolvedValue({
       ok: true, message: 'Release group validated.', release_group_id: RG, representative_release_id: REL,
       selected_match: match({ is_importable: false, manual_import_allowed: true }),
@@ -242,7 +243,8 @@ describe('F-R3: each confirmation dialog shows exactly the request it sends', ()
     const dialog = await screen.findByRole('dialog');
     const shown = shownIds(dialog);
     expect(dialog.textContent).toContain(TRACK);
-    expect(dialog.textContent).toContain(DESTINATION);
+    expect(dialog.textContent).not.toContain(DESTINATION);
+    expect(dialog.textContent).toContain('the folder your Beets path template gives this album');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm match & import' }));
     await waitFor(() => expect(mocked.importWithId).toHaveBeenCalledTimes(1));
     const body = mocked.importWithId.mock.calls[0][0];
