@@ -1479,10 +1479,7 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
     if not mb_candidates:
         if mb_search_failed:
             # The stored reason is shown in the Review Queue: fixed words only.
-            # The lookup errors stay in the job log (mb_search_log) and, redacted,
-            # in the server log.
-            _app_logger.warning("MusicBrainz search failed for a review folder: %s",
-                                _redact_security_text("; ".join(mb_search_log[-2:])))
+            # The lookup errors stay in the job log (mb_search_log).
             no_candidates_reason = (
                 "MusicBrainz lookup failed: MusicBrainz was unavailable or rate-limited, so no release "
                 "could be searched for this folder. Try Find Match again in a few minutes, or enter a "
