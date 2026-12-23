@@ -89,6 +89,7 @@ class RealCacheLookupTests(unittest.TestCase):
 
         def racing_stat(path, *a, **kw):
             if racing_stat.armed and path.name == f"{CACHED}.png":
+                racing_stat.armed = False  # once; exists() also stats on Python 3.13
                 raise FileNotFoundError(path)
             return real_stat(path, *a, **kw)
         racing_stat.armed = False
