@@ -7,7 +7,9 @@ import type { Job } from '../types/api';
 import type { DedupScanState } from '../api/types';
 
 const JOB_POLL_MS = 3_000;
-const GLOBAL_JOBS_RUNNING_POLL_MS = 15_000;
+// While anything runs, the shared list is re-read at the single-job cadence: a short job (a
+// page load's ~15 ms disk reconciliation) must not stay "running" on screen for 15 s (WB-01 Q1-D02).
+const GLOBAL_JOBS_RUNNING_POLL_MS = JOB_POLL_MS;
 const GLOBAL_JOBS_FAILED_POLL_MS = 60_000;
 
 // ── useInterval ───────────────────────────────────────────────────────────────
@@ -43,7 +45,14 @@ export function useJobPoll(jobId: string | null, enabled = true): {
     },
     staleTime: 1_000,
     gcTime: 5 * 60_000,
-    refetchInterval: (q) => (q.state.data?.status === 'running' ? JOB_POLL_MS : false),
+    // Keep asking while the job runs, and after a failed read (other than 404, the job is gone):
+    // a status we could not read is unknown, never "still running" frozen on screen.
+    // A 404 stops polling even when the last good read said "running".
+    refetchInterval: (q) => {
+      const err = q.state.error;
+      if (err) return err instanceof ApiError && err.httpStatus === 404 ? false : JOB_POLL_MS;
+      return q.state.data?.status === 'running' ? JOB_POLL_MS : false;
+    },
   });
 
   return {
@@ -59,6 +68,8 @@ export function useGlobalJobs(): {
   running: number;
   failed: number;
   jobs: Job[];
+  /** The last job-list read failed: `jobs` is the last known list, not the current one. */
+  error: boolean;
   refresh: () => void;
 } {
   const queryClient = useQueryClient();
@@ -96,7 +107,7 @@ export function useGlobalJobs(): {
     return () => window.removeEventListener('beets:jobs-changed', handleJobsChanged);
   }, [refresh]);
 
-  return { running, failed, jobs, refresh };
+  return { running, failed, jobs, error: query.isError, refresh };
 }
 
 // ── useEngineProbe ────────────────────────────────────────────────────────────

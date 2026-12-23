@@ -176,11 +176,63 @@ class DiscoveryTests(_Roots):
         self.audio("Artist/Album/01.flac")
         self.torrent("Double", ["CD1/01.flac", "CD2/01.flac"])
         units, _report = self.discover()
+        # INVARIANT D: units never overlap. Loose audio next to an album
+        # folder is ONE unit (Stage 1 refuses it as ambiguous_layout); it was
+        # "Artist" plus "Artist/Album", two units over the same files.
         self.assertEqual(units, {
-            str(self.dl / "Artist"): ["loose.flac"],
-            str(self.dl / "Artist" / "Album"): ["01.flac"],
+            str(self.dl / "Artist"): ["Album/01.flac", "loose.flac"],
             str(self.dl / "Double"): ["CD1/01.flac", "CD2/01.flac"],
         })
+
+    def test_part_iii_torrent_is_one_unit(self):  # F1
+        rels = ["01 Intro.flac", "02 Song.flac"]
+        rels += [f"12'' Vinyl 01/{i:02d}.flac" for i in range(1, 8)]
+        rels += [f"12'' Vinyl 02/{i:02d}.flac" for i in range(1, 6)]
+        rels += [f"CD 01/{i:02d}.flac" for i in range(1, 17)]
+        rels += [f"CD 02/{i:02d}.flac" for i in range(1, 4)]
+        self.torrent("112 - Part III (2001)", rels)
+        units, report = self.discover()
+        # Was 3 overlapping units (the parent with its CD folders folded in,
+        # and each vinyl folder); the vinyl folders then passed Stage 1.
+        self.assertEqual(list(units), [str(self.dl / "112 - Part III (2001)")])
+        self.assertEqual(len(units[str(self.dl / "112 - Part III (2001)")]), 33)
+        self.assertEqual(report["units"], 1)
+        _audio, refused = ai._ai_batch_preimport_check(str(self.dl / "112 - Part III (2001)"))
+        self.assertEqual(refused["conflict"], "mixed_editions")
+
+    def test_torrent_owning_one_disc_of_a_mixed_folder_is_refused(self):  # #894 N-h
+        # The torrent owns only "CD 01"; on disk its parent also holds a vinyl rip.
+        self.qbit.add(self.dl, "Part III CD 01", [f"Part III/CD 01/{i:02d}.flac" for i in range(1, 6)],
+                      content=self.dl / "Part III" / "CD 01")
+        for i in range(1, 6):
+            self.audio(f"Part III/CD 01/{i:02d}.flac")
+        for i in range(1, 4):
+            self.audio(f"Part III/12'' Vinyl 01/{i:02d}.flac")
+        units, _report = self.discover()
+        cd = str(self.dl / "Part III" / "CD 01")
+        self.assertEqual(list(units), [cd])
+        _audio, refused = ai._ai_batch_preimport_check(cd)
+        self.assertEqual(refused["conflict"], "mixed_editions", refused)
+
+    def test_folder_holding_an_approved_root_is_never_a_unit(self):  # F3
+        inner = self.dl / "Box" / "Inbox"
+        p = patch_app_family(APP, "TORRENT_SOURCE_ROOTS", [self.dl, inner])
+        p.start()
+        self.addCleanup(p.stop)
+        self.torrent("Box/Inbox/Album", ["01.flac", "02.flac"])
+        self.qbit.add(self.dl, "Loose", ["Box/loose.flac", "Box/Inbox/stray.flac"], content=self.dl / "Box")
+        self.audio("Box/loose.flac")
+        self.audio("Box/Inbox/stray.flac")
+        units, report = self.discover()
+        # Was also a unit "Box", which holds the approved root "Box/Inbox".
+        self.assertEqual(list(units), [str(inner / "Album")])
+        self.assertEqual(report["exclusions"].get("protected_location"), 2)
+
+    def test_hidden_files_are_left_out(self):  # F4
+        self.torrent("Mac", ["CD1/01 Song.flac", "CD2/01 Song.flac", "._01 Song.flac", ".AppleDouble/x.flac"])
+        units, report = self.discover()
+        self.assertEqual(units, {str(self.dl / "Mac"): ["CD1/01 Song.flac", "CD2/01 Song.flac"]})
+        self.assertEqual(report["exclusions"].get("hidden"), 2)
 
     def test_parent_child_and_same_file_from_two_torrents_queue_once(self):
         self.torrent("Double", ["CD1/01.flac", "CD2/01.flac"])

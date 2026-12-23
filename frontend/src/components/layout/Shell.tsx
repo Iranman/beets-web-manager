@@ -10,6 +10,8 @@ import { RecordMark } from '../RecordMark';
 interface Tab {
   to: string;
   label: string;
+  /** Shown instead of `label` on a phone, where four tabs and the menu share 390px (WB-01 Q1-D15). */
+  short?: string;
 }
 
 interface ShellProps {
@@ -21,29 +23,34 @@ const TABS: Tab[] = [
   { to: '/library',   label: 'Library' },
   { to: '/import',    label: 'Workbench' },
   { to: '/playlists', label: 'Playlists' },
-  { to: '/jobs',      label: 'Jobs & Cleanup' },
+  { to: '/jobs',      label: 'Jobs & Cleanup', short: 'Jobs' },
 ];
 
 // Pages reached from the System menu; the menu button reads as current on them.
 const SYSTEM_MENU_PATHS = ['/config', '/system'];
 
-const BADGE = 'ml-1.5 rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums';
+const BADGE = 'ml-1 sm:ml-1.5 rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums max-sm:absolute max-sm:right-0.5 max-sm:top-1.5 max-sm:ml-0 max-sm:px-1';
 
 // Colour is never the only signal (DESIGN.md, The Label-With-Colour Rule): each pill carries its word
 // for assistive tech and as a tooltip, and the header status line spells both counts out from `sm` up.
 // Failures stay visible while other jobs run.
+// Three characters at most, so a long count cannot push the nav into a scroll; the exact count stays sr-only (#890 QA F5).
+const badgeCount = (n: number) => (n > 99 ? '99+' : String(n));
+
 function JobsBadge({ running, failed }: { running: number; failed: number }) {
   return (
     <>
       {running > 0 && (
-        <span className={`${BADGE} bg-info text-graphite-950`} title={`${running} running`}>
-          <span aria-hidden="true">{running}</span>
+        // On a phone with failures too, the running pill folds away (still announced; the record mark
+        // spins) so the failed badge fits the nav without scrolling (WB-01 Q1-D15).
+        <span className={`${BADGE} bg-info text-graphite-950${failed > 0 ? ' max-sm:sr-only' : ''}`} title={`${running} running`}>
+          <span aria-hidden="true">{badgeCount(running)}</span>
           <span className="sr-only"> ({running} running)</span>
         </span>
       )}
       {failed > 0 && (
         <span className={`${BADGE} bg-danger text-zinc-50`} title={`${failed} failed`}>
-          <span aria-hidden="true">{failed}</span>
+          <span aria-hidden="true">{badgeCount(failed)}</span>
           <span className="sr-only"> ({failed} failed)</span>
         </span>
       )}
@@ -138,7 +145,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
 
           {/* Tabs scroll sideways on narrow screens instead of wrapping (#607). */}
           <nav aria-label="Primary" data-testid="primary-nav" className="flex h-full min-w-0 flex-1 overflow-x-auto">
-            {TABS.map(({ to, label }) => {
+            {TABS.map(({ to, label, short }) => {
               const isJobs = to === '/jobs';
               return (
                 <NavLink
@@ -146,14 +153,19 @@ export default function Shell({ username, onLogout }: ShellProps) {
                   to={to}
                   className={({ isActive }) =>
                     [
-                      'flex shrink-0 items-center whitespace-nowrap border-b-2 px-2 text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2! sm:px-3',
+                      'flex shrink-0 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2! sm:px-3 relative',
                       isActive
                         ? 'border-brass-400 bg-brass-950/60 text-zinc-50'
                         : 'border-transparent text-zinc-300 hover:border-brass-700 hover:bg-brass-950/40 hover:text-zinc-50 active:bg-brass-950/70',
                     ].join(' ')
                   }
                 >
-                  {label}
+                  {short ? (
+                    <>
+                      <span aria-hidden="true" className="sm:hidden">{short}</span>
+                      <span className="sr-only sm:not-sr-only">{label}</span>
+                    </>
+                  ) : label}
                   {isJobs && <JobsBadge running={running} failed={failed} />}
                 </NavLink>
               );
@@ -165,10 +177,10 @@ export default function Shell({ username, onLogout }: ShellProps) {
               <span role="status" className="text-xs text-success">{restartMsg}</span>
             )}
             {!restartMsg && running > 0 && (
-              <span className="whitespace-nowrap text-xs tabular-nums text-info">{running} running</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-info sm:inline">{running} running</span>
             )}
             {!restartMsg && failed > 0 && (
-              <span className="whitespace-nowrap text-xs tabular-nums text-danger-text">{failed} failed</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-danger-text sm:inline">{failed} failed</span>
             )}
             <Menu>
               <MenuButton

@@ -24,6 +24,15 @@ acquiring a key that sorts before one the owner already holds raises
 ``LockOrderError``. Every owner therefore takes locks in one global order,
 which rules out deadlock cycles.
 
+Claims (#889 round 12, N8): a lock lives only while its holder runs. Work
+that continues somewhere else after the holder returns (Lidarr grabs an album
+asynchronously after Search) leaves a durable, time-bounded claim instead:
+``<root>/claims/<key>.claim`` with owner, reason and expiry. Writers check
+``active_claim`` under the matching lock and refuse while one is in force.
+Claim keys are ``<kind>:<id>`` (for example ``rg:<release group id>``).
+
+The lock directory is per host: it must not be shared between hosts.
+
 Liveness: the holder refreshes ``heartbeat_at`` (``hold`` runs a heartbeat
 thread). A lock is reclaimed only when its heartbeat is older than its ttl
 AND its owner process is provably gone: on the same host the recorded pid
@@ -35,9 +44,11 @@ long operation is therefore never stolen.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import socket
+import stat
 import threading
 import time
 import uuid
@@ -49,6 +60,26 @@ _KEY_RE = re.compile(r"^(library-global|untracked-inventory|album-merge:[0-9a-f-
                      r"|workflow:[a-z0-9][a-z0-9-]{0,79}|album:\d{1,12}|item:\d{1,12})$")
 _LEVELS = {"library-global": 0, "untracked-inventory": 1, "album-merge": 1, "playlist": 1, "workflow": 1,
            "album": 2, "item": 3}
+_CLAIM_KEY_RE = re.compile(r"[a-z][a-z0-9-]{0,40}:[a-z0-9][a-z0-9._-]{0,127}")
+#: The longest a claim may last; a recorded expiry past it is malformed.
+MAX_CLAIM_SECONDS = 24 * 3600
+#: How long a claim file that exists but cannot be read stays in force,
+#: counted from its mtime (fail closed, but not forever).
+UNREADABLE_CLAIM_SECONDS = 30 * 60
+_MAX_CLAIM_BYTES = 64 * 1024
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+# claim path -> ((inode, mtime) or None, first seen), when its mtime cannot be used
+_UNREADABLE_SEEN: Dict[str, Tuple[Optional[Tuple[int, float]], float]] = {}
+
+
+def _finite(value: Any) -> bool:
+    try:  # an int too large for a float is not a time (round 15, F1)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 HOST = socket.gethostname()
 PID = os.getpid()
 
@@ -73,7 +104,7 @@ def _order(key: str) -> Tuple[int, str]:
 
 def validate_key(key: str) -> str:
     key = str(key or "").strip()
-    if not _KEY_RE.match(key):
+    if not _KEY_RE.fullmatch(key):
         raise ValueError(f"invalid resource lock key: {key!r}")
     return key
 
@@ -157,6 +188,148 @@ class ResourceLocks:
 
     def _file(self, key: str) -> Path:
         return self.root / (key.replace(":", "__") + ".lock")
+
+    # -- claims (see the module docstring) ----------------------------------
+    def _claims_dir(self, create: bool = False) -> Path:
+        """``<root>/claims``; refused unless it is a real directory (C2)."""
+        path = self.root / "claims"
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            if not create:
+                return path
+            path.mkdir(mode=0o700, exist_ok=True)
+            st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode):
+            raise OSError(f"claim directory is not a real directory: {path}")
+        return path
+
+    def _claim_file(self, key: str, create: bool = False) -> Path:
+        key = str(key or "")
+        if not _CLAIM_KEY_RE.fullmatch(key):
+            raise ValueError(f"invalid claim key: {key!r}")
+        return self._claims_dir(create) / (key.replace(":", "__") + ".claim")
+
+    @staticmethod
+    def _read_claim(path: Path, key: str) -> Optional[Dict[str, Any]]:
+        """The claim at ``path``; None when there is no file. A file that
+        exists but cannot be read, or is malformed (round 14, R6: a key that
+        is not ``key``, a claimed_at or expires_at that is not a finite
+        number), is an active claim for UNREADABLE_CLAIM_SECONDS from its
+        mtime (C3), never "no claim". The mtime is never in the future, and
+        a file whose mtime cannot be read keeps the time it was first seen
+        (L3), so the bound holds."""
+        try:
+            fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            fd = None
+        rec: Any = None
+        if fd is not None:
+            try:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    raw = os.read(fd, _MAX_CLAIM_BYTES + 1)
+                    if len(raw) <= _MAX_CLAIM_BYTES:
+                        rec = json.loads(raw.decode("utf-8"))
+            except (OSError, ValueError, RecursionError, OverflowError):
+                rec = None
+            finally:
+                os.close(fd)
+        now = time.time()
+        if isinstance(rec, dict) and rec.get("key") == key and _finite(rec.get("claimed_at")) \
+                and _finite(rec.get("expires_at")) and rec["expires_at"] <= now + MAX_CLAIM_SECONDS \
+                and isinstance(rec.get("owner"), str) and isinstance(rec.get("reason"), str):
+            _UNREADABLE_SEEN.pop(str(path), None)
+            return rec
+        try:
+            st = os.lstat(path)
+            mtime: Optional[float] = st.st_mtime
+            sig: Optional[Tuple[int, float]] = (st.st_ino, st.st_mtime)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            mtime, sig = None, None
+        seen = _UNREADABLE_SEEN.get(str(path))
+        if seen and sig is not None and seen[0] != sig:
+            seen = None  # another file, or rewritten: its own start (round 16, R4)
+            _UNREADABLE_SEEN.pop(str(path), None)
+        if seen:
+            # Once first seen with no usable mtime, a file keeps that start
+            # even after the clock passes its future mtime (round 16, N2).
+            mtime = seen[1]
+        elif mtime is None or mtime > now:
+            # No usable mtime (none, or in the future): the bound runs from
+            # when the file was first seen, so it still ends (L3, F2/N4).
+            if len(_UNREADABLE_SEEN) > 1024:  # ponytail: crude cap; unreadable claims are rare
+                _UNREADABLE_SEEN.clear()
+            _UNREADABLE_SEEN[str(path)] = (sig, now)
+            mtime = now
+        return {"key": key, "owner": "", "reason": "unreadable_claim", "claimed_at": mtime,
+                "expires_at": mtime + UNREADABLE_CLAIM_SECONDS, "unreadable": True}
+
+    def claim(self, key: str, owner: str, *, ttl: float, reason: str,
+              data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Record (or extend) ``owner``'s claim on ``key`` for ``ttl``
+        seconds (at most MAX_CLAIM_SECONDS), with optional JSON ``data``.
+        Returns the claim in force afterwards: this one, or another owner's
+        unexpired (or unreadable) claim, which is left unchanged."""
+        ttl = float(ttl)
+        if not math.isfinite(ttl) or ttl > MAX_CLAIM_SECONDS:
+            raise ValueError(f"claim ttl out of range: {ttl!r}")
+        path = self._claim_file(key, create=True)
+        with self._registry():
+            current = self._read_claim(path, key)
+            now = time.time()
+            live = bool(current) and float(current["expires_at"]) > now
+            if live and current.get("owner") != owner:
+                return current
+            # Extending one's own claim keeps when it began (round 14, R4).
+            since = current["claimed_at"] if live and not current.get("unreadable") else now
+            rec = {"key": key, "owner": str(owner), "reason": str(reason), "claimed_at": since,
+                   "expires_at": now + ttl, "host": HOST, "data": dict(data or {})}
+            # A unique temp file nobody else can have prepared (C2), then
+            # an atomic rename over the claim.
+            tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+            fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | _O_NOFOLLOW, 0o600)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(json.dumps(rec))
+                os.replace(tmp, path)
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
+            return rec
+
+    def active_claim(self, key: str) -> Optional[Dict[str, Any]]:
+        """The claim in force on ``key`` (unreadable files included), or None."""
+        rec = self._read_claim(self._claim_file(key), key)
+        return rec if rec and float(rec["expires_at"]) > time.time() else None
+
+    def active_claims(self, prefix: str = "") -> List[Dict[str, Any]]:
+        """Every readable claim in force whose key starts with ``prefix``."""
+        out = []
+        folder = self._claims_dir()
+        if not folder.exists():
+            return out
+        for path in folder.glob("*.claim"):
+            key = path.name[:-len(".claim")].replace("__", ":", 1)
+            if not key.startswith(prefix) or not _CLAIM_KEY_RE.fullmatch(key):
+                continue
+            rec = self._read_claim(path, key)
+            if rec and not rec.get("unreadable") and float(rec["expires_at"]) > time.time():
+                out.append(rec)
+        return out
+
+    def release_claim(self, key: str, owner: str) -> bool:
+        """Drop ``owner``'s claim on ``key`` (an expired one of any owner)."""
+        path = self._claim_file(key)
+        with self._registry():
+            rec = self._read_claim(path, key)
+            if rec is None or (rec.get("owner") != owner and float(rec["expires_at"]) > time.time()):
+                return False
+            path.unlink(missing_ok=True)
+            return True
 
     def _read_all(self) -> Dict[str, Dict[str, Any]]:
         out = {}
@@ -269,13 +442,18 @@ class ResourceLocks:
         """Release every lock ``owner`` left behind when its job was
         interrupted (job_engine marked it recovery_required after a restart),
         without waiting for the heartbeat ttl. A holder process still alive
-        on this host keeps its locks: only a dead owner's locks go."""
+        on this host keeps its locks: only a dead owner's locks go. A record
+        from another host is released only once its heartbeat has expired
+        (#889 security S3): this host cannot see that process. The lock
+        directory is per host and must not be shared between hosts."""
         released = []
         with self._registry():
             for key, rec in self._read_all().items():
                 if rec.get("owner") != owner:
                     continue
                 if rec.get("host") == HOST and _pid_alive(int(rec.get("pid") or 0), rec.get("pid_start")):
+                    continue
+                if rec.get("host") != HOST and not self.is_stale(rec):
                     continue
                 self._file(key).unlink(missing_ok=True)
                 released.append(key)

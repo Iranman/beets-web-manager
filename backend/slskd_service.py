@@ -10,7 +10,7 @@ from backend.matching import strip_track_filename_id_suffix as _canonical_strip_
 from backend.title_normalize import split_ws_led, strip_bracket_credits
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, _redact_security_text, AUDIO_EXT, DOWNLOADS_ROOT, SLSKD_URL, _MISSING_TRACK_FILE_MATCH_SCORE, _MISSING_TRACK_TITLE_FUZZY_SCORE, _s, _up, _ur
 from backend.slskd import QueuedRemote as _SlskdQueuedRemote, build_album_candidates as _slskd_build_album_candidates, cleanup_failed_candidate_files as _slskd_cleanup_failed_candidate_files_impl, file_remote_name as _slskd_file_remote_name, file_size as _slskd_file_size, slskd_download_candidate_roots as _slskd_download_candidate_roots_impl, peer_download_dir as _slskd_peer_download_dir, safe_peer_username as _slskd_safe_peer_username, within_roots as _slskd_within_roots
 import backend.app_runtime as _app_runtime
@@ -364,16 +364,185 @@ def _slskd_bounded_walk(root: Path, budget: float, cancel_event: Optional[Any] =
             yield path
 
 
+# ── Structured transfer state (WB-01 T1.2) ──
+#
+# What a caller (the acquisition batch job, the UI) may show about one slskd
+# candidate: a summary dict passed to the ``on_state`` callback of
+# _slskd_search_and_queue and _slskd_wait_downloads. Shape (all keys always
+# present; times are epoch seconds):
+#   {"provider": "slskd", "state": <TRANSFER_STATES>, "peer": str,
+#    "updated_at": float, "reason": str|None, "next_retry_at": float|None,
+#    "counts": {<state>: int}, "files": [slskd_transfer_state(...), ...]}
+
+TRANSFER_STATES = ("searching", "queued_at_peer", "transferring", "stalled", "completed", "failed")
+_SLSKD_FAILED_FLAGS = frozenset({"cancelled", "timedout", "errored", "rejected", "aborted", "failed"})
+# Rank for picking one record when slskd holds several for a filename (an
+# earlier attempt's cancelled record next to the live one): live wins.
+_SLSKD_CLASS_RANK = {"completed": 4, "transferring": 3, "queued": 2, "unknown": 1, "failed": 0}
+
+
+def _slskd_num(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _slskd_state_class(raw_state: Any) -> str:
+    """slskd's flag string ("Completed, Succeeded", "Queued, Remotely",
+    "InProgress", ...) as completed/failed/transferring/queued/unknown."""
+    parts = {p.strip().lower() for p in _s(raw_state).split(",") if p.strip()}
+    if "completed" in parts:
+        return "failed" if parts & _SLSKD_FAILED_FLAGS else "completed"
+    if parts & {"inprogress", "initializing"}:
+        return "transferring"
+    if parts & {"queued", "requested"}:
+        return "queued"
+    return "unknown"
+
+
+def _slskd_transfer_complete(rec: Dict[str, Any]) -> bool:
+    size = _slskd_num(rec.get("size"))
+    transferred = _slskd_num(rec.get("bytesTransferred"))
+    return (_slskd_state_class(rec.get("state")) == "completed"
+            and (_slskd_num(rec.get("bytesRemaining")) == 0 or _slskd_num(rec.get("percentComplete")) >= 100
+                 or (size > 0 and transferred >= size)))
+
+
+def _slskd_user_transfer_ids(result: Any, username: str) -> Dict[str, set]:
+    """``{remote filename: {transfer id, ...}}`` for ``username`` from a
+    transfers listing. One filename can hold several records (another
+    owner's, or an earlier failed attempt)."""
+    users = result if isinstance(result, list) else [result] if isinstance(result, dict) else []
+    ids: Dict[str, set] = {}
+    for user_obj in users:
+        if not isinstance(user_obj, dict):
+            continue
+        if _s(user_obj.get("username") or username).lower() != _s(username).lower():
+            continue
+        for d in user_obj.get("directories") or []:
+            for f in (d.get("files") if isinstance(d, dict) else None) or []:
+                if (isinstance(f, dict) and f.get("id") and f.get("filename")
+                        and _s(f["id"]) not in ('.', '..')):
+                    ids.setdefault(_s(f["filename"]), set()).add(_s(f["id"]))
+    return ids
+
+
+def _slskd_user_transfer_records(result: Any, username: str) -> Dict[str, Dict[str, Any]]:
+    """``{remote filename: record}`` for ``username`` from a transfers
+    listing (a dict or a list of users). Malformed entries are skipped; of
+    several records for one filename the live one is kept."""
+    users = result if isinstance(result, list) else [result] if isinstance(result, dict) else []
+    out: Dict[str, Dict[str, Any]] = {}
+    for user_obj in users:
+        if not isinstance(user_obj, dict):
+            continue
+        if _s(user_obj.get("username") or username).lower() != _s(username).lower():
+            continue
+        for d in user_obj.get("directories") or []:
+            for f in (d.get("files") if isinstance(d, dict) else None) or []:
+                if not isinstance(f, dict) or not _s(f.get("filename")):
+                    continue
+                name = _s(f["filename"])
+                cur = out.get(name)
+                if cur is None or (_SLSKD_CLASS_RANK[_slskd_state_class(f.get("state"))]
+                                   > _SLSKD_CLASS_RANK[_slskd_state_class(cur.get("state"))]):
+                    out[name] = f
+    return out
+
+
+def slskd_transfer_state(remote: str, rec: Optional[Dict[str, Any]], *,
+                         last_progress_at: Optional[float] = None,
+                         progressed: bool = False, stalled: bool = False,
+                         on_disk: bool = False) -> Dict[str, Any]:
+    """One queued file's state. ``rec`` is slskd's transfer record (None when
+    slskd lists none yet). ``progressed``: bytes moved since the previous
+    poll -- speed and ETA are reported only then, when slskd's averageSpeed
+    reflects a live transfer. ``stalled``: the caller saw no new bytes for
+    its stall window; a transferring file is then "stalled"."""
+    rec = rec if isinstance(rec, dict) else {}
+    cls = _slskd_state_class(rec.get("state"))
+    size = _slskd_num(rec.get("size")) or _slskd_num(getattr(remote, "size", 0)) or None
+    transferred = _slskd_num(rec.get("bytesTransferred"))
+    reason = None
+    queue_position = None
+    speed = eta = None
+    if on_disk or (rec and _slskd_transfer_complete(rec)):
+        state = "completed"
+    elif cls == "failed":
+        state = "failed"
+        # Fixed vocabulary: slskd's state flags plus its exception text,
+        # which is about the peer's file ("File not shared."), never ours.
+        # Redacted: it is persisted into job state and shown in the UI.
+        reason = (_redact_security_text(_s(rec.get("exception")).strip())[:200]
+                  or _redact_security_text(_s(rec.get("state")).strip())[:80] or "failed")
+    elif cls == "transferring" or transferred > 0:
+        state = "stalled" if stalled else "transferring"
+        avg = rec.get("averageSpeed")
+        if (state == "transferring" and progressed and isinstance(avg, (int, float))
+                and not isinstance(avg, bool) and math.isfinite(avg) and avg > 0):
+            speed = float(avg)
+            if size and size > transferred:
+                eta = int(math.ceil((size - transferred) / speed))
+    else:
+        state = "queued_at_peer"
+        place = rec.get("placeInQueue")
+        if isinstance(place, int) and not isinstance(place, bool) and place >= 0:
+            queue_position = place
+    return {
+        "file": Path(_s(remote).replace("\\", "/")).name,
+        "state": state,
+        "queue_position": queue_position,
+        "bytes_transferred": transferred if not on_disk else (size or transferred),
+        "size": size,
+        "speed_bps": speed,
+        "eta_seconds": eta,
+        "last_progress_at": last_progress_at,
+        "reason": reason,
+    }
+
+
+def _slskd_summary(files: List[Dict[str, Any]], *, peer: str, now: float, state: str = "",
+                   reason: Optional[str] = None, next_retry_at: Optional[float] = None) -> Dict[str, Any]:
+    counts = Counter(f["state"] for f in files)
+    if not state:
+        if files and counts["completed"] == len(files):
+            state = "completed"
+        elif files and counts["failed"] + counts["completed"] == len(files):
+            state = "failed"
+        elif counts["transferring"]:
+            state = "transferring"
+        elif counts["stalled"]:
+            state = "stalled"
+        else:
+            state = "queued_at_peer"
+    return {"provider": "slskd", "state": state, "peer": _s(peer), "updated_at": now,
+            "reason": reason, "next_retry_at": next_retry_at,
+            "counts": {s: counts.get(s, 0) for s in TRANSFER_STATES}, "files": files}
+
+
+def _slskd_emit(on_state: Optional[Any], summary: Dict[str, Any]) -> None:
+    """Hand a summary to the caller; a failing callback never breaks a transfer."""
+    if on_state is None:
+        return
+    try:
+        on_state(summary)
+    except Exception as exc:
+        _app_logger.debug("slskd on_state callback failed: %s", type(exc).__name__)
+
+
 def _slskd_search_and_queue(artist: str, album: str, year: str,
                              log: list, track_count: int = 0,
                              wanted_tracks: Optional[List[Dict[str, Any]]] = None,
                              skip_candidates: Optional[set] = None,
                              busy_retries: int = 24,
-                             cancel_event: Optional[Any] = None):
+                             cancel_event: Optional[Any] = None,
+                             on_state: Optional[Any] = None):
     """
     Search slskd for artist/album, pick best response, queue downloads.
     Returns (username, [queued_remote_filenames], expected_local_dir).
-    Raises RuntimeError on failure.
+    Raises RuntimeError on failure. ``on_state(summary)`` receives the
+    "searching" summary (with ``next_retry_at`` while slskd is busy).
     """
     wanted_tracks = _normalise_wanted_tracks(wanted_tracks)
     skip_candidates = skip_candidates or set()
@@ -391,13 +560,18 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
         "filterResponses": False,
         "minimumResponseFileCount": 1,
     }
+    _slskd_emit(on_state, _slskd_summary([], peer="", now=time.time(), state="searching"))
     for attempt in range(1, busy_retries + 1):
         try:
             _slskd_req("POST", "searches", search_body)
             break
         except RuntimeError as ex:
             msg = str(ex)
-            busy = "HTTP 429" in msg and "Only one concurrent operation" in msg
+            # slskd answers 429 while another search runs ("Only one
+            # concurrent operation"); _slskd_req never echoes that body, so
+            # the status is the signal. A POST is never retried by the
+            # boundary, so this bounded wait is the only retry.
+            busy = "HTTP 429" in msg
             if not busy:
                 raise
             if attempt >= busy_retries:
@@ -410,6 +584,9 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
                 log.append("  [slskd] Search is busy; waiting for the current SLSKD operation to finish...")
             elif attempt % 3 == 0:
                 log.append(f"  [slskd] Still waiting for SLSKD search slot ({attempt}/{busy_retries})...")
+            _slskd_emit(on_state, _slskd_summary([], peer="", now=time.time(), state="searching",
+                                                 reason="slskd is busy with another search",
+                                                 next_retry_at=time.time() + 10))
             # BA-16: the busy wait honours the job's cancel request.
             if cancel_event is None:
                 time.sleep(10)
@@ -648,23 +825,116 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
     # candidate's cleanup can prove a file in slskd's shared layout is its own.
     queued = []
     queued_at = time.time()
+    # Duplicate guard: a file slskd already holds from this peer (queued,
+    # transferring or completed -- a retry, or a second job for the same
+    # album) is followed, not queued again. A failed record is re-queued.
+    user_path = f"transfers/downloads/{_up.quote(username, safe='')}"
+    try:
+        existing = _slskd_user_transfer_records(_slskd_req("GET", user_path), username)
+    except Exception:  # 404: nothing from this peer yet; an outage shows at the POST
+        existing = {}
+    reused = 0
     for f in queue_afiles:
         remote_name = _slskd_file_remote_name(f, best_resp)
+        held = existing.get(_s(remote_name))
+        if held is not None and _slskd_state_class(held.get("state")) != "failed":
+            # Not ours: another job or the user queued it. No queue time means
+            # cleanup can never prove the file ours, and ``reused`` keeps the
+            # failed-candidate cancel off the other owner's transfer.
+            held_remote = _SlskdQueuedRemote(remote_name, _slskd_file_size(f), 0.0)
+            held_remote.reused = True
+            queued.append(held_remote)
+            reused += 1
+            continue
         try:
-            _slskd_req("POST",
-                       f"transfers/downloads/{_up.quote(username, safe='')}",
-                       [{"filename": remote_name, "size": _slskd_file_size(f)}])
-            queued.append(_SlskdQueuedRemote(remote_name, _slskd_file_size(f), queued_at))
+            resp = _slskd_req("POST", user_path, [{"filename": remote_name, "size": _slskd_file_size(f)}])
+            outcome, detail = _slskd_enqueue_outcome(resp, remote_name)
+            if outcome == "failed":
+                # slskd answers 201 with per-file failures: never wait on one.
+                log.append(f"  [slskd] WARN: slskd did not queue {remote_name or '?'}: {detail}")
+                continue
+            remote = _SlskdQueuedRemote(remote_name, _slskd_file_size(f), queued_at)
+            if outcome == "enqueued":
+                remote.transfer_ids = (detail,)  # exact proof from slskd itself
+            queued.append(remote)
         except Exception as ex:
             log.append(f"  [slskd] WARN: queue failed for {remote_name or '?'}: {ex}")
     if not queued:
         raise RuntimeError("Failed to queue any downloads from slskd")
+    unowned = sum(1 for q in queued if not q.reused and not q.transfer_ids)
+    if unowned:
+        # Only slskd's own enqueue answer proves ownership (#889 review round 3):
+        # a same-named transfer that merely appears in the listing may be
+        # another caller's, so these are never cancelled or cleaned up.
+        log.append(f"  [slskd] {unowned} queued file(s) have no transfer id in slskd's answer; "
+                   "they will not be cancelled or cleaned up if this candidate fails.")
+    if reused:
+        log.append(f"  [slskd] {reused} file(s) already in slskd's transfer list; not queued again")
     log.append(f"  [slskd] Queued {len(queued)} file(s)")
 
     # The peer-folder guess (#248: normalised). slskd's default layout is
     # DOWNLOADS_ROOT / <remote folder name>; the finder searches both.
     expected_dir = str(_slskd_peer_download_dir(DOWNLOADS_ROOT, username, best_dir_remote))
     return username, queued, expected_dir, best_dir_remote
+
+
+_SLSKD_LOCAL_FILE_KEYS = ("localfilename", "localpath", "filepath", "downloadpath")
+
+
+def _slskd_note_local_paths(result: Any, username: str, remote_files: list) -> None:
+    """Record on each owned queued file the local path slskd reported for its
+    transfer id, if slskd reports one. Failed-candidate cleanup deletes only
+    that exact path; a transfer with no reported path is never cleaned up."""
+    owned = {tid: r for r in remote_files or [] if not getattr(r, "reused", False)
+             for tid in (getattr(r, "transfer_ids", ()) or ())}
+    if not owned:
+        return
+    users = result if isinstance(result, list) else [result] if isinstance(result, dict) else []
+    for user_obj in users:
+        if not isinstance(user_obj, dict) or _s(user_obj.get("username") or username).lower() != _s(username).lower():
+            continue
+        for d in user_obj.get("directories") or []:
+            for f in (d.get("files") if isinstance(d, dict) else None) or []:
+                remote = owned.get(_s((f or {}).get("id"))) if isinstance(f, dict) else None
+                if remote is None or _s(f.get("filename")) != _s(remote):
+                    continue
+                path = next((_s(_ci_get(f, k)).strip() for k in _SLSKD_LOCAL_FILE_KEYS if _s(_ci_get(f, k)).strip()), "")
+                if path:
+                    remote.local_path = path
+
+
+def _ci_get(obj: Any, key: str) -> Any:
+    """``obj[key]`` with the key matched case-insensitively (slskd's JSON is
+    camelCase; older builds and proxies differ)."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if _s(k).lower() == key:
+                return v
+    return None
+
+
+def _slskd_enqueue_outcome(resp: Any, remote_name: str) -> Tuple[str, str]:
+    """Read slskd's enqueue answer for one file (``POST transfers/downloads/
+    {username}`` returns 201 ``{enqueued: [transfer], failed: [(filename,
+    message)]}``). Returns ``("enqueued", transfer id)``, ``("failed",
+    redacted reason)`` or ``("unknown", "")`` when the body says neither
+    (older slskd, an empty body): the file is then never treated as ours."""
+    name = _s(remote_name).lower()
+    enqueued = _ci_get(resp, "enqueued")
+    failed = _ci_get(resp, "failed")
+    for rec in failed if isinstance(failed, list) else []:
+        fname = _ci_get(rec, "filename") or _ci_get(rec, "item1") if isinstance(rec, dict) else rec
+        if _s(fname).lower() == name:
+            msg = (_ci_get(rec, "message") or _ci_get(rec, "item2")) if isinstance(rec, dict) else ""
+            return "failed", _redact_security_text(_s(msg).strip())[:200] or "rejected by slskd"
+    if isinstance(enqueued, list):
+        for rec in enqueued:
+            if _s(_ci_get(rec, "filename")).lower() == name and _s(_ci_get(rec, "id")) not in ("", ".", ".."):
+                return "enqueued", _s(_ci_get(rec, "id"))
+        if enqueued or isinstance(failed, list):
+            # A real answer that does not list this file as enqueued.
+            return "failed", "not in slskd's enqueued list"
+    return "unknown", ""
 
 
 def _slskd_download_candidate_roots(username: str, remote_files: list) -> List[Path]:
@@ -687,25 +957,18 @@ def _slskd_cancel_queued_downloads(username: str, remote_files: list, log: list)
         if "HTTP 404" not in str(ex):  # 404: slskd holds no transfers from this user
             log.append(f"  [slskd] WARN: could not list transfers to cancel: {ex}; continuing cleanup.")
         return
-    users = result if isinstance(result, list) else [result] if isinstance(result, dict) else []
-    # One filename can hold several records (an earlier attempt from the same
-    # peer): cancel every one, not whichever the listing happened to put last.
-    ids: Dict[str, List[str]] = {}
-    for user_obj in users:
-        if not isinstance(user_obj, dict):
-            continue
-        if _s(user_obj.get("username") or username).lower() != username.lower():
-            continue
-        for d in user_obj.get("directories") or []:
-            for f in (d or {}).get("files") or []:
-                if (isinstance(f, dict) and f.get("id") and f.get("filename")
-                        and _s(f["id"]) not in ('.', '..')):
-                    ids.setdefault(_s(f["filename"]), []).append(_s(f["id"]))
+    # One filename can hold several records (another owner's, or an earlier
+    # failed attempt): only the ids this candidate proved it queued are its own.
+    ids = _slskd_user_transfer_ids(result, username)
+    _slskd_note_local_paths(result, username, remote_files)  # before the records are removed
     cancelled = 0
     failed = 0
     for remote in remote_files:
+        if getattr(remote, "reused", False):
+            continue  # followed, not queued by this candidate: never cancel it
+        owned = set(getattr(remote, "transfer_ids", ()) or ())
         # slskd no longer holding it means nothing to cancel.
-        for transfer_id in ids.get(_s(remote), []):
+        for transfer_id in sorted(ids.get(_s(remote), set()) & owned):
             try:
                 _slskd_req("DELETE", f"{user_path}/{_up.quote(transfer_id, safe='')}?remove=true")
                 cancelled += 1
@@ -1010,14 +1273,27 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
 
 
 def _slskd_wait_downloads(username: str, remote_files: list, log: list,
-                           timeout: int = 600, cancel_event: Optional[Any] = None) -> tuple:
-    """Poll slskd until all queued files are Completed. Returns local dir."""
-    deadline = time.time() + timeout
+                           timeout: int = 600, cancel_event: Optional[Any] = None,
+                           on_state: Optional[Any] = None) -> tuple:
+    """Poll slskd until all queued files are Completed. Returns
+    ``(local dir, completed transfer snapshots)``.
+
+    Raises when every pending file failed at the peer (rejected, errored,
+    timed out, cancelled, aborted), after no progress for the stall window,
+    or at ``timeout``. Before a stall or timeout is raised slskd is asked
+    once more, so a transfer that completed after the last poll is used, not
+    cancelled and deleted (late completion). A same-named file on disk
+    counts as downloaded only at its queued size, so a partial file is never
+    taken for a finished one. ``on_state(summary)`` receives the structured
+    state (see TRANSFER_STATES) after every poll, and a final "failed" or
+    "completed" summary."""
+    started = time.time()
+    deadline = started + timeout
     pending  = set(remote_files)
     completed_snapshots: List[Any] = []
     rejected_logged: set = set()
     disk_seen_logged: set = set()
-    last_progress_at = time.time()
+    last_progress_at = started
     last_done = 0
     last_transfer_marker = 0
     poll_error_count = 0
@@ -1026,12 +1302,23 @@ def _slskd_wait_downloads(username: str, remote_files: list, log: list,
     # SLSKD API jitter (handshake overhead, <64KB) from indefinitely deferring
     # stall detection when a peer has queued files but never actually transfers.
     _STALL_BYTE_THRESHOLD = 65536
+    # Per queued file: last record, bytes seen, last real byte progress.
+    per_file: Dict[Any, Dict[str, Any]] = {
+        r: {"rec": None, "bytes": 0, "at": None, "progressed": False, "done": False}
+        for r in remote_files}
 
-    def _num(value: Any) -> int:
-        try:
-            return int(value or 0)
-        except Exception:
-            return 0
+    def _states(now: float) -> List[Dict[str, Any]]:
+        # A file with no new bytes is stalled once it, or the whole candidate
+        # (the window that fails it), has been quiet for the stall window.
+        quiet_all = now - last_progress_at >= stall_timeout
+        out = []
+        for remote, info in per_file.items():
+            quiet = now - (info["at"] or started) >= stall_timeout
+            out.append(slskd_transfer_state(
+                remote, info["rec"], last_progress_at=info["at"],
+                progressed=info["progressed"], on_disk=info["done"],
+                stalled=not info["progressed"] and (quiet or quiet_all)))
+        return out
 
     def _already_on_disk() -> set:
         if not pending:
@@ -1064,88 +1351,132 @@ def _slskd_wait_downloads(username: str, remote_files: list, log: list,
                     continue
                 for remote in matches:
                     if remote in pending and remote not in found:
+                        # A partial file (slskd's incomplete folder under the
+                        # downloads root, or an earlier broken attempt) has the
+                        # name but not the queued size: not downloaded.
+                        size = getattr(remote, "size", 0)
+                        try:
+                            if size > 0 and f.stat().st_size != size:
+                                continue
+                        except OSError:
+                            continue
                         found.add(remote)
                         break
             if len(found) >= len(by_name):
                 break
         return found
 
-    while time.time() < deadline and pending:
-        # #251: the poll honours the job's cancel request (as BA-16 does).
-        if cancel_event is None:
-            time.sleep(10)
-        elif cancel_event.wait(10):
-            raise RuntimeError("cancelled")
-        try:
-            result = _slskd_req(
-                "GET", f"transfers/downloads/{_up.quote(username, safe='')}")
-            poll_error_count = 0
-            # Response is either a dict with "directories" or a list
-            dirs: list = []
-            if isinstance(result, list):
-                for user_obj in result:
-                    if (user_obj.get("username") or "").lower() == username.lower():
-                        dirs = user_obj.get("directories", [])
-                        break
-            elif isinstance(result, dict):
-                dirs = result.get("directories", [])
+    def _poll() -> Dict[str, str]:
+        """One transfers read; updates the bookkeeping, returns the pending
+        files slskd reports as failed (name -> reason)."""
+        nonlocal last_progress_at, last_done, last_transfer_marker
+        result = _slskd_req(
+            "GET", f"transfers/downloads/{_up.quote(username, safe='')}")
+        records = _slskd_user_transfer_records(result, username)
+        now = time.time()
+        newly_done: set = set()
+        rejected: Dict[str, str] = {}
+        transfer_marker = 0
+        for fname in pending:
+            info = per_file[fname]
+            rec = records.get(_s(fname))
+            info["rec"] = rec
+            info["progressed"] = False
+            if rec is None:
+                continue
+            exception = _redact_security_text(_s(rec.get("exception", "")).strip())[:200]
+            if (_slskd_state_class(rec.get("state")) == "failed"
+                    or "file not shared" in exception.lower()):
+                rejected[fname] = (exception or _redact_security_text(
+                    _s(rec.get("stateDescription") or rec.get("state")).strip())[:200] or "Rejected")
+                continue
+            size = _slskd_num(rec.get("size"))
+            transferred = _slskd_num(rec.get("bytesTransferred"))
+            pct = _slskd_num(rec.get("percentComplete"))
+            if transferred > 0:
+                transfer_marker += transferred
+            elif pct > 0 and size > 0:
+                transfer_marker += int(size * min(pct, 100) / 100)
+            if transferred > info["bytes"]:
+                info.update(bytes=transferred, at=now, progressed=True)
+            if _slskd_transfer_complete(rec):
+                newly_done.add(fname)
+        if newly_done:
+            completed_snapshots.append(result)
+        disk_done = _already_on_disk()
+        if disk_done:
+            newly_visible = disk_done - disk_seen_logged
+            if newly_visible:
+                disk_seen_logged.update(newly_visible)
+                sample = ", ".join(
+                    Path(_s(name).replace("\\", "/")).name
+                    for name in sorted(newly_visible)[:3]
+                )
+                log.append(
+                    f"  [slskd] Found {len(newly_visible)} already-present "
+                    f"queued file(s) on disk"
+                    + (f": {sample}" if sample else "")
+                )
+            newly_done |= disk_done
+        for fname in newly_done:
+            per_file[fname]["done"] = True
+            rejected.pop(fname, None)
+        pending.difference_update(newly_done)
+        done = len(remote_files) - len(pending)
+        log.append(f"  [slskd] {done}/{len(remote_files)} file(s) downloaded")
+        if newly_done or done > last_done:
+            last_progress_at = now
+            last_done = done
+            last_transfer_marker = transfer_marker
+        elif transfer_marker >= last_transfer_marker + _STALL_BYTE_THRESHOLD:
+            last_progress_at = now
+            last_transfer_marker = transfer_marker
+        _slskd_emit(on_state, _slskd_summary(_states(now), peer=username, now=now))
+        return rejected
 
-            newly_done: set = set()
-            rejected: Dict[str, str] = {}
-            transfer_marker = 0
-            for d in dirs:
-                for f in d.get("files", []):
-                    fname = f.get("filename", "")
-                    if fname not in pending:
-                        continue
-                    state = f"{f.get('state', '')} {f.get('stateDescription', '')}".lower()
-                    exception = _s(f.get("exception", "")).strip()
-                    exception_l = exception.lower()
-                    if "rejected" in state or "file not shared" in exception_l:
-                        rejected[fname] = exception or f.get("stateDescription") or f.get("state") or "Rejected"
-                        continue
-                    size = _num(f.get("size"))
-                    transferred = _num(f.get("bytesTransferred"))
-                    remaining = _num(f.get("bytesRemaining"))
-                    pct = _num(f.get("percentComplete"))
-                    if transferred > 0:
-                        transfer_marker += transferred
-                    elif pct > 0 and size > 0:
-                        transfer_marker += int(size * min(pct, 100) / 100)
-                    complete_enough = (
-                        remaining == 0
-                        or pct >= 100
-                        or (size > 0 and transferred >= size)
-                    )
-                    if "completed" in state and complete_enough:
-                        newly_done.add(fname)
-            if newly_done:
-                completed_snapshots.append(result)
-            disk_done = _already_on_disk()
-            if disk_done:
-                newly_visible = disk_done - disk_seen_logged
-                if newly_visible:
-                    disk_seen_logged.update(newly_visible)
-                    sample = ", ".join(
-                        Path(_s(name).replace("\\", "/")).name
-                        for name in sorted(newly_visible)[:3]
-                    )
-                    log.append(
-                        f"  [slskd] Found {len(newly_visible)} already-present "
-                        f"queued file(s) on disk"
-                        + (f": {sample}" if sample else "")
-                    )
-                newly_done |= disk_done
-            pending -= newly_done
-            done = len(remote_files) - len(pending)
-            log.append(f"  [slskd] {done}/{len(remote_files)} file(s) downloaded")
-            if newly_done or done > last_done:
-                last_progress_at = time.time()
-                last_done = done
-                last_transfer_marker = transfer_marker
-            elif transfer_marker >= last_transfer_marker + _STALL_BYTE_THRESHOLD:
-                last_progress_at = time.time()
-                last_transfer_marker = transfer_marker
+    def _late_completion() -> bool:
+        """One more read before giving up, after a short grace so a file
+        finishing just after the wait ran out is used, not cancelled and
+        deleted (a re-read milliseconds after the last poll would see the
+        same state). The grace honours a job cancel. True when nothing is
+        pending."""
+        _slskd_pause(max(10, min(30, stall_timeout / 6)), cancel_event)
+        try:
+            _poll()
+        except Exception as exc:
+            if str(exc) == "cancelled":
+                raise
+            return False
+        if not pending:
+            log.append("  [slskd] The remaining file(s) completed after the wait ran out; using them.")
+        return not pending
+
+    try:
+        while time.time() < deadline and pending:
+            # #251: the poll honours the job's cancel request (as BA-16 does).
+            if cancel_event is None:
+                time.sleep(10)
+            elif cancel_event.wait(10):
+                raise RuntimeError("cancelled")
+            try:
+                rejected = _poll()
+                poll_error_count = 0
+            except Exception as ex:
+                if str(ex) == "cancelled":
+                    raise
+                msg = str(ex)
+                poll_error_count += 1
+                if (
+                    poll_error_count >= 3
+                    and "HTTP 404" in msg
+                    and "transfers/downloads" in msg
+                ):
+                    raise RuntimeError(
+                        f"SLSKD transfer state disappeared while polling @{username} "
+                        f"after {poll_error_count} poll error(s). Trying another source."
+                    ) from ex
+                log.append(f"  [slskd] Poll error: {ex}")
+                continue
             if rejected:
                 new_rejected = [name for name in rejected if name not in rejected_logged]
                 if new_rejected:
@@ -1156,49 +1487,52 @@ def _slskd_wait_downloads(username: str, remote_files: list, log: list,
                     log.append(
                         f"  [slskd] Rejected {len(new_rejected)} queued file(s): {samples}"
                     )
-                if all(name in rejected for name in pending):
+                if pending and all(name in rejected for name in pending):
                     reason = next(iter(rejected.values()), "Rejected")
                     raise RuntimeError(
                         f"SLSKD rejected {len(rejected)}/{len(remote_files)} queued file(s) "
                         f"from @{username}: {reason}. This peer's search result is not downloadable; retry to use another source."
                     )
             if pending and time.time() - last_progress_at >= stall_timeout:
+                if _late_completion():
+                    break
                 stalled_for = int(time.time() - last_progress_at)
                 samples = ", ".join(
                     Path(_s(name).replace("\\", "/")).name
                     for name in sorted(pending)[:5]
                 )
+                places = [per_file[n]["rec"].get("placeInQueue") for n in pending
+                          if isinstance(per_file[n]["rec"], dict)
+                          and _slskd_state_class(per_file[n]["rec"].get("state")) == "queued"]
+                places = [p for p in places if isinstance(p, int) and not isinstance(p, bool) and p >= 0]
+                queue_note = ""
+                if places and len(places) == len(pending):
+                    queue_note = f" (all waiting in the peer's upload queue, position {min(places)})"
                 raise RuntimeError(
                     f"Download stalled for {stalled_for}s with {len(pending)}/"
                     f"{len(remote_files)} file(s) still pending from @{username}"
                     + (f": {samples}" if samples else "")
+                    + queue_note
                     + ". Trying another source."
                 )
-        except Exception as ex:
-            msg = str(ex)
-            if "SLSKD rejected" in msg or "Download stalled" in msg:
-                raise
-            poll_error_count += 1
-            if (
-                poll_error_count >= 3
-                and "HTTP 404" in msg
-                and "transfers/downloads" in msg
-            ):
-                raise RuntimeError(
-                    f"SLSKD transfer state disappeared while polling @{username} "
-                    f"after {poll_error_count} poll error(s). Trying another source."
-                ) from ex
-            log.append(f"  [slskd] Poll error: {ex}")
 
-    if pending:
-        done_pct = int(100 * (len(remote_files) - len(pending)) / max(len(remote_files), 1))
-        log.append(f"  [slskd] WARNING: {len(pending)} file(s) still pending at timeout "
-                   f"({done_pct}% complete)")
-        raise RuntimeError(
-            f"Download timeout: only {done_pct}% of files completed "
-            f"({len(remote_files) - len(pending)}/{len(remote_files)})"
-        )
+        if pending and not _late_completion():
+            done_pct = int(100 * (len(remote_files) - len(pending)) / max(len(remote_files), 1))
+            log.append(f"  [slskd] WARNING: {len(pending)} file(s) still pending at timeout "
+                       f"({done_pct}% complete)")
+            raise RuntimeError(
+                f"Download timeout: only {done_pct}% of files completed "
+                f"({len(remote_files) - len(pending)}/{len(remote_files)})"
+            )
+    except RuntimeError as ex:
+        now = time.time()
+        reason = "cancelled" if str(ex) == "cancelled" else _s(ex)[:300]
+        _slskd_emit(on_state, _slskd_summary(_states(now), peer=username, now=now,
+                                             state="failed", reason=reason))
+        raise
 
+    _slskd_emit(on_state, _slskd_summary(_states(time.time()), peer=username, now=time.time(),
+                                         state="completed"))
     # Re-compute local dir from first file
     first = _slskd_peer_download_dir(DOWNLOADS_ROOT, username, list(remote_files)[0]).parent
     return str(first), completed_snapshots

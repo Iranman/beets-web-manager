@@ -38,7 +38,7 @@ const SWEPT: Record<string, string[]> = {
     'Updating in the background',
     'Queuing',
     'Checking yt-dlp status',
-    'Updating',
+    'Updating list',
   ],
   'features/intake/IntakePanel.tsx': [
     'Starting',

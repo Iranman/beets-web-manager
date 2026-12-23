@@ -1557,7 +1557,8 @@ export interface AiBatchState {
 }
 
 export interface AiBatchStatusResponse extends ApiOkResponse {
-  state: AiBatchState;
+  /** null when no id was given and no batch exists (200 since WB-01). */
+  state: AiBatchState | null;
 }
 
 export type { JobStatus };
@@ -1566,6 +1567,7 @@ export interface JobResponse extends ApiOkResponse {
   job_id?: string;
   status: JobStatus;
   log?: string[];
+  finished_at?: number | null;
   // PythonJob return value — present only when status === 'success'
   result?: Record<string, unknown>;
   /** Structured progress a Python job publishes (job_engine update_state). */
@@ -2344,16 +2346,121 @@ export interface AcquisitionQueueResponse extends ApiOkResponse {
   counts: {
     all?: number;
     beets: number;
-    lidarr: number;
-    merged: number;
-    unmonitored?: number;
+    /** null while Lidarr is unavailable: unknown, not zero (WB-01 T1.2). */
+    lidarr: number | null;
+    merged: number | null;
+    unmonitored?: number | null;
   };
   album_types?: Record<string, number>;
   cache?: AcquisitionQueueCache;
   download_sources?: AcquisitionDownloadSources;
   library_error?: string;
   wanted_error?: string;
+  /** The Lidarr side of the list (WB-01 T1.2); absent on older servers. */
+  lidarr?: LidarrWantedStatus;
   library_version?: number;
+}
+
+export type LidarrWantedState = 'available' | 'stale' | 'unavailable' | 'not_configured';
+
+export interface LidarrWantedStatus {
+  state: LidarrWantedState;
+  /** Exact when available/stale (0 is a real 0); null when unavailable or not configured. */
+  wanted_count: number | null;
+  error: string | null;
+  fetched_at?: number | null;
+  age_seconds: number | null;
+  retryable: boolean;
+  last_good: { wanted_count: number; fetched_at: number; age_seconds: number } | null;
+}
+
+export interface LidarrRetryResponse extends ApiOkResponse {
+  job_id: string;
+  already_running: boolean;
+}
+
+// ── Download All batch state, schema 1 (WB-01 T1.1, backend/acquisition_batch.py) ──
+
+export type DownloadBatchStage =
+  | 'pending' | 'searching' | 'queued_at_peer' | 'transferring' | 'stalled' | 'validating'
+  | 'awaiting_import_slot' | 'matching' | 'importing' | 'awaiting_review' | 'verified_in_library' | 'finished';
+
+export type DownloadBatchOutcome =
+  | 'imported' | 'partial' | 'already_present' | 'transferred' | 'review'
+  | 'skipped' | 'cancelled' | 'failed' | 'interrupted';
+
+export interface DownloadBatchTransfer {
+  files_total: number | null;
+  files_done: number | null;
+  /** Bytes, speed and ETA are null unless `reliable` is true. */
+  bytes_total: number | null;
+  bytes_done: number | null;
+  speed_bps: number | null;
+  eta_seconds: number | null;
+  reliable: boolean;
+  provider?: string;
+  provider_state?: string;
+  peer?: string;
+  files_failed?: number | null;
+}
+
+export interface DownloadBatchItem {
+  index: number;
+  key: string;
+  artist: string;
+  album: string;
+  year: string;
+  mbid: string;
+  release_group_id: string;
+  child_job_id: string;
+  import_job_id: string;
+  stage: DownloadBatchStage;
+  stage_at: number | null;
+  outcome: DownloadBatchOutcome | null;
+  reason_code: string;
+  error: string;
+  wait_reason: string;
+  next_retry_at: number | null;
+  last_progress_at: number | null;
+  started_at: number | null;
+  finished_at: number | null;
+  library_effect?: string;
+  tracks: { expected: number | null; local_before: number | null; local_after: number | null; missing: unknown[]; verified: boolean };
+  transfer: DownloadBatchTransfer;
+  library: { album_id: number; verified: boolean; check: string; error: string };
+  review: { id?: string; path?: string; [key: string]: unknown } | null;
+}
+
+export interface DownloadBatchSummary {
+  albums: Record<DownloadBatchOutcome | 'pending' | 'running' | 'total', number>;
+  tracks: { expected: number; local_before: number; local_after: number; added: number; missing: number; albums_verified: number };
+  files: { total: number; done: number; albums_reporting: number };
+}
+
+export interface DownloadBatch {
+  schema: number;
+  batch_id: string;
+  job_status: string;
+  method: string;
+  mode: string;
+  retry_of: string;
+  status: string;
+  seq: number;
+  started_at: number;
+  updated_at: number;
+  finished_at: number | null;
+  current_index: number | null;
+  skipped_before_start: number;
+  items: DownloadBatchItem[];
+  summary: DownloadBatchSummary;
+}
+
+export interface DownloadBatchRetryResponse extends ApiOkResponse {
+  job_id: string;
+  retry_of: string;
+  mode: 'retry_failed' | 'resume';
+  count: number;
+  items: Array<{ key: string; index: number; outcome: string; action: string; reason?: string }>;
 }
 
 export interface AcquisitionQueueRefreshResponse extends ApiOkResponse {
@@ -2412,6 +2519,11 @@ export interface AcquisitionDownloadAllLastJob {
 export interface AcquisitionDownloadAllActiveResponse extends ApiOkResponse {
   active: boolean;
   job: JobResponse | null;
+  /** The structured state of `job` only (WB-01 T1.1); null for a batch that predates it. */
+  batch?: DownloadBatch | null;
+  /** The batch before `job`, separately; never a source for `job`'s numbers. */
+  previous_batch?: DownloadBatch | null;
+  /** The persisted record, returned only when it is the same batch as `job`. */
   last_job?: AcquisitionDownloadAllLastJob | null;
 }
 
@@ -2479,6 +2591,11 @@ export interface SpotiflacStatus {
 export interface LidarrCommandResponse extends ApiOkResponse {
   command_id?: number;
   status?: string;
+  /** Album ids sent to Lidarr, and those not sent with a plain reason (#889 round 11). */
+  searched?: number[];
+  skipped?: Array<{ album_id: number; reason_code: string; reason: string }>;
+  reason_code?: string;
+  reason?: string;
 }
 
 export interface DownloadAlbumPayload {
@@ -3214,6 +3331,9 @@ export interface RecentImport {
   album: string;
   year: string | number;
   mb_albumid: string;
+  /** The library album and its canonical release group (WB-01; absent on older entries). */
+  album_id?: number;
+  mb_releasegroupid?: string;
   mb_url?: string;
   confidence?: string;
   reason?: string;

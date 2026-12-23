@@ -135,7 +135,7 @@ class KeptFolderSurvivesSweep(_Env):
             slskd_configured=mock.Mock(return_value=True),
             _slskd_fallback_methods=mock.Mock(return_value=[]),
             _resolve_album_release_for_import=mock.Mock(return_value="11111111-2222-3333-4444-555555555555"),
-            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False}),
+            _fetch_mb_release_tracklist=mock.Mock(return_value={"ok": False, "release_group": "17a64abf-6d31-473f-a740-38ffa548f225"}),  # the group verifies (#889 review round 8)
             _slskd_search_and_queue=mock.Mock(
                 return_value=("peer1", ["Music\\p\\01.flac"], str(dl_root / "p"), "Music\\p")),
             _slskd_wait_downloads=mock.Mock(return_value=("", [])),
@@ -146,7 +146,8 @@ class KeptFolderSurvivesSweep(_Env):
             _start_reimport_disk_job_internal=mock.Mock(return_value="child-1"),
             _wait_for_child_job=mock.Mock(side_effect=err),
         )
-        with mock.patch.multiple(acq, **m), module_time(acq, sleep=mock.Mock()):
+        with mock.patch.multiple(acq, **m), module_time(acq, sleep=mock.Mock()), \
+                mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]):  # the run's library re-check: album not there yet (#889 review round 8)
             body, _ = acq.start_album_download({"artist": "A", "album": "B", "method": "slskd",
                                                 "auto_import": True, "try_source_fallback": False})
             self.assertTrue(body["ok"], body)

@@ -466,6 +466,17 @@ class BeetsAdapter:
         except BeetsAdapterNotFoundError:
             return None
 
+    def get_item_strict(self, item_id: int) -> Optional[Dict[str, Any]]:
+        """GET /item/<id> for a safety gate: None only when Beets answers "not
+        found"; a malformed answer raises (unlike get_item)."""
+        try:
+            res = self._request("GET", f"/item/{int(item_id)}")
+        except BeetsAdapterNotFoundError:
+            return None
+        if not isinstance(res, dict):
+            raise BeetsAdapterError("Beets returned a malformed item response")
+        return self._rows([res])[0]
+
     def get_albums(self, query: Optional[Union[str, List[str]]] = None) -> List[Dict[str, Any]]:
         """Fetch albums matching query (or all albums) from GET /album/ or /album/query/<queries>."""
         path = self._build_query_path("album", query)
@@ -482,6 +493,18 @@ class BeetsAdapter:
             return self._rows([res])[0] if isinstance(res, dict) else None
         except BeetsAdapterNotFoundError:
             return None
+
+    def get_album_strict(self, album_id: int) -> Optional[Dict[str, Any]]:
+        """GET /album/<id> for a safety gate: None only when Beets answers
+        "not found"; any other non-object answer raises instead of reading as
+        "no such album" (unlike get_album)."""
+        try:
+            res = self._request("GET", f"/album/{int(album_id)}")
+        except BeetsAdapterNotFoundError:
+            return None
+        if not isinstance(res, dict):
+            raise BeetsAdapterError("Beets returned a malformed album response")
+        return self._rows([res])[0]
 
     def get_fields(self, entity: str, fields: Sequence[str]) -> List[Dict[str, Any]]:
         """Every item or album with only ``fields`` (plus ``id``), from

@@ -273,6 +273,7 @@ class AutoInsertTargetBindingTests(_CarrierStateMixin):
         folder = payload["path"]
         with mock.patch.object(import_service, "_resolve_import_review_source_path",
                                return_value=(folder, None)), \
+                mock.patch.object(import_service, "_contained_real_dir", side_effect=Path), \
                 mock.patch.object(import_service, "_preserve_torrent_source_path", return_value=False), \
                 mock.patch.object(import_service.jobs, "start_python", spy):
             return import_service.start_folder_import_with_id(payload)

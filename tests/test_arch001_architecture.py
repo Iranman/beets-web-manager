@@ -300,6 +300,8 @@ class ApiContractTests(unittest.TestCase):
             ("/api/import/recovery/advance", "import_recovery_advance_job"),
             ("/api/import/recovery/status", "import_recovery_advance_status"),
             ("/api/transactions/<transaction_id>/rollback-preview", "api_transaction_rollback_preview"),
+            ("/api/acquisition/download-all/<batch_id>/retry", "acquisition_download_all_retry"),
+            ("/api/acquisition/queue/retry-lidarr", "acquisition_queue_retry_lidarr"),
         }
         self.assertEqual(base - live, set())
         self.assertEqual({(rule, endpoint) for rule, endpoint, _m in live - base}, added_since)

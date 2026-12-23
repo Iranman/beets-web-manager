@@ -513,8 +513,9 @@ function JobLog({
     try {
       const result = await getAiBatchStatus(jobId);
       setBatchState(result.state);
-      setStatusError('');
-      if (result.state.job_id && result.state.job_id !== jobId) {
+      // state: null means the server has no such batch: the same as its 404 answer.
+      setStatusError(result.state ? '' : 'Batch job no longer exists.');
+      if (result.state?.job_id && result.state.job_id !== jobId) {
         onJobIdChange(result.state.job_id);
       }
     } catch (err) {
@@ -1052,7 +1053,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     let active = true;
     getAiBatchStatus()
       .then((result) => {
-        if (!active || isAiBatchTerminal(result.state.status)) return;
+        if (!active || !result.state || isAiBatchTerminal(result.state.status)) return; // null: no batch
         const nextJobId = result.state.job_id || result.state.batch_job_id;
         if (nextJobId) rememberJobId(nextJobId);
         if (result.state.source_path) setPath(result.state.source_path);

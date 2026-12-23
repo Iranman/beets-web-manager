@@ -1,4 +1,5 @@
 import type { Job, JobLogFeedItem, JobStatus } from '../types/api';
+import { REASON, explicitOutcome, knownReason, reasonSentence } from './acquisitionReasons';
 
 export type JobFeedPhase =
   | 'Preparing'
@@ -45,11 +46,66 @@ export interface JobFeedSummary {
   status: JobFeedStatus;
   statusLabel: string;
   currentPhase: JobFeedPhase;
+  /** False when `currentPhase` is only the 'Preparing' default: nothing the job reported names a step. */
+  phaseReported: boolean;
   progressText: string;
   resultTitle: string;
   resultBullets: string[];
   friendlyReason: string;
   needsAttention: boolean;
+  /** The job finished with its result waiting in the Review queue (result.queued_for_review). */
+  inReview: boolean;
+}
+
+export const REVIEW_QUEUE_PATH = '/import?tab=review';
+export const IN_REVIEW_LABEL = 'Waiting in Review';
+
+/** A finished job whose result waits for a decision in the Review queue, for any job type: the full
+ * result (GET /api/jobs/<id>) or the list's result_summary scalars (GET /api/jobs). */
+export function jobInReview(job: Pick<Job, 'status' | 'result' | 'result_summary'>) {
+  // `outcome` (#889 round 13) decides when present; older results only carry queued_for_review.
+  return job.status === 'success' && [job.result, job.result_summary?.scalars].some((r) => r
+    && (typeof r.outcome === 'string' ? r.outcome === 'review' : r.queued_for_review === true));
+}
+
+/** A finished download's outcome (#889 round 13), from the full result or the list's result_summary scalars;
+ * review also from a legacy queued_for_review. '' for any other job, which keeps its own status. */
+export function jobOutcome(job: Pick<Job, 'status' | 'result' | 'result_summary'>) {
+  if (job.status !== 'success') return '';
+  for (const r of [job.result, job.result_summary?.scalars]) {
+    const outcome = explicitOutcome(r);
+    if (outcome) return outcome;
+  }
+  return jobInReview(job) ? 'review' : '';
+}
+
+function jobReasonCode(job: Pick<Job, 'result' | 'result_summary'>) {
+  for (const r of [job.result, job.result_summary?.scalars]) {
+    if (typeof r?.reason_code === 'string' && r.reason_code) return r.reason_code;
+  }
+  return '';
+}
+
+const OUTCOME_VIEW: Record<string, { status: JobFeedStatus; label: string }> = {
+  failed: { status: 'error', label: 'Download failed' },
+  staged: { status: 'warning', label: 'Downloaded, not imported' },
+  not_imported: { status: 'warning', label: 'Downloaded, not imported' },
+  already_complete: { status: 'success', label: 'Already in your library' },
+  review: { status: 'warning', label: IN_REVIEW_LABEL },
+};
+
+/** How a download that ended "success" without importing reads: its status tone, label and plain result
+ * sentence (#890 QA B1). null for an imported download and for every other job. */
+export function outcomeView(job: Job): { status: JobFeedStatus; label: string; title: string; review: boolean } | null {
+  const outcome = jobOutcome(job);
+  const view = OUTCOME_VIEW[outcome];
+  if (!view) return null;
+  const code = jobReasonCode(job);
+  const title = outcome === 'review' ? `${friendlyDoneSubject(job)} is waiting in Review for a decision.`
+    : outcome === 'failed' ? reasonSentence(code)
+      : outcome === 'already_complete' ? knownReason(code) || REASON.already_complete
+        : knownReason(code) || reasonSentence(outcome === 'staged' ? 'staged_for_slot_gate' : 'not_imported');
+  return { ...view, title, review: outcome === 'review' };
 }
 
 export interface JobFeedModel {
@@ -257,18 +313,22 @@ function buildFeedSummary(job: Job, rawLines: string[], groups: JobFeedGroup[]):
   const currentPhase = currentJobPhase(job, groups, attention);
   const progressText = progressFromState(job);
   const resultBullets = resultBulletsForJob(job, rawLines);
-  const resultTitle = resultTitleForJob(job, attention);
+  const view = outcomeView(job);
+  const inReview = Boolean(view?.review);
+  const resultTitle = view ? view.title : resultTitleForJob(job, attention);
   const friendlyReason = friendlyFailureReason(job, rawLines);
   return {
     title: friendlyJobTitle(job),
-    status,
-    statusLabel: formatJobStatus(job.status, attention),
+    status: view ? view.status : status,
+    statusLabel: view ? view.label : formatJobStatus(job.status, attention),
     currentPhase,
+    phaseReported: job.status !== 'running' || groups.some((group) => group.phase !== 'Finished'),
     progressText,
     resultTitle,
     resultBullets,
     friendlyReason,
     needsAttention: attention,
+    inReview,
   };
 }
 
@@ -320,6 +380,18 @@ function stateFeedItems(job: Job): JobFeedItem[] {
 
 function finalStatusItem(job: Job, rawLines: string[]): JobFeedItem | null {
   if (job.status === 'running') return null;
+  const view = outcomeView(job);
+  if (view) {
+    return {
+      id: `final-${job.job_id}`,
+      phase: view.status === 'success' ? 'Finished' : 'Needs attention',
+      status: view.status,
+      title: view.title,
+      detail: view.review ? 'Open the Review queue to decide.' : undefined,
+      time: job.finished_at,
+      paths: [],
+    };
+  }
   if (job.status === 'recovery_required') {
     return {
       id: `final-${job.job_id}`,
@@ -590,16 +662,34 @@ function resultBulletsForJob(job: Job, rawLines: string[]) {
   return [...new Set(bullets)].slice(0, 5);
 }
 
+/** False for technical text a person can't act on: a filesystem path, an errno, an exception name or a bare
+ * quoted key (a KeyError's str), a traceback, or a lock / workflow name. */
+export function isPlainReason(text: string) {
+  return !(/(^|[\s'"(=:])\/[\w.~-]/.test(text) || /[A-Za-z]:\\/.test(text) || /\[Errno\b/i.test(text)
+    || /\b[A-Z]\w*(?:Error|Exception):/.test(text) || /^\s*['"][^'"]*['"]\s*$/.test(text)
+    || /\bTraceback\b|workflow:|\block\b/i.test(text));
+}
+
+// A failure reason is the job's own text; only playlist jobs get their wording rewritten, only Plex syncs a Plex message.
+function failureText(value: string, job: Job) {
+  return job.metadata?.type === 'playlist-pipeline' ? friendlyMessage(value, job) : value.replace(/^ERROR:\s*/i, '');
+}
+
 function friendlyFailureReason(job: Job, rawLines: string[]) {
   const stateError = textValue(job.state?.error_summary) || textValue(job.state?.error);
-  if (stateError) return sentence(friendlyMessage(stateError, job));
-  const errorLine = [...rawLines].reverse()
+  if (stateError && isPlainReason(stateError)) return sentence(failureText(stateError, job));
+  const reversed = [...rawLines].reverse();
+  // job_engine logs the job's own failure as "ERROR: <message>"; that is the reason, whatever its wording.
+  const ownError = reversed.find((line) => /^ERROR:\s*\S/.test(line));
+  const errorLine = ownError ? cleanJobLogLine(ownError) : reversed
     .map(cleanJobLogLine)
     .find((line) => /error|failed|exception|not found|no such file/i.test(line));
-  if (!errorLine) return job.status === 'failed' ? 'The backend reported a failure. Open raw log for the technical details.' : '';
-  if (/No Beets library tracks are available to sync to Plex/i.test(errorLine)) return 'No matching Beets library tracks were available for the Plex playlist sync.';
-  if (/connecting to Plex|Plex.*connect|connection/i.test(errorLine)) return 'Plex sync failed while connecting to Plex.';
-  return sentence(friendlyMessage(errorLine.replace(/^ERROR:\s*/i, ''), job));
+  if (!errorLine || !isPlainReason(errorLine)) return job.status === 'failed' ? 'The backend reported a failure. Open raw log for the technical details.' : '';
+  if (job.metadata?.action === 'sync_plex') {
+    if (/No Beets library tracks are available to sync to Plex/i.test(errorLine)) return 'No matching Beets library tracks were available for the Plex playlist sync.';
+    if (/connecting to Plex|Plex.*connect|connection/i.test(errorLine)) return 'Plex sync failed while connecting to Plex.';
+  }
+  return sentence(failureText(errorLine, job));
 }
 
 function jobNeedsAttention(job: Job, rawLines: string[]) {

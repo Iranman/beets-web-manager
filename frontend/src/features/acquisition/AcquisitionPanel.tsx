@@ -1,5 +1,5 @@
-import { formatShortDateTime, normaliseEpochSeconds } from '../../lib/dates';
-import { errorMessage, sentences } from '../../lib/errors';
+import { formatAge, formatShortDateTime, normaliseEpochSeconds } from '../../lib/dates';
+import { failedBecause, knownErrorText, sentences } from '../../lib/errors';
 import { CleanEmptyState } from '../../components/CleanPanel';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -7,19 +7,21 @@ import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import {
   getAcquisitionDownloadAllActive,
   getAcquisitionQueue,
   getYtdlpStatus,
+  killJob,
   refreshAcquisitionQueue,
+  retryAcquisitionDownloadBatch,
+  retryLidarrWanted,
   runLidarrAlbumSearch,
   startAcquisitionDownloadAll,
   startAlbumDownload,
 } from '../../api/client';
 import type {
-  AcquisitionDownloadAllLastJob,
-  AcquisitionDownloadAllResult,
+  AcquisitionDownloadAllActiveResponse,
   AcquisitionQueueCache,
   AcquisitionQueueItem,
   AcquisitionQueueResponse,
@@ -27,6 +29,8 @@ import type {
   AcquisitionQueueSourceFilter,
   DownloadMethod,
   DownloadAlbumPayload,
+  JobResponse,
+  LidarrCommandResponse,
   YtdlpStatusResponse,
 } from '../../api/types';
 import {
@@ -37,14 +41,19 @@ import {
   downloadMethodLabel,
 } from '../../lib/downloadMethods';
 import { useJobPoll } from '../../lib/hooks';
+import { downloadOutcome } from '../../lib/acquisitionReasons';
+import { IN_REVIEW_LABEL, formatJobStatus, interruptedJobText } from '../../lib/jobFeed';
+import { DownloadBatchCard, REVIEW_QUEUE_PATH, RetrySkips, jobLink, knownReason, knownSentence, reasonSentence, retryCounts, type RetrySkip } from './DownloadBatchCard';
 
 export type SourceFilter = AcquisitionQueueSourceFilter;
 type QueueAction = DownloadMethod | 'lidarr';
 type BatchMethod = DownloadMethod;
 
 export const PAGE_SIZE = 100;
-/** Rows per request when collecting a batch's failed rows across pages (the server's max limit). */
-export const RETRY_SCAN_PAGE = 500;
+/** How often a running (or unreadable) Download All batch is re-read. */
+export const BATCH_POLL_MS = 3000;
+/** A finished or idle batch is still re-read now and then: another client may start one. */
+export const BATCH_IDLE_POLL_MS = 30_000;
 
 function missingFirstOrder(a: AcquisitionQueueItem, b: AcquisitionQueueItem) {
   const aMissing = a.sources.includes('beets') ? 0 : 1;
@@ -68,13 +77,12 @@ const SORT_OPTIONS: Array<{ value: AcquisitionQueueSort; label: string }> = [
   { value: 'year_desc', label: 'Newest first' },
 ];
 
-/** "just now", "12 min ago", "3 h ago", "2 d ago". */
-export function formatAge(seconds?: number | null) {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '';
-  if (seconds < 60) return 'just now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
-  return `${Math.floor(seconds / 86400)} d ago`;
+
+/** Start/retry refused because another batch holds the server's slot (#889): `batch_running`,
+ * or a 409 without a code (the start route's). Other 409s (e.g. queue_not_ready) are their own case. */
+function batchSlotHeld(err: unknown) {
+  const code = errorCode(err);
+  return code === 'batch_running' || (!code && (err as { httpStatus?: number } | null)?.httpStatus === 409);
 }
 
 function errorCode(err: unknown) {
@@ -88,28 +96,23 @@ function cacheStatus(cache: AcquisitionQueueCache | undefined) {
   if (!cache) return null;
   const age = formatAge(cache.age_seconds);
   const updating = cache.refreshing ? ' Updating in the background…' : '';
-  if (cache.state === 'building') {
+  if (cache.state === 'building' || (!cache.built_at && cache.refreshing)) {
     return { severity: 'info' as const, text: 'Building the Find Music list in the background. For a large library this can take a few minutes; the list appears here when it is ready.' };
   }
-  if (cache.state === 'empty') {
+  if (cache.state === 'empty' || (!cache.built_at && cache.state !== 'failed')) {
     return { severity: 'info' as const, text: 'The Find Music list has not been built yet. Click Refresh list to build it.' };
   }
   if (cache.state === 'failed') {
     const errorAge = cache.last_error_at ? formatAge(Date.now() / 1000 - cache.last_error_at) : '';
-    const reason = cache.last_error || 'unknown error';
     if (!cache.built_at) {
-      return { severity: 'error' as const, text: sentences(`The Find Music list could not be built${errorAge ? ` (${errorAge})` : ''}: ${reason}`, `No earlier list exists, so nothing is shown. Check the Beets and Lidarr status on the System page, then click Refresh list.${updating}`) };
+      return { severity: 'error' as const, text: sentences(`The Find Music list could not be built${errorAge ? ` (${errorAge})` : ''}`, `No earlier list exists, so nothing is shown. Check the Beets and Lidarr status on the System page, then click Refresh list.${updating}`) };
     }
-    return { severity: 'warning' as const, text: sentences(`The last list update failed${errorAge ? ` (${errorAge})` : ''}: ${reason}`, `The list below is the previous one, built ${age}, and may be out of date. Click Refresh list to try again.${updating}`) };
+    return { severity: 'warning' as const, text: sentences(`The last list update failed${errorAge ? ` (${errorAge})` : ''}`, `The list below is the previous one, built ${age}, and may be out of date. Click Refresh list to try again.${updating}`) };
   }
   if (cache.state === 'stale') {
     return { severity: 'warning' as const, text: `This list was built ${age} and may be out of date.${updating || ' Click Refresh list to update it.'}` };
   }
   return { severity: null, text: `List updated ${age}.${updating}` };
-}
-
-function lastLogLine(log?: string[]) {
-  return (log ?? []).filter(Boolean).slice(-1)[0] ?? '';
 }
 
 function formatBatchTimestamp(ts?: number | string | null) {
@@ -136,12 +139,76 @@ function humanJobStatus(status?: string) {
   return status || 'Working';
 }
 
-function batchOutcomeText(success: number, failed: number, skipped: number, total: number) {
-  if (!total) return '';
-  const parts = [`${success}/${total} downloaded`];
-  if (failed) parts.push(`${failed} need attention`);
-  if (skipped) parts.push(`${skipped} skipped`);
-  return parts.join(', ');
+/** Why the batch retry endpoint refused, and what to do instead. */
+function retryErrorText(err: unknown, batchId: string) {
+  switch (errorCode(err)) {
+    case 'nothing_to_retry':
+      return 'Nothing was retried: no album in this batch can be retried now. Albums already in the library or downloading now are skipped.';
+    case 'batch_running':
+      return 'Nothing was retried: another Download All batch is running. Cancel it or wait for it to finish, then retry.';
+    case 'batch_has_no_state':
+      return 'Nothing was retried: this batch was recorded before per-album state existed. Start a new download from the list instead.';
+    case 'batch_not_found':
+      return `Nothing was retried: batch ${batchId} is no longer known to the server. Start a new download from the list instead.`;
+    default:
+      return sentences(failedBecause('The retry could not be started', err), 'Nothing was downloaded. Try again, or check the Jobs page.');
+  }
+}
+
+function lidarrStatusText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr']>) {
+  if (lidarr.state === 'not_configured') {
+    return 'Lidarr is not configured, so wanted albums are not listed. Set LIDARR_URL and LIDARR_API_KEY in the container environment and recreate the container to add them.';
+  }
+  if (lidarr.state === 'stale') {
+    return sentences(
+      `The Lidarr wanted list is from ${formatAge(lidarr.age_seconds)}${lidarr.error ? '; the latest fetch failed' : ''}`,
+      'Wanted albums shown may be out of date. Retry Lidarr fetches the list again without rescanning the library.',
+    );
+  }
+  const lastGood = lidarr.last_good ? ` The last good fetch, ${formatAge(lidarr.last_good.age_seconds)}, listed ${lidarr.last_good.wanted_count}.` : '';
+  return sentences(
+    'Lidarr could not be reached',
+    `Wanted albums are unknown, not zero; albums missing from the library are still listed.${lastGood} Retry Lidarr fetches the wanted list again without rescanning the library.`,
+  );
+}
+
+/** A batch with no per-album record (from before schema 1): its status and job, no counts. */
+function LegacyBatchNote({ jobId, status, finishedAt }: { jobId: string; status?: string; finishedAt?: number | string | null }) {
+  const time = formatBatchTimestamp(finishedAt);
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded border border-graphite-800 bg-graphite-950/45 px-3 py-2 text-sm">
+      <span className="font-medium text-zinc-300">{status === 'running' ? 'Batch running' : 'Last batch'}</span>
+      {status ? <Chip color={jobStatusColor(status)} label={humanJobStatus(status)} size="small" variant="outlined" /> : null}
+      {time && status !== 'running' ? <span className="text-xs text-muted">{`Finished ${time}`}</span> : null}
+      <span className="text-xs text-muted">This batch has no per-album record; its log is in Jobs.</span>
+      <Link className="ml-auto text-xs text-brass-300 underline underline-offset-4 hover:text-brass-200" to={jobLink(jobId)}>Open in Jobs</Link>
+    </div>
+  );
+}
+
+/** Why a single download failed: the backend's error_summary when it is a known sentence (every failure
+ * carries error_code + error_summary, #889), else the code's sentence, else the generic one. The log and
+ * any other text stay behind View job (#890 QA F9). */
+function rowFailureText(job: Pick<JobResponse, 'state'>) {
+  const state = job.state ?? {};
+  const summary = typeof state.error_summary === 'string' ? knownSentence(state.error_summary) : '';
+  return summary || reasonSentence(typeof state.error_code === 'string' ? state.error_code : '');
+}
+
+/** Why a request was refused: the sentence for its reason_code / code, or a known `reason`; '' otherwise. */
+function refusalText(err: unknown) {
+  const body = (err as { body?: { reason_code?: string; code?: string; reason?: string } } | null)?.body;
+  return knownReason(body?.reason_code || body?.code) || knownSentence(body?.reason ?? '');
+}
+
+/** A Search Lidarr answer in plain words (#889 round 11): albums searched, and why any were not. */
+export function lidarrSearchText(result: LidarrCommandResponse) {
+  const searched = result.searched?.length ?? (result.command_id ? 1 : 0);
+  const reasons = [...new Set((result.skipped ?? []).map((skip) => knownReason(skip.reason_code) || knownSentence(skip.reason ?? '')
+    || 'Lidarr was not asked to search for one album.'))];
+  if (!searched) return `Lidarr was not asked to search. ${reasons.join(' ') || 'No album was sent to Lidarr.'}`;
+  const queued = result.command_id ? `Lidarr search queued: command ${result.command_id}.` : 'Lidarr search queued.';
+  return reasons.length ? `${queued} Not searched: ${reasons.join(' ')}` : queued;
 }
 
 function slskdActionLabel(ytdlpEnabled: boolean) {
@@ -165,11 +232,39 @@ function AcquisitionRow({
   const [action, setAction] = useState<QueueAction | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const successHandledRef = useRef(false);
+  // The job whose end already refreshed the list; an id, so a second job on this row refreshes again (#890 QA F2).
+  const handledJobRef = useRef<string | null>(null);
   const { job, error: jobError } = useJobPoll(jobId);
 
-  const running = Boolean(jobId && (!job || job.status === 'running'));
-  const latest = lastLogLine(job?.log);
+  // Only a successful read saying "running" is running. A failed read (first or later, 404
+  // included) is unknown and frees the row; before the first read the row is starting.
+  const running = Boolean(jobId && !jobError && job?.status === 'running');
+  const starting = Boolean(jobId && !job && !jobError);
+  const busy = running || starting;
+  // A download whose match needs a decision ends successfully, waiting in Review (#889 round 12).
+  const success = job?.status === 'success' ? job : null;
+  // A job can end "success" without a download (ok:false) or without an import; never "Job complete" then (#890 QA F6).
+  const outcome = success ? downloadOutcome(success.result) : '';
+  const resultCode = typeof success?.result?.reason_code === 'string' ? success.result.reason_code : '';
+  const inReview = outcome === 'review';
+  const alreadyComplete = outcome === 'already_complete';
+  const notDownloaded = outcome === 'failed';
+  const notImported = outcome === 'staged' || outcome === 'not_imported';
+  const jobLabel = jobError
+    ? 'Job status unknown'
+    : !job
+      ? 'Starting job'
+      : success
+        ? inReview ? 'Download finished'
+          : alreadyComplete ? 'Already in your library — nothing downloaded'
+            : notDownloaded ? 'Download failed'
+              : notImported ? 'Downloaded, not imported' : 'Job complete'
+        : `Job ${formatJobStatus(job.status).toLowerCase()}`;
+  const chipLabel = inReview ? IN_REVIEW_LABEL : notDownloaded ? 'Failed' : notImported ? 'Not imported' : formatJobStatus(job?.status ?? '');
+  const jobChipColor = inReview || job?.status === 'running' ? 'info'
+    : notDownloaded ? 'error'
+      : notImported || job?.status === 'cancelled' || job?.status === 'killed' || job?.status === 'recovery_required' ? 'warning'
+        : job?.status === 'success' ? 'success' : 'error';
   const local = item.local;
   const wanted = item.wanted;
   const mbid = item.mbid || local?.mb_albumid || wanted?.mb_albumid || '';
@@ -178,11 +273,18 @@ function AcquisitionRow({
   const year = item.year ? String(item.year) : '';
   const primaryActionLabel = slskdActionLabel(ytdlpEnabled);
 
+  // A finished job (success or failure) re-reads Find Music, so a retry starts from what the library
+  // holds now (e.g. after "now partly in the library") rather than the row's stale payload.
   useEffect(() => {
-    if (job?.status !== 'success' || successHandledRef.current) return;
-    successHandledRef.current = true;
+    if (!job || (job.status !== 'success' && job.status !== 'failed') || handledJobRef.current === job.job_id) return;
+    handledJobRef.current = job.job_id;
     onChanged();
-  }, [job?.status, onChanged]);
+  }, [job, onChanged]);
+  const failureText = jobError ? ''
+    : job?.status === 'failed' ? rowFailureText(job)
+      : notDownloaded ? knownReason(resultCode) || rowFailureText(job ?? {})
+        : notImported ? knownReason(resultCode) || reasonSentence(outcome === 'staged' ? 'staged_for_slot_gate' : 'not_imported')
+          : '';
 
   async function runDownload(method: DownloadMethod) {
     // 0.5.1: auto_import is on, so a download ends in a Beets import -- ask first.
@@ -190,7 +292,6 @@ function AcquisitionRow({
     setAction(method);
     setError('');
     setNotice('');
-    successHandledRef.current = false;
     try {
       const sourceFallback = method === 'slskd' && ytdlpEnabled;
       const payload: DownloadAlbumPayload = {
@@ -209,7 +310,7 @@ function AcquisitionRow({
       const started = await startAlbumDownload(payload);
       setJobId(started.job_id);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(refusalText(err) || sentences(failedBecause('The download could not be started', err), 'Nothing was downloaded. Try again, or check the Jobs page.'));
     } finally {
       setAction(null);
     }
@@ -221,10 +322,15 @@ function AcquisitionRow({
     setError('');
     setNotice('');
     try {
-      const result = await runLidarrAlbumSearch(wanted.lidarr_id);
-      setNotice(result.command_id ? `Lidarr search queued: command ${result.command_id}` : 'Lidarr search queued.');
+      setNotice(lidarrSearchText(await runLidarrAlbumSearch(wanted.lidarr_id)));
     } catch (err) {
-      setError(errorMessage(err));
+      // 409: the reason nothing was sent (its code or known sentence). 400: an id Lidarr does not accept.
+      // Anything else (a fixed 502 included) is a fixed sentence plus a client-side cause, never server text.
+      const reason = refusalText(err);
+      setError(reason ? `Lidarr was not asked to search. ${reason}`
+        : (err as { httpStatus?: number } | null)?.httpStatus === 400
+          ? 'Lidarr was not asked to search. The request was not accepted. Refresh the list and try again.'
+          : sentences(failedBecause('The Lidarr search could not be sent', err), 'Nothing was searched. Try again, or check Lidarr on the System page.'));
     } finally {
       setAction(null);
     }
@@ -254,7 +360,6 @@ function AcquisitionRow({
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
             {mbid ? <span className="font-mono">{mbid}</span> : null}
-            {local?.aldir ? <span className="max-w-3xl truncate font-mono">{local.aldir}</span> : null}
             {wanted?.mb_url ? (
               <a className="text-brass-300 hover:text-brass-200" href={wanted.mb_url} rel="noreferrer" target="_blank">
                 MusicBrainz
@@ -265,7 +370,7 @@ function AcquisitionRow({
 
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button
-            disabled={running || action !== null || !canDownload}
+            disabled={busy || action !== null || !canDownload}
             size="small"
             title={!mbid ? 'No MusicBrainz release ID is linked for this row' : undefined}
             variant="contained"
@@ -276,7 +381,7 @@ function AcquisitionRow({
           {DIRECT_DOWNLOAD_METHODS.map((source) => (
             <Button
               key={source.method}
-              disabled={running || action !== null || !canDownload || !directDownloadMethodEnabled(source.method, ytdlpStatus)}
+              disabled={busy || action !== null || !canDownload || !directDownloadMethodEnabled(source.method, ytdlpStatus)}
               size="small"
               title={directDownloadMethodTitle(source.method, ytdlpStatus, ytdlpMessage)}
               variant="outlined"
@@ -286,7 +391,7 @@ function AcquisitionRow({
             </Button>
           ))}
           {canSearchLidarr ? (
-            <Button disabled={running || action !== null} size="small" variant="outlined" onClick={() => void runLidarrSearch()}>
+            <Button disabled={busy || action !== null} size="small" variant="outlined" onClick={() => void runLidarrSearch()}>
               {action === 'lidarr' ? 'Queuing…' : 'Search Lidarr'}
             </Button>
           ) : null}
@@ -300,26 +405,31 @@ function AcquisitionRow({
         <div className="mt-3 rounded border border-graphite-800 bg-graphite-950/70 p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {running ? <span className="inline-block size-2 motion-safe:animate-pulse rounded-full bg-sky-400" /> : null}
-            <span className="font-medium text-zinc-200">
-              {job?.status === 'success'
-                ? 'Job complete'
-                : job?.status === 'failed' || job?.status === 'killed'
-                  ? 'Job failed'
-                  : 'Job running'}
-            </span>
-            {job?.status ? (
+            <span className="font-medium text-zinc-200">{jobLabel}</span>
+            {job?.status && !jobError ? (
               <Chip
-                color={job.status === 'success' ? 'success' : job.status === 'failed' || job.status === 'killed' ? 'error' : 'info'}
-                label={job.status}
+                color={jobChipColor}
+                label={chipLabel}
                 size="small"
                 variant="outlined"
               />
             ) : null}
             {jobId ? <span className="font-mono text-xs text-muted">{jobId}</span> : null}
+            {jobId ? (
+              <Link className="text-xs text-brass-300 underline underline-offset-4 hover:text-brass-200" to={jobLink(jobId)}>View job</Link>
+            ) : null}
           </div>
           {running ? <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} /> : null}
-          {jobError ? <div className="mt-2 text-xs text-red-300">{jobError}</div> : null}
-          {latest ? <div className="mt-2 text-xs text-zinc-400">{latest}</div> : null}
+          {jobError ? <div className="mt-2 text-xs text-red-300">The job status could not be read. The download may still be running; check it in Jobs before starting it again.</div> : null}
+          {job && !jobError && interruptedJobText(job) ? <div className="mt-2 text-xs text-amber-200">{interruptedJobText(job)}</div> : null}
+          {inReview ? (
+            <div className="mt-2 text-xs text-zinc-300">
+              {reasonSentence('queued_for_review')}{' '}
+              <Link className="text-brass-300 underline underline-offset-4 hover:text-brass-200" to={REVIEW_QUEUE_PATH}>Open Review queue</Link>
+            </div>
+          ) : failureText
+            ? <div className={`mt-2 text-xs ${notImported ? 'text-amber-200' : 'text-red-300'}`}>{failureText}</div>
+            : null}
         </div>
       ) : null}
     </div>
@@ -351,16 +461,26 @@ export function AcquisitionPanel({
   const requestRef = useRef(0);
   const searchRef = useRef('');
   const listTopRef = useRef<HTMLHeadingElement>(null);
-  const [batchJobId, setBatchJobId] = useState<string | null>(null);
+  // The batch shown is the server's: GET /api/acquisition/download-all/active, re-read while it runs.
+  const [batchView, setBatchView] = useState<AcquisitionDownloadAllActiveResponse | null>(null);
+  /** A batch this page just started; until the server reports it, nothing else labels it. */
+  const [followJobId, setFollowJobId] = useState<string | null>(null);
+  const [batchReadError, setBatchReadError] = useState('');
+  const [batchBusy, setBatchBusy] = useState(false);
+  const batchRequestRef = useRef(0);
+  /** Batch jobs seen running here; each refreshes the list once when it succeeds. */
+  const watchedBatchesRef = useRef(new Set<string>());
+  const [lidarrRetrying, setLidarrRetrying] = useState(false);
   const [batchStarting, setBatchStarting] = useState(false);
   const [batchError, setBatchError] = useState('');
+  /** Albums the last retry/resume left out, with the server's reason. */
+  const [retrySkips, setRetrySkips] = useState<RetrySkip[]>([]);
+  /** Albums a refused retry (nothing started) skipped; shown apart, so the last notice stays. */
+  const [refusedSkips, setRefusedSkips] = useState<RetrySkip[]>([]);
   const [batchLimit, setBatchLimit] = useState('25');
   const [batchMethod, setBatchMethod] = useState<BatchMethod>('slskd');
   const [batchMissingFirst, setBatchMissingFirst] = useState(true);
   const [batchYtdlpFallback, setBatchYtdlpFallback] = useState(true);
-  const [lastBatch, setLastBatch] = useState<AcquisitionDownloadAllLastJob | null>(null);
-  const batchSuccessHandledRef = useRef(false);
-  const { job: batchJob, error: batchJobError } = useJobPoll(batchJobId);
 
   useEffect(() => {
     setSourceFilter(initialSourceFilter);
@@ -394,13 +514,13 @@ export function AcquisitionPanel({
       });
       if (requestId !== requestRef.current) return;
       setQueue(next);
-      setError(next.library_error ? `Beets library could not be loaded: ${next.library_error}` : '');
+      setError(next.library_error ? 'The Beets library could not be read, so albums missing from it are not listed. Check Beets on the System page, then click Refresh list.' : '');
       setWantedError(next.wanted_error || '');
     } catch (err) {
       if (requestId !== requestRef.current) return;
       setQueue(null);
       setWantedError('');
-      setError(sentences(`The Find Music list could not be loaded: ${errorMessage(err)}`, 'Nothing is shown. Reload the page to try again.'));
+      setError(sentences(failedBecause('The Find Music list could not be loaded', err), 'Nothing is shown. Reload the page to try again.'));
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
@@ -446,29 +566,40 @@ export function AcquisitionPanel({
       await refreshAcquisitionQueue(showUnmonitored, afterDownload);
       await load();
     } catch (err) {
-      setRefreshError(sentences(`The list refresh could not be started: ${errorMessage(err)}`, 'The list shown is unchanged. Try again, or check the Jobs page.'));
+      setRefreshError(sentences(failedBecause('The list refresh could not be started', err), 'The list shown is unchanged. Try again, or check the Jobs page.'));
     } finally {
       setRefreshStarting(false);
     }
   }, [load, showUnmonitored]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void getAcquisitionDownloadAllActive()
-      .then((active) => {
-        const activeJobId = active.active && active.job?.job_id ? active.job.job_id : '';
-        if (!cancelled && activeJobId) {
-          batchSuccessHandledRef.current = false;
-          setBatchJobId((current) => current || activeJobId);
-        } else if (!cancelled && active.last_job) {
-          setLastBatch(active.last_job);
+  // Stable, so a row's job-end effect does not replay on every panel render (#890 QA F2).
+  const onRowChanged = useCallback(() => { void refreshList(true); }, [refreshList]);
+
+  /** Re-reads /active; returns the answer, or null when it failed or a newer read overtook it
+   * (that newer read may have failed, so an older success is not the current status). */
+  const loadBatch = useCallback(async (): Promise<AcquisitionDownloadAllActiveResponse | null> => {
+    const requestId = ++batchRequestRef.current;
+    try {
+      const next = await getAcquisitionDownloadAllActive();
+      if (requestId !== batchRequestRef.current) return null;
+      setBatchReadError('');
+      setBatchView((current) => {
+        const shown = current?.batch;
+        // A lower seq for the same batch is an older snapshot: keep the newer one.
+        if (shown && next.batch && shown.batch_id === next.batch.batch_id && next.batch.seq < shown.seq) {
+          return { ...next, batch: shown };
         }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
+        return next;
+      });
+      return next;
+    } catch (err) {
+      // Never '' while unreadable: the message reads 'could not be read' plus a known cause, if any.
+      if (requestId === batchRequestRef.current) setBatchReadError(knownErrorText(err) || 'unreadable');
+      return null;
+    }
   }, []);
+
+  useEffect(() => { void loadBatch(); }, [loadBatch]);
 
   useEffect(() => {
     void getYtdlpStatus()
@@ -480,7 +611,7 @@ export function AcquisitionPanel({
           enabled: false,
           cookie_file: '',
           cookie_candidates: [],
-          message: errorMessage(err),
+          message: failedBecause('its status could not be read', err),
         });
       });
   }, []);
@@ -506,13 +637,28 @@ export function AcquisitionPanel({
   const fallbackLabel = fallbackChain.length ? `Fallback: ${fallbackChain.join(' -> ')}` : 'Fallback: configured sources';
 
   const beetsCount = queue?.counts?.beets ?? 0;
-  const lidarrCount = queue?.counts?.lidarr ?? 0;
+  const lidarr = queue?.lidarr;
+  /** null while Lidarr is unavailable: unknown, never shown as 0. */
+  const lidarrCount = queue?.counts ? queue.counts.lidarr : 0;
   const mergedCount = queue?.counts?.merged ?? 0;
   const ytdlpEnabled = anyDirectDownloadMethodEnabled(ytdlpStatus);
   const ytdlpMessage = ytdlpStatus?.message || 'Checking yt-dlp status…';
   const batchYtdlpFallbackActive = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
   const batchYtdlpFallbackBlocked = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpStatus && !ytdlpEnabled;
-  const batchRunning = Boolean(batchJobId && (!batchJob || batchJob.status === 'running'));
+  const shownJob = batchView?.job ?? null;
+  // With no batch job at all (e.g. after a restart) the last batch arrives as previous_batch;
+  // while any batch job exists, only that job's own state is shown.
+  const shownBatch = batchView?.batch ?? (batchView && !batchView.job ? batchView.previous_batch ?? null : null);
+  // Started here but not yet reported by the server: shown as starting, with no numbers.
+  const following = Boolean(followJobId && shownJob?.job_id !== followJobId);
+  // A failed read is unknown, never "running" forever.
+  const batchRunning = !batchReadError && (following || shownJob?.status === 'running');
+  // Any failed read is unknown until a later read succeeds: a batch may have started that this page cannot see.
+  const batchStatusUnknown = Boolean(batchReadError);
+  const batchReadCause = batchReadError && batchReadError !== 'unreadable' ? `: ${batchReadError}` : '';
+  // The first read has not answered yet: a batch may already be running, so nothing can start.
+  const batchChecking = !batchView && !batchReadError;
+  const unknownBatchId = (following ? followJobId : shownJob?.job_id) || '';
   const processableItems = useMemo(
     () => visibleItems.filter((item) => Boolean(item.mbid && item.actions?.can_download)),
     [visibleItems],
@@ -528,131 +674,165 @@ export function AcquisitionPanel({
     batchItems.length &&
     !batchStarting &&
     !batchRunning &&
+    !batchStatusUnknown &&
+    !batchChecking &&
     (
       batchMethod === 'slskd' ||
       directDownloadMethodEnabled(batchMethod, ytdlpStatus) ||
       !batchHasDownloads
     )
   );
-  const currentBatchResult = (batchJob?.result as AcquisitionDownloadAllResult | undefined) ?? lastBatch?.result;
-  const currentFailures = currentBatchResult?.failures ?? [];
-  const batchLatest = lastLogLine(batchJob?.log) || lastLogLine(lastBatch?.log);
-  const batchStatus = batchJob?.status || lastBatch?.status;
-  const batchTime = formatBatchTimestamp(lastBatch?.finished_at ?? lastBatch?.created_at);
-  const batchId = batchJobId || lastBatch?.job_id || '';
-  const batchFailureCount = Math.max(0, Number(currentBatchResult?.failed ?? currentFailures.length ?? 0));
-  const batchSuccessCount = Math.max(0, Number(currentBatchResult?.success ?? 0));
-  const batchSkippedCount = Math.max(0, Number(currentBatchResult?.skipped ?? 0));
-  const batchTotalCount = Math.max(0, Number(currentBatchResult?.total ?? 0));
-  const batchOutcome = batchOutcomeText(batchSuccessCount, batchFailureCount, batchSkippedCount, batchTotalCount);
-  const batchStatusLabel = humanJobStatus(batchStatus);
-  const batchNeedsAttention = batchFailureCount > 0 || batchStatus === 'failed' || batchStatus === 'killed' || Boolean(batchError || batchJobError);
-  const batchTitle = batchRunning
-    ? 'Downloading albums'
-    : batchNeedsAttention
-      ? 'Previous batch needs attention'
-      : 'Previous batch completed';
-  // Failed rows across every page of the current filter, not just this page.
-  const failedKeySig = currentFailures.map((failure) => failure.key).filter(Boolean).join('\n');
-  const queueItems = queue?.items;
-  const queueTotal = queue?.total;
-  const [failedRows, setFailedRows] = useState<typeof visibleItems>([]);
-  const [failedRowsError, setFailedRowsError] = useState('');
+  // Re-read the batch often while it runs or its status cannot be read, and slowly otherwise.
+  const pollBatch = batchRunning || batchStatusUnknown;
   useEffect(() => {
-    setFailedRowsError('');
-    if (!failedKeySig || batchRunning || !queueItems) {
-      setFailedRows([]);
-      return;
+    const timer = window.setInterval(() => void loadBatch(), pollBatch ? BATCH_POLL_MS : BATCH_IDLE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [loadBatch, pollBatch]);
+
+  // Following only bridges the gap until the server shows the batch. Once it has (as the job,
+  // the batch or the last batch), the server's answer alone decides, so a batch that later
+  // leaves /active (restart, cleared jobs) or is replaced never leaves the page stuck.
+  useEffect(() => {
+    if (!followJobId || !batchView) return;
+    const seen = [batchView.job?.job_id, batchView.batch?.batch_id, batchView.previous_batch?.batch_id, batchView.last_job?.job_id];
+    if (!seen.includes(followJobId)) return;
+    setFollowJobId(null);
+  }, [batchView, followJobId]);
+
+  // A batch seen running that then succeeds refreshes the list once (after_download).
+  useEffect(() => {
+    const jobId = shownJob?.job_id;
+    if (!jobId) return;
+    if (shownJob.status === 'running') watchedBatchesRef.current.add(jobId);
+    else if (shownJob.status === 'success' && watchedBatchesRef.current.delete(jobId)) void refreshList(true);
+  }, [refreshList, shownJob]);
+
+  /** Right before a start or retry: the shown state may be stale (another client may have started a batch). */
+  async function batchIsFree() {
+    const fresh = await loadBatch();
+    if (!fresh) {
+      setBatchError('Nothing was started: the Download All status could not be read. Try again in a moment.');
+      return false;
     }
-    const failedKeys = new Set(failedKeySig.split('\n'));
-    const pick = (items: typeof visibleItems) => items.filter((item) => failedKeys.has(item.key));
-    if (offset === 0 && queueItems.length >= (queueTotal ?? 0)) { // this page is the whole filtered list
-      setFailedRows(pick(queueItems));
-      return;
+    if (fresh.job?.status === 'running') {
+      setBatchError(`Nothing was started: batch ${fresh.job.job_id} is running now.`);
+      return false;
     }
-    let cancelled = false;
-    void (async () => {
-      const found: typeof visibleItems = [];
-      // ponytail: walks the filtered list 500 rows a request; a server keys filter would make this one call.
-      for (let at = 0; ; at += RETRY_SCAN_PAGE) {
-        const page = await getAcquisitionQueue({
-          offset: at, limit: RETRY_SCAN_PAGE, search, source: sourceFilter,
-          album_type: albumType ? [albumType] : undefined, sort, include_unmonitored: showUnmonitored,
-        });
-        found.push(...pick(page.items ?? []));
-        if (found.length >= failedKeys.size || !page.items?.length || at + RETRY_SCAN_PAGE >= page.total) break;
-      }
-      if (!cancelled) setFailedRows(found);
-    })().catch((err) => {
-      if (cancelled) return;
-      setFailedRows([]);
-      setFailedRowsError(sentences(`The failed rows of the last batch could not be listed: ${errorMessage(err)}`, 'Retry is unavailable until the list loads. Click Refresh list to try again.'));
-    });
-    return () => { cancelled = true; };
-  }, [albumType, batchRunning, failedKeySig, offset, queueItems, queueTotal, search, showUnmonitored, sort, sourceFilter]);
-  const retryableFailedItems = useMemo(() => {
-    const rows = failedRows.filter((item) => Boolean(item.mbid && item.actions?.can_download));
-    return batchMissingFirst ? rows.sort(missingFirstOrder) : rows;
-  }, [batchMissingFirst, failedRows]);
-  const canRetryFailedItems = Boolean(retryableFailedItems.length && !batchStarting && !batchRunning);
-  const primaryBatchLabel = retryableFailedItems.length
-    ? `Retry ${retryableFailedItems.length} failed with ${slskdActionLabel(ytdlpEnabled)}`
-    : batchItems.length
-      ? `Download next ${batchItems.length}`
-      : 'No downloadable rows';
+    return true;
+  }
 
-  useEffect(() => {
-    if (batchJob?.status !== 'success' || batchSuccessHandledRef.current) return;
-    batchSuccessHandledRef.current = true;
-    void refreshList(true);
-  }, [batchJob?.status, refreshList]);
+  function followBatch(jobId: string) {
+    watchedBatchesRef.current.add(jobId);
+    setFollowJobId(jobId);
+    void loadBatch();
+  }
 
-  useEffect(() => {
-    if (!batchJob || batchJob.status === 'running') return;
-    setLastBatch({
-      job_id: batchJob.job_id || batchJobId || undefined,
-      status: batchJob.status,
-      log: batchJob.log,
-      result: batchJob.result as AcquisitionDownloadAllResult | undefined,
-    });
-  }, [batchJob, batchJobId]);
-
-  async function runDownloadAll(keysOverride?: string[], methodOverride?: BatchMethod) {
-    const retryMode = Boolean(keysOverride?.length);
-    const effectiveMethod = methodOverride ?? batchMethod;
-    const selectedKeys = keysOverride?.length
-      ? keysOverride
-      // Exactly the rows shown and confirmed: the server orders its snapshot by sort_key
-      // before applying `limit`, so sending more keys could download different albums.
-      : batchItems.map((item) => item.key);
-    const count = retryMode ? selectedKeys.length : batchItems.length;
-    const methodAllowed = effectiveMethod === 'slskd' || directDownloadMethodEnabled(effectiveMethod, ytdlpStatus);
-    if ((!retryMode && !batchCanStart) || (retryMode && !methodAllowed) || !count) return;
+  async function retryBatch(mode: 'retry_failed' | 'resume') {
+    if (!shownBatch) return;
+    const counts = retryCounts(shownBatch);
+    const count = mode === 'resume' ? counts.resume : counts.retry;
     const confirmed = window.confirm(
-      `Start sequential ${downloadMethodLabel(effectiveMethod)} download for ${count} ${retryMode ? 'failed ' : ''}Acquire item(s)? Each finished download is imported into the library, which can write tags and move files.`,
+      `${mode === 'resume' ? 'Resume' : 'Retry'} ${count} ${count === 1 ? 'album' : 'albums'} from batch ${shownBatch.batch_id}? Each finished download is imported into the library, which can write tags and move files. Albums already in the library or downloading now are not started again.`,
+    );
+    if (!confirmed) return;
+    setBatchBusy(true);
+    setBatchError('');
+    const batchItems = shownBatch.items;
+    // Only real skips: rows the mode never takes come back as not_applicable.
+    const skipsOf = (rows?: Array<{ key: string; outcome?: string; action?: string; reason?: string }>) => (rows ?? [])
+      .filter((row) => row.action === 'skipped')
+      .map((row) => {
+        const found = batchItems.find((entry) => entry.key === row.key);
+        return { key: row.key, name: found ? [found.artist, found.album].filter(Boolean).join(' – ') || row.key : row.key, reason: row.reason };
+      });
+    try {
+      if (!(await batchIsFree())) return;
+      const started = await retryAcquisitionDownloadBatch(shownBatch.batch_id, mode);
+      setRetrySkips(skipsOf(started.items));
+      setRefusedSkips([]);
+      followBatch(started.job_id);
+    } catch (err) {
+      // A refusal that itemises its skips replaces the notice; any other failure keeps the last one.
+      const skips = skipsOf((err as { body?: { items?: Array<{ key: string; outcome?: string; action?: string; reason?: string }> } } | null)?.body?.items);
+      const nothingToRetry = errorCode(err) === 'nothing_to_retry';
+      // Nothing started, so the last retry's notice stays; this refusal gets its own block.
+      if (skips.length) setRefusedSkips(skips);
+      // When nothing started, the per-album notice says why; a bare error would only repeat it.
+      if (!(nothingToRetry && skips.length)) setBatchError(retryErrorText(err, shownBatch.batch_id));
+      if (batchSlotHeld(err)) void loadBatch(); // show the batch that holds the slot
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function cancelBatch() {
+    const jobId = shownJob?.job_id;
+    if (!jobId) return;
+    const confirmed = window.confirm(
+      `Cancel batch ${jobId}? Albums already imported stay in the library. The album in progress stops and may be left partly downloaded; Resume starts the unfinished albums again later.`,
+    );
+    if (!confirmed) return;
+    setBatchBusy(true);
+    setBatchError('');
+    try {
+      await killJob(jobId);
+      void loadBatch();
+    } catch (err) {
+      setBatchError(sentences(failedBecause(`Batch ${jobId} could not be cancelled`, err), 'It is still running. Try again, or cancel it from the Jobs page.'));
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function retryLidarr() {
+    setLidarrRetrying(true);
+    setRefreshError('');
+    try {
+      await retryLidarrWanted();
+      await load();
+    } catch (err) {
+      setRefreshError(sentences(failedBecause('Lidarr could not be retried', err), 'The list shown is unchanged. Try again in a minute.'));
+    } finally {
+      setLidarrRetrying(false);
+    }
+  }
+
+  async function runDownloadAll() {
+    // Exactly the rows shown and confirmed: the server orders its snapshot by sort_key
+    // before applying `limit`, so sending more keys could download different albums.
+    const selectedKeys = batchItems.map((item) => item.key);
+    if (!batchCanStart || !selectedKeys.length) return;
+    const confirmed = window.confirm(
+      `Start sequential ${downloadMethodLabel(batchMethod)} download for ${selectedKeys.length} Acquire item(s)? Each finished download is imported into the library, which can write tags and move files.`,
     );
     if (!confirmed) return;
     setBatchStarting(true);
     setBatchError('');
-    batchSuccessHandledRef.current = false;
     try {
-      const useFallback = effectiveMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
+      if (!(await batchIsFree())) return;
+      const useFallback = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
       const started = await startAcquisitionDownloadAll({
         keys: selectedKeys,
-        method: effectiveMethod,
+        method: batchMethod,
         include_unmonitored: showUnmonitored,
         try_ytdlp_fallback: useFallback,
         try_source_fallback: useFallback,
         prioritize: batchMissingFirst ? 'beets_first' : 'queue',
-        limit: retryMode ? count : parsedBatchLimit,
+        limit: parsedBatchLimit,
       });
-      setBatchJobId(started.job_id);
+      // The notices belonged to earlier retries; a new batch has started.
+      setRetrySkips([]);
+      setRefusedSkips([]);
+      followBatch(started.job_id);
     } catch (err) {
-      if (errorCode(err) === 'queue_not_ready') {
+      if (batchSlotHeld(err)) {
+        setBatchError('Nothing was started: another Download All batch is running. Cancel it or wait for it to finish, then start again.');
+        void loadBatch(); // show the batch that holds the slot
+      } else if (errorCode(err) === 'queue_not_ready') {
         setBatchError('Nothing was started: the Find Music list is still building. Wait until the list status above says it is ready, then start the download again.');
         void load();
       } else {
-        setBatchError(sentences(`The batch download could not be started: ${errorMessage(err)}`, 'Nothing was downloaded. Try again, or check the Jobs page.'));
+        setBatchError(sentences(failedBecause('The batch download could not be started', err), 'Nothing was downloaded. Try again, or check the Jobs page.'));
       }
     } finally {
       setBatchStarting(false);
@@ -680,9 +860,13 @@ export function AcquisitionPanel({
           <h2 className="text-base font-medium text-zinc-200">Music downloads</h2>
           {hasList ? (
             <div className="mt-1 flex flex-wrap gap-2">
-              <Chip label={`${beetsCount} missing music`} size="small" variant="outlined" />
-              <Chip label={`${lidarrCount} wanted music`} size="small" variant="outlined" />
-              {mergedCount ? <Chip color="info" label={`${mergedCount} merged`} size="small" variant="outlined" /> : null}
+              <Chip label={`${beetsCount} ${beetsCount === 1 ? 'album' : 'albums'} to find`} size="small" variant="outlined" />
+              {lidarr?.state === 'not_configured' ? null : lidarrCount === null ? (
+                <Chip color="warning" label="Lidarr wanted: unknown" size="small" variant="outlined" />
+              ) : (
+                <Chip label={`${lidarrCount} wanted ${lidarrCount === 1 ? 'album' : 'albums'} (Lidarr)`} size="small" variant="outlined" />
+              )}
+              {mergedCount ? <Chip color="info" label={`${mergedCount} in both lists`} size="small" variant="outlined" /> : null}
             </div>
           ) : null}
         </div>
@@ -733,16 +917,14 @@ export function AcquisitionPanel({
             <span className="rounded border border-sky-700/70 px-3 py-1.5 text-sm font-medium text-sky-200">
               Batch running
             </span>
-          ) : retryableFailedItems.length ? (
-            <Button
-              disabled={loading || !canRetryFailedItems}
-              size="small"
-              title={`${retryableFailedItems.length} failed row(s) still in the list for the current filters, across all pages`}
-              variant="contained"
-              onClick={() => void runDownloadAll(retryableFailedItems.map((item) => item.key), 'slskd')}
-            >
-              {batchStarting ? 'Starting…' : primaryBatchLabel}
-            </Button>
+          ) : batchStatusUnknown ? (
+            <span className="rounded border border-amber-700/70 px-3 py-1.5 text-sm font-medium text-amber-200">
+              Batch status unknown
+            </span>
+          ) : batchChecking ? (
+            <span className="rounded border border-graphite-700 px-3 py-1.5 text-sm font-medium text-muted">
+              Checking batch status…
+            </span>
           ) : batchItems.length ? (
             <Button
               disabled={loading || !batchCanStart}
@@ -751,7 +933,7 @@ export function AcquisitionPanel({
               variant="contained"
               onClick={() => void runDownloadAll()}
             >
-              {batchStarting ? 'Starting…' : primaryBatchLabel}
+              {batchStarting ? 'Starting…' : `Download next ${batchItems.length}`}
             </Button>
           ) : (
             <span className="rounded border border-graphite-700 px-3 py-1.5 text-sm font-medium text-muted">
@@ -765,7 +947,7 @@ export function AcquisitionPanel({
             variant="outlined"
             onClick={() => void refreshList()}
           >
-            {refreshStarting ? 'Starting…' : cacheRefreshing ? 'Updating…' : 'Refresh list'}
+            {refreshStarting ? 'Starting…' : cacheRefreshing ? 'Updating list…' : 'Refresh list'}
           </Button>
         </div>
       </div>
@@ -782,8 +964,9 @@ export function AcquisitionPanel({
       {error ? <Alert severity="error">{error}</Alert> : null}
       {refreshError ? <Alert severity="error" onClose={() => setRefreshError('')}>{refreshError}</Alert> : null}
       {batchError && !batchRunning ? <Alert severity="error" onClose={() => setBatchError('')}>{batchError}</Alert> : null}
-      {failedRowsError ? <Alert severity="error">{failedRowsError}</Alert> : null}
-      {sources && !sources.slskd_configured ? (
+      <RetrySkips skips={retrySkips} onDismiss={() => setRetrySkips([])} />
+      <RetrySkips nothingStarted skips={refusedSkips} onDismiss={() => setRefusedSkips([])} />
+      {sources && !sources.slskd_configured && batchMethod === 'slskd' ? (
         <Alert severity="warning">
           SLSKD downloads cannot start: {sources.slskd_error || 'slskd is not configured'}. Set it in the container environment and recreate the container, or use a direct source button on a row.
         </Alert>
@@ -793,80 +976,60 @@ export function AcquisitionPanel({
           Download All will run SLSKD only. Fallback unavailable: {ytdlpMessage}
         </Alert>
       ) : null}
-      {wantedError ? (
+      {lidarr && lidarr.state !== 'available' ? (
+        <Alert
+          severity={lidarr.state === 'not_configured' ? 'info' : 'warning'}
+          action={lidarr.retryable ? (
+            <Button color="inherit" disabled={lidarrRetrying} size="small" onClick={() => void retryLidarr()}>
+              {lidarrRetrying ? 'Retrying…' : 'Retry Lidarr'}
+            </Button>
+          ) : undefined}
+        >
+          {lidarrStatusText(lidarr)}
+        </Alert>
+      ) : !lidarr && wantedError ? (
         <Alert severity={wantedError.includes('not configured') ? 'warning' : 'error'}>
           {wantedError.includes('not configured')
             ? 'Lidarr API key is not configured. Set LIDARR_API_KEY and LIDARR_URL in the container environment.'
-            : `Lidarr wanted list could not be loaded: ${wantedError}`}
+            : 'The Lidarr wanted list could not be loaded, so wanted albums are not listed. Check Lidarr on the System page, then click Retry Lidarr.'}
         </Alert>
       ) : null}
-      {batchRunning && (batchJobId || batchError || batchJobError) ? (
+      {batchStatusUnknown ? (
+        <Alert
+          severity="warning"
+          action={<Button color="inherit" size="small" onClick={() => navigate(unknownBatchId ? jobLink(unknownBatchId) : '/jobs')}>View in Jobs</Button>}
+        >
+          {sentences(
+            unknownBatchId
+              ? `The status of batch ${unknownBatchId} could not be read${batchReadCause}`
+              : `The Download All status could not be read${batchReadCause}`,
+            'It may still be running on the server, so nothing here is shown as running or finished. This page keeps checking; open the job in Jobs to see its log.',
+          )}
+        </Alert>
+      ) : following && followJobId ? (
         <div className="rounded border border-sky-500/30 bg-sky-950/15 p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="inline-block size-2 motion-safe:animate-pulse rounded-full bg-sky-400" />
-            <span className="font-medium text-zinc-200">{batchTitle}</span>
-            {batchStatus ? <Chip color={jobStatusColor(batchStatus)} label={batchStatusLabel} size="small" variant="outlined" /> : null}
-            {batchOutcome ? <span className="text-xs text-zinc-400">{batchOutcome}</span> : null}
-            {currentBatchResult?.ytdlp_fallback_disabled ? (
-              <Chip color="warning" label="Fallback disabled" size="small" variant="outlined" />
-            ) : null}
-            {batchId ? <Button size="small" variant="outlined" onClick={() => navigate('/jobs')}>View in Jobs</Button> : null}
+            <span className="font-medium text-zinc-200">{`Starting batch ${followJobId}`}</span>
+            <Button size="small" variant="outlined" onClick={() => navigate(jobLink(followJobId))}>View in Jobs</Button>
           </div>
-          <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} />
-          {batchError ? <div className="mt-2 text-xs text-red-300">{batchError}</div> : null}
-          {batchJobError ? <div className="mt-2 text-xs text-red-300">{batchJobError}</div> : null}
-          {batchLatest ? <div className="mt-2 text-xs text-zinc-400">Current step: {batchLatest}</div> : null}
+          <LinearProgress aria-label="Batch starting" sx={{ mt: 1.5, borderRadius: 1 }} />
+          <div className="mt-2 text-xs text-zinc-400">Waiting for the server to report this batch. Album counts appear here once it does.</div>
         </div>
-      ) : lastBatch || batchJobError ? (
-        <details className="rounded border border-graphite-800 bg-graphite-950/45">
-          <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2 text-sm text-zinc-300 hover:text-zinc-100">
-            <span className="font-medium text-zinc-300">{batchTitle}</span>
-            {batchStatus ? <Chip color={jobStatusColor(batchStatus)} label={batchStatusLabel} size="small" variant="outlined" /> : null}
-            {batchOutcome ? <span className="text-xs text-muted">{batchOutcome}</span> : null}
-            {batchTime ? <span className="text-xs text-muted">Finished {batchTime}</span> : null}
-            {retryableFailedItems.length ? (
-              <button
-                className="rounded border border-rose-500/50 px-2 py-1 text-xs font-medium text-rose-200 hover:bg-rose-950/40"
-                disabled={!canRetryFailedItems}
-                type="button"
-                onClick={(event) => {
-                  event.preventDefault();
-                  void runDownloadAll(retryableFailedItems.map((item) => item.key), 'slskd');
-                }}
-              >
-                {`Retry ${retryableFailedItems.length} failed`}
-              </button>
-            ) : null}
-            <span className="ml-auto text-xs text-muted">Details</span>
-          </summary>
-          <div className="border-t border-graphite-800 px-3 py-2">
-            {batchLatest ? <div className="mb-2 text-xs text-zinc-400">Last update: {batchLatest}</div> : null}
-            {batchId ? <div className="mb-2 text-xs text-muted">Job ID: <span className="font-mono">{batchId}</span></div> : null}
-            {batchJobError ? <div className="text-xs text-red-300">{batchJobError}</div> : null}
-            {currentFailures.length ? (
-              <div className="space-y-1 text-xs text-zinc-400">
-                <div className="font-semibold text-muted">Failures</div>
-                {currentFailures.map((failure) => (
-                  <div key={`${failure.key}-${failure.artist}-${failure.album}`}>
-                    <span className="text-zinc-300">{failure.artist} - {failure.album}</span>
-                    {failure.error ? <span className="text-muted">: {failure.error}</span> : null}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {(lastBatch?.log ?? []).length ? (
-              <div className="mt-2 space-y-1 text-xs text-muted">
-                <div className="font-semibold text-muted">Log excerpt</div>
-                {(lastBatch?.log ?? []).filter(Boolean).slice(-6).map((line, index) => (
-                  <div key={`${index}-${line}`} className="truncate" title={line}>{line}</div>
-                ))}
-              </div>
-            ) : null}
-            {!currentFailures.length && !(lastBatch?.log ?? []).length && !batchJobError ? (
-              <div className="text-xs text-muted">No detailed batch output recorded.</div>
-            ) : null}
-          </div>
-        </details>
+      ) : shownBatch ? (
+        <DownloadBatchCard
+          batch={shownBatch}
+          busy={batchBusy}
+          error={batchRunning ? batchError : ''}
+          running={batchRunning}
+          onCancel={() => void cancelBatch()}
+          onRetry={(mode) => void retryBatch(mode)}
+        />
+      ) : shownJob || batchView?.last_job?.job_id ? (
+        <LegacyBatchNote
+          finishedAt={shownJob ? shownJob.finished_at : batchView?.last_job?.finished_at ?? batchView?.last_job?.created_at}
+          jobId={(shownJob?.job_id || batchView?.last_job?.job_id) ?? ''}
+          status={shownJob ? shownJob.status : batchView?.last_job?.status}
+        />
       ) : null}
 
       {hasList ? (
@@ -952,7 +1115,7 @@ export function AcquisitionPanel({
                 <AcquisitionRow
                   key={item.key}
                   item={item}
-                  onChanged={() => void refreshList(true)}
+                  onChanged={onRowChanged}
                   ytdlpEnabled={ytdlpEnabled}
                   ytdlpMessage={ytdlpMessage}
                   ytdlpStatus={ytdlpStatus}

@@ -15,6 +15,7 @@ from unittest import mock
 
 import tests.test_acquisition_queue_cache as base
 from tests.test_acquisition_queue_cache import _CacheCase, _wanted
+from tests._batch_slot import free_download_all_slot
 
 
 def setUpModule():
@@ -329,6 +330,7 @@ class DownloadAllSnapshotTests(_CacheCase):
         patcher = mock.patch.object(base.routes.jobs, "start_python", self.started)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.addCleanup(free_download_all_slot)  # the mocked job never gives the batch slot back
 
     def _post(self, body):
         res = self.client.post("/api/acquisition/download-all", json=body)
@@ -392,6 +394,7 @@ class NoRequestThreadBuildTests(_CacheCase):
     def test_every_entry_point_builds_off_the_request_thread(self):
         me = threading.get_ident()
         started = mock.Mock(return_value=mock.Mock(job_id="dl"))
+        self.addCleanup(free_download_all_slot)
         with mock.patch.object(base.routes.jobs, "start_python", started):
             self.client.post("/api/acquisition/download-all", json={})  # no snapshot: starts a build
         self._join_all()

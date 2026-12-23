@@ -102,11 +102,12 @@ describe('Find Music refresh contract (#398)', () => {
   });
 
   it('a finished batch download refreshes with after_download', async () => {
-    mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ active: true, job: { job_id: 'b9' } } as never);
-    vi.mocked(libApi.apiGet).mockImplementation(((path: string) => (
-      path === '/api/jobs/b9' ? Promise.resolve({ ok: true, job_id: 'b9', status: 'success', result: {} }) : new Promise(() => undefined)
-    )) as never);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValueOnce({ active: true, job: { job_id: 'b9', status: 'running' }, batch: null } as never);
+    mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ active: false, job: { job_id: 'b9', status: 'success' }, batch: null } as never);
     renderPanel();
+    await vi.advanceTimersByTimeAsync(3_500);
+    vi.useRealTimers();
     await waitFor(() => expect(mocked.refreshAcquisitionQueue).toHaveBeenCalledWith(false, true));
     expect(mocked.refreshAcquisitionQueue).not.toHaveBeenCalledWith(false, false);
   });

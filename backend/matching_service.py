@@ -1013,18 +1013,36 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
                 embedded_title=embedded_title,
             )
     else:
+        # Q1b-D14: the files' own embedded MusicBrainz tags are tier-1 identity
+        # evidence (embedded Recording ID, Release Group and album-artist MBID,
+        # title and position). Embedded Beets reads the mounted folder locally
+        # (ADR 0006), so they are threaded into the canonical evaluator here,
+        # exactly as the engine-inspection branch above threads them. Without
+        # this a fully tagged album scored "0 of N tracks verified" and never
+        # reached Stage 2b. A contradicting embedded Release Group or artist is
+        # still a conflict (F7, backend.matching.evidence), and an untagged file
+        # keeps the filename-only row it had before.
+        local_embedded = embedded_identity_map_for_folder(folder_path)
         for fpath in audio_files:
             disc, track = _audio_position_from_path(str(fpath))
+            emb = local_embedded.get(str(fpath)) or {}
+            tag_track, tag_disc = _parse_leading_int(emb.get("track")), _parse_leading_int(emb.get("disc"))
             # Fingerprint first so the fpcalc-measured duration is recorded
             # before the candidate row is built (slot evidence, ADR-0007).
             hits = _file_acoustid_hits(fpath) if fingerprint_evidence else None
             _add_candidate(
-                _slskd_title_guess_from_name(fpath.name) or fpath.stem,
+                _s(emb.get("title")) or _slskd_title_guess_from_name(fpath.name) or fpath.stem,
                 str(fpath),
-                track=track,
-                disc=disc or 1,
+                track=tag_track or track,
+                disc=tag_disc or disc or 1,
+                mb_trackid=_s(emb.get("mb_recording_id")),
                 length=file_measured_durations.get(str(fpath), 0.0),
                 acoustid_hits=hits,
+                embedded_release_group_id=_s(emb.get("mb_releasegroupid")),
+                # Album artist only: a track artist MBID names the featured
+                # artist on a "feat." track and would read as a false conflict.
+                embedded_artist_id=_s(emb.get("mb_albumartistid")),
+                embedded_title=_s(emb.get("title")),
             )
 
     existing_recordings: set = set()
@@ -1062,6 +1080,16 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
                 log.append(f"  [preflight] Existing item read warning: {ex}")
 
     matched_indices: set = set()
+    # PD-08: the folder's own files, apart from an existing album's library
+    # items (also candidates above). "Folder match" divides by the folder's
+    # audio count, so it must count only matches made by those files -- else
+    # one folder file next to a 12-track album read "Folder match 1200%" and
+    # the small-folder gate below could pass on the album's matches.
+    folder_paths = {str(p) for p in audio_files}
+    if inspect_evidence:  # F6: engine-inspected folder files carry their relative path
+        folder_paths |= {_s(e.get("relative_path")) for e in inspect_evidence.get("audio_files") or []}
+        folder_paths.discard("")
+    folder_matched_indices: set = set()
     best_lines: List[str] = []
     for item in candidates:
         best = _best_album_track_match(item, mb_tracks)
@@ -1073,6 +1101,8 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
             or (not best.get("exact_mbid") and score >= _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD)
         ):
             matched_indices.add(idx)
+            if _s(item.get("path")) in folder_paths:
+                folder_matched_indices.add(idx)
         if len(best_lines) < 5:
             mbt = best.get("track") or {}
             best_lines.append(
@@ -1097,7 +1127,8 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
             f"{expected} track(s)"
         )
     match_ratio = matches / max(1, expected)
-    source_match_ratio = matches / max(1, len(audio_files))
+    source_match_ratio = len(folder_matched_indices) / max(1, result["audio_count"])
+    source_match_ratio = min(1.0, source_match_ratio)
     # High track-match confidence overrides a failed artist check (handles artist renames, e.g. Kanye → Ye)
     artist_gate = bool(result.get("artist_ok", True)) or match_ratio >= 0.80
     oversized_subset = _preflight_oversized_subset_complete({
@@ -1126,13 +1157,11 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
     local_artist_name = result.get("folder_artist") or ""
     local_rgid = ""
 
-    # Engine ownership (SEC-002 Wave 14 final review): local evidence for the
-    # album-matching decision must come from BeetsClient IPC, never from a
-    # local Beets DB connection or a local media-tag read. The web manager
-    # has no /data mount in the supported topology and must not depend on
-    # one -- if the engine can't supply this evidence, local_album_title/
-    # local_rgid simply stay unresolved and the decision below falls
-    # through to review_required rather than silently reading local state.
+    # Local evidence for the album-matching decision: an existing album comes
+    # from Beets (composite_workflows), never a direct Beets DB read. Folder
+    # files' embedded tags are read from the mounted folder (ADR 0006, Q1b-D14);
+    # anything unresolved stays unresolved and the decision falls through to
+    # review_required.
     album_row = None
     if existing_album_id:
         try:
@@ -1155,6 +1184,15 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
                 local_rgid = _s(props.get("mb_releasegroupid"))
             if local_album_title and local_rgid:
                 break
+
+    if not local_rgid and not inspect_evidence:
+        # Q1b-D14: a Release Group every tagged folder file agrees on is the
+        # folder's own tier-1 album identity (two different ones stay unset;
+        # the per-file F7 check then flags the files that disagree).
+        tagged = {_s(c.get("embedded_release_group_id")) for c in candidates
+                  if _s(c.get("path")) in folder_paths and _s(c.get("embedded_release_group_id"))}
+        if len(tagged) == 1:
+            local_rgid = next(iter(tagged))
 
     if not local_album_title and folder_path:
         local_album_title = Path(folder_path).name

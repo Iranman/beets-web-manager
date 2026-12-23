@@ -3,16 +3,15 @@
 
 from __future__ import annotations
 
-import copy, os, re, threading
+import copy, os, re, threading, time
 from typing import Any, Dict, List
 from flask import jsonify, request
 import backend.job_contract as job_contract
 import backend.provider_boundary as provider_boundary
 from backend.audio_preferences import load_replacement_statuses as _load_music_format_replacement_statuses
-from backend.acquisition_service import _ACQ_QUEUE_SOURCES, _DOWNLOAD_METHODS, _acq_download_all_record, _acq_download_payload, _acq_item_mbid, _acq_start_download_job, _acq_trim_batch_log, _download_sources_status, _load_acq_download_all_last, acquisition_queue_mark_done, acquisition_queue_page, download_entered_library, acquisition_queue_snapshot, ensure_acquisition_queue_fresh, refresh_acquisition_queue, start_acquisition_queue_build, _qbit_hardlink_missing_impl, _qbit_status_payload, _save_acq_download_all_last, start_album_download
-from backend.app_runtime import QBIT_CATEGORY, QBIT_FILTER, QBIT_URL, YTDLP_ALLOW_BROWSER_COOKIES, _app_logger, _s, _ytdlp_ready, jobs
-from backend.job_service import ALBUM_DOWNLOAD_WAIT, _wait_for_child_job
-from backend.matching_service import _invalidate_lib_cache
+from backend.acquisition_service import ACQ_BATCH_JOB_TYPE, acq_retry_library_state, _ACQ_QUEUE_SOURCES, _DOWNLOAD_METHODS, _acq_item_mbid, _download_sources_status, _load_acq_download_all_last, acq_batch_entry, acquisition_lidarr_status, acquisition_queue_page, retry_lidarr_wanted, acquisition_queue_snapshot, present_download_batch, run_download_batch, ensure_acquisition_queue_fresh, refresh_acquisition_queue, start_acquisition_queue_build, _qbit_hardlink_missing_impl, _qbit_status_payload, start_album_download
+from backend.app_runtime import QBIT_CATEGORY, QBIT_FILTER, QBIT_URL, YTDLP_ALLOW_BROWSER_COOKIES, _MB_UUID_RE, _app_logger, _s, _ytdlp_ready, jobs
+import backend.acquisition_batch as acquisition_batch
 from backend.recover_service import (
     recover_cookie_state,
     recover_enumerate,
@@ -240,6 +239,9 @@ def acquisition_queue():
     counts = dict((snap or {}).get("counts") or {})
     for key in ("all", "beets", "lidarr", "merged", "unmonitored"):
         counts.setdefault(key, 0)
+    lidarr = acquisition_lidarr_status(snap)
+    if lidarr["state"] == "unavailable":  # unknown, not zero (WB-01 T1.2)
+        counts.update(lidarr=None, merged=None, unmonitored=None)
     return jsonify({
         "ok": True,
         "items": page,
@@ -251,6 +253,7 @@ def acquisition_queue():
         "cache": cache,
         "library_error": _s((snap or {}).get("library_error") or ""),
         "wanted_error": _s((snap or {}).get("wanted_error") or ""),
+        "lidarr": lidarr,
         "library_version": (snap or {}).get("library_version"),
         "download_sources": _download_sources_status(),
     })
@@ -273,7 +276,79 @@ def acquisition_queue_refresh():
     return jsonify({"ok": True, "job_id": job_id, "already_running": running, "reused": False}), 202
 
 
+@app.post("/api/acquisition/queue/retry-lidarr")
+def acquisition_queue_retry_lidarr():
+    """Fetch the Lidarr wanted list again and re-merge it with the library
+    side already read (no library walk); joins a build already running."""
+    job_id, running = retry_lidarr_wanted()
+    return jsonify({"ok": True, "job_id": job_id, "already_running": running}), 202
+
+
 _acq_download_all_lock = threading.Lock()
+# Who holds the batch slot (#889 review): the reservation token, its job id
+# once the job exists, when it was reserved, and whether the job body ran.
+_acq_batch_holder: Dict[str, Any] = {"token": 0, "job_id": "", "reserved_at": 0.0, "body_started": False}
+_acq_batch_guard = threading.Lock()  # guards the holder record and every slot hand-over
+#: A reserved job whose body has not started this long after the
+#: reservation never will (its thread died before running it, e.g. its
+#: first state write failed): the slot may be taken over.
+_ACQ_BATCH_START_GRACE = 60.0
+
+
+def _acq_batch_holder_is_dead() -> bool:
+    """Call with _acq_batch_guard held. True when the slot's holder can no
+    longer give it back: its job is missing or terminal, or its body never
+    started within the grace."""
+    holder = _acq_batch_holder
+    if holder["job_id"]:
+        job = jobs.get(holder["job_id"])
+        if job is None or job.status != "running":
+            return True
+    if holder["body_started"]:
+        return False
+    return time.time() - float(holder["reserved_at"] or 0.0) >= _ACQ_BATCH_START_GRACE
+
+
+def _acq_batch_slot_busy() -> bool:
+    """Read-only check for the routes' early answer; the reservation itself
+    is _acq_reserve_batch_slot."""
+    with _acq_batch_guard:
+        return _acq_download_all_lock.locked() and not _acq_batch_holder_is_dead()
+
+
+def _acq_reserve_batch_slot() -> int:
+    """The one reservation point for Download All batches: a token (> 0) for
+    the caller, or 0 when a live batch holds the slot. A dead holder's slot
+    is taken over (and logged), so a job that never ran cannot block every
+    later batch until a restart."""
+    with _acq_batch_guard:
+        if not _acq_download_all_lock.acquire(blocking=False):
+            if not _acq_batch_holder_is_dead():
+                return 0
+            _app_logger.warning("Download All batch slot taken over from job %s (reserved %.0fs ago, body %s)",
+                                _acq_batch_holder["job_id"] or "-", time.time() - _acq_batch_holder["reserved_at"],
+                                "started" if _acq_batch_holder["body_started"] else "never started")
+        token = int(_acq_batch_holder["token"]) + 1
+        _acq_batch_holder.update(token=token, job_id="", reserved_at=time.time(), body_started=False)
+        return token
+
+
+def _acq_batch_slot_update(token: int, **fields: Any) -> bool:
+    """Record ``fields`` on the holder if ``token`` still holds the slot."""
+    with _acq_batch_guard:
+        if _acq_batch_holder["token"] != token or not _acq_download_all_lock.locked():
+            return False
+        _acq_batch_holder.update(fields)
+        return True
+
+
+def _acq_release_batch_slot(token: int) -> None:
+    """Give the slot back, only if ``token`` still holds it (a taken-over
+    holder must never free its successor's slot)."""
+    with _acq_batch_guard:
+        if _acq_batch_holder["token"] == token and _acq_download_all_lock.locked():
+            _acq_batch_holder.update(job_id="", body_started=False)
+            _acq_download_all_lock.release()
 
 
 @app.post("/api/acquisition/download-all")
@@ -302,7 +377,7 @@ def acquisition_download_all():
         limit = 0
     limit = max(0, limit)
 
-    if _acq_download_all_lock.locked():
+    if _acq_batch_slot_busy():
         return jsonify({"ok": False, "error": "An Acquire Download All job is already running"}), 409
 
     selected_keys = {_s(key).strip() for key in raw_keys if _s(key).strip()}
@@ -342,148 +417,240 @@ def acquisition_download_all():
             )
         )
 
+    # One row per release group: two rows for one album would race each
+    # other's transfers and imports (WB-01 T1.2).
+    seen_groups = set()
+    unique: List[Dict[str, Any]] = []
+    for row in selected:
+        group = _s((row.get("local") or {}).get("mb_releasegroupid")
+                   or (row.get("wanted") or {}).get("mb_releasegroupid") or "").strip().lower()
+        if group and group in seen_groups:
+            skipped += 1
+            continue
+        seen_groups.add(group)
+        unique.append(row)
+    selected = unique
+
     if limit:
         selected = selected[:limit]
 
     if not selected:
         return jsonify({"ok": False, "error": "No downloadable Acquire rows matched the request"}), 400
 
-    label = f"Acquire Download All: {len(selected)} item(s)"
+    entries = [acq_batch_entry(row, method, try_source_fallback) for row in selected]
+    job_id = _start_download_batch(entries, method=method, skipped=skipped, try_source_fallback=try_source_fallback)
+    if not job_id:
+        return jsonify({"ok": False, "error": "An Acquire Download All job is already running"}), 409
+    return jsonify({"ok": True, "job_id": job_id, "count": len(selected), "skipped": skipped})
+
+
+def _start_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: int, try_source_fallback: bool,
+                          retry_of: str = "", mode: str = "start") -> str:
+    label = f"Acquire Download All: {len(entries)} item(s)" + (f" ({mode})" if retry_of else "")
     job_ref: Dict[str, str] = {}
+    id_known = threading.Event()  # the body names its own job id on each child it starts
     job_metadata = {
-        "type": "acquisition-download-all",
+        "type": ACQ_BATCH_JOB_TYPE,
         "method": method,
-        "count": len(selected),
+        "count": len(entries),
         "skipped": skipped,
         "try_source_fallback": try_source_fallback,
         "try_ytdlp_fallback": try_source_fallback,
         "import_disk_count": 0,
-        "download_count": sum(1 for row in selected if (row.get("actions") or {}).get("can_download")),
+        "download_count": len(entries),
+        "retry_of": retry_of,
+        "mode": mode,
     }
 
-    def _persist(status: str,
-                 result: Dict[str, Any],
-                 log: List[str],
-                 *,
-                 error: str = "") -> None:
-        _save_acq_download_all_last(
-            _acq_download_all_record(
-                label,
-                job_metadata,
-                result,
-                log,
-                status=status,
-                job_id=job_ref.get("job_id", ""),
-                error=error,
-            )
-        )
+    # Reserve the one batch slot before the job exists, so two simultaneous
+    # requests can never both be told they started (#889 review round 5).
+    # The job gives it back when it ends; "" means another batch holds it.
+    token = _acq_reserve_batch_slot()
+    if not token:
+        return ""
 
     def _do(log, cancel_event=None, update_state=None):
-        if not _acq_download_all_lock.acquire(blocking=False):
-            raise RuntimeError("another Acquire Download All job is already running")
-        contract = None
-        batch_source_fallback_enabled = bool(try_source_fallback)
-        totals = {
-            "total": len(selected),
-            "success": 0,
-            "failed": 0,
-            "skipped": skipped,
-            "ytdlp_fallback_disabled": False,
-            "failures": [],
-        }
-        done_keys: List[str] = []
+        id_known.wait(10)
+        if not _acq_batch_slot_update(token, body_started=True):
+            # Started after its slot was taken over: another batch may be
+            # running, so this one must not (#889 review).
+            raise RuntimeError("this batch's slot was given to a later batch; start it again")
         try:
-            contract = job_contract.enter(
-                "acquisition-download-all", log=log, cancel_event=cancel_event, update_state=update_state,
-                progress=lambda: {k: totals[k] for k in ("total", "success", "failed", "skipped")})
-            try:
-                log.append(
-                    f"Acquire Download All starting: {len(selected)} item(s), "
-                    f"method={method}, source_fallback={bool(try_source_fallback)}"
-                )
-                for idx, item in enumerate(selected, 1):
-                    if cancel_event is not None and cancel_event.is_set():
-                        raise RuntimeError("cancelled")
-                    artist = _s(item.get("artist") or "")
-                    album = _s(item.get("album") or "")
-                    year = _s(item.get("year") or "")
-                    key = _s(item.get("key") or "")
-                    log.append(f"[{idx}/{len(selected)}] {artist} - {album} {year}".strip())
-                    try:
-                        actions = item.get("actions") or {}
-                        if actions.get("can_download") and _acq_item_mbid(item):
-                            child_payload = _acq_download_payload(
-                                item, method, batch_source_fallback_enabled)
-                            child_id = _acq_start_download_job(child_payload)
-                            prefix = f"download {idx}/{len(selected)}"
-                        else:
-                            totals["skipped"] += 1
-                            log.append("  SKIPPED: row is no longer processable")
-                            continue
-                        log.append(f"  child job: {child_id}")
-                        result = _wait_for_child_job(
-                            child_id, log, cancel_event,
-                            prefix=prefix, **ALBUM_DOWNLOAD_WAIT,
-                        )
-                        totals["success"] += 1
-                        if download_entered_library(result):
-                            done_keys.append(key)
-                        if isinstance(result, dict) and result.get("aldir"):
-                            log.append(f"  imported from: {result.get('aldir')}")
-                        log.append(f"  OK: {artist} - {album}")
-                    except Exception as exc:
-                        totals["failed"] += 1
-                        err = str(exc)
-                        totals["failures"].append({
-                            "key": key,
-                            "artist": artist,
-                            "album": album,
-                            "error": err,
-                        })
-                        log.append(f"  FAILED: {err}")
-                    _acq_trim_batch_log(log)
-                log.append(
-                    f"Done: {totals['success']} succeeded, {totals['failed']} failed, "
-                    f"{totals['skipped']} skipped."
-                )
-                _persist("success", totals, log)
-                _invalidate_lib_cache()
-                acquisition_queue_mark_done(keys=done_keys)
-                return totals
-            except Exception as exc:
-                _persist("failed", totals, log, error=str(exc))
-                raise
+            return run_download_batch(entries, method=method, skipped=skipped, label=label,
+                                      job_metadata=job_metadata, job_ref=job_ref, log=log,
+                                      cancel_event=cancel_event, update_state=update_state,
+                                      retry_of=retry_of, mode=mode)
         finally:
-            if contract is not None:
-                contract.close()
-            _acq_download_all_lock.release()
+            _acq_release_batch_slot(token)
 
-    job = jobs.start_python(
-        _do,
-        label=label,
-        metadata=job_contract.contract_metadata("acquisition-download-all", job_metadata),
-    )
+    try:
+        job = jobs.start_python(
+            _do,
+            label=label,
+            metadata=job_contract.contract_metadata(ACQ_BATCH_JOB_TYPE, job_metadata),
+        )
+    except BaseException:
+        _acq_release_batch_slot(token)  # the job never started, so nothing else will
+        raise
+    _acq_batch_slot_update(token, job_id=job.job_id)
     job_ref["job_id"] = job.job_id
-    return jsonify({"ok": True, "job_id": job.job_id, "count": len(selected), "skipped": skipped})
+    id_known.set()
+    return job.job_id
+
+
+def _batch_jobs() -> List[Any]:
+    return [job for job in jobs.all() if (getattr(job, "metadata", {}) or {}).get("type") == ACQ_BATCH_JOB_TYPE]
+
+
+class _RecordJob:
+    """The persisted last-batch record, shaped like a job for present_download_batch."""
+    def __init__(self, record: Dict[str, Any]):
+        self.job_id = _s(record.get("job_id"))
+        self.status = _s(record.get("status") or "failed")
+        self.state = {}
+        self.result = record.get("result")
 
 
 @app.get("/api/acquisition/download-all/active")
 def acquisition_download_all_active():
-    batch_jobs = [
-        job for job in jobs.all()
-        if (getattr(job, "metadata", {}) or {}).get("type") == "acquisition-download-all"
-    ]
+    """The current (or latest) batch and, separately, the one before it.
+    ``batch`` is built only from ``job``'s own state, so a previous batch can
+    never label it; ``last_job`` is returned only when it is that same batch."""
+    batch_jobs = _batch_jobs()
     running = next((job for job in batch_jobs if job.status == "running"), None)
     latest = running or (batch_jobs[0] if batch_jobs else None)
     last_job = _load_acq_download_all_last()
+    last_id = _s((last_job or {}).get("job_id"))
+    previous_job = next((job for job in batch_jobs if job is not latest), None)
+    previous = present_download_batch(previous_job) if previous_job is not None else None
+    if previous is None and last_job and (latest is None or last_id != latest.job_id):
+        previous = present_download_batch(_RecordJob(last_job))
     if not latest:
-        return jsonify({"ok": True, "active": False, "job": None, "last_job": last_job})
+        return jsonify({"ok": True, "active": False, "job": None, "batch": None, "previous_batch": previous,
+                        "last_job": last_job})
     return jsonify({
         "ok": True,
         "active": latest.status == "running",
         "job": latest.to_dict(include_log=True),
-        "last_job": last_job,
+        "batch": present_download_batch(latest),
+        "previous_batch": previous,
+        "last_job": last_job if last_id == latest.job_id else None,
     })
+
+
+_BATCH_RETRY_MODES = ("retry_failed", "resume")
+
+
+@app.post("/api/acquisition/download-all/<batch_id>/retry")
+def acquisition_download_all_retry(batch_id):
+    """Start a new batch for rows of an earlier one: ``mode`` ``retry_failed``
+    (failed, partial, cancelled, interrupted, transferred rows) or ``resume``
+    (rows that never finished). Rows already in the library, and rows whose
+    album is downloading right now, are never started again. A partial album
+    is retried against its library album, so only its missing tracks download."""
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "body must be a JSON object"}), 400
+    mode = _s(payload.get("mode") or "retry_failed").strip().lower()
+    if mode not in _BATCH_RETRY_MODES:
+        return jsonify({"ok": False, "error": "mode must be retry_failed or resume"}), 400
+    raw_keys = payload.get("keys") or []
+    if not isinstance(raw_keys, list):
+        return jsonify({"ok": False, "error": "keys must be a list"}), 400
+    keys = {_s(k).strip() for k in raw_keys if _s(k).strip()}
+    job = jobs.get(batch_id)
+    if job is None or (getattr(job, "metadata", {}) or {}).get("type") != ACQ_BATCH_JOB_TYPE:
+        last_job = _load_acq_download_all_last()
+        job = _RecordJob(last_job) if last_job and _s(last_job.get("job_id")) == _s(batch_id) else None
+    if job is None:
+        return jsonify({"ok": False, "code": "batch_not_found", "error": "No such Download All batch"}), 404
+    if job.status == "running" or _acq_batch_slot_busy():
+        return jsonify({"ok": False, "code": "batch_running",
+                        "error": "A Download All batch is still running; cancel it or wait for it to finish."}), 409
+    view = present_download_batch(job)
+    raw = (getattr(job, "state", None) or {}).get("batch") or ((job.result or {}).get("batch")
+                                                                  if isinstance(job.result, dict) else None)
+    if not view or not isinstance(raw, dict):
+        return jsonify({"ok": False, "code": "batch_has_no_state",
+                        "error": "This batch predates structured batch state; start a new download instead."}), 409
+    # Running downloads by their exact text and by canonical release group
+    # (#889 review round 7): a release id and its group's URL are one album.
+    downloading: Dict[str, str] = {}
+    for j in jobs.all():
+        meta = j.metadata or {}
+        if j.status == "running" and meta.get("type") == "download-import":
+            for ref in (_s(meta.get("mb_albumid")).strip().lower(), _s(meta.get("release_group_id")).strip().lower(),
+                        _s((j.state or {}).get("release_group_id")).strip().lower()):
+                if ref:
+                    downloading.setdefault(ref, j.job_id)
+    entries: List[Dict[str, Any]] = []
+    pre_skipped: List[Dict[str, Any]] = []  # real skips: rows of the new batch, finished without a child
+    report: List[Dict[str, Any]] = []
+    for shown, row in zip(view["items"], raw.get("items") or []):
+        line = {"key": shown["key"], "index": shown["index"], "outcome": shown["outcome"]}
+        child_payload = dict(row.get("payload") or {})
+        mbid = _s(child_payload.get("mb_albumid")).strip().lower()
+        if keys and shown["key"] not in keys:
+            continue
+        if not acquisition_batch.retry_eligible(shown["outcome"], shown.get("reason_code"), mode):
+            # Never a candidate for this mode: not a skip (#889 review), so the UI can leave it out.
+            report.append(dict(line, action="not_applicable", reason="outcome_not_retried"))
+            continue
+        pre_skip_entry = {"key": shown["key"], "artist": shown["artist"], "album": shown["album"],
+                          "year": shown["year"], "mbid": shown["mbid"],
+                          "release_group_id": shown["release_group_id"], "payload": dict(child_payload)}
+        rgid = _s(shown.get("release_group_id")).strip().lower()
+        busy = next((downloading[ref] for ref in (mbid, rgid if _MB_UUID_RE.match(rgid) else "")
+                     if ref and ref in downloading), "")
+        if busy:
+            report.append(dict(line, action="skipped", reason="already_downloading", job_id=busy))
+            pre_skipped.append(dict(pre_skip_entry, pre_skip={"reason": "already_downloading", "album_id": 0}))
+            continue
+        # Read the library now: the album may have been imported since this row ended.
+        recorded = int((shown.get("library") or {}).get("album_id") or 0)
+        try:
+            recorded = recorded or int(child_payload.get("existing_album_id") or 0)
+        except (TypeError, ValueError):
+            pass
+        now = acq_retry_library_state(shown.get("mbid") or mbid, shown.get("release_group_id"), recorded)
+        if now["action"] != "queue":
+            report.append(dict(line, action="skipped", reason=now["reason"], existing_album_id=now["album_id"]))
+            pre_skipped.append(dict(pre_skip_entry, pre_skip=now))
+            continue
+        album_id = now["album_id"]
+        child_payload.pop("existing_album_id", None)
+        if album_id:
+            child_payload["existing_album_id"] = album_id  # fetch only what the album still lacks
+        child_payload.pop("parent_job_id", None)
+        # Fresh counts from the library read, never the old batch's (#889 review);
+        # the batch reads the library once more right before this row starts.
+        entries.append({"key": shown["key"], "artist": shown["artist"], "album": shown["album"],
+                        "year": shown["year"], "mbid": shown["mbid"], "release_group_id": shown["release_group_id"],
+                        "local_track_count": now["local"],
+                        "expected_track_count": now["expected"] if now["expected"] is not None
+                        else (shown.get("tracks") or {}).get("expected"),
+                        "payload": child_payload})
+        report.append(dict(line, action="queued", existing_album_id=album_id))
+    if not entries:
+        # No batch is created when nothing would download (#889 review): the
+        # rows stay in this batch, so a transient skip can be retried from it
+        # later, and the answer carries each row's reason.
+        _app_logger.info("Download All retry of %s started nothing: %d row(s) skipped before start",
+                 job.job_id, len(pre_skipped))
+        return jsonify({"ok": False, "code": "nothing_to_retry", "error": "No rows of this batch can be retried",
+                        "retry_of": job.job_id, "mode": mode, "count": 0, "skipped": len(pre_skipped),
+                        "items": report}), 400
+    method = _s(raw.get("method") or "slskd")
+    order = {item["key"]: n for n, item in enumerate(view["items"])}
+    batch_rows = sorted(entries + pre_skipped, key=lambda e: order.get(e["key"], 0))
+    job_id = _start_download_batch(batch_rows, method=method, skipped=len(pre_skipped),
+                                   try_source_fallback=bool(entries[0]["payload"].get("try_source_fallback")),
+                                   retry_of=job.job_id, mode=mode)
+    if not job_id:
+        return jsonify({"ok": False, "code": "batch_running",
+                        "error": "A Download All batch is still running; cancel it or wait for it to finish."}), 409
+    return jsonify({"ok": True, "job_id": job_id, "retry_of": job.job_id, "mode": mode,
+                    "count": len(entries), "skipped": len(pre_skipped), "items": report})
 
 
 @app.get("/api/qbittorrent/status")

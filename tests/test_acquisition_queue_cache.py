@@ -13,6 +13,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+from tests._batch_slot import free_download_all_slot
 
 acq = routes = job_engine = flask_app = None
 
@@ -357,6 +358,7 @@ class DownloadAllTests(_CacheCase):
         patcher = mock.patch.object(routes.jobs, "start_python", self.started)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.addCleanup(free_download_all_slot)  # the mocked job never gives the batch slot back
 
     def test_selects_rows_from_the_snapshot_without_rebuilding(self):
         self._build()

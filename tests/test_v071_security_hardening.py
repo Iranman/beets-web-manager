@@ -52,9 +52,11 @@ class DotSegmentCancelTests(unittest.TestCase):
             calls.append((method, path))
             return listing if method == "GET" else {}
 
+        remote = slskd._SlskdQueuedRemote("a.flac", 1, 1.0)
+        # Even a claimed dot id is never sent (#889 review: ids are proven at enqueue).
+        remote.transfer_ids = ("..", ".", "1b4e28ba-2fa1-11d2-883f-0016d3cca427")
         with mock.patch.object(slskd, "_slskd_req", side_effect=req):
-            slskd._slskd_cancel_queued_downloads(
-                username, [slskd._SlskdQueuedRemote("a.flac", 1, 1.0)], [])
+            slskd._slskd_cancel_queued_downloads(username, [remote], [])
         return calls
 
     def test_dot_usernames_send_nothing(self):

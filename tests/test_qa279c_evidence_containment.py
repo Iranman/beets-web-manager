@@ -17,8 +17,16 @@ from backend.slskd import QueuedRemote, cleanup_failed_candidate_files
 from tests.test_slskd_peer_path_containment import _Spy, _Tree, _apply, _vectors
 
 
-def _q(remote, size):
-    return QueuedRemote(remote, size, time.time() - 60)
+def _q(remote, size, local_path=""):
+    """Owned by this candidate, with the local file slskd reported (#889):
+    the ownership gate passes, so a refusal below is containment's doing."""
+    queued = QueuedRemote(remote, size, time.time() - 60)
+    queued.transfer_ids = ("t-1",)
+    queued.local_path = str(local_path)
+    return queued
+
+
+_DIR_FD = hasattr(os, "O_NOFOLLOW") and os.unlink in os.supports_dir_fd
 
 
 class EvidenceBackedContainment(unittest.TestCase):
@@ -37,7 +45,8 @@ class EvidenceBackedContainment(unittest.TestCase):
             os.symlink(file_victim, dl / "peer" / "Real" / "02.flac")
         except (OSError, NotImplementedError):
             self.skipTest("symlinks not permitted on this host")
-        remotes = [_q("Album/01.flac", 1), _q("Real/02.flac", 1)]
+        remotes = [_q("Album/01.flac", 1, dl / "peer" / "Album" / "01.flac"),
+                   _q("Real/02.flac", 1, dl / "peer" / "Real" / "02.flac")]
         return dl, remotes, dir_victim, file_victim
 
     def test_symlinks_with_matching_evidence_are_not_followed(self):
@@ -69,7 +78,11 @@ class EvidenceBackedContainment(unittest.TestCase):
                 spy = _Spy()
                 started = _apply((*tree.patches(), *spy.patches))
                 try:
-                    slskd._slskd_cleanup_failed_candidate_files(username, [_q(remote, size)], [])
+                    # slskd "reports" the library file itself, absolute and as a
+                    # relative traversal: containment must refuse both.
+                    rel = Path("../../../srv/music/Artist/Album/01.flac")  # downloads -> library
+                    slskd._slskd_cleanup_failed_candidate_files(
+                        username, [_q(remote, size, tree.library_file), _q(remote, size, rel)], [])
                 finally:
                     for p in started:
                         p.stop()
@@ -78,6 +91,7 @@ class EvidenceBackedContainment(unittest.TestCase):
                     self.assertTrue(rt._path_is_under(path, tree.downloads), f"{label}: {path}")
 
 
+@unittest.skipUnless(_DIR_FD, "the proven unlink needs dir_fd support")
 class RealQueueToCleanup(unittest.TestCase):
     def test_real_search_and_queue_evidence_cleans_own_flat_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -86,9 +100,20 @@ class RealQueueToCleanup(unittest.TestCase):
                         "files": [{"filename": "Music\\Album\\01 Song.flac", "size": 10},
                                   {"filename": "Music\\Album\\02 Song.flac", "size": 10}]}
 
+            reported = {}
+
             def req(method, path, body=None):
+                if method == "POST" and path.startswith("transfers/downloads/"):
+                    name = body[0]["filename"]
+                    return {"enqueued": [{"id": "id-" + name[-12:], "filename": name}], "failed": []}
                 if method == "POST":
                     return {}
+                if method == "DELETE":
+                    return {}
+                if path.startswith("transfers/downloads/"):
+                    return {"username": "peer", "directories": [{"files": [
+                        {"id": "id-" + n[-12:], "filename": n, "localFilename": str(p)}
+                        for n, p in reported.items()]}]}
                 if "includeResponses" in path:
                     return {"state": "completed", "responseCount": 1, "responses": [response]}
                 return [response]
@@ -115,6 +140,8 @@ class RealQueueToCleanup(unittest.TestCase):
                     own.append(p)
                 foreign = dl / "Album" / "03 Song.flac"
                 foreign.write_bytes(b"0123456789")
+                reported.update(zip(map(str, queued), own))
+                slskd._slskd_cancel_queued_downloads(user, list(queued), log)  # reads slskd's paths
                 slskd._slskd_cleanup_failed_candidate_files(user, list(queued), log)
             finally:
                 for p in started:

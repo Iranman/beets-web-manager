@@ -201,6 +201,61 @@ class JobContractTests(unittest.TestCase):
         release.set()
         _wait(job)
 
+    def test_the_owner_is_recorded_before_the_lock_exists(self):
+        """#889 round 12 N7: a crash right after the acquire must still leave
+        restart recovery the owner, so it is published first."""
+        published = []
+        real_acquire = self.locks.acquire
+
+        def acquire(keys, owner, **kw):
+            published_owners = [s.get("workflow_lock", {}).get("owner") for s in published]
+            self.assertIn(owner, published_owners, "owner not recorded before the acquire")
+            return real_acquire(keys, owner, **kw)
+        from unittest import mock
+        with mock.patch.object(self.locks, "acquire", side_effect=acquire):
+            with jc.held("clean-all", log=[], cancel_event=None, update_state=lambda d=None, **kw: published.append(
+                    dict(d or {}, **kw))) as owner:
+                self.assertTrue(owner)
+        self.assertEqual(self.locks.held(), [])
+
+    def test_an_owner_that_cannot_be_recorded_takes_no_lock(self):
+        """#889 round 13 K5: if the owner cannot be published (the update
+        raises, or the job store says the save failed), the lock is never
+        taken and the block never runs."""
+        def raises(*a, **kw):
+            raise OSError("disk full")
+        for update_state in (raises, lambda *a, **kw: False):
+            with self.subTest(update_state=update_state), self.assertRaises(RuntimeError):
+                with jc.held("clean-all", log=[], cancel_event=None, update_state=update_state):
+                    self.fail("the block must not run")
+            self.assertEqual(self.locks.held(), [])
+
+    def test_a_failed_forced_save_is_reported(self):
+        from unittest import mock
+        store = JobStore(self.root / "jobs")
+        started, release = threading.Event(), threading.Event()
+        seen = {}
+
+        def work(log, cancel_event=None, update_state=None):
+            started.wait(5)  # `job` is assigned only once start_python returns
+            seen["ok"] = update_state({"checkpoint": {"x": 1}})
+            with mock.patch.object(job, "_persist", side_effect=OSError("disk full")):
+                seen["failed"] = update_state({"checkpoint": {"x": 2}})
+            release.set()
+        job = store.start_python(work, label="x")
+        started.set()
+        self.assertTrue(release.wait(5))
+        _wait(job)
+        self.assertEqual((seen["ok"], seen["failed"]), (True, False))
+
+    def test_a_block_that_cannot_start_releases_its_lock(self):
+        from unittest import mock
+        with mock.patch.object(jc.threading.Thread, "start", side_effect=RuntimeError("no threads")):
+            with self.assertRaises(RuntimeError):
+                with jc.held("clean-all", log=[], cancel_event=None, update_state=None):
+                    self.fail("the block must not run")
+        self.assertEqual(self.locks.held(), [])
+
 
 def _between(rel, start, end):
     source = (REPO / rel).read_text(encoding="utf-8")
@@ -216,7 +271,8 @@ class WorkflowAdoptionTests(unittest.TestCase):
     def test_each_workflow_uses_the_contract(self):
         sites = (
             ("routes_maintenance.py", "def start_maintenance_runner", "@app.get", 'workflow="maintenance-runner"'),
-            ("routes_acquisition.py", '"type": "acquisition-download-all"', "@app.get", '"acquisition-download-all", log=log'),
+            ("backend/acquisition_service.py", "def run_download_batch(", "def present_download_batch(",
+             "ACQ_BATCH_JOB_TYPE, log=log"),
             ("routes_acquisition.py", 'label="Music format replacement retry"', "return jsonify", "music-format-replace"),
             ("backend/acquisition_service.py", 'workflow = "download-import-"', "return", "job_contract.guarded(_do"),
             ("routes_import.py", "def _start_ai_batch_job", "worker_spawned = False", 'job_contract.held("ai-batch-"'),
@@ -244,12 +300,23 @@ class WorkflowAdoptionTests(unittest.TestCase):
         self.assertIn("runtime_lock.release()", body[enter:body.index("if job_log is not None")])
 
     def test_download_all_takes_the_durable_lock_after_its_in_process_lock(self):
-        body = _between("routes_acquisition.py", '"type": "acquisition-download-all"', "    job = jobs.start_python(")
-        self.assertLess(body.index("_acq_download_all_lock.acquire(blocking=False)"), body.index("job_contract.enter("))
-        self.assertIn("contract.close()", body)
+        # WB-01: the route takes the in-process lock, then runs the service
+        # body, which enters the contract (and closes it) inside that lock.
+        route = _between("routes_acquisition.py", '"type": ACQ_BATCH_JOB_TYPE', "    job = jobs.start_python(")
+        # #889 review: the slot is reserved through the one reservation point,
+        # which takes _acq_download_all_lock (or takes over a dead holder's).
+        self.assertLess(route.index("_acq_reserve_batch_slot()"), route.index("run_download_batch("))
+        self.assertLess(route.index("run_download_batch("), route.index("_acq_release_batch_slot(token)"))
+        reserve = _between("routes_acquisition.py", "def _acq_reserve_batch_slot(", "def _acq_batch_slot_update(")
+        self.assertIn("_acq_download_all_lock.acquire(blocking=False)", reserve)
+        release = _between("routes_acquisition.py", "def _acq_release_batch_slot(", "@app.post(")
+        self.assertIn("_acq_download_all_lock.release()", release)
+        body = _between("backend/acquisition_service.py", "def run_download_batch(", "def present_download_batch(")
+        self.assertIn("job_contract.enter(", body)
+        self.assertIn("contract.close()", body[body.index("job_contract.enter("):])
 
     def test_nested_imports_inside_a_parent_slot_do_not_take_the_slot_again(self):
-        body = _between("backend/import_service.py", "    def _do_locked(log, cancel_event=None):\n        if skip_import_lock:",
+        body = _between("backend/import_service.py", "    def _do_locked(log, cancel_event=None, update_state=None):\n",
                         "    job = jobs.start_python(")
         skip_path = body[:body.index('log.append("[reimport] Queued')]
         self.assertNotIn("job_contract", skip_path)

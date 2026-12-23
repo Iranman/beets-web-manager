@@ -873,6 +873,9 @@ class MusicBrainzOutageRouteTests(_RouteCase):
         body = res.get_json()
         self.assertTrue(body["musicbrainz_unavailable"])
         self.assertTrue(body["suggestion"]["reason"].startswith("MusicBrainz lookup failed"))
+        # #891 follow-up: no raw job-log line in the user-facing reason; it says the next step.
+        self.assertNotIn("WARN", body["suggestion"]["reason"])
+        self.assertIn("Try Find Match again", body["suggestion"]["reason"])
         self.assertFalse(body["acoustid_unavailable"])  # no audio files: nothing to ask
 
     def test_folder_ai_suggest_flags_acoustid_not_configured(self):

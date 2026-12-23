@@ -6,7 +6,7 @@ from __future__ import annotations
 import os, re
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Tuple
 from backend.app_runtime import DOWNLOADS_ALLOWED_ROOTS, MUSIC_ROOT, PLAYLIST_DOWNLOAD_ALLOWED_ROOTS, TORRENT_SOURCE_ROOTS, _s
 from backend.config_layers import safe_roots
 from backend.app_runtime import _path_has_symlink_component_under, _path_is_under, _path_lexically_under
@@ -124,6 +124,9 @@ def _import_review_cleanup_roots(*, allow_music: bool = False) -> List[Path]:
     if allow_music:
         roots.append(MUSIC_ROOT)
     # Not "trusted": CodeQL reads that name as a secret (#1387).
+    # #894 S2: one entry per folder. Two spellings are the same root only when
+    # they are the same folder (st_dev, st_ino); case-distinct roots on a
+    # case-sensitive filesystem are both kept.
     contained_roots: List[Path] = []
     seen: set = set()
     for root in roots:
@@ -131,12 +134,75 @@ def _import_review_cleanup_roots(*, allow_music: bool = False) -> List[Path]:
             resolved = root.resolve(strict=False)
         except Exception:
             resolved = root
-        key = str(resolved).replace("\\", "/").rstrip("/").casefold()
-        if not key or key in seen:
+        if not str(resolved):
+            continue
+        try:
+            st = os.stat(resolved)
+            key: Any = (st.st_dev, st.st_ino)
+        except OSError:
+            key = str(resolved)
+        if key in seen:
             continue
         seen.add(key)
         contained_roots.append(resolved)
     return contained_roots
+
+
+class ImportRootGuard(NamedTuple):
+    """#894 S1: the approved roots by identity, not by spelling. ``ids`` is
+    each root's ``(st_dev, st_ino)``; ``held`` adds every folder above a
+    root, so a folder whose identity is in ``held`` is, or holds, an
+    approved root, whatever case or normalisation its path is written in."""
+    roots: List[Path]
+    ids: FrozenSet[Tuple[int, int]]
+    held: FrozenSet[Tuple[int, int]]
+
+
+def import_root_guard(*, allow_music: bool = True, extra_roots: Any = ()) -> ImportRootGuard:
+    """Build once per discovery (N-d). A root that does not exist holds
+    nothing and is skipped; any other stat failure raises ``OSError``, and
+    callers fail closed."""
+    roots = list(_import_review_cleanup_roots(allow_music=allow_music))
+    for extra in extra_roots:
+        try:
+            roots.append(Path(extra).resolve(strict=False))
+        except (OSError, ValueError):
+            continue
+    ids: set = set()
+    held: set = set()
+    for root in roots:
+        try:
+            st = os.stat(root)
+        except FileNotFoundError:
+            continue
+        ids.add((st.st_dev, st.st_ino))
+        held.add((st.st_dev, st.st_ino))
+        for parent in root.parents:
+            st = os.stat(parent)
+            held.add((st.st_dev, st.st_ino))
+    return ImportRootGuard(roots, frozenset(ids), frozenset(held))
+
+
+def root_guard_refusal(path: Any, guard: ImportRootGuard) -> Optional[str]:
+    """Why ``path`` is not an import source by identity (S1), else None. A
+    path that does not exist is not refused here; a stat failure is, and so
+    is a path ``_contained_real_dir`` does not contain (#894 security F2:
+    fail closed, never "nothing to refuse")."""
+    contained = _contained_real_dir(path)
+    if contained is None:
+        return "Source path is outside the allowed roots."
+    try:
+        st = os.stat(contained)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return "Could not check the folder against the approved roots."
+    key = (st.st_dev, st.st_ino)
+    if key in guard.ids:
+        return "Refusing to operate on an approved root."
+    if key in guard.held:
+        return "Refusing to operate on a folder that holds an approved root."
+    return None
 
 
 def _resolve_import_review_source_path(
@@ -146,6 +212,7 @@ def _resolve_import_review_source_path(
     expected_type: Optional[str] = None,
     require_exists: bool = True,
     raise_on_error: bool = False,
+    guard: Optional[ImportRootGuard] = None,
 ) -> Tuple[Optional[Path], Optional[str]]:
     """Resolve an Import Review source file/folder under approved roots.
 
@@ -157,15 +224,31 @@ def _resolve_import_review_source_path(
     that fail closed on OSError (keep the row/folder) pass this. A real
     containment/symlink refusal (path outside the roots, a symlink component)
     still returns (None, error) for every caller -- only genuine fs errors
-    change shape."""
+    change shape.
+
+    #894 S1: a path that IS or HOLDS an approved root is refused by folder
+    identity (``import_root_guard``), so another spelling of a root on a
+    case- or normalisation-insensitive mount is refused too. ``guard`` is
+    a guard the caller built once (discovery); it must use ``allow_music``."""
     error = _import_review_path_text_error(raw, allow_relative=False)
     if error:
         return None, error
     candidate = Path(_s(raw))
+    if guard is None:
+        try:
+            guard = import_root_guard(allow_music=allow_music)
+        except OSError:
+            if raise_on_error:
+                raise
+            return None, "Could not check the approved roots."
+    roots = guard.roots
+    # #894 F2: an approved root nested under another one (TORRENT_SOURCE_ROOTS
+    # inside Downloads) is still an approved root. Refuse a candidate equal to
+    # ANY root before picking the containing one (and, below, once resolved).
+    if any(candidate == root for root in roots):
+        return None, "Refusing to operate on an approved root."
     matched_root: Optional[Path] = None
-    for root in _import_review_cleanup_roots(allow_music=allow_music):
-        if candidate == root:
-            return None, "Refusing to operate on an approved root."
+    for root in roots:
         if _path_lexically_under(candidate, root):
             matched_root = root
             break
@@ -194,15 +277,37 @@ def _resolve_import_review_source_path(
         return None, "Invalid source path."
     except Exception:
         return None, "Invalid source path."
-    if resolved == root_resolved:
+    if resolved == root_resolved or any(resolved == root for root in roots):  # roots are resolved
         return None, "Refusing to operate on an approved root."
     if not _path_is_under(resolved, root_resolved):
         return None, "Source path is outside the allowed roots."
+    try:
+        refused = root_guard_refusal(resolved, guard)
+    except Exception:
+        refused = "Could not check the folder against the approved roots."
+    if refused:
+        if raise_on_error and refused.startswith("Could not"):
+            raise OSError(refused)
+        return None, refused
     if expected_type == "file" and resolved.exists() and not resolved.is_file():
         return None, "Source path is not an audio file."
     if expected_type == "dir" and resolved.exists() and not resolved.is_dir():
         return None, "Source path is not a folder."
     return resolved, None
+
+
+def _contained_real_dir(path: Any) -> Optional[Path]:
+    """An ALREADY VALIDATED folder, contained again right before a walk in
+    the form ``_resolve_import_scan_root`` uses (realpath + prefix check):
+    the configured root when it is an approved root (the library included),
+    its realpath when it is below one, else None."""
+    real = os.path.realpath(str(path))
+    for root in _import_review_cleanup_roots(allow_music=True):
+        if real == os.path.realpath(str(root)):
+            return root
+        if real.startswith(os.path.realpath(str(root)) + os.sep):
+            return Path(real)
+    return None
 
 
 def _resolve_import_scan_root(raw: Any) -> Tuple[Optional[Path], Optional[str]]:

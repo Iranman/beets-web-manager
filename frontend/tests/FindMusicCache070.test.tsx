@@ -13,6 +13,7 @@ vi.mock('../src/api/client', async (importOriginal) => {
     getAcquisitionQueue: vi.fn(),
     refreshAcquisitionQueue: vi.fn(),
     getAcquisitionDownloadAllActive: vi.fn(),
+    retryAcquisitionDownloadBatch: vi.fn(),
     getYtdlpStatus: vi.fn(),
     startAlbumDownload: vi.fn(),
     startAcquisitionDownloadAll: vi.fn(),
@@ -110,7 +111,7 @@ describe('Find Music cache states', () => {
     await waitFor(() => expect(status.textContent).toMatch(/Building the Find Music list/));
     expect(screen.queryByText(/need download/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Download next/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Updating…' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Updating list…' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('empty: asks for a refresh, no success message', async () => {
@@ -128,7 +129,8 @@ describe('Find Music cache states', () => {
       cache: cache({ state: 'failed', built_at: null, age_seconds: null, last_error: 'Lidarr timed out', last_error_at: Date.now() / 1000 - 120 }),
     }));
     renderPanel();
-    expect(await screen.findByText(/could not be built \(2 min ago\): Lidarr timed out/)).toBeTruthy();
+    expect(await screen.findByText(/could not be built \(2 min ago\)\. No earlier list exists/)).toBeTruthy();
+    expect(screen.queryByText(/Lidarr timed out/)).toBeNull();
     expect(screen.queryByText(/need download/)).toBeNull();
   });
 
@@ -137,7 +139,8 @@ describe('Find Music cache states', () => {
       cache: cache({ state: 'failed', age_seconds: 7200, last_error: 'Lidarr timed out', last_error_at: Date.now() / 1000 - 60 }),
     }));
     renderPanel();
-    expect(await screen.findByText(/last list update failed \(1 min ago\): Lidarr timed out\. The list below is the previous one, built 2 h ago/)).toBeTruthy();
+    expect(await screen.findByText(/last list update failed \(1 min ago\)\. The list below is the previous one, built 2 h ago/)).toBeTruthy();
+    expect(screen.queryByText(/Lidarr timed out/)).toBeNull();
     expect(screen.getByText(/Artist 1 - Album 1/)).toBeTruthy();
   });
 
@@ -226,7 +229,8 @@ describe('Find Music refresh', () => {
     mocked.refreshAcquisitionQueue.mockRejectedValue(new Error('HTTP 500'));
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh list' }));
-    expect(await screen.findByText(/refresh could not be started: HTTP 500\. The list shown is unchanged/)).toBeTruthy();
+    expect(await screen.findByText(/refresh could not be started\. The list shown is unchanged/)).toBeTruthy();
+    expect(screen.queryByText(/HTTP 500/)).toBeNull();
   });
 
   it('the client sends POST /queue/refresh and never GET ?refresh=1', async () => {
@@ -312,25 +316,23 @@ describe('Find Music downloads', () => {
     expect(mocked.startAcquisitionDownloadAll.mock.calls[0][0]).toMatchObject({ keys: ['k3', 'k1'], limit: 2 });
   });
 
-  it('QA N3: Retry failed covers failed rows on every page of the current filter', async () => {
+  it('QA N3 (WB-01): Retry failed retries the batch on the server, not the failed rows of the page shown', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const failure = (key: string) => ({ key, artist: 'A', album: key, error: 'no result' });
+    const failedRow = (index: number, key: string) => ({ index, key, artist: 'A', album: key, outcome: 'failed', stage: 'finished', error: 'no result',
+      tracks: { missing: [] }, transfer: { reliable: false }, library: {}, review: null });
     mocked.getAcquisitionDownloadAllActive.mockResolvedValue({
-      active: false,
-      last_job: { job_id: 'b0', status: 'success', result: { total: 3, success: 0, failed: 3, failures: [failure('k1'), failure('k150'), failure('k999')] } },
+      ok: true, active: false, job: { job_id: 'b0', status: 'success' }, previous_batch: null, last_job: null,
+      batch: { schema: 1, batch_id: 'b0', status: 'success', seq: 9, current_index: null, items: [failedRow(0, 'k1'), failedRow(1, 'k150'), failedRow(2, 'k999')],
+        summary: { albums: { total: 3, failed: 3, pending: 0, running: 0 }, tracks: { expected: 0 }, files: { total: 0 } } },
     } as never);
-    const all = Array.from({ length: 250 }, (_, i) => row(i + 1));
-    mocked.getAcquisitionQueue.mockImplementation(async (opts = {}) => {
-      const offset = opts.offset ?? 0;
-      const limit = opts.limit ?? PAGE_SIZE;
-      // The page shown holds one row; only the 500-row scan sees k150 on page 2.
-      return response({ items: limit === PAGE_SIZE ? [row(1)] : all.slice(offset, offset + limit), total: all.length, offset, limit });
-    });
+    mocked.retryAcquisitionDownloadBatch.mockResolvedValue({ ok: true, job_id: 'b1', retry_of: 'b0', mode: 'retry_failed', count: 3, items: [] } as never);
+    mocked.getAcquisitionQueue.mockResolvedValue(response({ items: [row(1)], total: 250 }));
     renderPanel();
-    const retry = await screen.findByRole('button', { name: 'Retry 2 failed' }); // k999 is not in this filter
-    fireEvent.click(retry);
-    await waitFor(() => expect(mocked.startAcquisitionDownloadAll).toHaveBeenCalledTimes(1));
-    expect(mocked.startAcquisitionDownloadAll.mock.calls[0][0]).toMatchObject({ keys: ['k1', 'k150'], limit: 2 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 3 failed' }));
+    await waitFor(() => expect(mocked.retryAcquisitionDownloadBatch).toHaveBeenCalledWith('b0', 'retry_failed'));
+    // No client-side scan of the list for failed keys, and no new list-based batch.
+    expect(mocked.getAcquisitionQueue.mock.calls.some(([opts]) => (opts as { limit?: number } | undefined)?.limit === 500)).toBe(false);
+    expect(mocked.startAcquisitionDownloadAll).not.toHaveBeenCalled();
   });
 
   it('Download next N still confirms; Cancel sends nothing', async () => {

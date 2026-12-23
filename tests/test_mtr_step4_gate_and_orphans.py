@@ -95,6 +95,7 @@ class AutoInsertGateTests(_CarrierStateMixin):
                    "wanted_tracks": [{"track": 1, "recording_id": "r1"}]}
         with mock.patch.object(import_service, "_resolve_import_review_source_path",
                                return_value=(folder, None)), \
+                mock.patch.object(import_service, "_contained_real_dir", side_effect=Path), \
                 mock.patch.object(import_service, "_preserve_torrent_source_path", return_value=False), \
                 mock.patch.object(import_service.jobs, "start_python", start_python_spy):
             return import_service.start_folder_import_with_id(payload)

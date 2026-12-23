@@ -21,7 +21,10 @@ CHILD_SETTLE_SECONDS = 300
 # legitimately run past 40 minutes; give up only once it stops making progress.
 # The idle limit stays above the silent inner phases (import-slot wait and the
 # SpotiFLAC subprocess, each capped at 1200s), so it never cuts them short.
-ALBUM_DOWNLOAD_WAIT = {"timeout": 2400, "idle_timeout": 1500}
+#: ``timeout`` may be outlived while the child keeps making progress, but
+#: never ``max_timeout``: the parent then stops the child (and waits at most
+#: CHILD_SETTLE_SECONDS more for its real outcome).
+ALBUM_DOWNLOAD_WAIT = {"timeout": 2400, "idle_timeout": 1500, "max_timeout": 7200}
 
 #: Set by the transaction job wrapper (transaction_service) for the job running
 #: on this thread: ``note_job_progress`` reports into that job's audit.
@@ -69,10 +72,14 @@ def _call_job_fn(fn, log, cancel=None, update_state=None):
 
 def _wait_for_child_job(job_id: str, log: list, cancel_event=None,
                         prefix: str = "import", timeout: int = 900,
-                        idle_timeout: int = 0, progress: Optional[Any] = None) -> Any:
-    """Mirror a child job and fail on failure, wall timeout, or idle stall."""
+                        idle_timeout: int = 0, progress: Optional[Any] = None,
+                        max_timeout: int = 0) -> Any:
+    """Mirror a child job and fail on failure, wall timeout, or idle stall.
+    With ``idle_timeout``, a child still making progress may outlive
+    ``timeout``; ``max_timeout`` (0 = none) is the absolute limit."""
     started = time.time()
     deadline = started + timeout if timeout and timeout > 0 else None
+    hard_deadline = started + max_timeout if max_timeout and max_timeout > 0 else None
     last_activity = started
     last_state_key: Optional[Tuple[Any, ...]] = None
     timeout_notice_logged = False
@@ -279,6 +286,8 @@ def _wait_for_child_job(job_id: str, log: list, cancel_event=None,
                 raise ChildJobFailed(f"{prefix} job failed: {detail}" if detail else f"{prefix} job failed",
                                      _reason_code(child))
             return getattr(child, "result", None)
+        if hard_deadline is not None and now >= hard_deadline:
+            return _give_up(child, f"{prefix} job exceeded its {max_timeout}s limit")
         if deadline is not None and now >= deadline:
             if idle_timeout and (now - last_activity) < idle_timeout:
                 if not timeout_notice_logged:
