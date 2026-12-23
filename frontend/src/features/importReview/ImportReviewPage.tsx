@@ -1436,9 +1436,7 @@ function matchTitle(sm?: SelectedMatch): { title: string; edition: string } {
 function importSubmission(
   payload: ImportWithIdPayload,
   sm: SelectedMatch | undefined,
-  preview: ImportTargetPreviewResponse | undefined,
   entityOf: (id: string) => MbEntity,
-  destination: string,
 ): Submission {
   const allFiles = selectedImportSourceFiles(sm);
   const files = payload.selected_source_files ?? [];
@@ -1457,7 +1455,9 @@ function importSubmission(
     editionNote: albumIdIsGroup ? BEETS_PICKS_EDITION : '',
     files,
     filesNote: files.length ? '' : `The whole folder will be imported: ${payload.path}`,
-    destination: destination || preview?.album_path || DESTINATION_BY_TEMPLATE,
+    // preview.album_path is Web Manager's own default layout, not Beets'
+    // `paths:` config, so it is never shown as where Beets writes.
+    destination: DESTINATION_BY_TEMPLATE,
   };
 }
 
@@ -1553,7 +1553,8 @@ export function applySubmission(item: ReviewItem, snapshot: ApplySnapshot): Subm
       editionNote: entity === 'release-group' ? BEETS_PICKS_EDITION : '',
       files: [],
       filesNote: `The whole folder is imported again into the existing library album: ${item.path || ''}`,
-      destination: carrier?.destinationPath || preview?.album_path || DESTINATION_BY_TEMPLATE,
+      // The carrier's path is the existing album's folder as Beets stores it.
+      destination: carrier?.destinationPath || DESTINATION_BY_TEMPLATE,
     };
   }
   return importSubmission({
@@ -1563,7 +1564,7 @@ export function applySubmission(item: ReviewItem, snapshot: ApplySnapshot): Subm
     selected_source_files: selectedImportSourceFiles(sm, preview),
     track_mapping: sm?.track_mapping,
     ai_suggestion: suggestionWithOrigin(item, snapshot.suggestion?.suggestion as AiSuggestion | undefined),
-  }, sm, preview, entityOf, carrier?.destinationPath || '');
+  }, sm, entityOf);
 }
 
 /** #813 Confirm match & import: the controlled import-with-id body. */
@@ -1584,7 +1585,7 @@ export function confirmImportSubmission(
     selected_source_files: selectedImportSourceFiles(sm, preview),
     track_mapping: sm?.track_mapping,
     queue_review: true,
-  }, sm, preview, (id) => applyMbidEntity(item, id, sm), '');
+  }, sm, (id) => applyMbidEntity(item, id, sm));
 }
 
 /** Sends a confirmation's request exactly as built. */

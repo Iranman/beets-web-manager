@@ -1330,16 +1330,22 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
             retry_artist = _s(discogs_fallback.get("artist")) or guessed_artist
             retry_album = _s(discogs_fallback.get("album")) or guessed_album
             if not mb_unavailable and (retry_artist != guessed_artist or retry_album != guessed_album):
-                mb_candidates = _mb_release_search(retry_album, retry_artist, limit=8,
-                                                   year=guessed_year, track_count=folder_track_count,
-                                                   artist_mbid=guessed_artist_mbid, log=mb_search_log)
-    mb_search_failed = any(
-        "failed" in line.lower() or "warn:" in line.lower() for line in mb_search_log
-    )
+                try:
+                    mb_candidates = _mb_release_search(retry_album, retry_artist, limit=8,
+                                                       year=guessed_year, track_count=folder_track_count,
+                                                       artist_mbid=guessed_artist_mbid, log=mb_search_log)
+                except provider_boundary.ProviderError as exc:
+                    mb_unavailable, mb_candidates = True, []
+                    mb_search_log.append(f"WARN: MusicBrainz lookup failed: {exc}")
+    # The failure decision comes from the search calls themselves: the helpers
+    # raise ProviderError when MusicBrainz could not be asked (outage, timeout,
+    # 429, 5xx, malformed reply). A 4xx refusal of one query is an empty answer
+    # by the helpers' contract. Never decided from mb_search_log text, which
+    # also quotes album/artist names (e.g. "Mission Failed").
+    mb_search_failed = mb_unavailable
     if mb_search_failed:
         # Fixed text only: the lookup lines can quote a provider body.
-        _app_logger.warning("MusicBrainz lookup failed during Find Match (%s)",
-                            "provider unavailable" if mb_unavailable else "search error")
+        _app_logger.warning("MusicBrainz lookup failed during Find Match (provider unavailable)")
 
     # ── AcoustID winner injection ─────────────────────────────────────────────
     # If 3+ independently fingerprinted tracks agree on a release not yet in
