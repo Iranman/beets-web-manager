@@ -527,6 +527,19 @@ class BeetsAdapter:
             raise BeetsAdapterError("Beets returned a malformed fields read response")
         return self._rows(rows)
 
+    def preview_destinations(self, album: Dict[str, Any], items: List[Dict[str, Any]],
+                             media_formats: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Where Beets would put not-yet-imported tracks, from Beets' own
+        ``paths:`` config and Item.destination (plugin 1.30.0, capability
+        ``destination_preview``). Read-only. ``reliable`` is False, with
+        ``reasons``, when the path depends on something only known after
+        import; callers must not show the path as fact then."""
+        res = self._request("POST", "/webmanager/destination_preview", json_data={"album": album, "items": items,
+                                                                                   "media_formats": list(media_formats or [])})
+        if not isinstance(res, dict) or not isinstance(res.get("items"), list) or len(res["items"]) != len(items):
+            raise BeetsAdapterError("Beets returned a malformed destination preview", error_code="MALFORMED_RESPONSE")
+        return res
+
     def get_unique_field_values(
         self, entity: str, key: str, sort_key: Optional[str] = None
     ) -> List[Any]:

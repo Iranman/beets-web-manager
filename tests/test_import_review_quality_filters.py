@@ -209,7 +209,7 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
 
         self.assertIn('@app.post("/api/folders/import-target-preview")', app_source)
         self.assertIn("def _build_import_target_preview(payload: Dict[str, Any])", app_source)
-        self.assertIn("_DEFAULT_ALBUM_PATH_TEMPLATE", app_source)
+        self.assertIn("beets_adapter.preview_destinations(", app_source)  # Beets' own paths: config
         self.assertIn('"release_group_id"', app_source)
         self.assertIn('"album_folder_uses_release_group_id"', app_source)
         self.assertIn('"next_action": next_action', app_source)

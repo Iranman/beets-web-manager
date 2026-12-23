@@ -29,7 +29,7 @@ class EligibilityRequiresProvenIdentity(unittest.TestCase):
             with mock.patch.object(isvc, "_pending_review_is_quality_upgrade", return_value=False), \
                     mock.patch.object(isvc, "_import_review_selected_source_files", return_value=[track]), \
                     mock.patch.object(isvc, "_cached_import_target_preview",
-                                      return_value={"safe": True, "tracks_to_import_count": 1}):
+                                      return_value={"safe": True, "tracks_to_import_count": 1, "destination_source": "beets"}):
                 return isvc.evaluate_import_eligibility(payload)
 
     def test_unresolved_identity_is_not_auto_enqueued(self):
