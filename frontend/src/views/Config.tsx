@@ -176,6 +176,12 @@ const DEFAULT_MUSIC_FORMAT_PREFS: MusicFormatPreferences = {
   },
 };
 
+/** The list as the user should see it: ticked formats in their saved try-order, then the rest. */
+export function orderedMusicFormats(preferred: MusicFormatKey[]) {
+  const ranked = preferred.map((key) => MUSIC_FORMATS.find((format) => format.key === key)).filter((format): format is { key: MusicFormatKey; label: string } => Boolean(format));
+  return [...ranked, ...MUSIC_FORMATS.filter((format) => !preferred.includes(format.key))];
+}
+
 function formatLabel(key: MusicFormatKey) {
   return MUSIC_FORMATS.find((item) => item.key === key)?.label ?? key.toUpperCase();
 }
@@ -314,7 +320,20 @@ export default function Config() {
     }));
   };
 
+  // After Up/Down the row moves, so the pressed button may now be disabled (top/bottom) or re-rendered:
+  // put focus back on a still-enabled move button of that same row.
+  const moveButtons = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [movedFormat, setMovedFormat] = useState<{ key: MusicFormatKey; direction: -1 | 1 } | null>(null);
+  useEffect(() => {
+    if (!movedFormat) return;
+    const same = moveButtons.current[`${movedFormat.key}:${movedFormat.direction}`];
+    const other = moveButtons.current[`${movedFormat.key}:${-movedFormat.direction}`];
+    (same && !same.disabled ? same : other && !other.disabled ? other : null)?.focus();
+    setMovedFormat(null);
+  }, [movedFormat]);
+
   const moveFormat = (key: MusicFormatKey, direction: -1 | 1) => {
+    setMovedFormat({ key, direction });
     setFormatPrefs((current) => {
       const next = [...current.preferred_formats];
       const index = next.indexOf(key);
@@ -452,7 +471,7 @@ export default function Config() {
                   <h3 className={SUBHEAD}>Preferred formats</h3>
                   <p className="m-0 text-xs text-muted">Tick the formats to accept; the first is tried first.</p>
                   <ul className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
-                    {MUSIC_FORMATS.map((format) => {
+                    {orderedMusicFormats(formatPrefs.preferred_formats).map((format) => {
                       const enabled = formatPrefs.preferred_formats.includes(format.key);
                       const rank = formatPrefs.preferred_formats.indexOf(format.key);
                       return (
@@ -464,15 +483,15 @@ export default function Config() {
                           {enabled ? (
                             <div className="flex items-center gap-1 text-xs text-zinc-300">
                               <span className="w-7 text-right tabular-nums font-semibold text-brass-200">#{rank + 1}</span>
-                              <Button size="small" variant="text" aria-label={`Move ${format.label} up`} onClick={() => moveFormat(format.key, -1)} disabled={rank <= 0}>Up</Button>
-                              <Button size="small" variant="text" aria-label={`Move ${format.label} down`} onClick={() => moveFormat(format.key, 1)} disabled={rank < 0 || rank >= formatPrefs.preferred_formats.length - 1}>Down</Button>
+                              <Button size="small" variant="text" ref={(el) => { moveButtons.current[`${format.key}:-1`] = el; }} aria-label={`Move ${format.label} up`} onClick={() => moveFormat(format.key, -1)} disabled={rank <= 0}>Up</Button>
+                              <Button size="small" variant="text" ref={(el) => { moveButtons.current[`${format.key}:1`] = el; }} aria-label={`Move ${format.label} down`} onClick={() => moveFormat(format.key, 1)} disabled={rank < 0 || rank >= formatPrefs.preferred_formats.length - 1}>Down</Button>
                             </div>
                           ) : null}
                         </li>
                       );
                     })}
                   </ul>
-                  <p className="m-0 text-xs text-zinc-300">
+                  <p className="m-0 text-xs text-zinc-300" role="status" aria-live="polite">
                     Current order: {formatPrefs.preferred_formats.map(formatLabel).join(' → ') || 'Select at least one format'}
                   </p>
                 </div>

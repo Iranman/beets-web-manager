@@ -79,14 +79,39 @@ function commandStatus(
   };
 }
 
-function MissingPluginSummary({ items }: { items: Array<{ name: PluginCommandName; label: string }> }) {
+export type PluginAvailability = 'not_installed' | 'disabled' | 'failed';
+
+/** Why an optional command plugin cannot run. Not installed or switched off is a choice, not a
+ * fault; only an installed, enabled plugin that still cannot run is a failure. */
+export function pluginAvailability(status: PluginCommandStatus): PluginAvailability | null {
+  if (status.runnable) return null;
+  if (!status.installed) return 'not_installed';
+  if (!status.enabled) return 'disabled';
+  return 'failed';
+}
+
+const AVAILABILITY_GROUPS: Array<{ kind: PluginAvailability; label: string; color: 'default' | 'error' }> = [
+  { kind: 'failed', label: 'Installed but cannot run', color: 'error' },
+  { kind: 'disabled', label: 'Installed, disabled', color: 'default' },
+  { kind: 'not_installed', label: 'Not installed', color: 'default' },
+];
+
+function MissingPluginSummary({ items }: { items: Array<{ name: PluginCommandName; label: string; kind: PluginAvailability }> }) {
   if (!items.length) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-graphite-800 bg-graphite-950/40 px-3 py-2 text-xs text-zinc-300">
-      <span className="font-medium text-zinc-200">Unavailable</span>
-      {items.map((item) => (
-        <Chip key={item.name} color="error" label={item.label} size="small" variant="outlined" />
-      ))}
+    <div className="space-y-1.5 rounded-md border border-graphite-800 bg-graphite-950/40 px-3 py-2 text-xs text-zinc-300">
+      {AVAILABILITY_GROUPS.map((group) => {
+        const members = items.filter((item) => item.kind === group.kind);
+        if (!members.length) return null;
+        return (
+          <div key={group.kind} className="flex flex-wrap items-center gap-2" data-testid={`plugins-${group.kind}`}>
+            <span className={group.color === 'error' ? 'font-medium text-red-200' : 'font-medium text-zinc-200'}>{group.label}</span>
+            {members.map((item) => (
+              <Chip key={item.name} color={group.color} label={item.label} size="small" variant="outlined" />
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -160,9 +185,10 @@ export function PluginsPanel() {
     { name: 'wlg' as const, label: 'wlg' },
     { name: 'aisauce' as const, label: 'aisauce' },
     { name: 'ytupdate' as const, label: 'ytupdate' },
-  ].filter((item) => {
+  ].flatMap((item) => {
     const status = commandStatus(pluginStatus, item.name);
-    return status && !status.runnable;
+    const kind = status ? pluginAvailability(status) : null;
+    return kind ? [{ ...item, kind }] : [];
   });
 
   const loadPluginStatus = useCallback(async () => {

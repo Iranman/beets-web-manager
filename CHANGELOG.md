@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Settings: the preferred-format list shows the order it saves.** Rows used to stay in a fixed order while only their "#n" badge changed, so "Move ALAC up" left ALAC in fourth place showing #1, and focus dropped to the page. Ticked formats are now listed in their try-order, followed by the unticked ones. Up/Down moves the row, focus stays on a still-enabled move button of that row, and the "Current order" line is announced politely.
+- **Settings: Configuration Overview fits a phone.** Below the `sm` breakpoint each row is a stacked card that shows the name and chips, then Value, Change, Source and Layer. Before, Value and Change started off-screen inside a 640 px sideways scroller. Explicit table roles keep the table semantics, and wider screens keep the table.
+- **Settings › Plugins: optional plugins are no longer shown as errors.** The red "Unavailable" group now splits into "Not installed" and "Installed, disabled", both neutral. Red is kept for "Installed but cannot run", meaning an installed, enabled plugin that the server reports as not runnable.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
