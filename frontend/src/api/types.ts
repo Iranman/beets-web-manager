@@ -2372,6 +2372,9 @@ export interface LidarrWantedStatus {
   age_seconds: number | null;
   retryable: boolean;
   last_good: { wanted_count: number; fetched_at: number; age_seconds: number } | null;
+  /** Unavailable, but the list still holds Lidarr's rows from its last good fetch (the backend's
+   * flag, never re-derived here): those rows, and every total that counts them, are not fresh. */
+  rows_from_last_good?: boolean;
 }
 
 export interface LidarrRetryResponse extends ApiOkResponse {

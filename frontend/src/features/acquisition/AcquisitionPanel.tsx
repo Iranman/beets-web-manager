@@ -165,6 +165,13 @@ function lidarrStatusText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr']
       'Wanted albums shown may be out of date. Retry Lidarr fetches the list again without rescanning the library.',
     );
   }
+  if (lidarr.rows_from_last_good) {
+    const when = lidarr.last_good ? `, ${formatAge(lidarr.last_good.age_seconds)},` : '';
+    return sentences(
+      `Lidarr is unavailable. The Lidarr albums shown come from its last good list${when} and may be out of date`,
+      'Retry Lidarr fetches the wanted list again without rescanning the library.',
+    );
+  }
   const lastGood = lidarr.last_good ? ` The last good fetch, ${formatAge(lidarr.last_good.age_seconds)}, listed ${lidarr.last_good.wanted_count}.` : '';
   return sentences(
     'Lidarr could not be reached',
@@ -217,12 +224,15 @@ function slskdActionLabel(ytdlpEnabled: boolean) {
 
 function AcquisitionRow({
   item,
+  lidarrCached = false,
   onChanged,
   ytdlpEnabled,
   ytdlpMessage,
   ytdlpStatus,
 }: {
   item: AcquisitionQueueItem;
+  /** This list's Lidarr rows are its last good list (lidarr.rows_from_last_good). */
+  lidarrCached?: boolean;
   onChanged: () => void;
   ytdlpEnabled: boolean;
   ytdlpMessage: string;
@@ -347,7 +357,11 @@ function AcquisitionRow({
             <div className="mt-1 flex flex-wrap items-center gap-2">
               {!mbid ? <Chip color="error" label="No MB release ID" size="small" variant="filled" /> : null}
               {item.sources.includes('beets') ? <Chip color="info" label="Missing" size="small" variant="outlined" /> : null}
-              {item.sources.includes('lidarr') ? <Chip color="secondary" label="Wanted" size="small" variant="outlined" /> : null}
+              {item.sources.includes('lidarr') ? (
+                lidarrCached
+                  ? <Chip color="warning" label="Wanted (last known)" size="small" title="From Lidarr's last good list: Lidarr is unavailable now" variant="outlined" />
+                  : <Chip color="secondary" label="Wanted" size="small" variant="outlined" />
+              ) : null}
               {wanted && !wanted.monitored ? <Chip color="warning" label="unmonitored" size="small" variant="outlined" /> : null}
               {local?.health ? <Chip color={local.health.color} label={local.health.label} size="small" variant="outlined" /> : null}
             </div>
@@ -640,6 +654,7 @@ export function AcquisitionPanel({
   const lidarr = queue?.lidarr;
   /** null while Lidarr is unavailable: unknown, never shown as 0. */
   const lidarrCount = queue?.counts ? queue.counts.lidarr : 0;
+  const lidarrCached = Boolean(lidarr?.state === 'unavailable' && lidarr.rows_from_last_good);
   const mergedCount = queue?.counts?.merged ?? 0;
   const ytdlpEnabled = anyDirectDownloadMethodEnabled(ytdlpStatus);
   const ytdlpMessage = ytdlpStatus?.message || 'Checking yt-dlp status…';
@@ -1097,8 +1112,8 @@ export function AcquisitionPanel({
             </label>
           </div>
 
-          <h3 ref={listTopRef} className="text-sm text-zinc-400 outline-none" tabIndex={-1}>
-            {total ? `Showing ${pageStart}-${pageEnd} of ${total}` : 'No rows'}
+          <h3 ref={listTopRef} className="text-sm text-zinc-400 outline-none [text-wrap:balance]" tabIndex={-1}>
+            {total ? `Showing ${pageStart}-${pageEnd} of ${total}${lidarrCached ? ', with Lidarr albums from its last good list' : ''}` : 'No rows'}
           </h3>
 
           {!visibleItems.length ? (
@@ -1115,6 +1130,7 @@ export function AcquisitionPanel({
                 <AcquisitionRow
                   key={item.key}
                   item={item}
+                  lidarrCached={lidarrCached}
                   onChanged={onRowChanged}
                   ytdlpEnabled={ytdlpEnabled}
                   ytdlpMessage={ytdlpMessage}
