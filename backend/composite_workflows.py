@@ -6296,16 +6296,16 @@ def get_unmatched_review_items(
     though Library's disk-folder grouping already flags them.
     """
     ad = adapter or beets_adapter
-    all_items = ad.get_items()
-
+    # Album items need only these fields: the stock full read serialises every
+    # field of every item (about 35 s for 19,200 items, holding the GIL, and
+    # Import polls it). Singletons are few and keep their full rows.
     by_album: Dict[int, List[Dict[str, Any]]] = {}
-    singleton_candidates: List[Dict[str, Any]] = []
-    for it in all_items:
+    for it in ad.get_fields("item", ("album_id", "track", "path")):
         album_id = it.get("album_id")
         if album_id:
             by_album.setdefault(int(album_id), []).append(it)
-        elif not it.get("mb_trackid"):
-            singleton_candidates.append(it)
+    singleton_candidates: List[Dict[str, Any]] = [
+        it for it in ad.get_items(["singleton:true"]) if not it.get("album_id") and not it.get("mb_trackid")]
 
     unmatched_albums: List[Dict[str, Any]] = []
     for a in ad.get_albums():

@@ -24,7 +24,8 @@ LOOKUP = "backend.missing_mb_batch.composite_workflows._release_group_for_releas
 class ListingTests(unittest.TestCase):
     def test_release_id_without_release_group_is_listed_with_its_reason(self):
         ad = mock.Mock()
-        ad.get_items.return_value = [{"id": n * 10, "album_id": n, "path": f"A/{n}/01.flac"} for n in (1, 2, 3)]
+        ad.get_fields.return_value = [{"id": n * 10, "album_id": n, "path": f"A/{n}/01.flac"} for n in (1, 2, 3)]
+        ad.get_items.return_value = []
         ad.get_albums.return_value = [
             {"id": 1, "mb_albumid": "", "mb_releasegroupid": ""},
             {"id": 2, "mb_albumid": REL, "mb_releasegroupid": ""},
