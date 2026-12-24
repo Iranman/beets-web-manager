@@ -1476,7 +1476,10 @@ function MaintenanceRunnerBar({
               </div>
           ) : null}
           {artistFolderSkip ? (
-            <div className="text-sm text-warning">Artist Folder Merge skipped: {artistFolderSkip.detail}</div>
+            <div className="text-sm text-warning">
+              {/* A "Not applied: …" reason already says it was skipped. */}
+              Artist Folder Merge{artistFolderSkip.detail?.startsWith('Not applied') ? ':' : ' skipped:'} {artistFolderSkip.detail}
+            </div>
           ) : null}
         </div>
         <div>

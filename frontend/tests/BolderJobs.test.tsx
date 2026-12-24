@@ -65,6 +65,20 @@ describe('Bolder Jobs & Cleanup', () => {
     });
   });
 
+  it.each([
+    ['Not applied: artist-folder renaming and merging are not available yet, so no folders were changed.', 'Artist Folder Merge: '],
+    ['needs split folders', 'Artist Folder Merge skipped: '],
+  ])('shows a skipped Artist Folder Merge reason with one prefix (%s)', async (reason, lead) => {
+    stubFetch([{
+      job_id: 'clean-1', label: 'Clean All', status: 'success', created_at: 1, log: [],
+      metadata: { type: 'maintenance-runner' },
+      state: { maintenance_tasks: [{ id: 'artist_folder_merge', label: 'Artist Folder Merge', status: 'skipped', detail: reason }] },
+    }]);
+    renderAt();
+    expect(await screen.findByText(`${lead}${reason}`)).toBeTruthy();
+    expect(screen.queryByText(/skipped: Not applied/)).toBeNull();
+  });
+
   it('dresses the job-details overlay as the one frosted-glass moment', async () => {
     const detail = { job_id: 'sync-7', label: 'Playlist sync', status: 'success', created_at: 1, log: ['done'] };
     stubFetch([detail], detail);
