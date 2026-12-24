@@ -16,11 +16,15 @@ READ_FIELDS = {
     "item": frozenset({
         "id", "path", "album_id", "title", "track", "disc", "tracktotal", "mb_trackid",
         "albumartist", "artist", "album", "year",
+        # 1.30.0: MusicBrainz coverage and the playlist match index.
+        "mb_albumid", "mb_releasegroupid", "mb_albumartistid", "mb_albumartistids",
+        "format", "bitrate", "length",
     }),
     "album": frozenset({
         "id", "album", "albumartist", "artist", "albumartist_credit", "albumartists", "albumartists_credit",
         "mb_albumartistid", "mb_albumartistids", "mb_albumid", "mb_releasegroupid",
         "albumtype", "albumtypes", "artpath",
+        "year",  # 1.30.0
     }),
 }
 _PATH_FIELD = {"item": "path", "album": "artpath"}

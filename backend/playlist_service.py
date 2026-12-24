@@ -3022,6 +3022,12 @@ def _playlist_library_signature() -> Optional[tuple]:
         return None
 
 
+_PLAYLIST_INDEX_ITEM_FIELDS = (
+    "path", "title", "artist", "album", "albumartist", "year", "mb_albumid", "mb_releasegroupid",
+    "mb_albumartistid", "mb_albumartistids", "mb_trackid", "length", "bitrate", "format",
+)
+
+
 def _playlist_library_index() -> Dict[str, Any]:
     gen = getattr(library_cache, "generation", 1)
     with library_cache.playlist_index_lock:
@@ -3046,7 +3052,9 @@ def _playlist_library_index() -> Dict[str, Any]:
         by_title: Dict[str, List[Dict[str, Any]]] = {}
         match_all: List[Dict[str, Any]] = []
         match_by_title: Dict[str, List[Dict[str, Any]]] = {}
-        for item in lib.items([]):
+        # Projected: only what _playlist_item_payload and the text variants
+        # read (a full read serialises every field of every item).
+        for item in lib.items([], fields=_PLAYLIST_INDEX_ITEM_FIELDS):
             payload = _playlist_item_payload(item, "", "", None)
             for key in _playlist_path_keys(payload.get("path", "")):
                 by_path.setdefault(key, payload)
