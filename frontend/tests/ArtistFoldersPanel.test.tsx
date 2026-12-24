@@ -64,6 +64,7 @@ it('fails closed when an older backend omits apply_supported', async () => {
     expect(isDisabled('Dry run')).toBe(true);
     expect(isDisabled('Stamp IDs')).toBe(true);
     expect(isDisabled('Dry Run')).toBe(true);
+    expect(screen.getByText(/did not report that folder changes can be applied/)).toBeTruthy();
   } finally {
     Object.assign(scanResult, saved);
   }

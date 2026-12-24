@@ -18,6 +18,7 @@ const DEFAULT_ROOT = '';
 
 // Whether folder changes can be applied comes from the backend (apply_supported);
 // until a scan or dry run says so, every change button stays disabled.
+const UNREPORTED_NOTE = 'This server did not report that folder changes can be applied, so they stay disabled.';
 const SCAN_FIRST_NOTE = 'Folder changes stay disabled until a scan reports whether they can be applied. Scanning never changes folders.';
 
 function jobsUrl(jobId: string | null) {
@@ -204,7 +205,7 @@ export function ArtistFoldersPanel() {
   // Mirrors the backend flag (ARCH-005); fails closed when it is absent.
   const flags = scanResult ?? stampFlags;
   const changesSupported = flags?.apply_supported === true;
-  const unsupportedReason = flags && !changesSupported ? flags.apply_unsupported_reason || '' : '';
+  const unsupportedReason = flags && !changesSupported ? flags.apply_unsupported_reason || UNREPORTED_NOTE : '';
 
   const nameGroups = groups.filter((g) => g.match_type !== 'mb_artist_id');
   const mbidGroups = groups.filter((g) => g.match_type === 'mb_artist_id');
