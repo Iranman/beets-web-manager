@@ -95,6 +95,21 @@ class PlaylistRootsCacheTests(unittest.TestCase):
         with mock.patch.object(plex_service, "DOWNLOADS_ALLOWED_ROOTS", []):
             self.assertEqual(plex_service._playlist_resolve_item_path(path), plex_service._PLAYLIST_UNRESOLVED_PATH)
 
+    def test_every_root_setting_is_in_the_cache_key(self):
+        # QA #933: each of the four root settings, changed alone, is seen at once.
+        extra = Path(self.music).parent / "extra"
+        extra.mkdir()
+        (extra / "e.flac").write_bytes(b"x")
+        e = str(extra / "e.flac")
+        unresolved = plex_service._PLAYLIST_UNRESOLVED_PATH
+        for name, value in (("PLAYLIST_DOWNLOAD_ALLOWED_ROOTS", [extra]),
+                            ("PLAYLIST_PATH_ROOT_ALIASES", [str(extra)]),
+                            ("MUSIC_ROOT", extra)):
+            self.assertEqual(plex_service._playlist_resolve_item_path(e), unresolved, name)
+            with mock.patch.object(plex_service, name, value):
+                self.assertEqual(plex_service._playlist_resolve_item_path(e), Path(e), name)
+            self.assertEqual(plex_service._playlist_resolve_item_path(e), unresolved, name)
+
     def test_cache_expires(self):
         path = str(self.dl / "got.flac")
         plex_service._playlist_resolve_item_path(path)

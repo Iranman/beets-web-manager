@@ -3766,6 +3766,26 @@
    "caller_count": 3,
    "dependencies": []
   },
+ {
+  "name": "_playlist_allowed_roots",
+  "module": "backend/plex_service.py",
+  "lines": [
+   37,
+   61
+  ],
+  "size": 25,
+  "body_lines": 19,
+  "route": null,
+  "mutation_capable": false,
+  "domain": "PLAYLIST",
+  "desired_owner": "backend/playlist_service.py",
+  "migration_status": "EXTRACTED_SHARED",
+  "callers": [
+   "_playlist_resolve_item_path"
+  ],
+  "caller_count": 1,
+  "dependencies": []
+ },
   {
    "name": "_playlist_resolve_item_path",
    "module": "backend/plex_service.py",
