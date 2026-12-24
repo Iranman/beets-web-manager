@@ -1922,6 +1922,28 @@ def _album_cleanup_folder_record(album_dir: Path, db_index: Dict[str, Any]) -> D
     }
 
 
+def _album_cleanup_empty_subfolders(folder: Path) -> List[str]:
+    """Relative paths of the subfolders when *folder* holds nothing but
+    (nested) empty real directories; [] if it holds any file or symlink."""
+    found: List[str] = []
+
+    def _raise(exc: OSError) -> None:
+        raise exc
+
+    try:
+        for dirpath, dirnames, filenames in os.walk(folder, onerror=_raise):
+            if filenames:
+                return []
+            for name in dirnames:
+                sub = Path(dirpath) / name
+                if sub.is_symlink():
+                    return []
+                found.append(sub.relative_to(folder).as_posix())
+    except OSError:
+        return []
+    return sorted(found)
+
+
 def _album_cleanup_issue_id(paths: Iterable[str], canonical: str, issue_types: Iterable[str]) -> str:
     material = "|".join(sorted(_s(p) for p in paths)) + "|" + _s(canonical) + "|" + ",".join(sorted(issue_types))
     return hashlib.sha1(material.encode("utf-8", errors="ignore")).hexdigest()[:16]
@@ -2201,6 +2223,33 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
                     if key not in seen_issue_keys:
                         seen_issue_keys.add(key)
                         issues.append(issue)
+            elif (not rec.get("file_count") and int(rec.get("db_item_count") or 0) == 0
+                  and (subfolders := _album_cleanup_empty_subfolders(Path(_s(rec.get("path")))))):
+                # Visible but never Safe: remove_empty refuses a folder with any
+                # entry, and cleanup has no recursive delete.
+                issue = _album_cleanup_build_issue(artist_dir, [rec], ["empty_subfolders_only"])
+                if issue:
+                    shown = ", ".join(subfolders[:5]) + (f" (+{len(subfolders) - 5} more)" if len(subfolders) > 5 else "")
+                    reason = f"Contains only empty subfolders: {shown}. Delete them by hand; cleanup does not remove nested folders."
+                    issue.update({
+                        "proposed_action": "Contains only empty subfolders",
+                        "safety": "Needs review",
+                        "safe": False,
+                        "risk_level": "Needs review",
+                        "risk_reason": f"Needs review: {reason}",
+                        "classification_reason": f"Needs review: {reason}",
+                        "blocking_reasons": ["contains only empty subfolders"],
+                        "empty_subfolders": subfolders,
+                        "apply_available": False,
+                        "canonical_folder": "",
+                        "proposed_canonical_folder": "",
+                        "folders_to_remove": [],
+                        "final_folder_layout": [],
+                    })
+                    key = tuple(sorted(issue["current_folders"]))
+                    if key not in seen_issue_keys:
+                        seen_issue_keys.add(key)
+                        issues.append(issue)
 
         title_groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         rgid_groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -2404,6 +2453,9 @@ def _album_cleanup_apply_plan(issue: Dict[str, Any], scan_root: Path) -> Dict[st
     current_folders = [_s(p).strip() for p in issue.get("current_folders") or [] if _s(p).strip()]
     blockers: List[str] = []
     actions: List[Dict[str, Any]] = []
+    if "empty_subfolders_only" in (issue.get("issue_types") or []):
+        # No recursive delete exists, so this issue is report-only.
+        return {"safe": False, "blockers": ["folder contains only empty subfolders; delete them by hand"], "actions": actions}
     if not canonical_raw:
         blockers.append("target folder missing")
         return {"safe": False, "blockers": blockers, "actions": actions}
@@ -2548,7 +2600,7 @@ def _album_cleanup_issue_identity_blockers(issue: Dict[str, Any]) -> List[str]:
     }
     # Removing an empty folder asserts no identity, so it needs no rgid; the
     # apply plan re-checks zero files and zero DB items before rmdir.
-    empty_folder_only = issue_types == {"empty_folder"}
+    empty_folder_only = issue_types in ({"empty_folder"}, {"empty_subfolders_only"})
     if not empty_folder_only and not _album_cleanup_valid_rgid(issue.get("release_group_id")):
         blockers.append("Release Group identity is required before album cleanup.")
     if _s(issue.get("safety") or issue.get("risk_level") or issue.get("status")).strip().casefold() == "blocked":
