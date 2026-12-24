@@ -165,6 +165,8 @@ interface AlbumFolderIssue {
   files_to_move?: number;
   files_to_safe_delete?: number;
   folders_to_remove?: string[];
+  /** false for report-only issues (e.g. only empty subfolders): no fix exists. */
+  apply_available?: boolean;
 }
 
 interface AlbumFolderJobResult {
@@ -807,7 +809,7 @@ function AlbumFolderIssueDialog({
   const unknownFiles = issue?.unknown_files ?? [];
   const conflicts = issue?.conflicts ?? [];
   const layout = issue?.final_folder_layout ?? [];
-  const blocked = issue ? issueRisk(issue) === 'Blocked' : false;
+  const blocked = issue ? issueRisk(issue) === 'Blocked' || issue.apply_available === false : false;
 
   const ListBlock = ({ title, rows, empty }: { title: string; rows: Array<Record<string, unknown>>; empty: string }) => (
     <div className="border-t border-graphite-700 pt-3">
@@ -1204,7 +1206,7 @@ function AlbumFolderCleanupPanel({
                     <div className="col-start-2 flex flex-wrap gap-1 xl:col-start-auto">
                       <Button size="small" variant="outlined" onClick={() => setSelectedIssue(issue)}>Preview</Button>
                       <Button
-                        disabled={busy || issueRisk(issue) === 'Blocked' || issueStatus(issue) === 'Completed'}
+                        disabled={busy || issueRisk(issue) === 'Blocked' || issue.apply_available === false || issueStatus(issue) === 'Completed'}
                         size="small"
                         variant="contained"
                         onClick={() => void applyIssue(issue)}

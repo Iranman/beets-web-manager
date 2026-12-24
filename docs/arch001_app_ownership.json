@@ -9714,9 +9714,9 @@
    "module": "backend/musicbrainz_service.py",
    "lines": [
     856,
-    861
+    863
    ],
-   "size": 6,
+   "size": 8,
    "body_lines": 5,
    "route": null,
    "mutation_capable": false,
@@ -9736,8 +9736,8 @@
    "name": "_album_cleanup_valid_rgid",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    864,
-    866
+    866,
+    868
    ],
    "size": 3,
    "body_lines": 2,
@@ -9762,8 +9762,8 @@
    "name": "_album_cleanup_embedded_musicbrainz_tags",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    869,
-    910
+    871,
+    912
    ],
    "size": 42,
    "body_lines": 41,
@@ -10641,9 +10641,11 @@
    "desired_owner": "backend/cleanup_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
+    "_album_cleanup_apply_plan",
+    "_album_cleanup_folder_record",
     "_folder_cleanup_review_for"
    ],
-   "caller_count": 1,
+   "caller_count": 3,
    "dependencies": []
   },
   {
@@ -10743,10 +10745,10 @@
    "module": "backend/cleanup_service.py",
    "lines": [
     1228,
-    1341
+    1349
    ],
-   "size": 114,
-   "body_lines": 113,
+   "size": 122,
+   "body_lines": 121,
    "route": null,
    "mutation_capable": false,
    "domain": "CLEANUP",
@@ -10771,8 +10773,8 @@
    "name": "_folder_cleanup_merge_preview",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1344,
-    1387
+    1352,
+    1395
    ],
    "size": 44,
    "body_lines": 43,
@@ -10797,8 +10799,8 @@
    "name": "_album_cleanup_save_report",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1410,
-    1417
+    1418,
+    1425
    ],
    "size": 8,
    "body_lines": 7,
@@ -10820,8 +10822,8 @@
    "name": "_album_cleanup_running_job",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1420,
-    1428
+    1428,
+    1436
    ],
    "size": 9,
    "body_lines": 8,
@@ -10844,8 +10846,8 @@
    "name": "_album_cleanup_safe_component",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1431,
-    1434
+    1439,
+    1442
    ],
    "size": 4,
    "body_lines": 3,
@@ -10866,8 +10868,8 @@
    "name": "_album_cleanup_norm_text",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1437,
-    1441
+    1445,
+    1449
    ],
    "size": 5,
    "body_lines": 4,
@@ -10890,8 +10892,8 @@
    "name": "_album_cleanup_parse_folder_name",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1444,
-    1478
+    1452,
+    1486
    ],
    "size": 35,
    "body_lines": 34,
@@ -10913,8 +10915,8 @@
    "name": "_album_cleanup_canonical_name",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1481,
-    1494
+    1489,
+    1502
    ],
    "size": 14,
    "body_lines": 13,
@@ -10938,8 +10940,8 @@
    "name": "_album_cleanup_row_value",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1497,
-    1503
+    1505,
+    1511
    ],
    "size": 7,
    "body_lines": 6,
@@ -10958,8 +10960,8 @@
    "name": "_album_cleanup_abs_path",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1506,
-    1514
+    1514,
+    1522
    ],
    "size": 9,
    "body_lines": 8,
@@ -10980,8 +10982,8 @@
    "name": "_album_cleanup_trusted_path",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1517,
-    1562
+    1525,
+    1570
    ],
    "size": 46,
    "body_lines": 37,
@@ -11008,8 +11010,8 @@
    "name": "_album_cleanup_contained_destination",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1567,
-    1586
+    1575,
+    1594
    ],
    "size": 20,
    "body_lines": 19,
@@ -11032,8 +11034,8 @@
    "name": "_album_cleanup_db_index",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1589,
-    1637
+    1597,
+    1645
    ],
    "size": 49,
    "body_lines": 48,
@@ -11057,8 +11059,8 @@
    "name": "_album_cleanup_majority",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1640,
-    1653
+    1648,
+    1661
    ],
    "size": 14,
    "body_lines": 13,
@@ -11080,8 +11082,8 @@
    "name": "_album_cleanup_file_inventory",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1656,
-    1677
+    1664,
+    1685
    ],
    "size": 22,
    "body_lines": 21,
@@ -11101,8 +11103,8 @@
    "name": "_album_cleanup_file_hash",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1680,
-    1700
+    1688,
+    1708
    ],
    "size": 21,
    "body_lines": 20,
@@ -11123,8 +11125,8 @@
    "name": "_album_cleanup_verified_same_file",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1703,
-    1710
+    1711,
+    1718
    ],
    "size": 8,
    "body_lines": 7,
@@ -11149,8 +11151,8 @@
    "name": "_album_cleanup_safe_artwork_relative",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1713,
-    1729
+    1721,
+    1737
    ],
    "size": 17,
    "body_lines": 16,
@@ -11173,8 +11175,8 @@
    "name": "_album_cleanup_merge_plan",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1732,
-    1835
+    1740,
+    1843
    ],
    "size": 104,
    "body_lines": 103,
@@ -11197,11 +11199,11 @@
    "name": "_album_cleanup_folder_record",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1838,
-    1909
+    1846,
+    1922
    ],
-   "size": 72,
-   "body_lines": 71,
+   "size": 77,
+   "body_lines": 76,
    "route": null,
    "mutation_capable": false,
    "domain": "CLEANUP",
@@ -11217,16 +11219,39 @@
     "_album_cleanup_majority",
     "_album_cleanup_parse_folder_name",
     "_album_cleanup_valid_rgid",
+    "_folder_cleanup_is_empty",
     "_s",
     "albums"
+   ]
+  },
+  {
+   "name": "_album_cleanup_empty_subfolders",
+   "module": "backend/cleanup_service.py",
+   "lines": [
+    1925,
+    1944
+   ],
+   "size": 20,
+   "body_lines": 17,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "CLEANUP",
+   "desired_owner": "backend/cleanup_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_album_folder_cleanup_plan"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_raise"
    ]
   },
   {
    "name": "_album_cleanup_issue_id",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1912,
-    1914
+    1947,
+    1949
    ],
    "size": 3,
    "body_lines": 2,
@@ -11247,8 +11272,8 @@
    "name": "_album_cleanup_canonical_candidates",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1917,
-    1937
+    1952,
+    1972
    ],
    "size": 21,
    "body_lines": 20,
@@ -11271,8 +11296,8 @@
    "name": "_album_cleanup_existing_canonical_path",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1940,
-    1950
+    1975,
+    1985
    ],
    "size": 11,
    "body_lines": 10,
@@ -11293,8 +11318,8 @@
    "name": "_album_cleanup_safe_reason",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1953,
-    1963
+    1988,
+    1998
    ],
    "size": 11,
    "body_lines": 10,
@@ -11313,8 +11338,8 @@
    "name": "_album_cleanup_classification_reason",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1966,
-    1989
+    2001,
+    2024
    ],
    "size": 24,
    "body_lines": 22,
@@ -11335,8 +11360,8 @@
    "name": "_album_cleanup_build_issue",
    "module": "backend/cleanup_service.py",
    "lines": [
-    1992,
-    2127
+    2027,
+    2162
    ],
    "size": 136,
    "body_lines": 135,
@@ -11366,11 +11391,11 @@
    "name": "_album_folder_cleanup_plan",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2130,
-    2303
+    2165,
+    2372
    ],
-   "size": 174,
-   "body_lines": 171,
+   "size": 208,
+   "body_lines": 205,
    "route": null,
    "mutation_capable": false,
    "domain": "CLEANUP",
@@ -11385,6 +11410,7 @@
    "dependencies": [
     "_album_cleanup_build_issue",
     "_album_cleanup_db_index",
+    "_album_cleanup_empty_subfolders",
     "_album_cleanup_folder_record",
     "_album_cleanup_issue_identity_blockers",
     "_album_cleanup_norm_text",
@@ -11395,8 +11421,8 @@
    "name": "_album_cleanup_quality_tuple",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2306,
-    2315
+    2375,
+    2384
    ],
    "size": 10,
    "body_lines": 9,
@@ -11417,8 +11443,8 @@
    "name": "_album_cleanup_remove_empty_tree",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2318,
-    2363
+    2387,
+    2432
    ],
    "size": 46,
    "body_lines": 45,
@@ -11439,8 +11465,8 @@
    "name": "_album_cleanup_file_info",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2366,
-    2379
+    2435,
+    2448
    ],
    "size": 14,
    "body_lines": 13,
@@ -11462,11 +11488,11 @@
    "name": "_album_cleanup_apply_plan",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2382,
-    2517
+    2451,
+    2591
    ],
-   "size": 136,
-   "body_lines": 135,
+   "size": 141,
+   "body_lines": 140,
    "route": null,
    "mutation_capable": false,
    "domain": "CLEANUP",
@@ -11483,6 +11509,7 @@
     "_album_cleanup_trusted_path",
     "_album_cleanup_verified_same_file",
     "_folder_cleanup_db_items",
+    "_folder_cleanup_is_empty",
     "_path_is_under",
     "_s"
    ]
@@ -11491,11 +11518,11 @@
    "name": "_album_cleanup_issue_identity_blockers",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2520,
-    2533
+    2594,
+    2610
    ],
-   "size": 14,
-   "body_lines": 13,
+   "size": 17,
+   "body_lines": 16,
    "route": null,
    "mutation_capable": false,
    "domain": "CLEANUP",
@@ -11515,8 +11542,8 @@
    "name": "_album_cleanup_item_id_for_path",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2536,
-    2551
+    2613,
+    2628
    ],
    "size": 16,
    "body_lines": 5,
@@ -11535,8 +11562,8 @@
    "name": "_album_cleanup_apply_issue",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2554,
-    2859
+    2631,
+    2936
    ],
    "size": 306,
    "body_lines": 302,
@@ -11567,8 +11594,8 @@
    "name": "_album_folder_cleanup_apply_safe",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2868,
-    3005
+    2945,
+    3082
    ],
    "size": 138,
    "body_lines": 125,
@@ -23173,9 +23200,10 @@
    "desired_owner": "UNCLASSIFIED",
    "migration_status": "EXTRACTED_SHARED",
    "callers": [
+    "_album_cleanup_empty_subfolders",
     "_source_tree_snapshot"
    ],
-   "caller_count": 1,
+   "caller_count": 2,
    "dependencies": []
   },
   {
