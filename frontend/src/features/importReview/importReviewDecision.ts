@@ -305,7 +305,9 @@ export function applyBlockReason(
       return selectedMatch.candidate_identity_error || IDENTITY_REJECTED_REASON;
     }
     if (selectedMatch?.preflight_status === 'failed') {
-      return 'Import blocked because this candidate failed tracklist preflight.';
+      // The backend reason, never a guess: a failed status can be an
+      // identity refusal whose tracklist passed.
+      return selectedMatch.preflight_reason || 'Import blocked because this candidate failed preflight.';
     }
     return '';
   }
@@ -331,7 +333,7 @@ export function applyBlockReason(
     return 'Import blocked until preflight is refreshed for the selected visible candidate.';
   }
   if (selectedMatch.preflight_status === 'failed') {
-    return selectedMatch.preflight_reason || 'Import blocked because this candidate failed tracklist preflight.';
+    return selectedMatch.preflight_reason || 'Import blocked because this candidate failed preflight.';
   }
   if (!selectedMatch.is_importable) {
     return selectedMatch.preflight_reason || 'Import blocked because the selected match is not importable.';
@@ -403,6 +405,8 @@ export function blockedActionHint(reason: string): string {
   if (value.includes('target path')) return 'Fix the target path conflict, then retry this item.';
   if (value.includes('out of sync') || value.includes('visible musicbrainz match')) return 'Select the visible candidate again so the ID field and comparison agree.';
   if (value.includes('release group id') || value.includes('valid musicbrainz')) return 'Use Find Match or enter a valid MusicBrainz Release or Release Group ID.';
+  // The tracklist matched; never suggest deleting a correct album's audio.
+  if (value.includes('identity was not verified') || value.includes('identity not verified')) return 'Review the identity evidence, then confirm the match by hand or choose another candidate.';
   if (value.includes('preflight') || value.includes('tracklist') || value.includes('not importable')) return 'Choose a release that matches the files, or delete the source folder if the audio is wrong.';
   if (value.includes('no verified tracks') || value.includes('selected file count')) return 'Adjust the selected track mapping before importing.';
   return 'Resolve this block before importing; uncertain audio stays in review.';
