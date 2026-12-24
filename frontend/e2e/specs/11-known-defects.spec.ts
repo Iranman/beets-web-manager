@@ -19,7 +19,7 @@ test('Clean All finishes and skips Artist Folder Merge, with the reason, when a 
   await expect(panel.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 75_000 });
   await expect(panel.getByRole('button', { name: 'Resume Clean All' })).toHaveCount(0);
   await expect(panel).toContainText(/Complete/);
-  await expect(panel).toContainText('Artist Folder Merge skipped: Not applied: artist-folder renaming and merging are not available');
+  await expect(panel).toContainText('Artist Folder Merge: Not applied: artist-folder renaming and merging are not available');
 
   // Out of band: the job record, not what the page rendered.
   const job = (await (await page.request.get(`/api/jobs/${jobId}`)).json()) as {

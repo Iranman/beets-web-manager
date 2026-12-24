@@ -4978,8 +4978,12 @@ def _apply_artist_folder_groups(root: str, keys: Optional[List[str]],
                     f"  Skipping {src.name!r}: folder name matches {canonical.name!r} but {reason}"
                 )
                 continue
-            log.append(f"  Merge folder: {src.name} -> {canonical.name}")
-            _merge_artist_dir_contents(src, canonical, dry_run=dry_run, log=log, moves=all_moves)
+            # Unsupported: keep the folder-level preview, but no per-file
+            # "Would move/remove" lines for moves the planner refuses.
+            supported = composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED
+            log.append(f"  {'Merge folder:' if supported else 'Not applied: merge folder'} {src.name} -> {canonical.name}")
+            _merge_artist_dir_contents(src, canonical, dry_run=dry_run, log=log, moves=all_moves,
+                                       verbose_files=supported)
             summary["folders"] += 1
             reconcile_candidates.append({
                 "source_path": str(src),

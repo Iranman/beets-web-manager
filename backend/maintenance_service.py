@@ -485,7 +485,6 @@ def _maintenance_artist_folder_merge_step(
         _append_stamp_skipped_log(log, skipped, include_examples=False)
         return {"ok": True, "renamed": 0, "merged": 0, "skipped": 0}
 
-    log.append(f"Stamping MB IDs on {len(candidates)} artist folder(s)…")
     payload = {"root": str(root_path), "mode": "stamp_mbid"}
     # SEC-002 Wave 21 final review: no local in-process fallback.
     try:
@@ -503,9 +502,13 @@ def _maintenance_artist_folder_merge_step(
         return {"ok": False, "renamed": 0, "merged": 0, "skipped": len(skipped), "error": _safe_inventory_error_message(ex)}
 
     if not plan_res.get("ok"):
-        log.append(f"Refusing to operate: {plan_res.get('error')}")
+        # Callers report the unsupported-mode refusal themselves; logging it
+        # here too doubled the "Not applied:" line.
+        if plan_res.get("code") != "artist_folder_mode_unsupported":
+            log.append(f"Refusing to operate: {plan_res.get('error')}")
         return {"ok": False, "renamed": 0, "merged": 0, "skipped": len(skipped), "error": plan_res.get("error"),
                 "error_code": plan_res.get("code", "")}
+    log.append(f"Stamping MB IDs on {len(candidates)} artist folder(s)…")
 
     op_id = plan_res.get("operation_id")
     if not op_id:
@@ -941,9 +944,11 @@ def _maintenance_final_verification(log: List[str], cancel_event: Optional[Any] 
         "empty_stale_folders_remaining": int(health.get("empty_album_count") or 0),
         "empty_album_rows": int(health.get("empty_album_count") or 0),
         "submission_queue_items": 0,
+        # Artist-folder candidates are not counted: each one already passed
+        # an evidence bar (75% Beets UUID, corroborated same-UUID pair, or
+        # AcoustID), so it is a remaining duplicate above, not a manual review.
         "manual_review_items": (
-            len(artist_scan.get("candidates") or [])
-            + int(health.get("rgid_duplicate_group_count") or 0)
+            int(health.get("rgid_duplicate_group_count") or 0)
             + duplicate_recording_groups
             + int(health.get("orphaned_item_count") or 0)
             + len(placeholders)
