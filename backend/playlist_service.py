@@ -482,14 +482,24 @@ def _playlist_clean_variant_title(value):
     return _playlist_clean_video_text(text), changed
 
 
-def _playlist_item_text_variants(item):
+def _playlist_item_text_variants(item, artist_variants: Optional[Dict[str, List[str]]] = None):
+    """``artist_variants``: a caller-owned memo of artist name variants, for a
+    loop over many items (artists repeat); the variants depend only on the
+    artist text."""
     pairs: List[Tuple[str, str]] = []
 
     def add(artist_value, title_value):
         title_text = _s(title_value).strip()
         if not title_text:
             return
-        artist_values = _playlist_artist_name_variants(artist_value) or [_s(artist_value).strip()]
+        if artist_variants is None:
+            artist_values = _playlist_artist_name_variants(artist_value)
+        else:
+            key = _s(artist_value)
+            artist_values = artist_variants.get(key)
+            if artist_values is None:
+                artist_values = artist_variants[key] = _playlist_artist_name_variants(key)
+        artist_values = artist_values or [_s(artist_value).strip()]
         for artist_text in artist_values:
             key = (_norm(artist_text), _norm(title_text))
             if key[1] and key not in {(_norm(a), _norm(t)) for a, t in pairs}:
@@ -3052,6 +3062,7 @@ def _playlist_library_index() -> Dict[str, Any]:
         by_title: Dict[str, List[Dict[str, Any]]] = {}
         match_all: List[Dict[str, Any]] = []
         match_by_title: Dict[str, List[Dict[str, Any]]] = {}
+        artist_variants: Dict[str, List[str]] = {}  # this build only
         # Projected: only what _playlist_item_payload and the text variants
         # read (a full read serialises every field of every item).
         for item in lib.items([], fields=_PLAYLIST_INDEX_ITEM_FIELDS):
@@ -3059,7 +3070,7 @@ def _playlist_library_index() -> Dict[str, Any]:
             for key in _playlist_path_keys(payload.get("path", "")):
                 by_path.setdefault(key, payload)
             seen_match_keys: set = set()
-            for artist_value, title_value in _playlist_item_text_variants(item):
+            for artist_value, title_value in _playlist_item_text_variants(item, artist_variants):
                 _playlist_index_put_text(by_text, artist_value, title_value, payload)
                 title_key = _norm(title_value)
                 if title_key:
