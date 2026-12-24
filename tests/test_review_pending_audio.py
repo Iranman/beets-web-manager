@@ -174,6 +174,25 @@ class PendingAudioRouteTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 404)
         self.assertNotIn(b"OUTSIDE", resp.get_data())
 
+    def test_open_file_elsewhere_than_checked_is_refused(self):
+        # Isolates the /proc/self/fd check on any OS: every other check passes
+        # and only the kernel's answer for the open fd says "outside".
+        _folder, rid = self._album()
+        outside = str(self.outside / "01 First.flac")
+        real_isdir, real_readlink = os.path.isdir, os.readlink
+        isdir = lambda p: True if p == "/proc/self/fd" else real_isdir(p)
+        readlink = lambda p, *a, **kw: (outside if str(p).startswith("/proc/self/fd/")
+                                        else real_readlink(p, *a, **kw))
+        with mock.patch.object(routes_import.os.path, "isdir", side_effect=isdir), \
+                mock.patch.object(routes_import.os, "readlink", side_effect=readlink):
+            resp = self._get(rid, 0)
+            self.assertEqual(resp.status_code, 404)
+            # Control: the same lookup naming the checked file still streams.
+            readlink_ok = lambda p, *a, **kw: (str(self.downloads / "Artist - Album" / "01 First.flac")
+                                               if str(p).startswith("/proc/self/fd/") else real_readlink(p, *a, **kw))
+            with mock.patch.object(routes_import.os, "readlink", side_effect=readlink_ok):
+                self.assertEqual(self._get(rid, 0).status_code, 200)
+
     @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "needs /proc/self/fd")
     def test_ancestor_swapped_before_the_lstat_is_refused(self):
         # #928 F1 residual: the album folder becomes a symlink to an outside
