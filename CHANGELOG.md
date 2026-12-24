@@ -8,6 +8,12 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
+- **Library: every Beets album and track now has a place on the shelf.** On the maintainer's library, 28 albums and 4 tracks could not be seen, opened or played, so the Library showed 446 albums against 474 in Beets. Three causes, all display-only:
+  - When two Beets albums share one folder (an import fragment of the same release, such as a second "Part III" holding one track), the folder's card showed only one of them, and the other album's tracks appeared only as "other album" rows. Each album now gets its own card, with its own tracks. The folder's card is unchanged, and Find Music still ignores the extra card, as before.
+  - When one album has two folders under a shared artist credit (for example "Bob Marley & The Wailers/Soul Rebels (1970)" and "(2004)"), the second card and its tracks were dropped. Both cards now appear.
+  - When two Beets tracks for the same track number both had missing files (a re-import), one of them was hidden. Both now appear as missing.
+
+  Nothing is merged, moved or deduplicated, and folders of never-imported files show exactly as before.
 - **Library: the header's album and track totals now match the library.** The header counted the Library tree's folder cards, so it said 446 albums / 2,884 tracks while `GET /api/stats` said 474 / 2,909. Each folder card carries one album ID, so a second Beets album whose files sit in the same folder (an import fragment of the same release) was never counted, and an imported track inside a mostly not-imported folder was left out of the track total. `GET /api/library` now takes `stats.albums` and `stats.tracks` from the engine's own counts, the same ones `/api/stats` reports. The artist figure uses the engine's artist count too (it said 1,080, counting every artist folder including not-imported ones, against 205). If the engine can't be read, the tree counts are kept. The empty-library state now depends on whether the page lists any artist rows, so a library with only not-imported folders still shows them.
 
 ## v0.19.0 - 2026-12-23

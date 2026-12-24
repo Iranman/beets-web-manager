@@ -615,7 +615,7 @@ function AlbumGrid({
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
             {rows.map((row) => (
               <AlbumCard
-                key={`${row.artist.name}::${row.album.album_id || row.album.aldir || row.album.album}`}
+                key={`${row.artist.name}::${albumRowKey(row)}`}
                 row={row}
                 libraryVersion={libraryVersion}
                 showArtist={showArtist}
@@ -650,8 +650,9 @@ function ViewToggle({ view, onChange }: { view: LibraryView; onChange: (view: Li
   );
 }
 
+// One Beets album can have a card per folder (the same album_id twice), so the folder is part of the key.
 function albumRowKey(row: AlbumRow) {
-  return String(row.album.album_id || row.album.aldir || row.album.album);
+  return row.album.album_id ? `${row.album.album_id}::${row.album.aldir ?? ''}` : String(row.album.aldir || row.album.album);
 }
 
 function AlbumFlow({

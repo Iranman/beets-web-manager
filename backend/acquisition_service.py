@@ -3179,6 +3179,8 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             artist_name = _s(album.get("albumartist") or artist.get("name") or "Unknown artist")
             album_name = _s(album.get("album") or "Untitled album")
             year = _acq_display_year(album.get("year"))
+            if album.get("folder_fragment_of"):
+                continue  # display-only Library card; its folder's own card stands for it
             health = _acq_health(album)
             identity_key = _acq_release_identity(artist_name, album_name, year, album.get("mb_albumid") or "",
                                                  album.get("mb_releasegroupid") or "")
