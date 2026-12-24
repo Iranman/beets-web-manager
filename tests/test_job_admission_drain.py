@@ -313,3 +313,30 @@ class DrainRaceTransactionTests(unittest.TestCase):
         after = self.tx.get(tx["id"])
         self.assertEqual(after["status"], "Approved")
         self.assertIn("Web Manager is updating", " ".join(after.get("logs") or []))
+
+    def test_metadata_apply_round_trip_applies_exactly_once(self):
+        """Approved -> Running -> Approved on a drain cannot be used to apply
+        twice: the next apply claims once, and a replay is refused."""
+        tx = self.tx.create(operation_type="Metadata Update", status="Approved",
+                            metadata={"item_id": 7, "changed_fields": ["title"]})
+        fake_job = mock.Mock(job_id="job-1")
+        with mock.patch.object(self.ts, "_metadata_transaction_pending_fields", return_value={"title": "New"}):
+            with mock.patch.object(self.jobs, "start_python", side_effect=AdmissionDrainingError()):
+                with self.assertRaises(AdmissionDrainingError):
+                    self.ts._start_metadata_apply_transaction(tx["id"])
+            with mock.patch.object(self.jobs, "start_python", return_value=fake_job) as start:
+                self.assertIs(self.ts._start_metadata_apply_transaction(tx["id"]), fake_job)
+                self.assertEqual(self.tx.get(tx["id"])["status"], "Running")
+                with self.assertRaises(ValueError):
+                    self.ts._start_metadata_apply_transaction(tx["id"])  # replay while Running
+                self.assertEqual(start.call_count, 1)
+
+    def test_hooked_cancelled_transaction_is_not_rollback_eligible(self):
+        from backend.transaction_engine import ROLLBACK_UNAPPLIED_STATUSES
+        self.jobs.set_admission(False, ttl_seconds=60)
+        with mock.patch.object(self.jobs, "check_admission"):
+            with self.assertRaises(AdmissionDrainingError):
+                self.jobs.start_python(lambda log: None, label="cleanup",
+                                       metadata={"transaction": {"operation_type": "Library Cleanup"}})
+        rows, _total = self.tx.list()
+        self.assertIn(self.tx.get(rows[0]["id"])["status"], ROLLBACK_UNAPPLIED_STATUSES)

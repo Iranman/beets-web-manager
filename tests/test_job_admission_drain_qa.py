@@ -79,11 +79,13 @@ class DrainStressTests(unittest.TestCase):
         store.every("hot", 0.0, tick)
         time.sleep(0.05)
         snap = store.set_admission(False, ttl_seconds=600)
-        n = len(started)
         time.sleep(0.1)
-        self.assertEqual(len(started), n, "a tick started a job after the drain")
+        # A tick admitted just before the drain may append to ``started``
+        # after it, so compare the store's own registry, not the list.
+        registered = {j.job_id for j in store.all()}
         listed = {r["id"] for r in snap["running"] if r["type"] != "schedule"}
-        self.assertEqual(listed, set(started))
+        self.assertEqual(registered, listed, "a tick started a job after the drain")
+        self.assertEqual(set(started), listed)
         release.set()
 
 
