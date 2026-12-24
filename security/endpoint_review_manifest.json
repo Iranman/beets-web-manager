@@ -632,6 +632,24 @@
   },
   {
    "method": "GET",
+   "endpoint": "import_review_pending_audio",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Stream one downloaded, not-yet-imported audio file of a Review Queue row, read-only, so an ambiguous match can be checked by ear. Takes the row's review id and the track comparison's source_index, never a path: the folder is the stored row's path, confined to a configured download root (no library, no symlink component), and the file a regular audio file whose realpath stays inside it. Range/206/416 handled; unparsable Range ignored.",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": false,
+   "invokes_external_services_or_subprocesses": false,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_review_pending_audio.py",
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist"
+   ]
+  },
+  {
+   "method": "GET",
    "endpoint": "clean_album_folders_report",
    "security_classification": "ADMIN_ONLY",
    "purpose": "clean album folders report",

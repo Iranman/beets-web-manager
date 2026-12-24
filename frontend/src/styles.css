@@ -414,6 +414,11 @@ body {
     --sleeve-ink: #2b2118;
     --sleeve-ink-soft: #5b4733;
     --sleeve-ink-mark: #8a2c1d;
+    --sleeve-paper: #e8dcc0;
+    /* The global :focus-visible ring is unlayered, so it wins over the component rings below; it
+       reads --bw-focus, so on the back cover the ring is printed in the sleeve ink (brass on this
+       paper was about 1:1). With art, --sleeve-ink is the pale print, so the ring follows it. */
+    --bw-focus: var(--sleeve-ink);
     --sleeve-font: "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
     --sleeve-mono: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Courier New", monospace;
     container-type: inline-size;
@@ -425,7 +430,7 @@ body {
     color: var(--sleeve-ink);
     font-family: var(--sleeve-font);
     font-stretch: condensed;
-    background: var(--cardstock-grain), #e8dcc0;
+    background: var(--cardstock-grain), var(--sleeve-paper);
   }
   .flip-face.flip-back {
     box-shadow: 0 30px 60px -24px #000, 0 2px 0 var(--color-walnut-950), inset 0 0 4.5rem rgb(92 64 34 / 0.3);
@@ -451,6 +456,7 @@ body {
     --sleeve-ink: #f3ead6;
     --sleeve-ink-soft: #d9cbb0;
     --sleeve-ink-mark: #ffa58f;
+    --sleeve-paper: var(--color-walnut-950);
     background: var(--color-walnut-950);
   }
   .flip-back.has-art::after {
@@ -557,7 +563,7 @@ body {
   }
   .sleeve-track {
     display: grid;
-    grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+    grid-template-columns: var(--sleeve-play-w) 1.75rem minmax(0, 1fr) auto;
     align-items: baseline;
     gap: 0.5rem;
     padding: 0.125rem 0;
@@ -582,6 +588,125 @@ body {
     color: var(--sleeve-ink-soft);
     text-decoration: line-through;
     text-decoration-color: var(--sleeve-ink-mark);
+  }
+  /* Listening: a play/pause control printed in the sleeve ink at the head of each row. One track
+     plays at a time; the row playing prints its title heavier. The printed disc is 24px; on touch
+     the button around it is 44px wide and 36px tall, so neighbouring rows' targets never overlap. */
+  .sleeve-sides {
+    --sleeve-play-w: 1.5rem;
+    --sleeve-play-h: 1.5rem;
+  }
+  @media (pointer: coarse) {
+    .sleeve-sides {
+      --sleeve-play-w: 2.75rem;
+      --sleeve-play-h: 2.25rem;
+    }
+  }
+  .sleeve-play,
+  .sleeve-play-spacer {
+    display: inline-grid;
+    width: var(--sleeve-play-w);
+    height: var(--sleeve-play-h);
+    align-self: center;
+    place-items: center;
+    border-radius: 999px;
+    color: var(--sleeve-ink);
+  }
+  .sleeve-play-disc {
+    display: grid;
+    width: 1.5rem;
+    height: 1.5rem;
+    place-items: center;
+    border: 1px solid var(--sleeve-ink-soft);
+    border-radius: 999px;
+    transition: background-color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
+  }
+  .sleeve-play:hover:not(:disabled) .sleeve-play-disc {
+    border-color: var(--sleeve-ink);
+    background: color-mix(in srgb, var(--sleeve-ink) 10%, transparent);
+  }
+  .sleeve-play:active:not(:disabled) .sleeve-play-disc {
+    background: color-mix(in srgb, var(--sleeve-ink) 18%, transparent);
+  }
+  /* Playing or loading: the disc is printed solid, hover included. */
+  .sleeve-play[data-status='playing'] .sleeve-play-disc,
+  .sleeve-play[data-status='loading'] .sleeve-play-disc,
+  .sleeve-play[data-status='playing']:hover .sleeve-play-disc,
+  .sleeve-play[data-status='loading']:hover .sleeve-play-disc {
+    border-color: var(--sleeve-ink);
+    background: var(--sleeve-ink);
+    color: var(--sleeve-paper);
+  }
+  .sleeve-play:disabled {
+    color: var(--sleeve-ink-mark);
+    cursor: not-allowed;
+  }
+  .sleeve-play:disabled .sleeve-play-disc {
+    border-style: dashed;
+    border-color: var(--sleeve-ink-mark);
+  }
+  .sleeve-play-glyph {
+    width: 0.625rem;
+    height: 0.625rem;
+    fill: currentColor;
+  }
+  .sleeve-play-glyph.is-loading {
+    width: 0.75rem;
+    height: 0.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .sleeve-play-track {
+    opacity: 0.3;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sleeve-play-glyph.is-loading {
+      animation: sleeve-play-spin 900ms linear infinite;
+    }
+  }
+  @keyframes sleeve-play-spin {
+    to { transform: rotate(360deg); }
+  }
+  .sleeve-track.is-current .sleeve-track-title {
+    font-weight: 700;
+  }
+  /* What is playing, between the title rule and the tracklist: it never scrolls away, and its line
+     is always reserved so pressing play does not move the rows under the pointer. */
+  .sleeve-now {
+    min-height: 1.125rem;
+    margin-top: -0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: var(--sleeve-ink-soft);
+    overflow-wrap: anywhere;
+  }
+  .sleeve-now.is-error {
+    color: var(--sleeve-ink-mark);
+  }
+  /* Review: the same control, printed for the dark Review card. Brass ink on graphite (9:1+); the
+     paper is the card, so a playing disc prints solid brass with a graphite glyph. */
+  .review-listen {
+    --sleeve-ink: var(--color-brass-300);
+    --sleeve-ink-soft: var(--color-graphite-400);
+    --sleeve-ink-mark: var(--color-red-400);
+    --sleeve-paper: var(--color-graphite-900);
+    --sleeve-play-w: 1.5rem;
+    --sleeve-play-h: 1.5rem;
+  }
+  @media (pointer: coarse) {
+    .review-listen {
+      --sleeve-play-w: 2.75rem;
+      --sleeve-play-h: 2.25rem;
+    }
+  }
+  .review-listen .sleeve-now {
+    margin: 0 0 0.25rem;
+    font-size: 0.75rem;
+  }
+  .review-listen tr.is-current td:nth-child(3) {
+    font-weight: 700;
   }
   .sleeve-track-note {
     display: inline-block;
