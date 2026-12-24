@@ -2205,7 +2205,9 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
         title_groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         rgid_groups: Dict[str, List[Dict[str, Any]]] = {}
         for rec in records:
-            if rec.get("is_empty"):
+            # A folder with no files (e.g. only an empty CD1/) has nothing to
+            # merge or rename, and the engine will not remove it: never group it.
+            if rec.get("is_empty") or not rec.get("file_count"):
                 continue
             title_key = (_album_cleanup_norm_text(rec.get("album")), _s(rec.get("year")))
             if title_key[0]:
