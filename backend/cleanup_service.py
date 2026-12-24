@@ -2181,10 +2181,13 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
         for rec in records:
             if rec.get("is_empty") and int(rec.get("db_item_count") or 0) == 0:
                 issue = _album_cleanup_build_issue(artist_dir, [rec], ["empty_folder"])
-                if issue and not _album_cleanup_issue_identity_blockers({**issue, "safety": "Safe"}):
+                if (issue and issue.get("safety") != "Blocked"
+                        and not _album_cleanup_issue_identity_blockers({**issue, "safety": "Safe"})):
                     # Only "Safe" when the apply's identity gate will pass too (#298 N6);
-                    # otherwise it keeps its computed review status.
+                    # removing an empty folder needs no release group, so a missing
+                    # rgid (or an unverified folder-name stamp) does not matter here.
                     issue["proposed_action"] = "Remove empty album folder"
+                    issue["blocking_reasons"] = []
                     issue["safety"] = "Safe"
                     issue["safe"] = True
                     issue["risk_level"] = "Safe"
@@ -2535,7 +2538,10 @@ def _album_cleanup_issue_identity_blockers(issue: Dict[str, Any]) -> List[str]:
         for value in (issue.get("issue_types") or [])
         if _s(value).strip()
     }
-    if not _album_cleanup_valid_rgid(issue.get("release_group_id")):
+    # Removing an empty folder asserts no identity, so it needs no rgid; the
+    # apply plan re-checks zero files and zero DB items before rmdir.
+    empty_folder_only = issue_types == {"empty_folder"}
+    if not empty_folder_only and not _album_cleanup_valid_rgid(issue.get("release_group_id")):
         blockers.append("Release Group identity is required before album cleanup.")
     if _s(issue.get("safety") or issue.get("risk_level") or issue.get("status")).strip().casefold() == "blocked":
         blockers.append("Blocked album cleanup issues cannot be applied.")

@@ -105,6 +105,102 @@ class AlbumCleanupFolderStampTests(unittest.TestCase):
         self.assertEqual(rec["effective_rgid"], "")
         self.assertTrue(rec["release_id_stamp"])
 
+    def _tracked(self, path, rgid):
+        return {str(path.resolve(strict=False)): {"albums": [
+            {"mb_releasegroupid": rgid, "mb_albumid": "", "album": "Album", "year": 2020},
+        ]}}
+
+    def test_stamp_corroborated_only_by_tags_is_identity(self):
+        class _TaggedMediaFile(_NoTagMediaFile):
+            def __init__(self, path):
+                super().__init__(path)
+                self.mb_releasegroupid = RELEASE_GROUP_ID
+
+        sys.modules["beets.mediafile"].MediaFile = _TaggedMediaFile
+        plain = self._folder("Album (2020)", "02 Song.flac")
+        stamped = self._folder(f"Album (2020) {{{RELEASE_GROUP_ID}}}", "01 Intro.flac")
+        recs = [self.h["_album_cleanup_folder_record"](p, {"folders": {}}) for p in (plain, stamped)]
+        self.assertTrue(recs[1]["folder_uuid_verified"])
+        issue = self.h["_album_cleanup_build_issue"](self.artist, recs, ["duplicate_album_folders"])
+        self.assertTrue(issue["safe"])
+        self.assertEqual(issue["release_group_id"], RELEASE_GROUP_ID)
+        self.assertEqual(Path(issue["canonical_folder"]).name, stamped.name)
+
+    def test_both_folders_tracked_with_same_rgid_is_safe(self):
+        plain = self._folder("Album (2020)", "02 Song.flac")
+        stamped = self._folder(f"Album (2020) {{{RELEASE_GROUP_ID}}}", "01 Intro.flac")
+        db_index = {"folders": {**self._tracked(plain, RELEASE_GROUP_ID), **self._tracked(stamped, RELEASE_GROUP_ID)}}
+        recs = [self.h["_album_cleanup_folder_record"](p, db_index) for p in (plain, stamped)]
+        issue = self.h["_album_cleanup_build_issue"](
+            self.artist, recs, ["same_release_group_id", "duplicate_album_folders"])
+        self.assertTrue(issue["safe"])
+        self.assertEqual(issue["release_group_id"], RELEASE_GROUP_ID)
+        self.assertEqual(Path(issue["canonical_folder"]).name, stamped.name)
+
+    def test_stamp_disagreeing_with_beets_uses_the_beets_rgid(self):
+        # Beets is authoritative: the stamp is ignored and the canonical folder
+        # is named after the release group Beets holds.
+        plain = self._folder("Album (2020)", "02 Song.flac")
+        stamped = self._folder(f"Album (2020) {{{RELEASE_GROUP_ID}}}", "01 Intro.flac")
+        db_index = {"folders": self._tracked(stamped, RANDOM_UUID)}
+        recs = [self.h["_album_cleanup_folder_record"](p, db_index) for p in (plain, stamped)]
+        self.assertFalse(recs[1]["folder_uuid_verified"])
+        issue = self.h["_album_cleanup_build_issue"](self.artist, recs, ["duplicate_album_folders"])
+        self.assertTrue(issue["safe"])
+        self.assertEqual(issue["release_group_id"], RANDOM_UUID)
+        self.assertEqual(Path(issue["canonical_folder"]).name, f"Album (2020) {{{RANDOM_UUID}}}")
+
+
+class EmptyStampedFolderTests(unittest.TestCase):
+    """Removing an empty, untracked folder asserts no identity, so it stays
+    Safe whatever its name carries; every other action still needs an rgid."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.folder = self.root / "Artist" / f"Album (2020) {{{RELEASE_GROUP_ID}}}"
+        self.folder.mkdir(parents=True)
+
+    def _plan(self):
+        with mock.patch.object(cleanup_service, "_album_cleanup_db_index", return_value={}):
+            plan = cleanup_service._album_folder_cleanup_plan(self.root)
+        issues = [i for i in plan["issues"] if str(self.folder.resolve(strict=False)) in i["current_folders"]
+                  or str(self.folder) in i["current_folders"]]
+        self.assertEqual(len(issues), 1, plan["issues"])
+        return issues[0]
+
+    def test_empty_stamped_folder_is_safe_removal(self):
+        issue = self._plan()
+        self.assertTrue(issue["safe"], issue)
+        self.assertEqual(issue["proposed_action"], "Remove empty album folder")
+        self.assertEqual(issue["blocking_reasons"], [])
+        self.assertNotEqual(issue["release_group_id"], RELEASE_GROUP_ID)
+        self.assertEqual(cleanup_service._album_cleanup_issue_identity_blockers(issue), [])
+        with mock.patch.object(cleanup_service, "_folder_cleanup_db_items", return_value=[]):
+            apply_plan = cleanup_service._album_cleanup_apply_plan(issue, self.root)
+        self.assertEqual(apply_plan["blockers"], [])
+        self.assertEqual([a["action"] for a in apply_plan["actions"]], ["remove_empty_folder"])
+
+    def test_apply_rechecks_emptiness_and_db_items(self):
+        issue = self._plan()
+        with mock.patch.object(cleanup_service, "_folder_cleanup_db_items", return_value=[{"id": 7}]):
+            plan = cleanup_service._album_cleanup_apply_plan(issue, self.root)
+        self.assertIn("source folder contains DB-tracked items", plan["blockers"])
+        self.assertEqual(plan["actions"], [])
+        (self.folder / "01 Late.flac").write_bytes(b"arrived after the scan")
+        with mock.patch.object(cleanup_service, "_folder_cleanup_db_items", return_value=[]):
+            plan = cleanup_service._album_cleanup_apply_plan(issue, self.root)
+        self.assertIn("unknown leftover files", plan["blockers"])
+        self.assertEqual(plan["actions"], [])
+
+    def test_any_other_action_still_needs_a_release_group(self):
+        gate = cleanup_service._album_cleanup_issue_identity_blockers
+        for types_ in (["empty_folder", "duplicate_album_folders"], ["bad_folder_name"], ["duplicate_album_folders"]):
+            with self.subTest(issue_types=types_):
+                self.assertIn("Release Group identity is required before album cleanup.",
+                              gate({"issue_types": types_, "release_group_id": "", "safety": "Safe"}))
+
 
 class FolderPlaceholderReviewStampTests(unittest.TestCase):
     def _review(self, source_name, target_name, known_rgid=""):
