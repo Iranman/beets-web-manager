@@ -269,3 +269,47 @@ class AdmissionRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DrainRaceTransactionTests(unittest.TestCase):
+    """A drain that begins after check_admission() but before start_python:
+    the transaction goes back to its pre-start state instead of Failed."""
+
+    def setUp(self):
+        import tempfile
+        import backend.transaction_service as ts
+        from backend.transaction_engine import TransactionStore
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ts = ts
+        self.jobs = JobStore()
+        self.addCleanup(self.jobs.close, 5)
+        self.tx = TransactionStore(os.path.join(tmp.name, "tx"))
+        for p in (mock.patch.object(ts, "jobs", self.jobs), mock.patch.object(ts, "transactions", self.tx)):
+            p.start()
+            self.addCleanup(p.stop)
+        ts._install_transaction_job_hooks()
+
+    def test_hooked_start_refused_after_check_cancels_its_transaction(self):
+        self.jobs.set_admission(False, ttl_seconds=60)
+        with mock.patch.object(self.jobs, "check_admission"):  # the drain lands after the check
+            with self.assertRaises(AdmissionDrainingError):
+                self.jobs.start_python(lambda log: None, label="cleanup",
+                                       metadata={"transaction": {"operation_type": "Library Cleanup"}})
+        rows, total = self.tx.list()
+        self.assertEqual(total, 1)
+        tx = self.tx.get(rows[0]["id"])
+        self.assertEqual(tx["status"], "Cancelled")
+        self.assertIn("Web Manager is updating", " ".join(tx.get("logs") or []))
+        self.assertEqual(self.jobs.all(), [])
+
+    def test_metadata_apply_refused_after_claim_returns_to_approved(self):
+        tx = self.tx.create(operation_type="Metadata Update", status="Approved",
+                            metadata={"item_id": 7, "changed_fields": ["title"]})
+        with mock.patch.object(self.ts, "_metadata_transaction_pending_fields", return_value={"title": "New"}), \
+                mock.patch.object(self.jobs, "start_python", side_effect=AdmissionDrainingError()):
+            with self.assertRaises(AdmissionDrainingError):
+                self.ts._start_metadata_apply_transaction(tx["id"])
+        after = self.tx.get(tx["id"])
+        self.assertEqual(after["status"], "Approved")
+        self.assertIn("Web Manager is updating", " ".join(after.get("logs") or []))
