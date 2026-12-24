@@ -7,6 +7,7 @@ and the file must be a regular audio file inside it. Range behaves like the
 library stream (#914): 206, 416 with only Content-Range, and an unparsable
 Range is ignored."""
 import os
+import sys
 import unittest
 import urllib.parse
 from unittest import mock
@@ -186,7 +187,10 @@ class PendingAudioRouteTests(unittest.TestCase):
         swapped = []
 
         def swap_then_lstat(p, *a, **kw):
-            if not swapped and str(p).endswith("01 First.flac"):
+            # Only the resolver's own final lstat: earlier ones (rglob, islink)
+            # come before its realpath check, which would catch the swap.
+            caller = sys._getframe(1).f_code.co_name
+            if not swapped and caller == "_pending_review_audio_file" and str(p).endswith("01 First.flac"):
                 swapped.append(1)
                 folder.rename(folder.with_name(folder.name + " aside"))
                 folder.symlink_to(outside, target_is_directory=True)
