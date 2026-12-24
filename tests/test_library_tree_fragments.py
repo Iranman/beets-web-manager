@@ -48,6 +48,9 @@ class LibraryTreeFragmentTests(unittest.TestCase):
             # Missing files, same track, two Beets rows (no album row: singletons).
             _item(5, 0, "Israel Vibration", "The Same Song", "Rude Boy Shufflin", 17, f"{iv}/a.flac", 1978),
             _item(6, 0, "israel vibration", "The Same Song", "rude boy shufflin", 17, f"{iv}/b.flac", 1978),
+            # Same, for an artist with no folder on disk at all (the artist_extras path).
+            _item(7, 0, "Ghost", "Gone", "Lost", 1, "Ghost/Gone (1999)/a.flac", 1999),
+            _item(8, 0, "Ghost", "Gone", "Lost", 1, "Ghost/Gone (1999)/b.flac", 1999),
         ]
         self._touch(f"{p3}/04.flac")  # not imported: stays on the folder card
         self._touch(f"{bm}/Soul Rebels (1970)/01.flac")  # not imported, same album by name
@@ -97,14 +100,44 @@ class LibraryTreeFragmentTests(unittest.TestCase):
         self.assertEqual(seen_items, {r["id"] for r in self.items})
         self.assertEqual(seen_albums, {r["id"] for r in self.albums})
         stats = ls._library_stats_for_artists(self.payload["artists"])
-        # Engine-down fallback counts: fragment track 3 is not counted twice (items 1-4;
-        # the Israel Vibration folder holds a never-imported file, so its card is
-        # disk-only and its two missing items stay out of the tree count, as before).
-        self.assertEqual((stats["albums"], stats["tracks"]), (3, 4))
+        # Engine-down fallback counts: fragment track 3 is not counted twice (items 1-4
+        # plus the two Ghost singletons; the Israel Vibration folder holds a never-imported
+        # file, so its card is disk-only and its two missing items stay out, as before).
+        self.assertEqual((stats["albums"], stats["tracks"]), (3, 6))
+
+    def test_artist_totals_do_not_count_fragment_tracks_twice(self):
+        # Folder "Part III (2001)": 3 Beets items (one of them album 2038's) + 1 never-imported file.
+        for out in (self.payload, ls._library_payload_for_response(self.payload, False, True),
+                    ls._library_payload_for_response(self.payload, True, False)):
+            artist = next(a for a in out["artists"] if a["name"] == "112")
+            self.assertEqual((artist["total"], artist["imported"], artist["not_imported"], artist["missing"]),
+                             (4, 3, 1, 0))
 
     def test_disk_only_folder_unchanged(self):
         other = [c for c in self._cards("The Wailers") if c["album"] == "Other"]
         self.assertEqual([(c["album_id"], c["not_imported"], c["track_count"]) for c in other], [(0, 1, 1)])
+
+
+class ArtistTotalsSkipFragmentCardsTests(unittest.TestCase):
+    """Platform-independent: the per-artist recount on every /api/library response."""
+
+    def test_fragment_card_tracks_are_not_added_to_the_artist_totals(self):
+        def row(i, status, aid=2028, **extra):
+            return {"id": i, "album_id": aid, "status": status, "ok": status != "not_imported",
+                    "missing": False, "track": i, "tracktotal": 4, **extra}
+        folder = {"album": "Part III", "album_id": 2028, "aldir": "/m/112/Part III", "not_imported": 1,
+                  "missing": 0, "track_count": 4,
+                  "tracks": [row(1, "imported"), row(2, "imported"),
+                             row(3, "other_album", aid=2038, other_album_id=2038), row(0, "not_imported")]}
+        cards = [folder, *ls._folder_fragment_cards(folder, {2038: {"id": 2038, "album": "Part III"}})]
+        self.assertEqual(len(cards), 2)
+        payload = {"ok": True, "artists": [{"name": "112", "albums": cards}]}
+        for include_tracks in (False, True):
+            artist = ls._library_payload_for_response(payload, include_tracks, False)["artists"][0]
+            self.assertEqual((artist["total"], artist["imported"], artist["not_imported"]), (4, 3, 1))
+        merged = {"name": "112", "albums": [dict(c) for c in cards]}
+        ls._recompute_artist_totals(merged)
+        self.assertEqual((merged["total"], merged["imported"]), (4, 3))
 
 
 class FindMusicIgnoresFragmentCardsTests(unittest.TestCase):

@@ -1492,7 +1492,8 @@ def _artist_names_for_album(album: Dict[str, Any], fallback_artist: str,
 
 
 def _recompute_artist_totals(artist: Dict[str, Any]) -> None:
-    albums = artist.get("albums", [])
+    # A folder-fragment card's tracks are already rows of its folder's card.
+    albums = [a for a in artist.get("albums", []) if not a.get("folder_fragment_of")]
     real_albums = [a for a in albums if not a.get("virtual_appearance")]
     artist["total"] = sum(int(a.get("track_count") or len(a.get("tracks", []))) for a in albums)
     artist["imported"] = sum(
@@ -1787,9 +1788,10 @@ def _library_album_is_disk_only(album: Dict[str, Any]) -> bool:
 def _library_recompute_artist_counts(artist: Dict[str, Any]) -> Dict[str, Any]:
     next_artist = dict(artist)
     albums = list(next_artist.get("albums") or [])
-    total = sum(int(album.get("track_count") or len(album.get("tracks") or [])) for album in albums)
-    missing = sum(int(album.get("missing") or 0) for album in albums)
-    not_imported = sum(int(album.get("not_imported") or 0) for album in albums)
+    counted = [album for album in albums if not album.get("folder_fragment_of")]  # see _recompute_artist_totals
+    total = sum(int(album.get("track_count") or len(album.get("tracks") or [])) for album in counted)
+    missing = sum(int(album.get("missing") or 0) for album in counted)
+    not_imported = sum(int(album.get("not_imported") or 0) for album in counted)
     next_artist["total"] = total
     next_artist["missing"] = missing
     next_artist["not_imported"] = not_imported
@@ -2770,7 +2772,7 @@ def _build_library_payload() -> dict:
             a["album"].lower()
         ))
 
-        missing_total = sum(a["missing"] for a in albums)
+        missing_total = sum(a["missing"] for a in albums if not a.get("folder_fragment_of"))
         artist_name_display = _artist_folder_name_without_mbid(artist_name)
         result.append({
             "name":                artist_name_display,
@@ -2846,12 +2848,10 @@ def _build_library_payload() -> dict:
             }
 
         album_entry = artist_extras[artist_key]["albums_by_key"][album_key]
-        existing_keys = {
-            (t.get("title", "").lower(), t.get("track", 0))
-            for t in album_entry["tracks"]
-        }
+        # Dedup by Beets item id, as for disk folders: two items for one track are two rows.
+        existing_keys = {t.get("id") for t in album_entry["tracks"]}
         for t in mitems:
-            tk = (t.get("title", "").lower(), t.get("track", 0))
+            tk = t.get("id")
             if tk not in existing_keys:
                 existing_keys.add(tk)
                 album_entry["tracks"].append(t)
