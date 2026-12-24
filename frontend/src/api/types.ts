@@ -2300,6 +2300,8 @@ export interface AcquisitionQueueItem {
   wanted: LidarrWantedAlbum | null;
   sources: AcquisitionQueueSource[];
   actions: AcquisitionQueueActions;
+  /** From Lidarr's last good list (Lidarr unavailable): Download All skips it; one Get still works. */
+  lidarr_cached?: boolean;
 }
 
 export type AcquisitionQueueSourceFilter = 'all' | 'beets' | 'lidarr' | 'merged' | 'unmonitored';
@@ -2488,6 +2490,10 @@ export interface AcquisitionDownloadAllPayload {
 export interface AcquisitionDownloadAllStartResponse extends JobStartResponse {
   count: number;
   skipped: number;
+  /** Cached Lidarr-only rows the server left out of this batch. */
+  skipped_lidarr_cached?: number;
+  /** Set when rows were left out; shown until the next batch starts. */
+  notice?: string;
 }
 
 export interface AcquisitionDownloadAllFailure {

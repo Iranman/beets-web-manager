@@ -487,6 +487,7 @@ export function AcquisitionPanel({
   const [lidarrRetrying, setLidarrRetrying] = useState(false);
   const [batchStarting, setBatchStarting] = useState(false);
   const [batchError, setBatchError] = useState('');
+  const [batchNotice, setBatchNotice] = useState('');
   /** Albums the last retry/resume left out, with the server's reason. */
   const [retrySkips, setRetrySkips] = useState<RetrySkip[]>([]);
   /** Albums a refused retry (nothing started) skipped; shown apart, so the last notice stays. */
@@ -683,7 +684,16 @@ export function AcquisitionPanel({
     [batchMissingFirst, processableItems],
   );
   const parsedBatchLimit = Math.max(1, Math.min(500, Number.parseInt(batchLimit, 10) || 25));
-  const batchItems = orderedProcessableItems.slice(0, parsedBatchLimit);
+  // The server never takes a row from Lidarr's last good list in a batch, so neither the
+  // count nor the confirm may include one (#921 F6).
+  const batchCachedSkipped = orderedProcessableItems.filter((item) => item.lidarr_cached).length;
+  const batchItems = useMemo(
+    () => orderedProcessableItems.filter((item) => !item.lidarr_cached).slice(0, parsedBatchLimit),
+    [orderedProcessableItems, parsedBatchLimit],
+  );
+  const batchCachedNote = batchCachedSkipped
+    ? `${batchCachedSkipped} Lidarr album${batchCachedSkipped === 1 ? '' : 's'} from its last good list won't be included.`
+    : '';
   const batchHasDownloads = batchItems.some((item) => Boolean(item.actions?.can_download));
   const batchCanStart = Boolean(
     batchItems.length &&
@@ -818,11 +828,12 @@ export function AcquisitionPanel({
     const selectedKeys = batchItems.map((item) => item.key);
     if (!batchCanStart || !selectedKeys.length) return;
     const confirmed = window.confirm(
-      `Start sequential ${downloadMethodLabel(batchMethod)} download for ${selectedKeys.length} Acquire item(s)? Each finished download is imported into the library, which can write tags and move files.`,
+      `Start sequential ${downloadMethodLabel(batchMethod)} download for ${selectedKeys.length} Acquire item(s)? Each finished download is imported into the library, which can write tags and move files.${batchCachedNote ? ` ${batchCachedNote}` : ''}`,
     );
     if (!confirmed) return;
     setBatchStarting(true);
     setBatchError('');
+    setBatchNotice('');
     try {
       if (!(await batchIsFree())) return;
       const useFallback = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
@@ -838,6 +849,7 @@ export function AcquisitionPanel({
       // The notices belonged to earlier retries; a new batch has started.
       setRetrySkips([]);
       setRefusedSkips([]);
+      setBatchNotice(started.notice || '');
       followBatch(started.job_id);
     } catch (err) {
       if (batchSlotHeld(err)) {
@@ -979,6 +991,8 @@ export function AcquisitionPanel({
       {error ? <Alert severity="error">{error}</Alert> : null}
       {refreshError ? <Alert severity="error" onClose={() => setRefreshError('')}>{refreshError}</Alert> : null}
       {batchError && !batchRunning ? <Alert severity="error" onClose={() => setBatchError('')}>{batchError}</Alert> : null}
+      {batchNotice ? <Alert severity="info" onClose={() => setBatchNotice('')}>{batchNotice}</Alert> : null}
+      {batchCachedNote && !batchRunning ? <p className="text-xs text-muted">{batchCachedNote}</p> : null}
       <RetrySkips skips={retrySkips} onDismiss={() => setRetrySkips([])} />
       <RetrySkips nothingStarted skips={refusedSkips} onDismiss={() => setRefusedSkips([])} />
       {sources && !sources.slskd_configured && batchMethod === 'slskd' ? (
@@ -1058,7 +1072,7 @@ export function AcquisitionPanel({
               sx={{ minWidth: '18rem' }}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <div aria-label="Show rows from" className="flex overflow-hidden rounded border border-graphite-700" role="group">
+            <div aria-label="Show rows from" className="flex max-w-full flex-wrap overflow-hidden rounded border border-graphite-700" role="group">
               {SOURCE_OPTIONS.map((option) => (
                 <button
                   key={option.value}

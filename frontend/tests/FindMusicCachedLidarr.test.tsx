@@ -2,7 +2,7 @@
 // (lidarr.rows_from_last_good). Those rows, and the totals that count them, must say so;
 // without cached rows the copy keeps saying wanted albums are unknown.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +15,7 @@ vi.mock('../src/api/client', async (importOriginal) => {
     getAcquisitionDownloadAllActive: vi.fn(),
     retryLidarrWanted: vi.fn(),
     getYtdlpStatus: vi.fn(),
+    startAcquisitionDownloadAll: vi.fn(),
   };
 });
 
@@ -84,6 +85,37 @@ describe('Find Music while Lidarr is unavailable', () => {
     expect(screen.queryByText(/come from its last good list/)).toBeNull();
     expect(screen.queryByText('Wanted (last known)')).toBeNull();
     expect(screen.getByText('Showing 1-1 of 1')).toBeTruthy();
+  });
+});
+
+describe('Download All with cached Lidarr rows (#921 F6)', () => {
+  const row = (n: number, cached: boolean) => ({
+    key: `k${n}`, artist: `Artist ${n}`, album: `Album ${n}`, year: '2001', mbid: MBID, sort_key: `a${n}`,
+    sources: cached ? ['lidarr'] : ['beets'], actions: { can_download: true },
+    wanted: cached ? { monitored: true, mb_albumid: MBID } : null, local: null,
+    ...(cached ? { lidarr_cached: true } : {}),
+  });
+
+  it('counts and confirms only the rows the server takes, and keeps its notice', async () => {
+    const queue = unavailable(true);
+    queue.items = [row(1, false), row(2, true), row(3, false), row(4, true)] as never;
+    queue.total = 4;
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    mocked.startAcquisitionDownloadAll.mockResolvedValue({
+      ok: true, job_id: 'job-1', count: 2, skipped: 0, skipped_lidarr_cached: 1,
+      notice: 'Lidarr is unavailable; 1 Lidarr album(s) from its last list were not included.',
+    } as never);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    const button = await screen.findByRole('button', { name: 'Download next 2' });
+    expect(screen.getByText("2 Lidarr albums from its last good list won't be included.")).toBeTruthy();
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(mocked.startAcquisitionDownloadAll).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0]).toMatch(/for 2 Acquire item\(s\)\?.*2 Lidarr albums from its last good list won't be included\./);
+    expect(mocked.startAcquisitionDownloadAll.mock.calls[0][0].keys).toEqual(['k1', 'k3']);
+    expect(await screen.findByText(/1 Lidarr album\(s\) from its last list were not included\./)).toBeTruthy();
+    confirm.mockRestore();
   });
 });
 
