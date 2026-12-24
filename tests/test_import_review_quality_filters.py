@@ -108,8 +108,10 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
         self.assertIn("export const REVIEW_PAGE_SIZE = 100", review_source)
         self.assertIn("if (score >= AUTO_IMPORT_CONFIDENCE_THRESHOLD) return 'medium'", review_source)
         # #596: both builders also require a proven identity.
-        self.assertIn("const autoFixEligible = identityValidated === true && isImportable && confidenceScore !== null && confidenceScore >= AUTO_IMPORT_CONFIDENCE_THRESHOLD", review_source)
-        self.assertIn("const autoFixEligible = suggestion.identity_validated === true && isImportable && confidenceScore !== null && confidenceScore >= AUTO_IMPORT_CONFIDENCE_THRESHOLD", review_source)
+        # D04: one shared rule; auto-import also needs matching_decision.action_allowed.
+        self.assertIn("auto_fix_eligible: isImportable && identityValidated === true && decision?.action_allowed === true", review_source)
+        self.assertIn("&& input.confidenceScore !== null && input.confidenceScore >= AUTO_IMPORT_CONFIDENCE_THRESHOLD", review_source)
+        self.assertEqual(review_source.count("const autoFixEligible = eligibility.auto_fix_eligible;"), 2)
         self.assertIn("Review required because this match is below the 60% auto-import threshold.", review_source)
         self.assertIn("Auto-import eligible — ${formatPercent(confidenceScore)} confidence.", review_source)
         self.assertIn("const autoFixRequiresReview = false", review_source)
@@ -320,7 +322,9 @@ class ImportReviewQualityFilterTests(unittest.TestCase):
         self.assertIn("const saved = savedSelectedMatch(item)", review_source)
         self.assertIn("if (saved) next[item.id] = saved", review_source)
         self.assertIn("const mapping = ((suggestion.track_mapping ?? []) as TrackRow[]).filter(Boolean)", review_source)
-        self.assertIn("const isImportable = identityValidated && isReleaseGroupUsable && hasRepresentativeRelease && importableTrackCount > 0 && status === 'passed'", review_source)
+        # D04: importability comes from the shared backend-preflight mirror, not the row count alone.
+        self.assertIn("const isImportable = eligibility.is_importable;", review_source)
+        self.assertIn("&& input.isReleaseGroupUsable && input.hasRepresentativeRelease && input.importableTrackCount > 0", review_source)
     def test_background_import_strip_uses_clear_queue(self):
         root = Path(__file__).resolve().parents[1]
         review_source = _review_page_source(root)

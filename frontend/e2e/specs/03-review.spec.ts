@@ -46,9 +46,13 @@ test('nothing imports without approval: viewing and cancelling leave the folder 
   const panel = page.getByRole('tabpanel', { name: /Review Queue/ });
   await expect(panel.getByRole('heading', { name: FOLDER, level: 2 })).toBeVisible();
   await findMatch(panel);
-  await panel.getByRole('button', { name: 'Complete Verified Import' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Start Tagging Job' });
-  await expect(dialog).toContainText(GROUP);
+  // D04: without AcoustID the backend preflight refuses automatic import, so the
+  // page never offers the verified path; a person confirms the match by hand.
+  await expect(panel.getByRole('button', { name: 'Complete Verified Import' })).toHaveCount(0);
+  await expect(panel.getByText(/import ready/i)).toHaveCount(0);
+  await panel.getByTestId('review-confirm-import-button').click();
+  const dialog = page.getByRole('dialog', { name: 'Confirm Match & Import' });
+  await expect(dialog.getByText(/writes tags and moves files into the library/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
 
@@ -61,8 +65,8 @@ test('approving imports the album into Beets under its release group and clears 
   const panel = page.getByRole('tabpanel', { name: /Review Queue/ });
   await expect(panel.getByRole('heading', { name: FOLDER, level: 2 })).toBeVisible();
   await findMatch(panel);
-  await panel.getByRole('button', { name: 'Complete Verified Import' }).click();
-  await page.getByRole('dialog', { name: 'Start Tagging Job' }).getByRole('button', { name: 'Confirm' }).click();
+  await panel.getByTestId('review-confirm-import-button').click();
+  await page.getByRole('dialog', { name: 'Confirm Match & Import' }).getByRole('button', { name: 'Confirm match & import' }).click();
 
   await expect
     .poll(async () => (await libraryAlbums(page)).find((album) => album.album === 'Review Album')?.mb_releasegroupid, {
@@ -158,7 +162,7 @@ test('Use this release validates the chosen release and unblocks Import (album t
   await expect(panel.getByRole('heading', { name: 'Review Album', level: 2 })).toBeVisible();
 
   // Before: the album-target Import action is blocked (no visible match selected).
-  const importAction = panel.getByRole('button', { name: /Import with ID|Complete Verified Import/ }).first();
+  const importAction = panel.getByRole('button', { name: /Import blocked|Import with ID|Complete Verified Import/ }).first();
   await expect(importAction).toBeDisabled();
 
   // Act: use the best-verified ranked candidate.
