@@ -5683,6 +5683,10 @@ def library_missing_mb_payload(*, kind: str = "all", search: str = "", offset: i
             "counts": counts_out}
 
 
+_MBID_STATUS_ITEM_FIELDS = ("album_id", "path", "mb_albumid", "mb_trackid", "title", "track", "disc")
+_MBID_STATUS_ALBUM_FIELDS = ("mb_albumid", "albumartist", "album", "year")
+
+
 def library_mbid_status_payload() -> Dict[str, Any]:
     """MusicBrainz coverage for albums/tracks already under the music root."""
     total_albums = missing_album_mb = total_tracks = missing_track_mb = 0
@@ -5697,8 +5701,16 @@ def library_mbid_status_payload() -> Dict[str, Any]:
     release_gap_examples: List[Dict[str, Any]] = []
     track_gap_examples: List[Dict[str, Any]] = []
     template_token_examples: List[Dict[str, Any]] = []
-    for album in lib.albums([]):
-        items = list(album.items())
+    # One projected album read and one projected item read grouped by album
+    # (both in Beets' default sort, so each album's items keep the order
+    # album.items() gave), not one items query per album. An older plugin
+    # answers both with the stock full read inside get_fields().
+    items_by_album: Dict[Any, List[Any]] = {}
+    for item in lib.items([], fields=_MBID_STATUS_ITEM_FIELDS):
+        if item.album_id:
+            items_by_album.setdefault(item.album_id, []).append(item)
+    for album in lib.albums([], fields=_MBID_STATUS_ALBUM_FIELDS):
+        items = items_by_album.get(album.id, [])
         music_items = [i for i in items if _is_music_root_path(getattr(i, "path", ""))]
         if not music_items:
             continue

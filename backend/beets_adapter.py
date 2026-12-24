@@ -522,6 +522,13 @@ class BeetsAdapter:
             log.info("webmanager plugin before 1.18.0 has no fields read; using the stock %s read", entity)
             self._no_fields_until = time.monotonic() + 600
             return self.get_items() if entity == "item" else self.get_albums()
+        except BeetsAdapterBadRequestError as ex:
+            # A plugin before 1.30.0 does not list a field this read asks for
+            # (e.g. album year): the stock full read has every field.
+            if ex.error_code != "INVALID_FIELD":
+                raise
+            log.info("webmanager plugin does not list every requested %s field; using the stock read", entity)
+            return self.get_items() if entity == "item" else self.get_albums()
         rows = res.get("items" if entity == "item" else "albums") if isinstance(res, dict) else None
         if not isinstance(rows, list):
             raise BeetsAdapterError("Beets returned a malformed fields read response")

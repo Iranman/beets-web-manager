@@ -240,9 +240,10 @@ class RealPluginFieldsPathTests(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_album_query_asks_only_for_allowlisted_fields(self):
-        # year is in the item set, never the album set -- asking for it 400s.
+        # Every album field the library builder asks for is allowlisted
+        # (album year only from plugin 1.30.0; an older plugin's 400 falls
+        # back to the stock read in get_fields).
         self.assertEqual(set(ls._LIBRARY_ALBUM_FIELDS) - set(READ_FIELDS["album"]), set())
-        self.assertNotIn("year", READ_FIELDS["album"])
 
     def test_real_album_rows_survive_the_fields_read(self):
         payload = ls._build_library_payload_fast()

@@ -59,7 +59,7 @@ class MockBeetsLibrary:
         self.items_call_count = 0
         self.items_call_args = []
 
-    def items(self, query=None):
+    def items(self, query=None, fields=None):
         self.items_call_count += 1
         self.items_call_args.append(query)
         if not query or query == [] or query == ():

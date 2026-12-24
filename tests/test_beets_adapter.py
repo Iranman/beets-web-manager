@@ -290,7 +290,7 @@ class BeetsAdapterTests(unittest.TestCase):
 
     def test_fields_read_rejects_unlisted_field_and_entity(self):
         auth = {"Authorization": f"Bearer {self.token}"}
-        for url in ("/webmanager/fields/item?fields=title,format",
+        for url in ("/webmanager/fields/item?fields=title,lyrics",
                     "/webmanager/fields/item?fields=__class__",
                     "/webmanager/fields/item?fields=",
                     "/webmanager/fields/artist?fields=id"):

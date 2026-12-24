@@ -223,5 +223,152 @@ class SubmissionFolderItemsTests(unittest.TestCase):
         self.assertEqual(reads, 0)
 
 
+
+def _mbid_library(root):
+    """Two albums under the music root (gaps of every kind), one outside it,
+    and a singleton. Items are listed in an order that is not grouped by album."""
+    a, b = root / "A" / "One", root / "B" / "Two"
+    items = [
+        {"id": 1, "album_id": 10, "path": str(a / "01.flac"), "title": "A1", "track": 1, "disc": 1,
+         "mb_albumid": "rel-a", "mb_trackid": "r1", "comments": "x", "bitrate": 900},
+        {"id": 5, "album_id": 20, "path": str(b / "01.flac"), "title": "B1", "track": 1, "disc": 2,
+         "mb_albumid": "rel-x", "mb_trackid": ""},
+        {"id": 2, "album_id": 10, "path": str(a / "02 $albumartist.flac"), "title": "A2", "track": 2, "disc": 1,
+         "mb_albumid": "", "mb_trackid": ""},
+        {"id": 6, "album_id": 20, "path": str(b / "02.flac"), "title": "B2", "track": 2, "disc": 2,
+         "mb_albumid": "rel-x", "mb_trackid": "r6"},
+        {"id": 7, "album_id": 30, "path": "/elsewhere/C/01.flac", "title": "C1", "mb_albumid": "", "mb_trackid": ""},
+        {"id": 8, "album_id": None, "path": str(root / "single.flac"), "title": "S", "mb_trackid": ""},
+    ]
+    albums = [
+        {"id": 10, "album": "One", "albumartist": "A", "year": 2001, "mb_albumid": "rel-a", "artpath": ""},
+        {"id": 20, "album": "Two", "albumartist": "B", "year": 2002, "mb_albumid": "", "genre": "y"},
+        {"id": 30, "album": "Three", "albumartist": "C", "year": 0, "mb_albumid": ""},
+    ]
+    return items, albums
+
+
+class LibraryMbidStatusTests(unittest.TestCase):
+    """GET /api/library/mbid-status (System > Config, Library Health)."""
+
+    def run_status(self, ad, root):
+        with mock.patch.object(library_service, "lib", StockBeetsLibrary(ad)), \
+                mock.patch.object(library_service, "MUSIC_ROOT", root):
+            return library_service.library_mbid_status_payload()
+
+    def test_payload_equal_projected_and_full_and_no_per_album_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            items, albums = _mbid_library(root)
+            calls = []
+
+            def run(ad):
+                orig = ad.get_items
+                ad.get_items = lambda q=None: (calls.append(q), orig(q))[1]
+                return self.run_status(ad, root)
+            (full, _), (projected, reads) = _both(run, items, albums)
+        self.assertEqual(projected, full)
+        self.assertEqual(reads, 0)
+        self.assertEqual(calls, [])  # no album_id:<n> query per album
+        # Hand-checked: the expected counts and examples (old per-album output).
+        self.assertEqual({k: projected[k] for k in (
+            "total_albums", "missing_album_mb", "total_tracks", "missing_track_mb", "item_release_gap_rows",
+            "albums_with_item_release_gaps", "track_recording_gap_rows", "albums_with_track_recording_gaps",
+            "inferred_album_mbid_rows", "template_token_rows", "albums_with_template_tokens")},
+            {"total_albums": 2, "missing_album_mb": 1, "total_tracks": 4, "missing_track_mb": 2,
+             "item_release_gap_rows": 1, "albums_with_item_release_gaps": 1, "track_recording_gap_rows": 2,
+             "albums_with_track_recording_gaps": 2, "inferred_album_mbid_rows": 1, "template_token_rows": 1,
+             "albums_with_template_tokens": 1})
+        self.assertEqual(projected["examples"], [{"album_id": 20, "artist": "B", "album": "Two", "tracks": 2, "year": 2002}])
+        self.assertEqual([(e["item_id"], e["title"]) for e in projected["track_gap_examples"]], [(2, "A2"), (5, "B1")])
+        self.assertEqual(projected["track_gap_examples"][1]["disc"], 2)
+        self.assertEqual(projected["release_gap_examples"][0]["item_id"], 2)
+
+    def test_older_plugin_falls_back_to_full_reads(self):
+        """No /webmanager/fields route (plugin < 1.18.0): get_fields answers
+        with the stock full reads and the payload is the same."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            items, albums = _mbid_library(root)
+            ad = BeetsAdapter.__new__(BeetsAdapter)
+            from backend.beets_adapter import BeetsAdapterNotFoundError
+            ad._request = mock.Mock(side_effect=BeetsAdapterNotFoundError("no route"))
+            ad.get_items = lambda query=None: [dict(i) for i in items]
+            ad.get_albums = lambda query=None: [dict(a) for a in albums]
+            ad._rows = lambda rows: rows
+            fallback = self.run_status(ad, root)
+            expected = self.run_status(_Adapter(items, albums, projected=True), root)
+        self.assertEqual(fallback, expected)
+
+
+class PreFieldPluginFallbackTests(unittest.TestCase):
+    """A plugin from 1.18.0 to 1.29.x has the fields route but rejects a field
+    added in 1.30.0 (INVALID_FIELD): the stock full read answers instead."""
+
+    def adapter(self, error):
+        ad = BeetsAdapter.__new__(BeetsAdapter)
+        ad._request = mock.Mock(side_effect=error)
+        ad.get_albums = mock.Mock(return_value=[{"id": 1, "year": 2001}])
+        ad.get_items = mock.Mock(return_value=[])
+        return ad
+
+    def test_invalid_field_falls_back_to_the_stock_read(self):
+        from backend.beets_adapter import BeetsAdapterBadRequestError
+        ad = self.adapter(BeetsAdapterBadRequestError("x", error_code="INVALID_FIELD"))
+        self.assertEqual(ad.get_fields("album", ("year",)), [{"id": 1, "year": 2001}])
+        ad.get_albums.assert_called_once_with()
+
+    def test_other_bad_request_still_raises(self):
+        from backend.beets_adapter import BeetsAdapterBadRequestError
+        ad = self.adapter(BeetsAdapterBadRequestError("x", error_code="INVALID_ENTITY"))
+        with self.assertRaises(BeetsAdapterBadRequestError):
+            ad.get_fields("album", ("year",))
+        ad.get_albums.assert_not_called()
+
+
+class PlaylistLibraryIndexTests(unittest.TestCase):
+    """The playlist match index (Playlist suggestions, missing-track rows)."""
+
+    def build(self, ad):
+        import backend.playlist_service as ps
+        from backend.library_cache import library_cache
+        library_cache.invalidate()
+        self.addCleanup(library_cache.invalidate)
+        with mock.patch.object(ps, "lib", StockBeetsLibrary(ad)), \
+                mock.patch.object(ps, "_playlist_library_signature", return_value=(1, 1)):
+            return ps._playlist_library_index()
+
+    def test_index_equal_projected_and_full(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Art - Song.flac").write_bytes(b"x")
+            items = [
+                {"id": 1, "path": str(root / "Art - Song.flac"), "title": "Song", "artist": "Art", "album": "Alb",
+                 "albumartist": "Art", "year": 2001, "mb_albumid": "rel", "mb_releasegroupid": "rg",
+                 "mb_albumartistid": "aid", "mb_albumartistids": ["aid"], "mb_trackid": "rec", "length": 201.4,
+                 "bitrate": 900000, "format": "FLAC", "samplerate": 44100, "comments": "unused"},
+                {"id": 2, "path": str(root / "Playlist Downloads" / "Other - Short.mp3"), "title": "Other - Short",
+                 "artist": "", "album": "", "albumartist": "Various Artists", "year": 0, "length": 20.0,
+                 "bitrate": 128000, "format": ""},
+            ]
+            (full, _), (projected, reads) = _both(self.build, items, [])
+        self.assertEqual(projected, full)
+        self.assertEqual(reads, 0)
+        song = projected["by_path"][next(k for k in projected["by_path"] if k.endswith("art - song.flac"))]
+        self.assertEqual((song["format"], song["bitrate"], song["length"], song["mb_releasegroupid"]),
+                         ("FLAC", 900000, 201.4, "rg"))
+
+
+class ReadFieldsAllowlistTests(unittest.TestCase):
+    """Plugin 1.30.0 serves the fields the two reads above ask for."""
+
+    def test_allowlist_covers_both_reads(self):
+        from beetsplug.webmanager.read_ops import READ_FIELDS
+        import backend.playlist_service as ps
+        self.assertLessEqual(set(library_service._MBID_STATUS_ITEM_FIELDS), READ_FIELDS["item"])
+        self.assertLessEqual(set(library_service._MBID_STATUS_ALBUM_FIELDS), READ_FIELDS["album"])
+        self.assertLessEqual(set(ps._PLAYLIST_INDEX_ITEM_FIELDS), READ_FIELDS["item"])
+
+
 if __name__ == "__main__":
     unittest.main()
