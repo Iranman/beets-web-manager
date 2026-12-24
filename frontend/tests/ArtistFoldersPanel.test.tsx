@@ -52,6 +52,23 @@ it('keeps changes disabled until the backend says they apply, and shows its reas
   expect(screen.queryByText(/would be renamed/)).toBeNull();
 });
 
+it('fails closed when an older backend omits apply_supported', async () => {
+  const saved = { ...scanResult };
+  delete (scanResult as { apply_supported?: boolean }).apply_supported;
+  delete (scanResult as { apply_unsupported_reason?: string }).apply_unsupported_reason;
+  try {
+    render(<MemoryRouter><ArtistFoldersPanel /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
+    fireEvent.click(await screen.findByLabelText('Select all'));
+    expect(isDisabled('Merge (1)')).toBe(true);
+    expect(isDisabled('Dry run')).toBe(true);
+    expect(isDisabled('Stamp IDs')).toBe(true);
+    expect(isDisabled('Dry Run')).toBe(true);
+  } finally {
+    Object.assign(scanResult, saved);
+  }
+});
+
 it('mirrors apply_supported from the scan instead of deciding itself', async () => {
   scanResult.apply_supported = true;
   scanResult.apply_unsupported_reason = '';
