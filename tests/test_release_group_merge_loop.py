@@ -1,7 +1,8 @@
 """#298 N6: Clean All's release-group merge re-planned the same blocked
 issues every batch (101 batches re-proposing 3 empty folders blocked with
 "Release Group identity is required"). An issue is tried once per run, and an
-empty folder is planned Safe only when the apply's identity gate passes."""
+empty folder is planned Safe only when the apply's identity gate passes (an
+empty-folder-only removal needs no release group)."""
 
 import tempfile
 import unittest
@@ -25,7 +26,9 @@ class ReleaseGroupMergeLoopTests(unittest.TestCase):
         self.assertEqual(applied.call_count, 1)
         self.assertEqual(report["batches"], 1)
 
-    def test_empty_folder_without_release_group_is_not_planned_safe(self):
+    def test_empty_folder_planned_safe_passes_the_apply_identity_gate(self):
+        # Removing an empty, untracked folder asserts no identity, so it needs
+        # no release group; what N6 requires is that plan and gate agree.
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "Artist" / "Empty Album").mkdir(parents=True)
@@ -33,7 +36,9 @@ class ReleaseGroupMergeLoopTests(unittest.TestCase):
                 plan = cs._album_folder_cleanup_plan(root)
         empties = [i for i in plan["issues"] if "Empty Album" in str(i.get("current_folders"))]
         self.assertTrue(empties, plan["issues"])
-        self.assertFalse(any(i["safe"] for i in empties), empties)
+        for issue in empties:
+            self.assertTrue(issue["safe"], issue)
+            self.assertEqual(cs._album_cleanup_issue_identity_blockers(issue), [])
 
 
 if __name__ == "__main__":
