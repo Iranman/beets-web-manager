@@ -2564,7 +2564,7 @@ export function TrackComparisonTable({ tracks, reviewId }: { tracks: TrackRow[];
         <table className="min-w-full text-xs">
           <thead>
             <tr className="border-b border-graphite-700 bg-graphite-850">
-              {canListen ? <th className="w-0 px-1 py-1.5"><span className="sr-only">Listen</span></th> : null}
+              {canListen ? <th className="w-0 pl-1.5 pr-1 py-1.5"><span className="sr-only">Listen</span></th> : null}
               <th className="px-2 py-1.5 text-left font-semibold text-muted">#</th>
               <th className="px-2 py-1.5 text-left font-semibold text-muted">Local Title</th>
               <th className="px-2 py-1.5 text-left font-semibold text-muted">MB Title</th>
@@ -2582,7 +2582,7 @@ export function TrackComparisonTable({ tracks, reviewId }: { tracks: TrackRow[];
                 className={`border-b border-graphite-800 last:border-b-0${listenable(reviewId, row) && player.playback.trackId === key ? ' is-current' : ''}`}
               >
                 {canListen ? (
-                  <td className="px-1 py-0.5">
+                  <td className="py-1 pl-1.5 pr-1">
                     {listenable(reviewId, row) ? (
                       <SleevePlayButton
                         missing={false}

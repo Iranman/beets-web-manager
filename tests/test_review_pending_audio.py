@@ -124,16 +124,14 @@ class PendingAudioRouteTests(unittest.TestCase):
         rid = self._write_pending(link)
         self.assertEqual(self._get(rid, 0).status_code, 404)
 
-    def test_single_file_row_plays_its_file(self):
-        # #928 F2: a row whose source is one audio file; index 0 is that file.
+    def test_single_file_row_has_nothing_to_play(self):
+        # #928 B2: a single-file row has no local candidates (Review cannot
+        # import a file source), so there is no index to stream.
         single = self.downloads / "Loose Single.flac"
         single.write_bytes(b"SINGLE-bytes")
         rid = self._write_pending(single)
-        resp = self._get(rid, 0)
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.get_data(), b"SINGLE-bytes")
-        self.assertEqual(self._get(rid, 1).status_code, 404)
-        self.assertEqual([c["path"] for c in irs._candidate_track_local_candidates(str(single))], [str(single)])
+        self.assertEqual(irs._candidate_track_local_candidates(str(single)), [])
+        self.assertEqual(self._get(rid, 0).status_code, 404)
 
     def _after_check(self, act):
         """Run ``act(path)`` between the route's checks and its open (#928 F1)."""
@@ -157,6 +155,19 @@ class PendingAudioRouteTests(unittest.TestCase):
             path.rename(path.with_name(path.name + ".old"))
             path.write_bytes(b"SWAPPED-in")
         self._after_check(replace)
+        resp = self._get(rid, 0)
+        self.assertEqual(resp.status_code, 404)
+        self.assertNotIn(b"SWAPPED", resp.get_data())
+
+    def test_file_deleted_and_recreated_after_the_check_is_refused(self):
+        # #928 B1: on Linux the new file usually gets the freed inode, so
+        # (st_dev, st_ino) alone would pass; size and times must also match.
+        _folder, rid = self._album()
+
+        def recreate(path):
+            path.unlink()
+            path.write_bytes(b"SWAPPED-in")
+        self._after_check(recreate)
         resp = self._get(rid, 0)
         self.assertEqual(resp.status_code, 404)
         self.assertNotIn(b"SWAPPED", resp.get_data())
@@ -234,6 +245,49 @@ class PendingAudioRouteTests(unittest.TestCase):
             resp = self._get(rid, 0)
         self.assertIn(resp.status_code, (401, 503))
         self.assertNotIn(b"FIRST", resp.get_data())
+
+
+class SingleFileRevalidationTests(unittest.TestCase):
+    """#928 B2: start_folder_import_with_id refuses a file source, so a
+    single-file row's revalidation must never advertise an import."""
+
+    setUp = _fixture.ImportReviewCleanupPathBoundaryTests.setUp
+    tearDown = _fixture.ImportReviewCleanupPathBoundaryTests.tearDown
+
+    def test_single_file_row_is_never_importable(self):
+        import backend.import_service as isvc
+        rg, rel = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+        single = self.downloads / "Artist - First Song.flac"
+        single.write_bytes(b"x" * 64)
+        item = {"path": str(single), "folder_name": single.name,
+                "suggestion": {"mb_releasegroupid": rg, "mb_albumid": rel, "identity_validated": True, "confidence": 0.95},
+                "evidence": {"folder": {"guessed_artist": "Artist"}}}
+        tracks = {"ok": True, "release_group": rg, "release_title": "Album", "release_artist": "Artist", "date": "2020",
+                  "tracks": [{"title": "First Song", "track": 1, "mb_trackid": "33333333-3333-3333-3333-333333333333"}]}
+        allows = {"ok": True, "matching_decision": {"action_allowed": True, "manual_import_allowed": True}}
+
+        def preview(payload):
+            return {"safe": True, "tracks_to_import_count": len(payload.get("selected_source_files") or []),
+                    "destination_source": "beets", "real_conflict_count": 0}
+        with mock.patch.object(irs, "_load_pending_reviews", return_value=[item]), \
+                mock.patch.object(irs, "_fetch_mb_release_tracklist", return_value=tracks), \
+                mock.patch.object(irs, "_mb_release_group_candidates", return_value=[{"mb_albumid": rel}]), \
+                mock.patch.object(irs, "_album_track_fingerprint_check", return_value={"status": "no_result"}), \
+                mock.patch.object(irs, "_run_ai_release_preflight", return_value=allows), \
+                mock.patch.object(irs, "_update_pending_review_revalidation", return_value=True), \
+                mock.patch.object(isvc, "_cached_import_target_preview", side_effect=preview), \
+                mock.patch.object(isvc, "_pending_review_matches", return_value=True), \
+                mock.patch.object(isvc, "_pending_review_is_quality_upgrade", return_value=False), \
+                mock.patch.object(irs, "_import_review_start_auto_import",
+                                  return_value={"queued": True, "job_id": "J"}) as start:
+            out = irs._run_import_review_revalidation({f"pending:{single}"}, auto_enqueue=True)
+        row = out["items"][0]
+        match = row.get("selected_match") or {}
+        self.assertFalse(match.get("is_importable"))
+        self.assertFalse(match.get("manual_import_allowed"))
+        self.assertNotEqual(match.get("preflight_status"), "passed")
+        self.assertFalse((row.get("eligibility") or {}).get("eligible"))
+        self.assertFalse(start.called)
 
 
 class ComparisonSourceIndexTests(unittest.TestCase):

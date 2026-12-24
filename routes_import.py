@@ -879,7 +879,13 @@ def import_review_pending_audio():
     except OSError:
         where = ""
     if (not _stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (checked.st_dev, checked.st_ino)
-            or where != str(path)):
+            or where != str(path)
+            # Linux reuses a deleted file's inode at once, so a file deleted and
+            # recreated at the same path can keep (st_dev, st_ino) (#928 B1).
+            # Windows sets ctime lazily after a write (it read ~1 ms apart via
+            # path and handle), so ctime is compared on POSIX only.
+            or (st.st_size, st.st_mtime_ns) != (checked.st_size, checked.st_mtime_ns)
+            or (os.name == "posix" and st.st_ctime_ns != checked.st_ctime_ns)):
         os.close(fd)
         return gone
     size = st.st_size

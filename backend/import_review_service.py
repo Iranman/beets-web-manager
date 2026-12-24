@@ -527,22 +527,20 @@ def _candidate_track_local_candidates(folder: str) -> List[Dict[str, Any]]:
             selected = _resolve_import_review_selected_audio_file(str(path), source)
             if selected:
                 paths.append(selected)
-    # #928 F2: a single-file row's file is its one candidate (this loop used to
-    # sit inside the folder branch, so a single file had no local tracks).
-    seen_keys: set = set()
-    for fpath in paths:
-        disc, track = _audio_position_from_path(str(fpath))
-        title = _slskd_title_guess_from_name(fpath.name) or fpath.stem
-        key = (_album_track_norm(title), str(fpath))
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
-        candidates.append({
-            "title": title,
-            "path": str(fpath),
-            "track": int(track or 0),
-            "disc": int(disc or 1),
-        })
+        seen_keys: set = set()
+        for fpath in paths:
+            disc, track = _audio_position_from_path(str(fpath))
+            title = _slskd_title_guess_from_name(fpath.name) or fpath.stem
+            key = (_album_track_norm(title), str(fpath))
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            candidates.append({
+                "title": title,
+                "path": str(fpath),
+                "track": int(track or 0),
+                "disc": int(disc or 1),
+            })
     return candidates
 
 
@@ -554,8 +552,7 @@ def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Pat
 
     The client never names a path: ``review_id`` only selects a row already in
     the Pending Review store (exact id match), and the folder is that row's
-    stored path. It must still be a real folder (or, for a single-file row, a
-    file) under a configured download root (never the music library, no
+    stored path. It must still be a real folder under a configured download root (never the music library, no
     symlink component), and the file a regular, non-symlink audio file whose
     realpath stays inside that folder and that root. Anything else is None
     (the route answers 404)."""
@@ -573,11 +570,11 @@ def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Pat
     if track >= len(candidates):
         return None
     path = candidates[track]["path"]
-    base = os.path.realpath(str(source if source.is_dir() else source.parent))
+    base = os.path.realpath(str(source))
     real = os.path.realpath(path)
     roots = [os.path.realpath(str(r)) for r in _import_review_cleanup_roots(allow_music=False)]
     if (os.path.islink(path)
-            or not (real == os.path.realpath(str(source)) or real.startswith(base + os.sep))
+            or not real.startswith(base + os.sep)
             or not any(real.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
             or os.path.splitext(real)[1].lower() not in AUDIO_EXT):
         return None
