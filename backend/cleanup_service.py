@@ -1915,7 +1915,9 @@ def _album_cleanup_folder_record(album_dir: Path, db_index: Dict[str, Any]) -> D
         "file_count": len(inventory),
         "audio_count": sum(1 for item in inventory.values() if item.get("is_audio")),
         "artwork_count": sum(1 for item in inventory.values() if item.get("is_artwork")),
-        "is_empty": len(inventory) == 0,
+        # The engine's remove_empty refuses any entry (an empty CD1/ too) and
+        # any symlink, so "empty" here means exactly that, not "no files".
+        "is_empty": not album_dir.is_symlink() and _folder_cleanup_is_empty(album_dir),
         "files": inventory,
     }
 
@@ -2170,7 +2172,9 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
         try:
             album_dirs = [
                 p for p in sorted(artist_dir.iterdir(), key=lambda x: x.name.casefold())
-                if p.is_dir() and not p.name.startswith(".")
+                # A symlinked album folder is refused by every apply step, so it
+                # is never planned (it used to pass as "empty": no files read).
+                if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")
             ]
         except Exception as exc:
             errors.append(f"{artist_dir}: {exc}")
@@ -2439,6 +2443,8 @@ def _album_cleanup_apply_plan(issue: Dict[str, Any], scan_root: Path) -> Dict[st
                 blockers.append("source folder contains DB-tracked items")
             elif _album_cleanup_file_inventory(folder):
                 blockers.append("unknown leftover files")
+            elif not _folder_cleanup_is_empty(folder):
+                blockers.append("folder is not empty")
             else:
                 actions.append({"action": "remove_empty_folder", "source": str(folder)})
         return {"safe": not blockers, "blockers": blockers, "actions": actions}
