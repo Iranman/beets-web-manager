@@ -73,6 +73,8 @@ class LidarrOutageDuringBuildTests(unittest.TestCase):
         for patcher in (mock.patch.object(acq, "LIDARR_KEY", "k"),
                         mock.patch.object(acq, "LIDARR_URL", "http://lidarr.test:8686"),
                         mock.patch.object(acq, "get_library_payload", return_value=library),
+                        # No earlier list: a failed fetch has no last good Lidarr rows to keep.
+                        mock.patch.dict(acq._acq_queue, {"snapshot": None, "loaded": True}),
                         mock.patch.dict(pb.POLICIES, {n: pb.ProviderPolicy(p.max_attempts, 0.0)
                                                       for n, p in pb.POLICIES.items()})):
             patcher.start()

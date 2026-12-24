@@ -3148,6 +3148,16 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         cancel=cancel, include_unmonitored=include_unmonitored)
     timings["lidarr"] = round(time.monotonic() - started, 2)
     lidarr_fetched_at = time.time()
+    # A slow or failed Lidarr keeps its last good wanted rows on the list (merged with
+    # the library read just now) instead of dropping every Lidarr-only album; the
+    # status stays "unavailable" with last_good's time, so the UI can say how old they are.
+    lidarr_rows_cached = False
+    if wanted_error and wanted_error not in (LIDARR_WANTED_CANCELLED, _LIDARR_NOT_CONFIGURED):
+        with _acq_queue_lock:
+            _acq_queue_load()
+            cached_rows = _acq_cached_lidarr_rows(_acq_queue["snapshot"])
+        if cached_rows:
+            wanted_rows, lidarr_rows_cached = cached_rows, True
     started = time.monotonic()
     phase(phase="merge")
     by_identity: Dict[str, Dict[str, Any]] = {}
@@ -3242,6 +3252,10 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             "wanted": wanted,
             "sources": ["lidarr"],
         }
+        if lidarr_rows_cached:
+            # From the last good Lidarr list, not a fresh one: Lidarr may have unmonitored
+            # or deleted it since, so no bulk or automatic download takes it (one Get still can).
+            item["lidarr_cached"] = True
         item["actions"] = _acq_action_flags(item)
         _add(item)
 
@@ -3260,6 +3274,8 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         # WB-01 T1.2: an exact count only for a successful fetch; None is "unknown".
         "wanted_count": None if wanted_error else len(wanted_rows),
         "lidarr_fetched_at": lidarr_fetched_at,
+        "lidarr_rows": wanted_rows,
+        "lidarr_rows_cached": lidarr_rows_cached,
         "library_version": library_payload.get("library_version"),
         "include_unmonitored": bool(include_unmonitored),
         "timings": timings,
@@ -3421,8 +3437,13 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
                 _acq_queue.update(last_error=library_error, last_error_at=time.time())
             return {"ok": False, "error": f"Find Music list not updated: {library_error}"}
         if wanted_error and wanted_error != _LIDARR_NOT_CONFIGURED:
-            _app_logger.warning("Find Music built from the library side only: %s", wanted_error)
-            log.append(f"Lidarr wanted list unavailable ({wanted_error}); showing the library side only")
+            if payload.get("lidarr_rows_cached"):
+                _app_logger.warning("Find Music kept the last good Lidarr wanted list: %s", wanted_error)
+                log.append(f"Lidarr wanted list unavailable ({wanted_error}); keeping the last good Lidarr list "
+                           f"({len(payload.get('lidarr_rows') or [])} album(s))")
+            else:
+                _app_logger.warning("Find Music built from the library side only: %s", wanted_error)
+                log.append(f"Lidarr wanted list unavailable ({wanted_error}); showing the library side only")
         # A download that finished while this build ran may predate its library
         # read, so its row may be stale. But the read may also be newer than the
         # completion (a track deleted since): a row leaves only when the
@@ -3469,6 +3490,9 @@ def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[s
         **_acq_lidarr_snapshot_fields(payload, _acq_queue["snapshot"]),
         "items": items,
         "counts": _acq_queue_counts(items),
+        # ponytail: the raw rows roughly double the snapshot file; keep only ids if it grows too large.
+        "lidarr_rows": list(payload.get("lidarr_rows") or []),
+        "lidarr_rows_cached": bool(payload.get("lidarr_rows_cached")),
         "library_error": "",
         "wanted_error": wanted_error,
         "library_version": payload.get("library_version"),
@@ -3495,6 +3519,42 @@ def _acq_lidarr_snapshot_fields(payload: Dict[str, Any], previous: Optional[Dict
     return {"wanted_count": count, "lidarr_fetched_at": fetched_at, "lidarr_last_good": last_good}
 
 
+def _acq_cached_lidarr_rows(snap: Optional[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """The last good Lidarr wanted rows a snapshot holds, or None when it has none.
+
+    Snapshots written before ``lidarr_rows`` existed give the Lidarr rows of
+    their list instead (each item's ``wanted``), so the first build after an
+    upgrade still has something to fall back on."""
+    if not snap:
+        return None
+    rows = snap.get("lidarr_rows")
+    if isinstance(rows, list):
+        rows = [row for row in rows if isinstance(row, dict)]
+    elif snap.get("lidarr_last_good") or isinstance(snap.get("wanted_count"), int):
+        rows = [item["wanted"] for item in snap.get("items") or []
+                if isinstance(item, dict) and isinstance(item.get("wanted"), dict)]
+    else:
+        return None
+    if not rows and snap.get("wanted_error") and not snap.get("lidarr_last_good"):
+        return None  # never fetched successfully: unknown, not "nothing wanted"
+    return rows
+
+
+def lidarr_wanted_from_snapshot() -> Tuple[Optional[List[Dict[str, Any]]], str, Dict[str, Any]]:
+    """``(rows or None, latest fetch error, lidarr status)`` from the Find Music
+    snapshot. Never contacts Lidarr: a request thread must not wait on a paged
+    fetch that may take minutes. A missing or stale snapshot starts the
+    background build (the same job Find Music uses)."""
+    ensure_acquisition_queue_fresh()
+    snap, cache = acquisition_queue_snapshot()
+    status = acquisition_lidarr_status(snap)
+    # A snapshot from before lidarr_rows existed only has its list's Lidarr rows: a subset.
+    status["rows_reconstructed"] = bool(snap) and not isinstance(snap.get("lidarr_rows"), list)
+    status["job_id"] = cache.get("job_id")
+    status["refreshing"] = bool(cache.get("refreshing"))
+    return _acq_cached_lidarr_rows(snap), _s((snap or {}).get("wanted_error")), status
+
+
 def acquisition_lidarr_status(snap: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """lidarr_wanted_status for the snapshot GET /api/acquisition/queue serves."""
     snap = snap or {}
@@ -3504,9 +3564,12 @@ def acquisition_lidarr_status(snap: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             "This list was built before Lidarr status was recorded; refresh it"),
             wanted_count=None, fetched_at=None)
     good = snap.get("lidarr_last_good") or {}
-    return lidarr_wanted_status(error=_s(snap.get("wanted_error")), wanted_count=snap.get("wanted_count"),
-                                fetched_at=snap.get("lidarr_fetched_at"),
-                                last_good_count=good.get("wanted_count"), last_good_at=good.get("fetched_at"))
+    status = lidarr_wanted_status(error=_s(snap.get("wanted_error")), wanted_count=snap.get("wanted_count"),
+                                  fetched_at=snap.get("lidarr_fetched_at"),
+                                  last_good_count=good.get("wanted_count"), last_good_at=good.get("fetched_at"))
+    # True when the list's Lidarr rows are last_good's, kept because this fetch failed.
+    status["rows_from_last_good"] = bool(snap.get("lidarr_rows_cached"))
+    return status
 
 
 def retry_lidarr_wanted() -> Tuple[str, bool]:
