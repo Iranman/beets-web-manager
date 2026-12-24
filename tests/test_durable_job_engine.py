@@ -100,6 +100,43 @@ class DurableJobStoreTests(unittest.TestCase):
         _wait(job)
         self.assertLess(len(writes), 10)  # start + finish + a throttled few, not 200
 
+    def test_job_does_not_run_when_its_start_record_cannot_be_written(self):
+        """N2: the deploy gate reads the durable records to prove idleness, so a
+        job whose first "running" write fails must never call its function."""
+        store = JobStore(self.dir)
+        calls, done = [], threading.Event()
+        attempts = []
+
+        def broken_write(store_self, job):
+            attempts.append(job.status)
+            if job.status == "running":
+                raise OSError("disk full")
+
+        with mock.patch.object(JobStore, "_write", broken_write):
+            job = store.start_python(lambda log: calls.append(1), label="x")
+            job.add_done_callback(lambda j: done.set())
+            self.assertTrue(done.wait(5))
+        self.assertEqual(calls, [])
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(attempts, ["running", "running", "failed"])  # one retry, then the failed record
+        self.assertIn("Job not started: could not record its start durably (OSError)", job.log[-1])
+        self.assertEqual(job.state["error_code"], "start_not_recorded")
+
+    def test_start_record_retry_lets_the_job_run(self):
+        store = JobStore(self.dir)
+        calls, failures = [], [OSError("blip")]
+        real_write = JobStore._write
+
+        def flaky_write(store_self, job):
+            if failures:
+                raise failures.pop()
+            real_write(store_self, job)
+
+        with mock.patch.object(JobStore, "_write", flaky_write):
+            job = store.start_python(lambda log: calls.append(1), label="x")
+            _wait(job)
+        self.assertEqual((calls, job.status), ([1], "success"))
+
     def _running_record(self, jid, metadata, checkpoint=None):
         self.dir.mkdir(parents=True, exist_ok=True)
         rec = {"version": 1, "job_id": jid, "label": "old", "status": "running", "created_at": 1.0,

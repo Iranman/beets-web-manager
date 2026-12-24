@@ -329,7 +329,8 @@ class PythonJob:
         try:
             self._persist(self)
             return True
-        except Exception:
+        except Exception as exc:
+            self._persist_error = exc
             return False
 
     def _state_snapshot(self) -> Dict[str, Any]:
@@ -352,7 +353,22 @@ class PythonJob:
     def _run(self):
         self.started_at = time.time()
         self.heartbeat_at = self.started_at
-        self.save(force=True)
+        # Fail closed: the deploy gate proves idleness from the durable
+        # records, so a job with no "running" record must not do any work.
+        # One immediate retry; no-persistence stores always return True.
+        if not (self.save(force=True) or self.save(force=True)):
+            msg = ("Job not started: could not record its start durably "
+                   f"({type(getattr(self, '_persist_error', None)).__name__})")
+            _log.error("job %s: %s", self.job_id, msg)
+            self.log.append(f"ERROR: {msg}")
+            with self._lock:
+                self.state.setdefault("error_code", "start_not_recorded")
+                self.state.setdefault("error_summary", msg)
+            self.returncode = 1
+            self.finished_at = time.time()
+            self.save(force=True)
+            self._run_done_callbacks()
+            return
         try:
             import inspect as _ins
             sig = _ins.signature(self._fn)
