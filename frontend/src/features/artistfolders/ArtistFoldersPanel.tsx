@@ -16,9 +16,10 @@ import { useJobPoll } from '../../lib/hooks';
 // Empty = the server's configured library root (MUSIC_ROOT).
 const DEFAULT_ROOT = '';
 
-// Scanning still works; changing folders has no backend (docs/TECHNICAL_DEBT.md).
-const CHANGES_UNAVAILABLE_REASON =
-  'Artist folder stamping and merging are not available in this version, so these buttons are disabled. Scanning still works, and no folders are changed.';
+// Whether folder changes can be applied comes from the backend (apply_supported);
+// until a scan or dry run says so, every change button stays disabled.
+const UNREPORTED_NOTE = 'This server did not report that folder changes can be applied, so they stay disabled.';
+const SCAN_FIRST_NOTE = 'Folder changes stay disabled until a scan reports whether they can be applied. Scanning never changes folders.';
 
 function jobsUrl(jobId: string | null) {
   return jobId ? `/jobs?q=${encodeURIComponent(jobId)}` : '/jobs';
@@ -60,7 +61,7 @@ function GroupRow({
           <div className="text-xs text-muted font-mono">{mbid}</div>
         )}
         <div className="text-xs text-muted">
-          {group.source_audio_files} file(s) to move ·{' '}
+          {group.source_audio_files} audio file(s) in variant folders ·{' '}
           {group.sources.map((s) => `${s.name} (${s.db_tracks} tracks)`).join(', ')}
         </div>
       </div>
@@ -88,6 +89,7 @@ export function ArtistFoldersPanel() {
   const [stampLog, setStampLog] = useState<string[]>([]);
   const [stampJobId, setStampJobId] = useState<string | null>(null);
   const [stampMsg, setStampMsg] = useState('');
+  const [stampFlags, setStampFlags] = useState<{ apply_supported?: boolean; apply_unsupported_reason?: string } | null>(null);
 
   const { job: scanJob } = useJobPoll(scanJobId);
   const { job: mergeJob } = useJobPoll(mergeJobId);
@@ -183,7 +185,11 @@ export function ArtistFoldersPanel() {
       if (dryRun) {
         const candidates = r.candidates ?? r.renamed ?? 0;
         const skipped = r.skipped_total ?? r.skipped ?? 0;
-        setStampMsg(`Dry run: ${candidates} folder${candidates === 1 ? '' : 's'} would be renamed; ${skipped} skipped.`);
+        const plural = candidates === 1 ? '' : 's';
+        setStampFlags(r);
+        setStampMsg(r.apply_supported
+          ? `Dry run: ${candidates} folder${plural} would be renamed or merged; ${skipped} skipped.`
+          : `Dry run: ${candidates} folder${plural} found, not applied; ${skipped} skipped.`);
       } else if (r.job_id) {
         setStampJobId(r.job_id);
         window.dispatchEvent(new Event('beets:jobs-changed'));
@@ -196,6 +202,10 @@ export function ArtistFoldersPanel() {
   };
 
   const merging = mergeJob?.status === 'running';
+  // Mirrors the backend flag (ARCH-005); fails closed when it is absent.
+  const flags = scanResult ?? stampFlags;
+  const changesSupported = flags?.apply_supported === true;
+  const unsupportedReason = flags && !changesSupported ? flags.apply_unsupported_reason || UNREPORTED_NOTE : '';
 
   const nameGroups = groups.filter((g) => g.match_type !== 'mb_artist_id');
   const mbidGroups = groups.filter((g) => g.match_type === 'mb_artist_id');
@@ -219,7 +229,11 @@ export function ArtistFoldersPanel() {
         ) : null}
       />
 
-      <Alert severity="info">{CHANGES_UNAVAILABLE_REASON}</Alert>
+      {unsupportedReason ? (
+        <Alert severity="info">{unsupportedReason}</Alert>
+      ) : !flags ? (
+        <Alert severity="info">{SCAN_FIRST_NOTE}</Alert>
+      ) : null}
 
       <CleanActionBar>
         <TextField
@@ -278,12 +292,12 @@ export function ArtistFoldersPanel() {
                 <div className="flex-1" />
                 {selected.size > 0 && (
                   <div className="flex gap-2">
-                    <Button disabled size="small" variant="outlined" onClick={() => void runMerge(true)}>
+                    <Button disabled={!changesSupported} size="small" variant="outlined" onClick={() => void runMerge(true)}>
                       Dry run
                     </Button>
                     <Button
                       color="warning"
-                      disabled
+                      disabled={!changesSupported || merging}
                       size="small"
                       variant="contained"
                       onClick={() => void runMerge(false)}
@@ -357,17 +371,17 @@ export function ArtistFoldersPanel() {
         title="Stamp MusicBrainz IDs In Folder Names"
         description={(
           <>
-            Uses the MB artist UUID as the artist identity key, then renames or merges folders into the canonical MusicBrainz artist name.
+            Uses the MB artist UUID as the artist identity key and plans renaming or merging folders into the canonical MusicBrainz artist name.
             Example: <span className="font-mono text-zinc-300">Celia Cruz</span> →{' '}
             <span className="font-mono text-zinc-300">Celia Cruz (7b8e1188-9ca4-4aa5-8393-172de6fa04de)</span>.
-            Same-ID folders merge, and wrong names like <span className="font-mono text-zinc-300">BOBBYVtv (...)</span> are corrected when MusicBrainz identifies the canonical artist.
+            Same-ID folders are proposed for merging only when their Beets albums carry that ID, and wrong names like <span className="font-mono text-zinc-300">BOBBYVtv (...)</span> are corrected when MusicBrainz identifies the canonical artist.
             Only acts on folders where &gt;75% of albums share the same MB artist ID.
           </>
         )}
       >
         <div className="flex gap-2">
           <Button
-            disabled
+            disabled={!changesSupported}
             size="small"
             variant="outlined"
             onClick={() => void runStamp(true)}
@@ -376,7 +390,7 @@ export function ArtistFoldersPanel() {
           </Button>
           <Button
             color="warning"
-            disabled
+            disabled={!changesSupported || stampJob?.status === 'running'}
             size="small"
             variant="contained"
             onClick={() => {

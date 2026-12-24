@@ -5000,6 +5000,8 @@ def _apply_artist_folder_groups(root: str, keys: Optional[List[str]],
     if dry_run:
         log.append(f"\nDry run: {summary['groups']} artist group(s), "
                    f"{summary['folders']} folder(s), {summary['files']} file move(s).")
+        if not composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED:
+            log.append(composite_workflows.ARTIST_FOLDER_CHANGES_UNSUPPORTED_REASON)
         return summary
 
     if not reconcile_candidates:
@@ -5080,8 +5082,9 @@ def _stamp_artist_folder_scan(root: Path) -> Dict[str, Any]:
 
     A folder is eligible when >=75% of its Beets albums share a single
     mb_albumartistid UUID and the folder is not already canonical.
-    Already-stamped same-UUID duplicates are also candidates, even when they
-    are disk-only and have no imported Beets albums yet.
+    Already-stamped same-UUID duplicates are also candidates, but only when
+    the Beets albums in each folder carry that UUID; a UUID in a folder name
+    alone is not evidence.
     Returns both eligible candidates and skipped folders with blockers.
     """
     candidates = []
@@ -5214,7 +5217,16 @@ def _stamp_artist_folder_scan(root: Path) -> Dict[str, Any]:
         if stamped_mbid:
             stamped_folders_by_mbid.setdefault(stamped_mbid, []).append(folder)
 
+    def _beets_corroborates(folder: Path, mbid: str) -> bool:
+        # A UUID in a folder name is only a claim. The folder's Beets albums
+        # must carry it (same 75% bar as above) before it counts as evidence.
+        total = int(folder_album_totals.get(str(folder)) or 0)
+        with_id = len((folder_id_album_sets.get(str(folder)) or {}).get(mbid) or ())
+        return bool(total) and with_id / total >= 0.75
+
     for stamped_mbid, same_id_folders in stamped_folders_by_mbid.items():
+        # Uncorroborated folders keep the skip reason the loop above gave them.
+        same_id_folders = [f for f in same_id_folders if _beets_corroborates(f, stamped_mbid)]
         if len(same_id_folders) < 2:
             continue
         canonical_lookup = _mb_artist_lookup_by_id(stamped_mbid)
@@ -5339,8 +5351,12 @@ def _stamp_artist_folder_scan(root: Path) -> Dict[str, Any]:
 
 
 def _append_stamp_candidate_log(log: List[str], candidates: List[Dict[str, Any]], limit: int = 20) -> None:
+    supported = composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED
+    if candidates and not supported:
+        log.append(composite_workflows.ARTIST_FOLDER_CHANGES_UNSUPPORTED_REASON)
     for c in candidates[:limit]:
         action = "merge into" if c.get("target_exists") else "rename to"
+        prefix = "Would" if supported else "Not applied:"
         detail = (
             "same MBID duplicate"
             if c.get("same_mbid_duplicate")
@@ -5348,7 +5364,7 @@ def _append_stamp_candidate_log(log: List[str], candidates: List[Dict[str, Any]]
             if c.get("plain_stamped_duplicate")
             else f"{c['album_count']} album(s), {c['match_ratio']*100:.0f}% match"
         )
-        log.append(f"  Would {action}: {c['name']!r} → {c['new_name']!r}  ({detail})")
+        log.append(f"  {prefix} {action} {c['name']!r} → {c['new_name']!r}  ({detail})")
     if len(candidates) > limit:
         log.append(f"  … and {len(candidates) - limit} more candidate folder(s)")
 

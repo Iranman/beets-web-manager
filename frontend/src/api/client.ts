@@ -793,6 +793,8 @@ export type StampMbidFoldersResponse = ApiOkResponse & {
   skipped?: number;
   candidates?: number;
   skipped_total?: number;
+  apply_supported?: boolean;
+  apply_unsupported_reason?: string;
 };
 
 export function stampMbidFolders(opts: {

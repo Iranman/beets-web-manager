@@ -5,11 +5,15 @@ import { ArtistFoldersPanel } from '../src/features/artistfolders/ArtistFoldersP
 
 afterEach(cleanup);
 
+const REASON = 'Not applied: artist-folder renaming and merging are not available yet, so no folders were changed.';
+
 // Stable objects, like the real hook's state: the panel's effects depend on the job's identity,
 // so a new object on each render would loop forever.
 const { scanJob, scanResult } = vi.hoisted(() => ({
   scanJob: { status: 'success' },
   scanResult: {
+    apply_supported: false as boolean,
+    apply_unsupported_reason: '',
     groups: [{
       key: 'al',
       match_type: 'name',
@@ -31,14 +35,48 @@ vi.mock('../src/api/client', () => ({
   stampMbidFolders: vi.fn(),
 }));
 
-it('keeps Stamp and Merge visible but disabled, with the reason, while Scan still works', async () => {
+const isDisabled = (name: string) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled;
+
+it('keeps changes disabled until the backend says they apply, and shows its reason', async () => {
+  scanResult.apply_supported = false;
+  scanResult.apply_unsupported_reason = REASON;
   render(<MemoryRouter><ArtistFoldersPanel /></MemoryRouter>);
-  expect(screen.getByText(/stamping and merging are not available/)).toBeTruthy();
-  expect((screen.getByRole('button', { name: 'Stamp IDs' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: 'Dry Run' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(isDisabled('Stamp IDs')).toBe(true);
+  expect(isDisabled('Dry Run')).toBe(true);
 
   fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
   fireEvent.click(await screen.findByLabelText('Select all'));
-  expect((screen.getByRole('button', { name: 'Merge (1)' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: 'Dry run' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(REASON)).toBeTruthy();
+  expect(isDisabled('Merge (1)')).toBe(true);
+  expect(isDisabled('Dry run')).toBe(true);
+  expect(screen.queryByText(/would be renamed/)).toBeNull();
+});
+
+it('fails closed when an older backend omits apply_supported', async () => {
+  const saved = { ...scanResult };
+  delete (scanResult as { apply_supported?: boolean }).apply_supported;
+  delete (scanResult as { apply_unsupported_reason?: string }).apply_unsupported_reason;
+  try {
+    render(<MemoryRouter><ArtistFoldersPanel /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
+    fireEvent.click(await screen.findByLabelText('Select all'));
+    expect(isDisabled('Merge (1)')).toBe(true);
+    expect(isDisabled('Dry run')).toBe(true);
+    expect(isDisabled('Stamp IDs')).toBe(true);
+    expect(isDisabled('Dry Run')).toBe(true);
+    expect(screen.getByText(/did not report that folder changes can be applied/)).toBeTruthy();
+  } finally {
+    Object.assign(scanResult, saved);
+  }
+});
+
+it('mirrors apply_supported from the scan instead of deciding itself', async () => {
+  scanResult.apply_supported = true;
+  scanResult.apply_unsupported_reason = '';
+  render(<MemoryRouter><ArtistFoldersPanel /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
+  fireEvent.click(await screen.findByLabelText('Select all'));
+  expect(isDisabled('Merge (1)')).toBe(false);
+  expect(isDisabled('Stamp IDs')).toBe(false);
+  expect(screen.queryByText(REASON)).toBeNull();
 });
