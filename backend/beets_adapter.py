@@ -527,7 +527,7 @@ class BeetsAdapter:
             # (e.g. album year): the stock full read has every field.
             if ex.error_code != "INVALID_FIELD":
                 raise
-            log.info("webmanager plugin does not list every requested %s field; using the stock read", entity)
+            log.warning("webmanager plugin does not list every requested %s field; using the stock read", entity)
             return self.get_items() if entity == "item" else self.get_albums()
         rows = res.get("items" if entity == "item" else "albums") if isinstance(res, dict) else None
         if not isinstance(rows, list):

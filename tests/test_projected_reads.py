@@ -248,13 +248,21 @@ def _mbid_library(root):
     return items, albums
 
 
+def _run_mbid_status(lib, root):
+    # _is_music_root_path reads pending_review_store.MUSIC_ROOT: patching only
+    # library_service's copy leaves every POSIX temp path outside the root.
+    import backend.pending_review_store as prs
+    with mock.patch.object(library_service, "lib", lib), \
+            mock.patch.object(library_service, "MUSIC_ROOT", root), \
+            mock.patch.object(prs, "MUSIC_ROOT", root):
+        return library_service.library_mbid_status_payload()
+
+
 class LibraryMbidStatusTests(unittest.TestCase):
     """GET /api/library/mbid-status (System > Config, Library Health)."""
 
     def run_status(self, ad, root):
-        with mock.patch.object(library_service, "lib", StockBeetsLibrary(ad)), \
-                mock.patch.object(library_service, "MUSIC_ROOT", root):
-            return library_service.library_mbid_status_payload()
+        return _run_mbid_status(StockBeetsLibrary(ad), root)
 
     def test_payload_equal_projected_and_full_and_no_per_album_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -299,6 +307,68 @@ class LibraryMbidStatusTests(unittest.TestCase):
             fallback = self.run_status(ad, root)
             expected = self.run_status(_Adapter(items, albums, projected=True), root)
         self.assertEqual(fallback, expected)
+
+
+class RealBeetsMbidStatusOrderTests(unittest.TestCase):
+    """QA #931: against a real Beets library and the real plugin, each album's
+    rows keep Beets' own album.items() order (the old per-album read), also
+    with multi-disc, missing track numbers, case ties and Unicode artists, and
+    a 1.18-1.29 plugin (INVALID_FIELD for the new fields) gives the same payload."""
+
+    def setUp(self):
+        import shutil
+        import urllib.parse
+        from beets.library import Album, Item, Library
+        from beetsplug.web import app as web
+        from beetsplug.webmanager import WebManagerPlugin
+        from beetsplug.webmanager.auth import set_api_key
+
+        td = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, td, True)
+        self.root = Path(td) / "music"
+        self.lib = Library(os.path.join(td, "lib.blb"), directory=str(self.root))
+        self.addCleanup(lambda: self.lib._connection().close())
+        album = Album(album="Cömp", albumartist="Various Artists", year=1999, mb_albumid="rel-c")
+        self.lib.add(album)
+        for artist, disc, track in [("Zed", 2, 1), ("abc", 1, 2), ("Abc", 1, 2), ("ábc", 1, 1),
+                                    ("abc", 2, 0), ("", 1, 0), ("Ünï", 3, 5)]:
+            path = self.root / "comp" / f"{artist or 'x'}-{disc}-{track}.flac"
+            self.lib.add(Item(album_id=album.id, title=f"{artist}{disc}{track}", artist=artist, disc=disc,
+                              track=track, mb_albumid="rel-c", mb_trackid="", path=str(path).encode()))
+        self.lib._connection().commit()
+        self.expected = [i.id for i in self.lib.get_album(album.id).items()]
+
+        token = "c" * 64
+        WebManagerPlugin()
+        set_api_key(token)
+        self.addCleanup(set_api_key, None)
+        web.config.update(lib=self.lib, INCLUDE_PATHS=True, TESTING=True)
+        client = web.test_client()
+
+        def request(method, path, params=None, json_data=None, headers=None, timeout=None):
+            q = "?" + urllib.parse.urlencode(params) if params else ""
+            resp = client.open(path + q, method=method, json=json_data,
+                               headers={**(headers or {}), "Authorization": f"Bearer {token}"})
+            if resp.status_code >= 400:
+                BeetsAdapter._raise_upstream(resp.status_code, path, resp.get_data())
+            return resp.get_json()
+        self.adapter = BeetsAdapter()
+        self.adapter._request = request
+
+    def test_album_item_order_matches_album_items(self):
+        self.assertNotEqual(self.expected, sorted(self.expected))  # Beets' sort, not insertion order
+        out = _run_mbid_status(StockBeetsLibrary(self.adapter), self.root)
+        self.assertEqual([e["item_id"] for e in out["track_gap_examples"]], self.expected)
+        self.assertEqual(out["total_tracks"], 7)
+
+    def test_plugin_without_the_new_fields_gives_the_same_payload(self):
+        from beetsplug.webmanager import read_ops
+        new = _run_mbid_status(StockBeetsLibrary(self.adapter), self.root)
+        old = {"item": read_ops.READ_FIELDS["item"] - {"mb_albumid", "mb_releasegroupid", "mb_albumartistid",
+                                                       "mb_albumartistids", "format", "bitrate", "length"},
+               "album": read_ops.READ_FIELDS["album"] - {"year"}}
+        with mock.patch.dict(read_ops.READ_FIELDS, old):
+            self.assertEqual(_run_mbid_status(StockBeetsLibrary(self.adapter), self.root), new)
 
 
 class PreFieldPluginFallbackTests(unittest.TestCase):
