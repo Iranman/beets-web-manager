@@ -225,7 +225,9 @@ class PendingAudioRouteTests(unittest.TestCase):
                 folder.rename(folder.with_name(folder.name + " aside"))
                 folder.symlink_to(outside, target_is_directory=True)
             return real_lstat(p, *a, **kw)
-        with mock.patch.object(irs.os, "lstat", side_effect=swap_then_lstat):
+        # A plain replacement, not side_effect: under side_effect the caller
+        # frame would be mock's own, and the swap would never fire.
+        with mock.patch.object(irs.os, "lstat", swap_then_lstat):
             resp = self._get(rid, 0)
         self.assertEqual(swapped, [1])
         self.assertEqual(resp.status_code, 404)
