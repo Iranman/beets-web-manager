@@ -1,11 +1,12 @@
 // D04 QA F1: the candidate carousel inside a Review card ignored the card's Blocked target
 // preview and still said "Partial auto-import ready" in a green box. Also N1 (a disabled primary
 // labelled "Import 8 matched tracks") and N5 (a green match count beside a blocked verdict).
-// Fails on 62acdc2a.
+// The first case fails on 62acdc2a; the loading/idle and Missing-IDs cases (QA F2, N7, F3) fail on 64c8f9b8.
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiSuggestion, ReviewItem } from '../src/api/types';
+import type { SelectedMatch } from '../src/features/importReview/importReviewDecision';
 
 vi.mock('../src/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/lib/api')>();
@@ -88,5 +89,66 @@ describe('D04 F1: carousel and primary action respect a Blocked target preview',
     expect(screen.queryByRole('button', { name: /Import \d+ matched track/ })).toBeNull();
 
     expect(screen.getByText('8/9 tracks matched').className).not.toMatch(/emerald/);
+  });
+});
+
+const noop = () => undefined;
+
+function renderCard(item: ReviewItem, mbid: string, selectedMatch: SelectedMatch | undefined, targetPreviewState?: TargetPreviewState) {
+  render(
+    <MemoryRouter>
+      <ReviewCard
+        item={item} mbid={mbid} selectedMatch={selectedMatch} targetPreviewState={targetPreviewState}
+        manualFocusToken={0}
+        onMbidChange={noop} onUseCandidate={noop} onFocusManualEntry={noop} onValidateManualId={noop}
+        onClearManualId={noop} onSuggest={noop} onApply={noop} onConfirmImport={noop}
+        onDismiss={noop} onDeleteFolder={noop} onCleanupFiles={noop}
+      />
+    </MemoryRouter>,
+  );
+}
+
+const importItem = {
+  id: 'r1', type: 'pending_ai', status: 'Pending AI', path: '/downloads/a', album: 'B', artist: 'A',
+  mb_valid: true, mb_albumid: REL, suggestion,
+  evidence: {
+    top_candidates: [{ artist: 'A', album: 'B', mb_albumid: REL, mb_releasegroupid: RG, match_total: 0.95, tracks: 9 }],
+    deterministic_decision: { auto_import: { eligible: true, reasons: [] } },
+  },
+} as unknown as ReviewItem;
+
+describe('D04 F2: no ready wording while the target preview is still pending', () => {
+  for (const [name, state] of [
+    ['loading', { status: 'loading', key: 'k' } as TargetPreviewState],
+    ['idle', { status: 'idle', key: '' } as TargetPreviewState],
+    ['not requested', undefined],
+  ] as const) {
+    it(`${name}: neutral waiting text, no ready chip, text or green, and a waiting hint`, async () => {
+      vi.mocked(apiGet).mockResolvedValue(tracks);
+      renderCard(importItem, RG, buildAiSelectedMatch(suggestion), state);
+      await waitFor(() => expect(screen.getByText('8 / 9 tracks matched')).toBeTruthy());
+
+      expect(screen.queryByText(/import ready/i)).toBeNull();
+      expect(screen.queryByText('Auto-import eligible')).toBeNull();
+      expect(screen.queryByText(/refused/)).toBeNull();
+      const waiting = screen.getAllByText('Waiting for the target path preview before this match can import.');
+      expect(waiting.length).toBeGreaterThanOrEqual(2); // the card summary and the carousel box
+      for (const box of waiting) expect(box.className).not.toMatch(/emerald/);
+      expect(screen.getByText('Waiting for the target preview')).toBeTruthy();
+      expect(screen.queryByText(/Fix the target path conflict/)).toBeNull();
+      expect(screen.getByText(/Wait for the target path preview to finish/)).toBeTruthy();
+      expect(screen.getByText('8/9 tracks matched').className).not.toMatch(/emerald/);
+    });
+  }
+});
+
+describe('D04 F3: Missing-IDs cards keep their own action labels', () => {
+  it('library album and recording targets are not relabelled "Import blocked"', () => {
+    renderCard({ id: 'l1', type: 'library_no_mb', target_kind: 'album', album_id: 7, album: 'B', artist: 'A' } as unknown as ReviewItem, '', undefined);
+    expect(screen.getByRole('button', { name: 'Match album' })).toBeTruthy();
+    cleanup();
+    renderCard({ id: 'l2', type: 'library_no_mb', target_kind: 'item', album_id: 7, item_id: 3, title: 'T', artist: 'A' } as unknown as ReviewItem, '', undefined);
+    expect(screen.getByRole('button', { name: 'Attach recording ID' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Import blocked' })).toBeNull();
   });
 });
