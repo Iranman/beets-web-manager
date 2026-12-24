@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Library > Cleanup > Artist folders: previews no longer promise changes that are always refused.** Artist-folder stamping and merging are still unavailable (`plan_artist_folder_reconcile` refuses them), but the Stamp MB IDs dry run said "Would merge into X (same MBID duplicate)" and the panel said "N folders would be renamed". Dry runs now say "Not applied" and explain why. The scan, stamp dry-run and merge dry-run responses carry `apply_supported` and `apply_unsupported_reason`, and the panel enables its change buttons only when the backend reports `apply_supported: true` (it fails closed when the field is absent). A folder whose name carries a MusicBrainz artist UUID is now a same-UUID duplicate candidate only when at least 75% of its Beets albums carry that UUID in `mb_albumartistid`; a UUID in a folder name alone is not evidence. Such uncorroborated pairs no longer count toward Clean All's `duplicate_artist_mbid_groups_remaining` and `manual_review_items`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

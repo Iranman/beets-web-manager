@@ -1751,6 +1751,9 @@ export interface ArtistFolderScanResponse extends ApiOkResponse {
   name_group_count?: number;
   mbid_group_count?: number;
   groups: ArtistFolderGroup[];
+  /** Backend says whether folder changes can be applied; absent means no. */
+  apply_supported?: boolean;
+  apply_unsupported_reason?: string;
 }
 
 // ── Playlists ─────────────────────────────────────────────────────────────────
