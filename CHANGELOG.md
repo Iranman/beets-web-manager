@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- Import › Review: the `[` and `]` shortcuts now move within the list that is on screen. A key pressed right after a reload could run the previous list's handler and land on the wrong item. This also removes the intermittent "G2 … Remove keeps its status" test failure in CI.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
