@@ -112,6 +112,12 @@ CASES = [
     ("repair of an existing album", item(existing_album_id=42), RG,
      match(auto_fix_eligible=True, identity_validated=True), None),
     ("repair with failed preflight", item(existing_album_ids=[42]), RG, match(preflight_status="failed"), None),
+    # The block states the backend's reason (an identity refusal whose
+    # tracklist passed), never "failed tracklist preflight".
+    ("repair with identity-refused preflight", item(existing_album_ids=[42]), RG,
+     match(preflight_status="failed", is_importable=False,
+           preflight_reason="The folder tracklist matched 8/9 tracks of the selected MusicBrainz release, but the "
+                            "identity was not verified: acoustid_no_track_proof."), None),
     ("partial repair", item(existing_album_id=42), RG,
      match(is_partial_import=True, track_mapping=rows("matched", "missing")), preview(count=1)),
     ("stored blocked reason, no match", item(blocked_reason="Format policy rejected this source.",

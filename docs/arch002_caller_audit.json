@@ -665,6 +665,14 @@
       "DISPLAY_ONLY",
       "ARCH-005: reads the already-computed deterministic auto-import verdict (folder_identity.decide_auto_import, classified CANONICAL_FINAL_DECISION) off the served Review row -- evidence.deterministic_decision.auto_import.eligible, with top-level auto_import and preflight.matching_decision.action_allowed as fallbacks -- and returns it so the Review 'Ready' presentation/bucket/filter never shows a refused folder as Ready. It decides nothing itself; the only pattern hit is the action_allowed fallback read."
     ],
+    "backend/import_review_service.py::_import_review_revalidation_preflight": [
+      "COMPATIBILITY_WRAPPER",
+      "D04: copies the album preflight's canonical verdict (ok = tracklist gate AND matching_decision.action_allowed) onto the revalidation preflight; it can only keep a refusal, never turn one into a pass. The only pattern hit is a comment naming action_allowed."
+    ],
+    "backend/import_review_service.py::_pending_item_is_ready_for_backend_auto_import": [
+      "COMPATIBILITY_WRAPPER",
+      "Consume-only auto-enqueue gate (#927 NB5): a stored Review row is auto-ready only when its stored preflight carries the canonical MatchingDecision with action_allowed True; it never computes a decision and can only refuse."
+    ],
     "backend/import_review_service.py::_revalidation_has_fresh_acoustid_proof": [
       "SAFE_SPECIALIZED_EVIDENCE",
       "Issue #602: reports whether this revalidation produced fresh, conflict-free acoustid_verified rows (no acoustid_mismatch, no action_allowed=False); evidence predicate only, it never lowers a threshold and acceptance still goes through the canonical matching decision."

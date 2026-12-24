@@ -1402,11 +1402,26 @@ def _preflight_rejection_reason(pre: Optional[Dict[str, Any]]) -> str:
     counts = f"{pre.get('matches', 0)}/{pre.get('expected', 0)} track(s) matched"
     if not pre.get("tracklist_ok"):
         return f"folder tracklist: {counts}"
+    return f"identity not verified ({_preflight_identity_refusal(pre)}), {counts}"
+
+
+def _preflight_identity_refused_text(pre: Dict[str, Any], release_label: str) -> str:
+    """One sentence for "tracklist passed, identity refused", shared by the
+    review queue and the AI suggestion note so both read the same."""
+    counts = f"{pre.get('matches', 0)}/{pre.get('expected') or '?'} tracks"
+    return (f"The folder tracklist matched {counts} of the {release_label}, but the "
+            f"identity was not verified: {_preflight_identity_refusal(pre)}.")
+
+
+def _preflight_identity_refusal(pre: Dict[str, Any]) -> str:
+    """Why the identity decision refused a preflight whose tracklist passed:
+    the decision codes plus fingerprint context, without the track count."""
     decision = pre.get("matching_decision") or {}
     codes = [*(decision.get("conflicts") or []),
              *[w for w in (decision.get("warnings") or []) if _s(w).startswith("acoustid_")]]
-    reason = (f"identity not verified "
-              f"({', '.join(codes) or decision.get('reason_code') or 'review_required'}), {counts}")
+    reason = ", ".join(codes) or _s(decision.get("reason_code")) or "review_required"
+    if pre.get("acoustid_mismatch"):
+        reason += "; AcoustID points to a different release"
     if "acoustid_unavailable" in codes:
         reason += "; no fingerprint evidence for these tracks"
         if not acoustid_api_key():
@@ -1435,9 +1450,8 @@ def _preflight_review_reason(preflight: Optional[Dict[str, Any]],
 
     if preflight.get("tracklist_ok") and not preflight.get("ok") and not error:
         # The tracklist passed; the identity decision refused it (F2).
-        return (f"The folder tracklist matched the {release_label}, but it was refused: "
-                f"{_preflight_rejection_reason(preflight)}. Review the identity "
-                "evidence before importing.")
+        return (f"{_preflight_identity_refused_text(preflight, release_label)} "
+                "Review the identity evidence before importing.")
 
     # req-5: a targeted missing-track recovery is judged against the expected
     # missing slot(s), never the whole release tracklist. Do not lead with
@@ -1645,6 +1659,8 @@ def _compact_preflight(preflight: Optional[Dict[str, Any]]) -> Optional[Dict[str
         return None
     return {
         "ok": preflight.get("ok", False),
+        # Lets consumers tell "tracklist failed" from "identity refused" (D04).
+        "tracklist_ok": bool(preflight.get("tracklist_ok", preflight.get("ok", False))),
         "matches": int(preflight.get("matches") or 0),
         "expected": int(preflight.get("expected") or 0),
         "audio_count": int(preflight.get("audio_count") or 0),

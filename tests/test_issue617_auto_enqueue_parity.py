@@ -53,7 +53,8 @@ class _Base(unittest.TestCase):
             **extra, "path": str(self.folder), "status": status,
             "suggestion": {"mb_releasegroupid": RG, "mb_albumid": REL, "mb_valid": mb_valid,
                            "confidence_score": 0.95, "identity_validated": True},
-            "evidence": {}}]))
+            # Only the canonical decision authorizes auto-enqueue (NB5).
+            "evidence": {"preflight": {"ok": True, "matching_decision": {"action_allowed": True}}}}]))
 
     def enqueue(self):
         with mock.patch.object(routes_import, "_import_review_start_auto_import",
