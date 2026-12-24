@@ -301,6 +301,35 @@ describe('G2: a running mutation survives its item leaving the loaded page', () 
     expect(screen.getByText(/Removing review item/)).toBeTruthy();
     expect(screen.queryByText('Late match.')).toBeNull();
   });
+
+  it('[ pressed the moment a reload shows a new list moves within that list, not the previous one', async () => {
+    mocked.getReviewQueue.mockResolvedValue({
+      ok: true, items: [pendingItem('Second Album')], total: 1, counts: { all: 1, pending_ai: 1 },
+    } as never);
+    renderPage();
+    await screen.findByText('1 total');
+    await settle();
+    mocked.getReviewQueue.mockResolvedValue({
+      ok: true, items: [pendingItem('First Album'), pendingItem('Second Album')], total: 2, counts: { all: 2, pending_ai: 2 },
+    } as never);
+    // A MutationObserver callback runs right after the commit that shows the
+    // new list, before React's passive effects: the moment a fast key press lands.
+    let pressed = false;
+    const observer = new MutationObserver(() => {
+      if (pressed || !screen.queryByText('2 total')) return;
+      pressed = true;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '[' }));
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(pressed).toBe(true));
+    } finally {
+      observer.disconnect();
+    }
+    await settle();
+    expect(screen.getByRole('heading', { level: 2, name: /First Album/ })).toBeTruthy();
+  });
 });
 
 describe('G3: manual-ID validation never overwrites a running mutation', () => {

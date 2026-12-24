@@ -16,7 +16,7 @@ import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiGet } from '../../lib/api';
@@ -6115,7 +6115,10 @@ export function ImportReviewPage({
     await validateManualId(activeItem, value, staleInput(activeItem.id, value));
   }, [activeItem, mbids, staleInput, validateManualId]);
 
-  useEffect(() => {
+  // A layout effect, so the shortcut handler is swapped in the same commit that
+  // shows a new list. With a passive effect, a key pressed right after a reload
+  // still ran the previous render's handler and moved within the old list.
+  useLayoutEffect(() => {
     // REV-15: the panel stays mounted while another Import tab is shown, so gate on `active`.
     if (!active) return;
     const handler = (e: KeyboardEvent) => {
