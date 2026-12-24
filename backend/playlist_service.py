@@ -27,7 +27,7 @@ from backend.acoustid_service import _acoustid_hits_or_none, _acoustid_verify_ma
 from backend.slskd_service import SLSKD_API_KEY, _DASH_SEP_CORE_RE, _download_method_list, _find_slskd_downloaded_files, _slskd_cancel_queued_downloads, _slskd_cleanup_failed_candidate_files, _slskd_search_and_queue, _slskd_title_guess_from_name, _slskd_wait_downloads
 from backend.matching_service import _MB_VARIOUS_ARTISTS_ID, _artist_folder_name_without_mbid, _best_album_track_match, _fetch_mb_release_tracklist, _invalidate_lib_cache, _playlist_artist_credit_info
 from backend.app_runtime import jobs
-from job_engine import DuplicateJobError
+from job_engine import AdmissionDrainingError, DuplicateJobError
 from backend.app_runtime import WEB_MANAGER_DATA_DIR
 from backend.serializers import _json_from_flask_response
 from backend.plex_service import _plex_configured, _plex_failure, _plex_mapped_beets_paths, _plex_path_case_key, _plex_track_part_paths, _plex_timeout_error, _playlist_path_keys, _playlist_resolve_item_path, _playlist_status_id, _plex_find_music_section, _plex_is_final_library_path, _plex_machine_identifier, _plex_request, _plex_settings, _plex_status_payload, _plex_track_file, _plex_track_keys_for_items, _trigger_plex_refresh
@@ -5603,6 +5603,7 @@ def start_playlist_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             "resumed": True,
         })
         state["log"].append("Resuming previous playlist download checkpoint")
+    jobs.check_admission()  # draining for a deploy: 503 before a "running" download is recorded
     with _PL_DL_LOCK:
         existing = _pl_dl_jobs.get(jid)
         if existing and existing.get("status") == "running":
@@ -5678,19 +5679,29 @@ def start_playlist_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             contract.close()
             runtime_lock.release()
 
-    job = jobs.start_python(
-        _run,
-        label=f"Playlist Download & Sync: {name}",
-        metadata={
-            "type": "playlist-download",
-            "mutating": True,
-            "playlist_job_id": jid,
-            "name": name,
-            "source": parse_source,
-            "track_count": len(all_tracks or tracks or []),
-            "missing_count": len(tracks or []),
-        },
-    )
+    try:
+        job = jobs.start_python(
+            _run,
+            label=f"Playlist Download & Sync: {name}",
+            metadata={
+                "type": "playlist-download",
+                "mutating": True,
+                "playlist_job_id": jid,
+                "name": name,
+                "source": parse_source,
+                "track_count": len(all_tracks or tracks or []),
+                "missing_count": len(tracks or []),
+            },
+        )
+    except BaseException:
+        # No job runs: a "running" entry left here would answer every retry
+        # with resumed=True and no job (QA #925).
+        with _PL_DL_LOCK:
+            if _pl_dl_jobs.get(jid) is state:
+                del _pl_dl_jobs[jid]
+        state["status"] = state["phase"] = "error"
+        _playlist_save_job_state(state)
+        raise
     state["jobs_job_id"] = job.job_id
     _playlist_save_job_state(state)
     return {"ok": True, "job_id": jid, "jobs_job_id": job.job_id}, 200
@@ -9023,6 +9034,8 @@ def _playlist_auto_sync_tick() -> str:
         start_playlist_sync_job(trigger="auto")
     except DuplicateJobError:
         return "already_running"
+    except AdmissionDrainingError:
+        return "draining"  # a deploy is in progress: the next tick after it runs
     except Exception as exc:
         _app_logger.warning("Automatic playlist sync could not start: %s", type(exc).__name__)
         _PLAYLIST_SYNC_STATE["last_error"] = "Automatic playlist sync could not start; see the server log"

@@ -16,7 +16,7 @@ import backend.composite_workflows as composite_workflows
 from backend.matching_service import _invalidate_lib_cache
 from backend.app_runtime import jobs, transactions
 from backend.job_service import _call_job_fn, _job_progress
-from job_engine import DuplicateJobError, cancel_honoured, cancel_requested, is_read_only_job, reports_failure
+from job_engine import AdmissionDrainingError, DuplicateJobError, cancel_honoured, cancel_requested, is_read_only_job, reports_failure
 from backend.import_review_service import _metadata_transaction_pending_fields
 
 from backend.auth_service import _transaction_user_label
@@ -387,6 +387,7 @@ def _install_transaction_job_hooks() -> None:
             existing = jobs.find_duplicate(metadata_payload)
             if existing is not None:  # refuse before a transaction is recorded (BA-6)
                 raise DuplicateJobError(existing)
+            jobs.check_admission()  # draining for a deploy: nor a transaction for a refused start
             return _start_with_transaction(fn, label, metadata_payload)
 
     def _start_with_transaction(fn, label, metadata_payload):
@@ -471,6 +472,11 @@ def _install_transaction_job_hooks() -> None:
             wrapped = fn
         try:
             job = original_start_python(wrapped, label=label, metadata=metadata_payload)
+        except AdmissionDrainingError:
+            if tx_id:  # a drain began after check_admission(): nothing ran, nothing failed
+                transactions.update(tx_id, status="Cancelled",
+                                    append_logs=["Not started: Web Manager is updating; start it again in a minute."])
+            raise
         except Exception:
             if tx_id:  # no job runs, so the transaction must not stay Running (#229)
                 transactions.update(tx_id, status="Failed")
@@ -638,6 +644,7 @@ def _start_metadata_apply_transaction(transaction_id: str):
             transactions.append_log(transaction_id, f"ERROR: {ex}")
             raise
 
+    jobs.check_admission()  # draining for a deploy: 503 while it stays Approved
     # Claim before the job exists (#206 F3, #217): a cancel that landed after
     # the status check above wins (409, nothing started), and a job-status
     # sync can no longer race the claim.
@@ -649,6 +656,12 @@ def _start_metadata_apply_transaction(transaction_id: str):
             label=f"Apply metadata transaction {transaction_id}",
             metadata={"transaction": False, "transaction_id": transaction_id, "type": "metadata-update", "item_id": item_id},
         )
+    except AdmissionDrainingError:
+        # A drain began after the check above: hand the claim back, so the
+        # approved edit can be applied once the update is done (503).
+        transactions.transition(transaction_id, "Running", "Approved")
+        transactions.append_log(transaction_id, "Not applied: Web Manager is updating; apply it again in a minute.")
+        raise
     except Exception as ex:
         transactions.update(transaction_id, status="Failed", logs=["The apply job could not be started."])
         # Fixed text (#220 DELTA-3): callers echo ValueError text with a 409;
