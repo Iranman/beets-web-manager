@@ -9,8 +9,8 @@ The project uses Semantic Versioning.
 ### Fixed
 
 - Jobs: a job whose first durable "running" record cannot be written (after one immediate retry) no longer runs. Before, it ran with no record on disk, so a deploy's idle check could not see it and could interrupt it.
-  - The start record is now written before the job's thread exists. If it fails, the start request gets HTTP 503 `job_start_not_recorded` ("Job not started: could not record its start durably (<error type>)"), and the job's record ends `failed` with `error_code` `start_not_recorded`.
-  - Whatever the starting screen reserved is released, so a retry works once the data directory is writable again. This covers the AI/qBittorrent import batch slot, the download batch slot, the recording-ID attachment lock and the audit transaction (Failed).
+  - The start record is now written before the job's thread exists. If it fails, the start request gets HTTP 503 with `error_code` `job_start_not_recorded` ("Job not started: could not record its start durably (<error type>)"), and the job's record ends `failed` with `error_code` `start_not_recorded`.
+  - Whatever the starting screen reserved is released, so a retry works once the data directory is writable again, including a browser retry that resends the same Idempotency-Key (a refused start is never replayed as `job_already_started`). This covers the AI/qBittorrent import batch slot, the download batch slot, the recording-ID attachment lock and the audit transaction (Failed).
   - A playlist download whose start is refused is no longer left marked running.
   - Stores without persistence are unchanged, and later progress saves stay best-effort.
 
