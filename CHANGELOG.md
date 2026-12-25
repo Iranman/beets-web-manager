@@ -8,6 +8,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
+- **Find Music no longer shows "19/19 local" on a row whose disc is missing.** When the backend reports `local.health.absent_discs`, the row counter reads "19/? local", with a tooltip such as "Disc 2 is missing, so its track count is unknown". Before, the counter used the expected count from the discs present and looked complete next to "Missing files". Rows with no absent disc are unchanged.
 - **A slow Lidarr no longer holds a web server thread, and Find Music keeps the last good Lidarr list instead of dropping it.**
   - *Request thread:* `GET /api/wanted/lidarr` paged Lidarr's whole wanted list on the request thread. That could take up to the `LIDARR_WANTED_DEADLINE_SECONDS` budget (600 s by default) plus one page's retry, and production logged "Lidarr wanted-list fetch exceeded its 600s budget" while waitress was queueing requests. The route now answers from the Find Music snapshot. When the snapshot is missing or stale it starts the existing background build, and it never contacts Lidarr itself. With a 3 s fake Lidarr, the request thread was held 3.00 s before and 0.00-0.01 s after.
   - *Responses:*

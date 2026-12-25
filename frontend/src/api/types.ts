@@ -2268,6 +2268,8 @@ export interface AcquisitionQueueHealth {
   track_mb_mismatch: number;
   duplicate_recording_ids: number;
   mb_repairable: number;
+  /** Disc numbers Beets' disctotal says exist but have no local tracks. */
+  absent_discs?: number[];
 }
 
 export interface AcquisitionQueueLocal {
