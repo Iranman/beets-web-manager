@@ -3271,7 +3271,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         identity = _acq_release_identity(artist_name, album_name, year, "", rgid)
         fallback = _text_key(artist_name, album_name)
         existing = by_identity.get(identity) or _text_fallback(by_text, fallback, rgid)
-        other_edition: Optional[Tuple[int, int]] = None
+        other_edition: Optional[Tuple[int, int, str]] = None
         if not existing:
             complete = complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid)
             if complete:
@@ -3283,8 +3283,11 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
                     existing = complete
                     _add(existing)
                 else:  # its own review-only Lidarr row below, never downloaded
+                    held = complete.get("local") or {}
                     other_edition = (int(wanted.get("track_count") or 0),
-                                     int(((complete.get("local") or {}).get("health") or {}).get("imported") or 0))
+                                     int((held.get("health") or {}).get("imported") or 0),
+                                     "a different" if _MB_UUID_RE.match(_s(held.get("mb_albumid")).strip().lower())
+                                     else "an unknown")
         elif existing.get("local") and not lidarr_rows_cached:
             _acq_widen_to_wanted(existing, wanted)
         if existing:
@@ -3309,7 +3312,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         if other_edition:
             item["edition_differs"] = True
             item["issue"] = (f"Lidarr's selected edition has {other_edition[0]} tracks; "
-                             f"the library holds a different edition ({other_edition[1]} tracks)")
+                             f"the library holds {other_edition[2]} edition ({other_edition[1]} tracks)")
         if lidarr_rows_cached:
             # From the last good Lidarr list, not a fresh one: Lidarr may have unmonitored
             # or deleted it since, so no bulk or automatic download takes it (one Get still can).

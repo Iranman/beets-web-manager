@@ -21,8 +21,10 @@ The project uses Semantic Versioning.
   - *Tests:* `tests/test_lidarr_wanted_request_hold.py`.
 - **Find Music counts a disc that has no files, and a complete disc 1 no longer hides a bigger Lidarr album.** A local album counts only the discs it has files for, so disc 1 at 18/19 with disc 2 absent showed "1 missing", and disc 1 at 19/19 hid the Lidarr wanted row for the 41-track release. The Lidarr wanted row now keeps its selected release's track count (`releases[].trackCount` of the monitored release, else `statistics.totalTrackCount`) and release ID. A local album hides the row only when it holds that many tracks.
   - *Same release:* when Lidarr's selected release is the album's own release, the row shows the gap on the existing album ("22 missing track(s)"). Its download names that album and its own release, and the library check re-reads what that release still lacks.
-  - *Another edition, or a release ID missing on either side:* an album is never completed against a different release, because one album would then mix two editions. The album is left as it was. Lidarr's row is shown on its own as "Lidarr's selected edition has N tracks; the library holds a different edition (M tracks)", with no download action. Download All never takes it.
-  - Albums with files on disk that are not imported are left to Review as before. Tests: `tests/test_find_music_absent_disc.py`.
+  - *Another edition, or a release ID missing on either side:* an album is never completed against a different release, because one album would then mix two editions. The album is left as it was. Lidarr's row is shown on its own as "Lidarr's selected edition has N tracks; the library holds a different edition (M tracks)" ("an unknown edition" when the library album has no release ID), with no download action. Download All never takes it.
+  - Albums with files on disk that are not imported are left to Review as before.
+  - When Lidarr is unavailable and the list uses its last good Lidarr rows, those rows never widen an album, because a stale count must not start a bulk download. Such albums stay as they were before this change.
+  - Tests: `tests/test_find_music_absent_disc.py`, `tests/test_qa946_absent_disc_cached.py`.
 
 ## v0.19.0 - 2026-12-23
 

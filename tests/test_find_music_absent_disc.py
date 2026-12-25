@@ -110,7 +110,7 @@ class OtherEditionTests(unittest.TestCase):
     """R2: another release of the group, or an unknown release ID: a visible
     review-only Lidarr row, never a download."""
 
-    def _assert_review_only(self, items):
+    def _assert_review_only(self, items, held="a different"):
         self.assertEqual(len(items), 1)
         row = items[0]
         self.assertIsNone(row["local"])  # the library album's health is not touched
@@ -121,7 +121,7 @@ class OtherEditionTests(unittest.TestCase):
         self.assertEqual(row["actions"]["recommended"], "review")
         self.assertNotIn(LIDARR_REL, row["mbid"])
         self.assertEqual(row["issue"], "Lidarr's selected edition has 41 tracks; "
-                                       "the library holds a different edition (19 tracks)")
+                                       f"the library holds {held} edition (19 tracks)")
         self.assertEqual(_download_all_keys(items), [])
 
     def test_a_different_release_is_shown_but_never_downloaded(self):
@@ -129,8 +129,9 @@ class OtherEditionTests(unittest.TestCase):
 
     def test_a_missing_or_invalid_release_id_is_treated_the_same(self):
         self._assert_review_only(_queue(_album(19), _wanted(41, release="")))
-        self._assert_review_only(_queue(_album(19, mb_albumid=""), _wanted(41, release=LIDARR_REL)))
-        self._assert_review_only(_queue(_album(19, mb_albumid="x"), _wanted(41, release="x")))
+        # N2: no valid local release ID: the library's edition is unknown, not "different".
+        self._assert_review_only(_queue(_album(19, mb_albumid=""), _wanted(41, release=LIDARR_REL)), "an unknown")
+        self._assert_review_only(_queue(_album(19, mb_albumid="x"), _wanted(41, release="x")), "an unknown")
 
     def test_an_incomplete_album_is_not_widened_by_another_edition(self):
         items = _queue(_album(18), _wanted(41, release=LIDARR_REL))
