@@ -14,7 +14,7 @@ from . import operations as ops
 
 READ_FIELDS = {
     "item": frozenset({
-        "id", "path", "album_id", "title", "track", "disc", "tracktotal", "mb_trackid",
+        "id", "path", "album_id", "title", "track", "disc", "tracktotal", "disctotal", "mb_trackid",
         "albumartist", "artist", "album", "year",
     }),
     "album": frozenset({
