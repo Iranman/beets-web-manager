@@ -100,6 +100,13 @@ describe('Workbench header (WB-01)', () => {
     expect(container.querySelector('.ops-arrivals img')?.getAttribute('src')).toBe('/api/albums/42/art');
   });
 
+  it('an older arrival without album_id shows the cover of its art_album_id', async () => {
+    mocked.getRecentImports.mockResolvedValue({ imports: [{ artist: 'Old Artist', album: 'Old Album', year: 2001, mb_albumid: 'x', imported_at: 9, art_album_id: 77 }] } as never);
+    const { container } = renderImport();
+    await screen.findByRole('list', { name: 'Latest imports' });
+    await waitFor(() => expect(container.querySelector('.ops-arrivals img')?.getAttribute('src')).toBe('/api/albums/77/art'));
+  });
+
   it('a failed silent refresh keeps the last totals and says the status is incomplete', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderImport();

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from flask import jsonify, request
 import backend.job_contract as job_contract
-from backend.beets_adapter import BeetsError, BeetsUnavailableError
+from backend.beets_adapter import BeetsError, BeetsUnavailableError, beets_adapter
 import backend.composite_workflows as composite_workflows
 from backend.json_state import atomic_write_json
 import backend.import_reconciliation as _import_reconciliation
@@ -391,7 +391,36 @@ def get_recent_imports():
         data = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
     except Exception:
         data = []
-    return jsonify({"imports": data})
+    return jsonify({"imports": _with_art_album_ids(data)})
+
+
+def _with_art_album_ids(entries: Any) -> Any:
+    """Older History rows were recorded without ``album_id``, so their covers
+    could not load. Add ``art_album_id``: the one library album holding the
+    row's ``mb_albumid``. A cover-art hint only, never identity: an ambiguous
+    or missing match adds nothing, and nothing is written back."""
+    if not isinstance(entries, list):
+        return entries
+    wanted = {_s(e.get("mb_albumid")).strip().lower() for e in entries
+              if isinstance(e, dict) and not e.get("album_id") and _s(e.get("mb_albumid")).strip()}
+    if not wanted:
+        return entries
+    try:
+        rows = beets_adapter.get_fields("album", ("mb_albumid",))
+    except Exception:
+        _app_logger.warning("Recently Imported: could not read library albums for cover art", exc_info=True)
+        return entries
+    ids: Dict[str, List[int]] = {}
+    for row in rows:
+        mbid = _s(row.get("mb_albumid")).strip().lower()
+        if mbid in wanted and row.get("id"):
+            ids.setdefault(mbid, []).append(int(row["id"]))
+    for e in entries:
+        if isinstance(e, dict) and not e.get("album_id"):
+            match = ids.get(_s(e.get("mb_albumid")).strip().lower(), [])
+            if len(match) == 1:
+                e["art_album_id"] = match[0]
+    return entries
 
 
 @app.get("/api/ai-match-history")

@@ -10,6 +10,10 @@ The project uses Semantic Versioning.
 
 - **Workbench › Recently Imported is a readable ledger instead of a 10,000px wall.** The tab rendered all 100 entries of the recent-imports record at once, each with the same "27d ago" and no grouping, and named itself twice ("Recently imported" and "Recently imported (100)"). Rows are now grouped under calendar-day headings ("Today", "Yesterday", or the date) with the import time on each row, each row carries the album's sleeve (library album art, then its release group's, then the blank sleeve — the same endpoints and fallback as New arrivals), the header states the count once ("100 albums that entered the library, newest first") with Refresh and Clear beside it, and the list shows 25 rows at a time with a "Show 25 more (n not shown)" button. At 1440px the page drops from about 10,150px to 3,210px; no horizontal overflow at 320/390/1440. Frontend only (`features/history/HistoryPanel.tsx`): the data, the MusicBrainz link, the confidence chip, the Clear confirmation and the failed-load state are unchanged. Tests: `frontend/tests/HistoryPanelLedger.test.tsx`.
 
+### Fixed
+
+- **Recently Imported and New arrivals show real covers for older imports.** Entries recorded before `album_id` was stored (all 100 on the maintainer's instance) carry only `mb_albumid`, so every row showed the blank sleeve. `GET /api/recent-imports` now adds `art_album_id` to an entry without `album_id` when exactly one library album holds its `mb_albumid` (one album fields read through `beets_adapter`, only when such an entry exists; read-only, the file is not rewritten). It is a cover-art hint only: it never sets `album_id` or `mb_releasegroupid`, and no match or an ambiguous match keeps the blank sleeve. Both screens fall back to it for `/api/albums/<id>/art`. Tests: `tests/test_recent_imports_art_album_id.py`, `frontend/tests/HistoryPanelLedger.test.tsx`, `frontend/tests/Wb01WorkbenchHeader.test.tsx`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
