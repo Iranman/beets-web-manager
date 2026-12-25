@@ -2931,6 +2931,14 @@ def _lidarr_wanted_row(rec: Any) -> Optional[Dict[str, Any]]:
         lidarr_id = int(rec.get("id") or 0)
     except (TypeError, ValueError):
         lidarr_id = 0
+    # The selected (monitored) release's size: a local album counts only the
+    # discs it has files for, so this is what sees an absent disc.
+    releases = rec.get("releases") if isinstance(rec.get("releases"), list) else []
+    release = next((r for r in releases if isinstance(r, dict) and r.get("monitored") is True), {})
+    stats = rec.get("statistics") if isinstance(rec.get("statistics"), dict) else {}
+    track_count = next((v for v in (release.get("trackCount"), stats.get("totalTrackCount"))
+                        if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 1000), 0)
+    release_id = _s(release.get("foreignReleaseId") or "").strip().lower()
     return {
         "artist": _s(artist_obj.get("artistName") or ""),
         "album": _s(rec.get("title") or ""),
@@ -2941,7 +2949,35 @@ def _lidarr_wanted_row(rec: Any) -> Optional[Dict[str, Any]]:
         "mb_releasegroupid": rgid,
         "mb_url": _acq_release_group_url(rgid),
         "monitored": rec.get("monitored", True) is not False,
+        "track_count": track_count,
+        "mb_release_id": release_id if _MB_UUID_RE.match(release_id) else "",
     }
+
+
+def _acq_widen_to_wanted(item: Dict[str, Any], wanted: Dict[str, Any]) -> Optional[bool]:
+    """Lidarr's selected release has more tracks than the local album counts
+    (a whole absent disc included): True when it is the album's own release,
+    so its count and missing tracks now cover the gap; False when it is
+    another release or either ID is unknown (nothing changes: an album is
+    never completed against a different edition, identity ruling on #946);
+    None when there is no gap. Files on disk but not imported are left to
+    Review: a download could duplicate them."""
+    local = item.get("local") or {}
+    health = local.get("health") or {}
+    want = int(wanted.get("track_count") or 0)
+    imported = int(health.get("imported") or 0)
+    if int(health.get("not_imported") or 0) > 0 or want - imported <= int(health.get("missing") or 0):
+        return None
+    release = _s(wanted.get("mb_release_id") or "").strip().lower()
+    if not (_MB_UUID_RE.match(release) and release == _s(local.get("mb_albumid") or "").strip().lower()):
+        return False
+    missing = want - imported
+    local["expected_track_count"] = want
+    local["health"] = dict(health, expected=want, missing=missing, percent=round(imported / want * 100),
+                           label="Missing files", color="error",
+                           extra_only_complete=False, leftover_only_complete=False)
+    item["issue"] = f"{missing} missing track(s)"
+    return True
 
 
 def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None,
@@ -3058,6 +3094,8 @@ def _acq_item_mbid(item: Dict[str, Any]) -> str:
 
 
 def _acq_can_download(item: Dict[str, Any]) -> bool:
+    if item.get("edition_differs"):  # another edition than the library's: Review, never a download
+        return False
     mbid = _acq_item_mbid(item)
     if not mbid:
         return False
@@ -3193,10 +3231,8 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             identity_key = _acq_release_identity(artist_name, album_name, year, album.get("mb_albumid") or "",
                                                  album.get("mb_releasegroupid") or "")
             text_key = _text_key(artist_name, album_name)
-            if not _acq_needs_acquisition(album, health):
-                if _acq_locally_satisfies_wanted(album, health):
-                    complete_local_by_identity[identity_key] = album
-                    complete_local_by_text[text_key] = album
+            complete = not _acq_needs_acquisition(album, health)
+            if complete and not _acq_locally_satisfies_wanted(album, health):
                 continue
             local = {
                 "album_id": int(album.get("album_id") or 0),
@@ -3221,7 +3257,11 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
                 "sources": ["beets"],
             }
             item["actions"] = _acq_action_flags(item)
-            _add(item)
+            if complete:  # hides a wanted row only when it covers it (below)
+                complete_local_by_identity[identity_key] = item
+                complete_local_by_text[text_key] = item
+            else:
+                _add(item)
 
     for wanted in wanted_rows:
         artist_name = _s(wanted.get("artist") or "Unknown artist")
@@ -3231,14 +3271,31 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         identity = _acq_release_identity(artist_name, album_name, year, "", rgid)
         fallback = _text_key(artist_name, album_name)
         existing = by_identity.get(identity) or _text_fallback(by_text, fallback, rgid)
+        other_edition: Optional[Tuple[int, int, str]] = None
+        if not existing:
+            complete = complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid)
+            if complete:
+                # A last good (cached) Lidarr row is unconfirmed: it never widens an album into a download.
+                widened = None if lidarr_rows_cached else _acq_widen_to_wanted(complete, wanted)
+                if widened is None:
+                    continue
+                if widened:
+                    existing = complete
+                    _add(existing)
+                else:  # its own review-only Lidarr row below, never downloaded
+                    held = complete.get("local") or {}
+                    other_edition = (int(wanted.get("track_count") or 0),
+                                     int((held.get("health") or {}).get("imported") or 0),
+                                     "a different" if _MB_UUID_RE.match(_s(held.get("mb_albumid")).strip().lower())
+                                     else "an unknown")
+        elif existing.get("local") and not lidarr_rows_cached:
+            _acq_widen_to_wanted(existing, wanted)
         if existing:
             existing["wanted"] = wanted
             existing["mbid"] = existing.get("mbid") or _acq_release_group_url(rgid)
             if "lidarr" not in existing["sources"]:
                 existing["sources"].append("lidarr")
             existing["actions"] = _acq_action_flags(existing)
-            continue
-        if complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid):
             continue
         item = {
             "key": identity,
@@ -3252,6 +3309,10 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             "wanted": wanted,
             "sources": ["lidarr"],
         }
+        if other_edition:
+            item["edition_differs"] = True
+            item["issue"] = (f"Lidarr's selected edition has {other_edition[0]} tracks; "
+                             f"the library holds {other_edition[2]} edition ({other_edition[1]} tracks)")
         if lidarr_rows_cached:
             # From the last good Lidarr list, not a fresh one: Lidarr may have unmonitored
             # or deleted it since, so no bulk or automatic download takes it (one Get still can).
@@ -3260,7 +3321,8 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         _add(item)
 
     items = sorted(
-        [row for row in by_identity.values() if (row.get("actions") or {}).get("can_download")],
+        [row for row in by_identity.values()
+         if (row.get("actions") or {}).get("can_download") or row.get("edition_differs")],
         key=lambda row: row.get("sort_key") or "",
     )
     timings["merge"] = round(time.monotonic() - started, 2)
