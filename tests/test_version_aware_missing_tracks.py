@@ -120,5 +120,31 @@ class EditionCompletenessTests(unittest.TestCase):
         self.assertEqual([m["track"] for m in comp["missing"]], [3, 4])
 
 
+class QaOwnedFilesStayOwnedTests(unittest.TestCase):
+    """QA (#944): the version rule must not mark a file the user owns as missing."""
+
+    def _align(self, items, tracks):
+        return summarize_mb_track_alignment(items, tracks, match_fn=ms._version_aware_album_track_match,
+                                            threshold=ms._MB_TRACK_PREFLIGHT_MATCH_THRESHOLD,
+                                            repair_threshold=ms._MB_TRACK_REPAIR_MATCH_THRESHOLD)
+
+    def test_marker_word_before_a_dash_in_the_song_title_is_kept(self):
+        tracks = [_mb(1, 1, "Live Wire - Part 2"), _mb(1, 2, "Other")]
+        items = [_item(1, 1, 1, "Live Wire - Part 2"), _item(2, 1, 2, "Other")]
+        self.assertEqual(self._align(items, tracks)["missing"], [])
+
+    def test_original_mix_is_the_original(self):
+        self.assertEqual(version_markers("Midnight (Original Mix)"), frozenset())
+        self.assertEqual(version_markers("Midnight (Club Mix)"), frozenset({"remix"}))
+        self.assertTrue(_slskd_file_wanted_match_score("01 - Midnight (Original Mix).mp3", _want(1, "Midnight"))["ok"])
+
+    def test_a_capella_spelled_as_two_words(self):
+        self.assertEqual(version_markers("In Da Club (A Capella)"), frozenset({"acappella"}))
+        self.assertTrue(_slskd_file_wanted_match_score(
+            "01 - In Da Club (A Capella).flac", _want(1, "In da Club (a cappella)"))["ok"])
+        self.assertFalse(_slskd_file_wanted_match_score(
+            "01 - In Da Club (A Capella).flac", _want(1, "In da Club"))["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

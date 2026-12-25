@@ -222,6 +222,7 @@ _VERSION_MARKERS = {
     "cappella": "acappella",
     "acappella": "acappella",
     "acapella": "acappella",
+    "capella": "acappella",
     "clean": "clean",
     "edit": "edit",
     "extended": "edit",
@@ -235,7 +236,9 @@ def version_markers(title: str) -> frozenset:
     here as separate evidence. Remaster/mono/stereo are ignored: MusicBrainz
     normally keeps those on the same recording."""
     words = _WORD_RE.findall((title or "").casefold())
-    return frozenset(_VERSION_MARKERS[w] for w in words if w in _VERSION_MARKERS)
+    # "Original Mix" names the default version (store/Beatport naming), not a remix.
+    return frozenset(_VERSION_MARKERS[w] for i, w in enumerate(words)
+                     if w in _VERSION_MARKERS and not (w == "mix" and i and words[i - 1] == "original"))
 
 
 _FILENAME_PREFIX_RE = re.compile(r"^\s*\d{1,3}\s*[-_.)\s]\s*")
