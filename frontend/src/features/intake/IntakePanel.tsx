@@ -1029,6 +1029,8 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
   const [retryingFailed, setRetryingFailed] = useState(false);
   const [retryNotice, setRetryNotice] = useState('');
   const [retryError, setRetryError] = useState('');
+  // Retryable folders in the last finished batch; the button shows only when > 0.
+  const [lastBatchRetryable, setLastBatchRetryable] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [jobId, setJobId] = useState<string | null>(() => {
     try {
@@ -1053,7 +1055,9 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     let active = true;
     getAiBatchStatus()
       .then((result) => {
-        if (!active || !result.state || isAiBatchTerminal(result.state.status)) return; // null: no batch
+        if (!active) return;
+        setLastBatchRetryable(result.state ? result.state.folders_retryable ?? retryableFolders(result.state).length : 0);
+        if (!result.state || isAiBatchTerminal(result.state.status)) return; // null: no batch
         const nextJobId = result.state.job_id || result.state.batch_job_id;
         if (nextJobId) rememberJobId(nextJobId);
         if (result.state.source_path) setPath(result.state.source_path);
@@ -1284,15 +1288,19 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               >
                 Failed
               </Button>
-              <Button
-                color="warning"
-                disabled={scanning || Boolean(jobId) || retryingFailed}
-                variant="outlined"
-                title="Retry the failed folders from the last batch import"
-                onClick={() => void openRetryDialog()}
-              >
-                {retryingFailed ? 'Retrying…' : 'Retry failed imports'}
-              </Button>
+              {!jobId && lastBatchRetryable > 0 ? (
+                <Button
+                  color="warning"
+                  disabled={scanning || retryingFailed}
+                  variant="outlined"
+                  title="Retry the failed folders from the last batch import"
+                  onClick={() => void openRetryDialog()}
+                >
+                  {retryingFailed
+                    ? 'Retrying…'
+                    : `Retry ${lastBatchRetryable} failed import${lastBatchRetryable !== 1 ? 's' : ''}`}
+                </Button>
+              ) : null}
             </div>
           </div>
           )}

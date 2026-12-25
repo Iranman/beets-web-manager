@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- Workbench › Import Source: the "Retry failed imports" button now shows only when the last batch import has failed folders that can be retried, and says how many (for example "Retry 4 failed imports"). It used to show all the time, with no count, even when there was nothing to retry.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
