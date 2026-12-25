@@ -7,6 +7,7 @@ import backend.provider_boundary as provider_boundary
 import difflib, json, math, os, re, socket, time, uuid
 import urllib.error
 from backend.matching import strip_track_filename_id_suffix as _canonical_strip_track_filename_id_suffix
+from backend.matching.recording import version_markers
 from backend.title_normalize import split_ws_led, strip_bracket_credits
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -283,7 +284,16 @@ def _slskd_file_wanted_match_score(remote_name: str,
                 "key": _wanted_track_key(track),
             }
 
-    file_title = _slskd_title_norm(_slskd_title_guess_from_name(remote_name))
+    file_raw_title = _slskd_title_guess_from_name(remote_name)
+    file_title = _slskd_title_norm(file_raw_title)
+    file_versions = version_markers(file_raw_title)
+    # A different version (instrumental, live, a cappella, remix, clean, edit) is
+    # a different recording: it never fills the wanted track's slot, and the
+    # original never fills a version's slot. The normalized titles drop these
+    # qualifiers, so they are compared separately here.
+    if file_title:
+        wanted_tracks = [t for t in wanted_tracks
+                         if not _s(t.get("title")).strip() or version_markers(_s(t.get("title"))) == file_versions]
 
     def _title_score(want_title: str) -> tuple:
         want_title = _slskd_title_norm(want_title)
