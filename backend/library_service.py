@@ -1929,6 +1929,7 @@ def _library_track_dict(item) -> Dict[str, Any]:
         "track": int(get_val("track", 0) or 0),
         "disc": int(get_val("disc", 0) or 1),
         "tracktotal": int(get_val("tracktotal", 0) or 0),
+        "disctotal": int(get_val("disctotal", 0) or 0),
         "ok": exists,
         "missing": not exists,
         "imported": True,
@@ -2033,6 +2034,7 @@ def _build_library_payload_fast() -> dict:
             "track":      int(getattr(item, "track", 0) or 0),
             "disc":       int(getattr(item, "disc", 0) or 1) or 1,
             "tracktotal":  int(getattr(item, "tracktotal", 0) or 0),
+            "disctotal":  int(getattr(item, "disctotal", 0) or 0),
             "ok":         True,
             "missing":    False,
             "imported":   True,
@@ -2206,7 +2208,7 @@ def _refresh_library_cache() -> dict:
 # ARCH-031: the only Beets fields _build_library_payload reads. Fetching just
 # these (plugin 1.18.0 fields read) skips stock web's full serialisation and
 # its per-item file stat. Add a field here when the builder starts using it.
-_LIBRARY_ITEM_FIELDS = ("id", "path", "album_id", "title", "track", "disc", "tracktotal", "mb_trackid",
+_LIBRARY_ITEM_FIELDS = ("id", "path", "album_id", "title", "track", "disc", "tracktotal", "disctotal", "mb_trackid",
                         "albumartist", "artist", "album", "year")
 _LIBRARY_ALBUM_FIELDS = ("id", "album", "albumartist", "artist", "albumartist_credit", "albumartists",
                          "albumartists_credit", "mb_albumartistid", "mb_albumartistids", "mb_albumid",
@@ -2326,6 +2328,8 @@ def _build_library_payload() -> dict:
                 "track":      item.track or 0,
                 "disc":       item.disc or 1,
                 "tracktotal":  int(getattr(item, "tracktotal", 0) or 0),
+                "disctotal":  int(getattr(item, "disctotal", 0) or 0),
+            "disctotal":  int(getattr(item, "disctotal", 0) or 0),
                 "ok":         False,   # imported but file gone
                 "missing":    True,    # file doesn't exist on disk
                 "imported":   True,
@@ -2439,6 +2443,7 @@ def _build_library_payload() -> dict:
                     "track":      (item.track if item else 0) or 0,
                     "disc":       disc_num or 1,
                     "tracktotal":  int(getattr(item, "tracktotal", 0) or 0) if item else 0,
+                    "disctotal":  int(getattr(item, "disctotal", 0) or 0) if item else 0,
                     "ok":         iid is not None,
                     "missing":    False,
                     "imported":   iid is not None,

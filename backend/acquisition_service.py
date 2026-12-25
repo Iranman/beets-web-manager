@@ -2716,6 +2716,29 @@ def _acq_expected_track_count(album: Dict[str, Any]) -> int:
     return sum(_representative_tracktotal(values) for values in per_disc.values()) if per_disc else 0
 
 
+def _acq_absent_discs(album: Dict[str, Any]) -> List[int]:
+    """Discs the album's own tags say exist (every item agrees on disctotal)
+    but no local item is on: Lidarr-free sight of an absent disc 2. Empty on
+    any doubt: no release ID, files on disk not imported (R3: a download could
+    duplicate them), or a disctotal that is missing, 1, mixed, above 50 or
+    below a disc number. The size of an absent disc is unknown here; the
+    download's library gate reads its tracks from MusicBrainz."""
+    tracks = album.get("tracks") or []
+    if (album.get("tracks_deferred") or int(album.get("not_imported") or 0) > 0
+            or not _MB_UUID_RE.match(_s(album.get("mb_albumid") or "").strip().lower())
+            or any(track.get("disk_only") for track in tracks)):
+        return []
+    try:
+        totals = {int(track.get("disctotal") or 0) for track in tracks}
+        discs = {int(track.get("disc") or 1) for track in tracks}
+    except (TypeError, ValueError):
+        return []
+    total = totals.pop() if len(totals) == 1 else 0
+    if not (2 <= total <= 50 and discs and min(discs) >= 1 and max(discs) <= total):
+        return []
+    return [disc for disc in range(1, total + 1) if disc not in discs]
+
+
 def _acq_imported_count(album: Dict[str, Any]) -> int:
     if _acq_album_has_no_track_rows(album):
         return 0
@@ -2794,12 +2817,13 @@ def _acq_health(album: Dict[str, Any]) -> Dict[str, Any]:
     duplicate_recordings = int(album.get("mb_duplicate_recording_id_count") or 0)
     mb_repairable = int(album.get("mb_repairable_count") or 0)
     extra_tracks = int(album.get("extra_track_count") or 0)
-    extra_only_complete = _acq_is_extra_only_complete(album)
+    absent_discs = _acq_absent_discs(album)
+    extra_only_complete = not absent_discs and _acq_is_extra_only_complete(album)
     leftover_only_complete = _acq_is_leftover_only_complete(album)
     release_mb_missing = not bool(_s(album.get("mb_albumid") or "").strip())
     label = "Complete"
     color = "success"
-    if missing > 0:
+    if missing > 0 or absent_discs:
         label, color = "Missing files", "error"
     elif leftover_only_complete:
         label, color = "Leftover files", "warning"
@@ -2831,6 +2855,7 @@ def _acq_health(album: Dict[str, Any]) -> Dict[str, Any]:
         "extra_tracks": extra_tracks,
         "extra_only_complete": extra_only_complete,
         "leftover_only_complete": leftover_only_complete,
+        "absent_discs": absent_discs,
     }
 
 
@@ -2839,7 +2864,8 @@ def _acq_needs_acquisition(album: Dict[str, Any],
     health = health or _acq_health(album)
     if health.get("extra_only_complete") or health.get("leftover_only_complete"):
         return False
-    return health["missing"] > 0 or health["not_imported"] > 0 or _acq_album_has_no_track_rows(album)
+    return (health["missing"] > 0 or health["not_imported"] > 0 or bool(health.get("absent_discs"))
+            or _acq_album_has_no_track_rows(album))
 
 
 def _acq_locally_satisfies_wanted(album: Dict[str, Any],
@@ -2847,7 +2873,7 @@ def _acq_locally_satisfies_wanted(album: Dict[str, Any],
     health = health or _acq_health(album)
     if _acq_album_has_no_track_rows(album):
         return False
-    if int(health.get("missing") or 0) > 0:
+    if int(health.get("missing") or 0) > 0 or health.get("absent_discs"):
         return False
     if int(health.get("not_imported") or 0) > 0 and not health.get("leftover_only_complete"):
         return False
@@ -2859,6 +2885,11 @@ def _acq_locally_satisfies_wanted(album: Dict[str, Any],
 def _acq_local_issue(album: Dict[str, Any], health: Dict[str, Any]) -> str:
     if _acq_album_has_no_track_rows(album):
         return f"{int(album.get('track_count') or 0) or 'Unknown'} track row(s) need import"
+    absent = health.get("absent_discs") or []
+    if absent:
+        discs = (f"{len(absent)} disc(s) missing: disc {', '.join(map(str, absent))} "
+                 f"of {int(album['tracks'][0]['disctotal'])}")  # one agreed disctotal
+        return f"{health['missing']} missing track(s); {discs}" if health["missing"] > 0 else discs
     if health["missing"] > 0:
         return f"{health['missing']} missing track(s)"
     if health["not_imported"] > 0:
