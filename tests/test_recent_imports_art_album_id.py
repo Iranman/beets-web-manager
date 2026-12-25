@@ -27,6 +27,8 @@ class RecentImportsArtAlbumIdTests(unittest.TestCase):
         p = mock.patch.object(routes_import, "_RECENT_IMPORTS_FILE", self.file)
         p.start()
         self.addCleanup(p.stop)
+        routes_import._art_ids_cache = None
+        self.addCleanup(setattr, routes_import, "_art_ids_cache", None)
         self.client = APP.app.test_client()
 
     def _get(self, entries, rows=None, side_effect=None):
@@ -58,6 +60,20 @@ class RecentImportsArtAlbumIdTests(unittest.TestCase):
     def test_library_read_failure_keeps_rows(self):
         out, _ = self._get([{"album": "x", "mb_albumid": A}], side_effect=RuntimeError("beets down"))
         self.assertEqual(out, [{"album": "x", "mb_albumid": A}])
+        self.assertIsNone(routes_import._art_ids_cache)  # a failure caches nothing
+
+    def test_library_map_is_cached_for_the_ttl(self):
+        self.file.write_text(json.dumps([{"album": "x", "mb_albumid": A}]))
+        clock = [1000.0]
+        with mock.patch.object(routes_import.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(routes_import.beets_adapter, "get_fields",
+                                  return_value=[{"id": 7, "mb_albumid": A}]) as fields:
+            for _ in range(2):
+                self.assertEqual(self.client.get("/api/recent-imports").get_json()["imports"][0]["art_album_id"], 7)
+            self.assertEqual(fields.call_count, 1)
+            clock[0] += routes_import._ART_IDS_TTL + 1
+            self.client.get("/api/recent-imports")
+            self.assertEqual(fields.call_count, 2)
 
 
 if __name__ == "__main__":

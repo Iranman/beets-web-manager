@@ -6,7 +6,7 @@ from __future__ import annotations
 import json, os, re, threading, time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from flask import jsonify, request
 import backend.job_contract as job_contract
 from backend.beets_adapter import BeetsError, BeetsUnavailableError, beets_adapter
@@ -394,6 +394,35 @@ def get_recent_imports():
     return jsonify({"imports": _with_art_album_ids(data)})
 
 
+_ART_IDS_TTL = 300.0
+_art_ids_cache: Optional[Tuple[float, Dict[str, List[int]]]] = None
+
+
+def _art_album_ids_by_release() -> Optional[Dict[str, List[int]]]:
+    """mb_albumid -> library album ids, cached for ``_ART_IDS_TTL`` seconds so
+    the Workbench's 45 s poll does not read every album each time. None when
+    the read fails (nothing is cached then)."""
+    # ponytail: one whole-library map with a 300 s TTL and no lock (a race only
+    # means two reads); a cover for an album added since shows up within 5 min.
+    # Upgrade to invalidation on library change if that lag or memory matters.
+    global _art_ids_cache
+    now = time.monotonic()
+    if _art_ids_cache and now - _art_ids_cache[0] < _ART_IDS_TTL:
+        return _art_ids_cache[1]
+    try:
+        rows = beets_adapter.get_fields("album", ("mb_albumid",))
+    except Exception:
+        _app_logger.warning("Recently Imported: could not read library albums for cover art", exc_info=True)
+        return None
+    ids: Dict[str, List[int]] = {}
+    for row in rows:
+        mbid = _s(row.get("mb_albumid")).strip().lower()
+        if mbid and row.get("id"):
+            ids.setdefault(mbid, []).append(int(row["id"]))
+    _art_ids_cache = (now, ids)
+    return ids
+
+
 def _with_art_album_ids(entries: Any) -> Any:
     """Older History rows were recorded without ``album_id``, so their covers
     could not load. Add ``art_album_id``: the one library album holding the
@@ -405,16 +434,9 @@ def _with_art_album_ids(entries: Any) -> Any:
               if isinstance(e, dict) and not e.get("album_id") and _s(e.get("mb_albumid")).strip()}
     if not wanted:
         return entries
-    try:
-        rows = beets_adapter.get_fields("album", ("mb_albumid",))
-    except Exception:
-        _app_logger.warning("Recently Imported: could not read library albums for cover art", exc_info=True)
+    ids = _art_album_ids_by_release()
+    if ids is None:
         return entries
-    ids: Dict[str, List[int]] = {}
-    for row in rows:
-        mbid = _s(row.get("mb_albumid")).strip().lower()
-        if mbid in wanted and row.get("id"):
-            ids.setdefault(mbid, []).append(int(row["id"]))
     for e in entries:
         if isinstance(e, dict) and not e.get("album_id"):
             match = ids.get(_s(e.get("mb_albumid")).strip().lower(), [])
