@@ -3334,6 +3334,8 @@ export interface RecentImport {
   /** The library album and its canonical release group (WB-01; absent on older entries). */
   album_id?: number;
   mb_releasegroupid?: string;
+  /** Older entries without album_id: the one library album holding mb_albumid. Cover art only, never identity. */
+  art_album_id?: number;
   mb_url?: string;
   confidence?: string;
   reason?: string;

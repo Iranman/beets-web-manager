@@ -386,7 +386,7 @@ export default function Import() {
                   const name = [entry.artist, entry.album].filter(Boolean).join(' – ') || entry.aldir || 'Imported album';
                   return (
                     <li key={`${index}-${entry.imported_at ?? ''}-${name}`} title={name}>
-                      <SleeveArt size={104} sources={albumArtSources({ albumId: entry.album_id, releaseGroupId: entry.mb_releasegroupid })} />
+                      <SleeveArt size={104} sources={albumArtSources({ albumId: entry.album_id || entry.art_album_id, releaseGroupId: entry.mb_releasegroupid })} />
                       <span className="ops-arrival-label">{name}</span>
                     </li>
                   );
