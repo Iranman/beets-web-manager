@@ -113,14 +113,45 @@ class DurableJobStoreTests(unittest.TestCase):
                 raise OSError("disk full")
 
         with mock.patch.object(JobStore, "_write", broken_write):
-            job = store.start_python(lambda log: calls.append(1), label="x")
-            job.add_done_callback(lambda j: done.set())
-            self.assertTrue(done.wait(5))
+            # Refused in the caller's thread, before any worker exists (#939).
+            with self.assertRaises(job_engine.JobStartNotRecordedError):
+                store.start_python(lambda log: calls.append(1), label="x")
+        (job,) = store.all()
+        job.add_done_callback(lambda j: done.set())
+        self.assertTrue(done.wait(5))
+        self.assertIsNone(job._thread)
         self.assertEqual(calls, [])
         self.assertEqual(job.status, "failed")
         self.assertEqual(attempts, ["running", "running", "failed"])  # one retry, then the failed record
         self.assertIn("Job not started: could not record its start durably (OSError)", job.log[-1])
         self.assertEqual(job.state["error_code"], "start_not_recorded")
+
+    def test_a_directly_started_job_also_refuses_without_a_start_record(self):
+        calls, attempts = [], []
+
+        def broken(job):
+            attempts.append(job.status)
+            if job.status == "running":
+                raise OSError("disk full")
+
+        job = job_engine.PythonJob("direct", lambda log: calls.append(1), persist=broken)
+        _wait(job)
+        self.assertEqual((calls, job.status, attempts), ([], "failed", ["running", "running", "failed"]))
+        self.assertEqual(job.state["error_code"], "start_not_recorded")
+
+    def test_the_start_is_written_once(self):
+        store = JobStore(self.dir)
+        statuses, real_write = [], JobStore._write
+
+        def counting(store_self, job):
+            statuses.append(job.status)
+            real_write(store_self, job)
+
+        with mock.patch.object(JobStore, "_write", counting):
+            job = store.start_python(lambda log: None, label="x")
+            _wait(job)
+            self._final_record(job.job_id)
+        self.assertEqual(statuses.count("running"), 1)  # no second start write on the job's thread
 
     def test_start_record_retry_lets_the_job_run(self):
         store = JobStore(self.dir)

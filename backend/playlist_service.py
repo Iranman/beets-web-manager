@@ -5678,19 +5678,27 @@ def start_playlist_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             contract.close()
             runtime_lock.release()
 
-    job = jobs.start_python(
-        _run,
-        label=f"Playlist Download & Sync: {name}",
-        metadata={
-            "type": "playlist-download",
-            "mutating": True,
-            "playlist_job_id": jid,
-            "name": name,
-            "source": parse_source,
-            "track_count": len(all_tracks or tracks or []),
-            "missing_count": len(tracks or []),
-        },
-    )
+    try:
+        job = jobs.start_python(
+            _run,
+            label=f"Playlist Download & Sync: {name}",
+            metadata={
+                "type": "playlist-download",
+                "mutating": True,
+                "playlist_job_id": jid,
+                "name": name,
+                "source": parse_source,
+                "track_count": len(all_tracks or tracks or []),
+                "missing_count": len(tracks or []),
+            },
+        )
+    except Exception as exc:
+        # No job runs, so nothing else ends this "running" entry (#229, #939).
+        state["status"] = "error"
+        state["phase"] = "error"
+        state["current"] = str(exc)
+        _playlist_save_job_state(state)
+        raise
     state["jobs_job_id"] = job.job_id
     _playlist_save_job_state(state)
     return {"ok": True, "job_id": jid, "jobs_job_id": job.job_id}, 200

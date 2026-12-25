@@ -276,6 +276,7 @@ class PythonJob:
         self._cancel      = CancelSignal()
         self._persist     = persist
         self._last_persist = 0.0
+        self._start_recorded = False
         self._thread: Optional[threading.Thread] = None
         if start and fn is not None:
             self._thread = threading.Thread(target=self._run, daemon=True)
@@ -350,20 +351,31 @@ class PythonJob:
             state.setdefault("duration_seconds", max(0.0, end - self.started_at))
         return state
 
-    def _run(self):
+    def _record_start(self) -> bool:
+        """Write the first durable "running" record (one immediate retry).
+        The deploy gate proves idleness from these records, so a job whose
+        start is not recorded must not do any work. Always True without
+        persistence."""
         self.started_at = time.time()
         self.heartbeat_at = self.started_at
-        # Fail closed: the deploy gate proves idleness from the durable
-        # records, so a job with no "running" record must not do any work.
-        # One immediate retry; no-persistence stores always return True.
-        if not (self.save(force=True) or self.save(force=True)):
-            msg = ("Job not started: could not record its start durably "
-                   f"({type(getattr(self, '_persist_error', None)).__name__})")
-            _log.error("job %s: %s", self.job_id, msg)
-            self.log.append(f"ERROR: {msg}")
-            with self._lock:
-                self.state.setdefault("error_code", "start_not_recorded")
-                self.state.setdefault("error_summary", msg)
+        self._start_recorded = self.save(force=True) or self.save(force=True)
+        return self._start_recorded
+
+    def _mark_start_not_recorded(self) -> str:
+        msg = ("Job not started: could not record its start durably "
+               f"({type(getattr(self, '_persist_error', None)).__name__})")
+        _log.error("job %s: %s", self.job_id, msg)
+        self.log.append(f"ERROR: {msg}")
+        with self._lock:
+            self.state.setdefault("error_code", "start_not_recorded")
+            self.state.setdefault("error_summary", msg)
+        return msg
+
+    def _run(self):
+        # JobStore.start_python records the start before the thread exists;
+        # this covers a PythonJob started directly (defence in depth).
+        if not (self._start_recorded or self._record_start()):
+            self._mark_start_not_recorded()
             self.returncode = 1
             self.finished_at = time.time()
             self.save(force=True)
@@ -500,6 +512,13 @@ class PythonJob:
 def reports_failure(result: Any) -> bool:
     """True for the failure shape jobs and services return: ``{"ok": False}``."""
     return isinstance(result, dict) and result.get("ok") is False
+
+
+class JobStartNotRecordedError(RuntimeError):
+    """``start_python`` could not write the job's first durable "running"
+    record, so the job was not started: its function never runs and its
+    record ends failed. Callers release whatever they reserved for it, as
+    for any start that raises (#229)."""
 
 
 class DuplicateJobError(RuntimeError):
@@ -847,6 +866,8 @@ class JobStore:
                                                     ("idempotency_key", scope.idempotency_key)) if v}
             self._jobs[jid] = job
         try:
+            if not job._record_start():
+                raise JobStartNotRecordedError(job._mark_start_not_recorded())
             thread = threading.Thread(target=job._run, daemon=True)
             thread.start()
             job._thread = thread  # only a started thread can be joined by close()

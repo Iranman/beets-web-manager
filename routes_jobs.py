@@ -8,7 +8,8 @@ import time
 from flask import g, jsonify, request
 
 import backend.provider_boundary as provider_boundary
-from job_engine import DuplicateJobError, IdempotencyKeyReuseError, enter_start_scope, exit_start_scope
+from job_engine import (DuplicateJobError, IdempotencyKeyReuseError, JobStartNotRecordedError,
+                        enter_start_scope, exit_start_scope)
 
 # Imported after app.py has already defined app and jobs (circular-but-OK pattern)
 from app import app, jobs, _ai_batch_find_state, _ai_batch_reconcile_state, _AI_BATCH_TERMINAL_STATUSES  # noqa: E402
@@ -108,6 +109,13 @@ def _duplicate_job(exc):
     code = "job_already_started" if exc.replay and job.status != "running" else "job_already_running"
     return jsonify({"ok": False, "code": code, "error": str(exc), "job_id": job.job_id,
                     "status": job.status, "replay": bool(exc.replay)}), 409
+
+
+@app.errorhandler(JobStartNotRecordedError)
+def _job_start_not_recorded(exc):
+    """Nothing ran: the job's start could not be written to the data dir."""
+    return jsonify({"ok": False, "code": "job_start_not_recorded", "error": str(exc)
+                    + ". Check that the Web Manager data directory is writable and has free space, then try again."}), 503
 
 
 @app.errorhandler(IdempotencyKeyReuseError)

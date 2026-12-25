@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from job_engine import JobStore, PythonJob
+from job_engine import JobStartNotRecordedError, JobStore, PythonJob
 from tests import test_job_cancel_outcome as _tco
 from tests.test_staging_mutation_hardening import _RouteEnv
 
@@ -19,6 +19,15 @@ def _wait(job, timeout=5.0):
     deadline = time.time() + timeout
     while job.status == "running" and time.time() < deadline:
         time.sleep(0.01)
+
+
+def _refused_start(store, *args, **kwargs):
+    """start_python refuses synchronously (#939); return the refused job."""
+    before = {j.job_id for j in store.all()}
+    with unittest.TestCase().assertRaises(JobStartNotRecordedError):
+        store.start_python(*args, **kwargs)
+    (job,) = [j for j in store.all() if j.job_id not in before]
+    return job
 
 
 def _fail_running_writes(real=JobStore._write):
@@ -42,7 +51,7 @@ class EngineTests(unittest.TestCase):
         self.addCleanup(store.close)
         calls = []
         with _fail_running_writes():
-            job = store.start_python(lambda log: calls.append(1), label="x")
+            job = _refused_start(store, lambda log: calls.append(1), label="x")
             _wait(job)
             store.close()
         self.assertEqual(calls, [])
@@ -75,8 +84,8 @@ class TransactionRefusedTests(_RouteEnv):
         store_jobs = self._hooked()
         calls = []
         with _fail_running_writes():
-            job = store_jobs.start_python(lambda log: calls.append(1), label="Import: album",
-                                          metadata={"transaction": {"operation_type": "Import"}})
+            job = _refused_start(store_jobs, lambda log: calls.append(1), label="Import: album",
+                                 metadata={"transaction": {"operation_type": "Import"}})
             _wait(job)
             self.assertTrue(self._tx_settled(job))
         self.assertEqual(calls, [])
@@ -128,9 +137,10 @@ class AiBatchRefusedStartTests(unittest.TestCase):
 
     def test_refused_batch_job_releases_its_worker_registration(self):
         with _fail_running_writes():
-            code, body = self.start("qa")
-            self.assertEqual(code, 200, body)
-            job = self.store.get(body["job_id"])
+            # The start is refused before any worker exists (#939).
+            with self.assertRaises(JobStartNotRecordedError):
+                self.start("qa")
+            (job,) = self.store.all()
             _wait(job)
             self.assertEqual(job.status, "failed")
             deadline = time.time() + 2
