@@ -8870,10 +8870,10 @@
    "module": "backend/matching_service.py",
    "lines": [
     2137,
-    2157
+    2159
    ],
-   "size": 21,
-   "body_lines": 15,
+   "size": 23,
+   "body_lines": 17,
    "route": null,
    "mutation_capable": false,
    "domain": "MATCHING",
@@ -8892,8 +8892,8 @@
    "name": "_ai_review_album_track_candidates",
    "module": "backend/matching_service.py",
    "lines": [
-    2159,
-    2261
+    2161,
+    2263
    ],
    "size": 103,
    "body_lines": 99,
@@ -8917,8 +8917,8 @@
    "name": "_scan_album_track_integrity",
    "module": "backend/matching_service.py",
    "lines": [
-    2269,
-    2475
+    2271,
+    2477
    ],
    "size": 207,
    "body_lines": 202,
@@ -8945,8 +8945,8 @@
    "name": "_album_mb_match_plan",
    "module": "backend/matching_service.py",
    "lines": [
-    2478,
-    2553
+    2480,
+    2555
    ],
    "size": 76,
    "body_lines": 74,
@@ -8972,8 +8972,8 @@
    "name": "_album_mb_completeness",
    "module": "backend/matching_service.py",
    "lines": [
-    2556,
-    2661
+    2558,
+    2663
    ],
    "size": 106,
    "body_lines": 104,
@@ -9004,8 +9004,8 @@
    "name": "_remove_album_track_items",
    "module": "backend/matching_service.py",
    "lines": [
-    2664,
-    2709
+    2666,
+    2711
    ],
    "size": 46,
    "body_lines": 32,
@@ -9030,8 +9030,8 @@
    "name": "_artist_folder_name_without_mbid",
    "module": "backend/matching_service.py",
    "lines": [
-    2718,
-    2719
+    2720,
+    2721
    ],
    "size": 2,
    "body_lines": 1,
@@ -9062,8 +9062,8 @@
    "name": "_stamp_folder_for_item_path",
    "module": "backend/matching_service.py",
    "lines": [
-    2722,
-    2749
+    2724,
+    2751
    ],
    "size": 28,
    "body_lines": 22,
@@ -9084,8 +9084,8 @@
    "name": "_artist_folder_album_rows",
    "module": "backend/matching_service.py",
    "lines": [
-    2752,
-    2760
+    2754,
+    2762
    ],
    "size": 9,
    "body_lines": 4,
@@ -9106,8 +9106,8 @@
    "name": "_stamp_artist_folder_album_mbid_counts",
    "module": "backend/matching_service.py",
    "lines": [
-    2763,
-    2804
+    2765,
+    2806
    ],
    "size": 42,
    "body_lines": 37,
@@ -9131,8 +9131,8 @@
    "name": "_playlist_artist_credit_info",
    "module": "backend/matching_service.py",
    "lines": [
-    2810,
-    2836
+    2812,
+    2838
    ],
    "size": 27,
    "body_lines": 26,
