@@ -261,12 +261,15 @@ class ProofTests(_Case):
                     {"albums": [{}]}, {"albums": [{"id": 9}]}, {"albums": [{"mb_releasegroupid": RG}]},
                     {"albums": [{"id": 0, "mb_releasegroupid": RG}]},
                     {"albums": [{"id": True, "mb_releasegroupid": RG}]},
-                    {"albums": [{"id": 9, "mb_releasegroupid": None}]}):
+                    {"albums": [{"id": 9, "mb_releasegroupid": None}]},
+                    {"albums": [{"id": "²", "mb_releasegroupid": RG}]},
+                    # Only a corrupt group reaches here (the query is a substring match); never dropped.
+                    {"albums": [{"id": 9, "mb_releasegroupid": RG + "x"}]},
+                    {"albums": [{"id": 9, "mb_releasegroupid": RG2}]}):
             with mock.patch.object(adapter, "_request", return_value=bad):
                 self.assertEqual(mb.prove_row(row)["reasons"], ["evidence_unavailable"], bad)
-        for ok in ({"albums": []}, {"albums": [{"id": 9, "mb_releasegroupid": RG2}]}):  # another group is dropped
-            with mock.patch.object(adapter, "_request", return_value=ok):
-                self.assertTrue(mb.prove_row(row)["proven"], ok)
+        with mock.patch.object(adapter, "_request", return_value={"albums": []}):
+            self.assertTrue(mb.prove_row(row)["proven"])
         with mock.patch.object(adapter, "_request", return_value={"albums": [{"id": "9", "mb_releasegroupid": RG.upper()}]}):
             self.assertEqual(mb.prove_row(row)["reasons"], ["duplicate_release_group"])
 

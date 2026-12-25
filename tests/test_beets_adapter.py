@@ -334,12 +334,12 @@ class BeetsAdapterTests(unittest.TestCase):
     def test_strict_release_group_lookup_on_a_real_library(self):
         """#943 QA: Beets' field query is a case-insensitive substring match.
         Against a real library the strict lookup returns every album whose
-        group equals the id (case and padding ignored), drops one that only
-        contains it, never returns an album with no group, and keeps id ints."""
+        group equals the id (case and padding ignored), never returns an album
+        with no group, and keeps id ints. An album whose group only contains
+        the id is corrupt data that cannot be ruled out, so the lookup raises."""
         rg = "c3333333-3333-3333-3333-333333333333"
         made = {}
-        for name, value in (("exact", rg), ("upper", rg.upper()), ("padded", f" {rg} "),
-                            ("suffixed", rg + "x"), ("blank", "")):
+        for name, value in (("exact", rg), ("upper", rg.upper()), ("padded", f" {rg} "), ("blank", "")):
             album = Album(album=name, albumartist="QA", mb_releasegroupid=value)
             self.lib.add(album)
             made[name] = album.id
@@ -348,12 +348,17 @@ class BeetsAdapterTests(unittest.TestCase):
         self.assertEqual(sorted(r["id"] for r in rows), sorted(made[n] for n in ("exact", "upper", "padded")))
         self.assertTrue(all(isinstance(r["id"], int) and isinstance(r["mb_releasegroupid"], str) for r in rows))
         self.assertEqual(self.adapter.find_albums_by_releasegroupid_strict("d4444444-4444-4444-4444-444444444444"), [])
+        self.lib.add(Album(album="suffixed", albumartist="QA", mb_releasegroupid=rg + "x"))
+        self.lib._connection().commit()
+        with self.assertRaises(BeetsAdapterError):
+            self.adapter.find_albums_by_releasegroupid_strict(rg)
 
     def test_strict_release_group_lookup_rejects_rows_it_cannot_rule_out(self):
         rg = "c3333333-3333-3333-3333-333333333333"
         for row in ({}, {"id": 5}, {"mb_releasegroupid": rg}, {"id": -1, "mb_releasegroupid": rg},
                     {"id": 1.0, "mb_releasegroupid": rg}, {"id": False, "mb_releasegroupid": rg},
-                    {"id": "x", "mb_releasegroupid": rg}, {"id": 5, "mb_releasegroupid": 7}):
+                    {"id": "x", "mb_releasegroupid": rg}, {"id": "²", "mb_releasegroupid": rg},
+                    {"id": 5, "mb_releasegroupid": 7}, {"id": 5, "mb_releasegroupid": rg + "x"}):
             self.adapter._request = lambda *a, row=row, **kw: {"albums": [{"id": 9, "mb_releasegroupid": rg}, row]}
             with self.assertRaises(BeetsAdapterError, msg=row):
                 self.adapter.find_albums_by_releasegroupid_strict(rg)
