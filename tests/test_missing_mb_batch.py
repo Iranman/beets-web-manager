@@ -256,11 +256,19 @@ class ProofTests(_Case):
         self.w.rg_lookup.side_effect = (lambda rg: strict(adapter, rg)) if strict else None
         self.w.rg_lookup_compat.side_effect = lambda rg: type(adapter).find_all_albums_by_releasegroupid(adapter, rg)
         row = self.w.add_album(1)
-        for bad in ([], "x", None, {}, {"albums": "x"}, {"albums": [1]}, {"results": [None]}):
+        for bad in ([], "x", None, {}, {"albums": "x"}, {"albums": [1]}, {"results": [None]},
+                    # A row that cannot be ruled in or out is no answer, never "no duplicates".
+                    {"albums": [{}]}, {"albums": [{"id": 9}]}, {"albums": [{"mb_releasegroupid": RG}]},
+                    {"albums": [{"id": 0, "mb_releasegroupid": RG}]},
+                    {"albums": [{"id": True, "mb_releasegroupid": RG}]},
+                    {"albums": [{"id": 9, "mb_releasegroupid": None}]}):
             with mock.patch.object(adapter, "_request", return_value=bad):
                 self.assertEqual(mb.prove_row(row)["reasons"], ["evidence_unavailable"], bad)
-        with mock.patch.object(adapter, "_request", return_value={"albums": []}):
-            self.assertTrue(mb.prove_row(row)["proven"])
+        for ok in ({"albums": []}, {"albums": [{"id": 9, "mb_releasegroupid": RG2}]}):  # another group is dropped
+            with mock.patch.object(adapter, "_request", return_value=ok):
+                self.assertTrue(mb.prove_row(row)["proven"], ok)
+        with mock.patch.object(adapter, "_request", return_value={"albums": [{"id": "9", "mb_releasegroupid": RG.upper()}]}):
+            self.assertEqual(mb.prove_row(row)["reasons"], ["duplicate_release_group"])
 
     def test_existing_other_release_group_is_never_replaced(self):
         row = self.w.add_album(1)
