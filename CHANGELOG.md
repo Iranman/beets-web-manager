@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A different version of a song no longer counts as the song (Find Music, missing tracks).** An instrumental, live, a cappella, remix, clean or edit version is a different MusicBrainz recording, but two checks treated it as the original. (1) Choosing files for wanted tracks (slskd results, a finished download's files): a file with the wanted track's number and a title that only contained the wanted title, such as "03 - In Da Club (Instrumental)" for track 3 "In Da Club", filled the slot, and "(Remix)" or "(Clean)" was dropped from the title before comparing. The original also filled a remix's slot ("20 - P.I.M.P." for "P.I.M.P. (Snoop Dogg remix)"). (2) Album completeness against the selected edition: a local instrumental with no recording ID made the original's position count as owned, so the original was never listed as missing; the same comparison also stamps recording IDs. Both now require the same version qualifiers on both sides. A recording-ID match still decides on its own, and "(Explicit)" is not a different version. A cappella and clean were added to the version qualifiers the recording review already compares, so such a mismatch now goes to review instead of auto-matching. Regression tests: `tests/test_version_aware_missing_tracks.py`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, AUDIO_EXT, DOWNLOADS_ROOT, MUSIC_ROOT, _MB_RELEASE_TRACKLIST_CACHE, _MB_RELEASE_TRACKLIST_CACHE_DIR, _MB_RELEASE_TRACKLIST_CACHE_LOCK, _MB_RELEASE_TRACKLIST_CACHE_TTL, _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _is_valid_mb_uuid, _s, _ur
 from backend.app_runtime import _path_is_under, _redact_security_text, _safe_inventory_error_message
 from backend.album_match import build_album_match_plan
+from backend.matching.recording import version_markers as _version_markers
 from backend.matching.track_alignment import summarize_mb_track_alignment
 from backend.matching_contract import build_album_matching_decision
 from backend.title_normalize import restore_time_colon_title as _restore_time_colon_title
@@ -2132,6 +2133,29 @@ def _best_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[str, Any]
         return _fallback_best(item, mb_tracks)
 
 
+
+def _version_aware_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """``_best_album_track_match`` for owned-versus-missing counts: without a
+    recording-ID match, a local file only fills a position of the same
+    version. An instrumental, live, a cappella, remix, clean or edit file is a
+    different recording, so it never makes the original count as owned (nor
+    the reverse); the title score strips these qualifiers."""
+    best = _best_album_track_match(item, mb_tracks)
+    if int(best.get("idx", -1)) < 0 or best.get("exact_mbid"):
+        return best
+    # Only the song part of the local title: a filename-style "Artist - Album -
+    # 05 - Title" title must not take "live" from an album such as LONG.LIVE.A$AP.
+    own = _version_markers(re.split(r"\s[-–—]\s", _s(item.get("title")) or Path(_s(item.get("path"))).stem)[-1])
+    if _version_markers(_s((best.get("track") or {}).get("title"))) == own:
+        return best
+    same = [i for i, trk in enumerate(mb_tracks) if _version_markers(_s(trk.get("title"))) == own]
+    if not same:
+        return {"idx": -1, "track": {}, "score": 0.0, "title_score": 0.0, "exact_mbid": False}
+    sub = _best_album_track_match(item, [mb_tracks[i] for i in same])
+    if int(sub.get("idx", -1)) >= 0:
+        sub["idx"] = same[int(sub["idx"])]
+    return sub
+
 def _ai_review_album_track_candidates(album_info: Dict[str, Any],
                                       mb_tracks: List[Dict[str, Any]],
                                       candidates: List[Dict[str, Any]],
@@ -2599,7 +2623,7 @@ def _album_mb_completeness(album_id: int, mb_override: str = "",
     alignment = summarize_mb_track_alignment(
         items,
         mb_tracks,
-        match_fn=_best_album_track_match,
+        match_fn=_version_aware_album_track_match,
         file_exists_fn=lambda item: (
             not _album_item_abs_path(item.get("path", ""))
             or Path(_album_item_abs_path(item.get("path", ""))).exists()

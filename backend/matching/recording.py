@@ -219,6 +219,10 @@ _VERSION_MARKERS = {
     "acoustic": "acoustic",
     "instrumental": "instrumental",
     "karaoke": "instrumental",
+    "cappella": "acappella",
+    "acappella": "acappella",
+    "acapella": "acappella",
+    "clean": "clean",
     "edit": "edit",
     "extended": "edit",
 }
