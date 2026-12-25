@@ -2,12 +2,16 @@
 
 A local album holds only the discs it has files for, so its own tracktotals
 cannot see an absent disc 2. Lidarr's selected release knows the full count.
+Identity ruling on #946: the gap is offered only when Lidarr's selected release
+is the album's own release; another edition is never completed into the album.
 """
+import inspect
 import unittest
 from unittest import mock
 
 import app as app_module  # noqa: F401  -- loads the module family in order
 import backend.acquisition_service as acq
+import routes_acquisition
 
 RG = "11111111-1111-1111-1111-111111111111"
 LOCAL_REL = "22222222-2222-2222-2222-222222222222"
@@ -38,6 +42,14 @@ def _queue(album, wanted):
         return acq._build_acquisition_queue_payload()["items"]
 
 
+def _download_all_keys(items):
+    """The rows Download All takes, by routes_acquisition's own predicate."""
+    assert 'can_download = bool(actions.get("can_download") and _acq_item_mbid(item))' in \
+        inspect.getsource(routes_acquisition)
+    return [row["key"] for row in items
+            if (row.get("actions") or {}).get("can_download") and acq._acq_item_mbid(row)]
+
+
 class WantedRowTrackCountTests(unittest.TestCase):
     def _row(self, **rec):
         base = {"id": 2883, "title": "Box", "foreignAlbumId": RG, "artist": {"artistName": "50 Cent"}}
@@ -60,9 +72,11 @@ class WantedRowTrackCountTests(unittest.TestCase):
         self.assertEqual(self._row(releases="x", statistics=[])["track_count"], 0)
 
 
-class AbsentDiscQueueTests(unittest.TestCase):
-    def test_complete_disc_one_does_not_hide_a_bigger_wanted_release(self):
-        items = _queue(_album(19), _wanted(41))
+class SameReleaseGapTests(unittest.TestCase):
+    """R1: Lidarr's selected release is the album's own release."""
+
+    def test_complete_disc_one_does_not_hide_its_own_bigger_release(self):
+        items = _queue(_album(19), _wanted(41, release=LOCAL_REL))
         self.assertEqual(len(items), 1)
         row = items[0]
         self.assertEqual(sorted(row["sources"]), ["beets", "lidarr"])
@@ -71,32 +85,59 @@ class AbsentDiscQueueTests(unittest.TestCase):
         self.assertEqual(row["local"]["expected_track_count"], 41)
         self.assertEqual(row["issue"], "22 missing track(s)")
         self.assertTrue(row["actions"]["can_download"])
-        # The download completes the existing album against Lidarr's selected
-        # edition, so the library gate counts disc 2 instead of "already complete".
-        self.assertEqual(row["mbid"], LIDARR_REL)
+        self.assertEqual(row["mbid"], LOCAL_REL)  # the gate re-reads the gap against the local release
         payload = acq._acq_download_payload(row, "slskd", False)
         self.assertEqual((payload["existing_album_id"], payload["mb_albumid"], payload["track_count"]),
-                         (5, LIDARR_REL, 41))
+                         (5, LOCAL_REL, 41))
+        self.assertEqual(_download_all_keys(items), [row["key"]])
 
     def test_incomplete_disc_one_counts_the_absent_disc_too(self):
-        items = _queue(_album(18), _wanted(41))
+        items = _queue(_album(18), _wanted(41, release=LOCAL_REL.upper()))
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["local"]["health"]["missing"], 23)
         self.assertEqual(items[0]["issue"], "23 missing track(s)")
 
-    def test_same_release_keeps_the_local_target(self):
-        items = _queue(_album(19), _wanted(41, release=LOCAL_REL))
-        self.assertEqual(items[0]["mbid"], LOCAL_REL)
-        items = _queue(_album(19), _wanted(41, release=""))
-        self.assertEqual(items[0]["mbid"], LOCAL_REL)
-
     def test_a_complete_album_still_hides_a_wanted_row_it_covers(self):
+        self.assertEqual(_queue(_album(19), _wanted(19, release=LOCAL_REL)), [])
         self.assertEqual(_queue(_album(19), _wanted(19)), [])
         self.assertEqual(_queue(_album(19), _wanted(0)), [])  # unknown count: as before
 
-    def test_files_on_disk_not_imported_are_not_widened_into_a_download(self):
-        album = _album(19, not_imported=3)
-        self.assertEqual(_queue(album, _wanted(41)), [])
+    def test_files_on_disk_not_imported_are_not_widened_into_a_download(self):  # R3
+        self.assertEqual(_queue(_album(19, not_imported=3), _wanted(41, release=LOCAL_REL)), [])
+
+
+class OtherEditionTests(unittest.TestCase):
+    """R2: another release of the group, or an unknown release ID: a visible
+    review-only Lidarr row, never a download."""
+
+    def _assert_review_only(self, items):
+        self.assertEqual(len(items), 1)
+        row = items[0]
+        self.assertIsNone(row["local"])  # the library album's health is not touched
+        self.assertEqual(row["sources"], ["lidarr"])
+        self.assertTrue(row["edition_differs"])
+        self.assertFalse(row["actions"]["can_download"])
+        self.assertFalse(row["actions"]["can_ytdlp"])
+        self.assertEqual(row["actions"]["recommended"], "review")
+        self.assertNotIn(LIDARR_REL, row["mbid"])
+        self.assertEqual(row["issue"], "Lidarr's selected edition has 41 tracks; "
+                                       "the library holds a different edition (19 tracks)")
+        self.assertEqual(_download_all_keys(items), [])
+
+    def test_a_different_release_is_shown_but_never_downloaded(self):
+        self._assert_review_only(_queue(_album(19), _wanted(41, release=LIDARR_REL)))
+
+    def test_a_missing_or_invalid_release_id_is_treated_the_same(self):
+        self._assert_review_only(_queue(_album(19), _wanted(41, release="")))
+        self._assert_review_only(_queue(_album(19, mb_albumid=""), _wanted(41, release=LIDARR_REL)))
+        self._assert_review_only(_queue(_album(19, mb_albumid="x"), _wanted(41, release="x")))
+
+    def test_an_incomplete_album_is_not_widened_by_another_edition(self):
+        items = _queue(_album(18), _wanted(41, release=LIDARR_REL))
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["local"]["health"]["missing"], 1)
+        self.assertEqual(items[0]["local"]["expected_track_count"], 19)
+        self.assertEqual(items[0]["mbid"], LOCAL_REL)
 
 
 if __name__ == "__main__":
