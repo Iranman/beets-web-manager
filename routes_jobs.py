@@ -114,7 +114,8 @@ def _duplicate_job(exc):
 @app.errorhandler(JobStartNotRecordedError)
 def _job_start_not_recorded(exc):
     """Nothing ran: the job's start could not be written to the data dir."""
-    return jsonify({"ok": False, "code": "job_start_not_recorded", "error": str(exc)
+    return jsonify({"ok": False, "code": "job_start_not_recorded", "error_code": "job_start_not_recorded",
+                    "error": str(exc)
                     + ". Check that the Web Manager data directory is writable and has free space, then try again."}), 503
 
 

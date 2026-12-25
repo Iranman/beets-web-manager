@@ -867,6 +867,9 @@ class JobStore:
             self._jobs[jid] = job
         try:
             if not job._record_start():
+                # Nothing ran: the browser's retry with the same
+                # Idempotency-Key must start a job, not replay this one.
+                job.start_keys = {}
                 raise JobStartNotRecordedError(job._mark_start_not_recorded())
             thread = threading.Thread(target=job._run, daemon=True)
             thread.start()
