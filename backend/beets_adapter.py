@@ -1196,13 +1196,26 @@ class BeetsAdapter:
     def find_albums_by_releasegroupid_strict(self, rgid: str) -> List[Dict[str, Any]]:
         """Albums in a release group for a safety gate: unlike get_albums, a
         response that is not ``{"albums"|"results": [dict, ...]}`` raises
-        instead of reading as "no albums"."""
+        instead of reading as "no albums". So does a row without a positive
+        integer ``id`` or without a ``mb_releasegroupid`` string: such a row
+        cannot be ruled in or out, so the lookup is unusable. So does a row
+        whose group is not exactly ``rgid`` (Beets' query is a substring
+        match, so only a corrupt group reaches here): dropping it would let a
+        conflicting album through. Every row returned has a valid id and
+        exactly ``rgid``."""
         res = self._request("GET", self._build_query_path("album", f"mb_releasegroupid:{rgid}"))
         rows = None
         if isinstance(res, dict):
             rows = res["albums"] if "albums" in res else res.get("results")
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise BeetsAdapterError("Beets returned a malformed album query response")
+        want = str(rgid).strip().lower()
+        for r in rows:
+            rid, group = r.get("id"), r.get("mb_releasegroupid")
+            if (isinstance(rid, bool) or not isinstance(rid, (int, str))
+                    or not re.fullmatch(r"[0-9]+", str(rid).strip()) or int(rid) <= 0
+                    or not isinstance(group, str) or group.strip().lower() != want):
+                raise BeetsAdapterError("Beets returned an album row without a valid id or this release group")
         return self._rows(rows)
 
     def find_all_items_by_mbid(self, mbid: str) -> List[Dict[str, Any]]:

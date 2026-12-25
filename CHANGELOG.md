@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Missing IDs no longer reads an unreadable library row as "no other album in this release group".** The strict release-group lookup (`find_albums_by_releasegroupid_strict`) returned album rows without an `id` or without a `mb_releasegroupid`. The Missing IDs batch dropped such a row, so an album could be proven and stamped with a release group another album already held. The lookup now raises (shown as `evidence_unavailable`; Find Music and Download All refuse the download as `library_unavailable`) for a row without a positive integer `id` (ASCII digits only) or whose `mb_releasegroupid` is not exactly the requested release group. Beets' query is a substring match, so a corrupt group that only contains the id is refused, not dropped.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
