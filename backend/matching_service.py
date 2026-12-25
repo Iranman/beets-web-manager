@@ -2145,10 +2145,12 @@ def _version_aware_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[
         return best
     # Only the song part of the local title: a filename-style "Artist - Album -
     # 05 - Title" title must not take "live" from an album such as LONG.LIVE.A$AP.
-    own = _version_markers(re.split(r"\s[-–—]\s", _s(item.get("title")) or Path(_s(item.get("path"))).stem)[-1])
-    if _version_markers(_s((best.get("track") or {}).get("title"))) == own:
+    # The whole title counts too, so "Live Wire - Part 2" still has its own "live".
+    raw = _s(item.get("title")) or Path(_s(item.get("path"))).stem
+    own = {_version_markers(raw), _version_markers(re.split(r"\s[-–—]\s", raw)[-1])}
+    if _version_markers(_s((best.get("track") or {}).get("title"))) in own:
         return best
-    same = [i for i, trk in enumerate(mb_tracks) if _version_markers(_s(trk.get("title"))) == own]
+    same = [i for i, trk in enumerate(mb_tracks) if _version_markers(_s(trk.get("title"))) in own]
     if not same:
         return {"idx": -1, "track": {}, "score": 0.0, "title_score": 0.0, "exact_mbid": False}
     sub = _best_album_track_match(item, [mb_tracks[i] for i in same])
