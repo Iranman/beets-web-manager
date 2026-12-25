@@ -3275,7 +3275,8 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         if not existing:
             complete = complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid)
             if complete:
-                widened = _acq_widen_to_wanted(complete, wanted)
+                # A last good (cached) Lidarr row is unconfirmed: it never widens an album into a download.
+                widened = None if lidarr_rows_cached else _acq_widen_to_wanted(complete, wanted)
                 if widened is None:
                     continue
                 if widened:
@@ -3284,7 +3285,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
                 else:  # its own review-only Lidarr row below, never downloaded
                     other_edition = (int(wanted.get("track_count") or 0),
                                      int(((complete.get("local") or {}).get("health") or {}).get("imported") or 0))
-        elif existing.get("local"):
+        elif existing.get("local") and not lidarr_rows_cached:
             _acq_widen_to_wanted(existing, wanted)
         if existing:
             existing["wanted"] = wanted
