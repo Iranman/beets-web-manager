@@ -179,6 +179,8 @@ def _album_download_request(data: Dict[str, Any]) -> _AlbumDownloadRequest:
     )
     wanted_tracks = _normalise_wanted_tracks(
         data.get("missing_tracks") or data.get("wanted_tracks") or [])
+    for track in wanted_tracks:  # live-release status comes from MusicBrainz only, never the client
+        track.pop("release_live", None)
     replace_existing_item_ids = []
     for raw_id in (data.get("replace_existing_item_ids") or []):
         try:
@@ -959,6 +961,7 @@ class _AlbumDownloadRun:
         self.effective_track_count = req.track_count
         self.job_wanted_tracks = list(req.wanted_tracks)
         self.release_tracks: List[Any] = []  # the resolved release's tracklist
+        self.release_is_live = False  # MB release-group secondary type "Live"
         self.release_group_requested = False
         self.resolved_release_group_id = ""
         self.locked_release_group = ""  # the verified group whose lock this run holds
@@ -1492,6 +1495,8 @@ class _AlbumDownloadRun:
                 self.release_group_requested = True
             mb_release = _fetch_mb_release_tracklist(self.resolved_mbid, log)
             self.release_tracks = list(mb_release.get("tracks") or []) if mb_release.get("ok") else []
+            self.release_is_live = bool(mb_release.get("ok")) and "live" in {
+                _s(t).strip().casefold() for t in (mb_release.get("release_group_secondary_types") or [])}
             mb_tracks = len(mb_release.get("tracks") or []) if mb_release.get("ok") else 0
             if mb_release.get("release_group"):
                 self.resolved_release_group_id = _s(mb_release.get("release_group")).strip().lower()
@@ -2021,6 +2026,8 @@ class _AlbumDownloadRun:
         expected_count: int,
     ) -> Dict[str, Any]:
         req, log, cancel_event = self.req, self.log, self.cancel_event
+        if self.release_is_live:  # a "(Live)" file may fill this live release's slots
+            selection_tracks = [dict(t, release_live=True) for t in selection_tracks]
         last_slskd_error: Optional[Exception] = None
         for attempt in range(1, _SLSKD_MAX_ATTEMPTS + 1):
             username = ""
