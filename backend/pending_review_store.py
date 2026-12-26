@@ -73,7 +73,8 @@ def _queue_folder_for_manual_review(folder_path: str, suggestion: Optional[dict]
                                     allow_existing: bool = False,
                                     evidence: Optional[Dict[str, Any]] = None,
                                     origin: Optional[Any] = None,
-                                    carrier: Optional[Dict[str, Any]] = None) -> bool:
+                                    carrier: Optional[Dict[str, Any]] = None,
+                                    existing_album_id: int = 0) -> bool:
     """Put a folder back in Import Review without failing the current job.
 
     ``carrier`` (Phase-2 missing-track recovery spine): when a recovery carrier
@@ -84,7 +85,7 @@ def _queue_folder_for_manual_review(folder_path: str, suggestion: Optional[dict]
     because the staged folder lives outside MUSIC_ROOT where
     ``_library_album_ids_for_folder`` cannot recover the linkage."""
     recovery = _recovery_carrier_review_identity(carrier)
-    if recovery.get("existing_album_id"):
+    if recovery.get("existing_album_id") or existing_album_id:
         allow_existing = True
     try:
         existing_ids = _library_album_ids_for_folder(folder_path)
@@ -116,7 +117,8 @@ def _queue_folder_for_manual_review(folder_path: str, suggestion: Optional[dict]
     if allow_existing:
         sug["allow_existing_review"] = True
         sug["existing_album_ids"] = existing_ids or (
-            [recovery["existing_album_id"]] if recovery.get("existing_album_id") else []
+            [recovery["existing_album_id"]] if recovery.get("existing_album_id")
+            else [int(existing_album_id)] if existing_album_id else []
         )
     if sug.get("mb_albumid"):
         sug["rejected_mb_albumid"] = sug.get("mb_albumid")
@@ -323,6 +325,11 @@ def _pending_review_item_is_resolved(item: Dict[str, Any]) -> bool:
         return False
     suggestion = (item or {}).get("suggestion") or {}
     existing_ids = suggestion.get("existing_album_ids") or []
+    if suggestion.get("missing_track_review"):
+        # The folder holds a track the album LACKS: the album being healthy
+        # says nothing about it, so only the folder emptying (imported) or
+        # vanishing resolves the row.
+        existing_ids = []
     path = _s((item or {}).get("path", ""))
     # A folder refused for linked or unreadable content has no audio pathlib
     # can see (links are never followed); while it exists, "no audio" does

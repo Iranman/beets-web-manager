@@ -186,6 +186,8 @@ REASON_SENTENCES: Dict[str, str] = {
     "lidarr_unavailable": "Lidarr could not return this album, so it was not searched.",
     "review_unavailable": ("The requested tracks need a decision in Review, but the Review entry could not be "
                            "created, so nothing was downloaded."),
+    "review_unavailable_kept": ("The download needs a decision in Review, but the Review entry could not be "
+                                "created. The downloaded file was left in staging; try again later."),
     "recovery_unreadable": ("The download's recovery record could not be read, so nothing was downloaded. "
                             "Try again shortly."),
     "already_complete": "This album is already complete in the library, so nothing was downloaded.",
