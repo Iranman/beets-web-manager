@@ -1740,15 +1740,9 @@ class _AlbumDownloadRun:
             log.append(
                 f"[import] No downloaded file fingerprint-accepted; "
                 f"{len(undelivered)} requested track(s) left staged in "
-                f"{import_dir} for the metadata-slot recovery gate to verify."
+                f"{import_dir} for track verification."
             )
-            return {
-                "imported": False,
-                "staged_for_slot_gate": True,
-                "existing_album_id": req.existing_album_id,
-                "missing_track_count": len(undelivered),
-                "undelivered_tracks": undelivered,
-            }
+            return self._deferred_result(import_dir, undelivered)
         return self._run_import_job(import_dir, active_wanted_tracks, undelivered)
 
     def _separate_deferred_files(self, import_dir: str, deferred_slot_paths: List[str],
@@ -1782,16 +1776,46 @@ class _AlbumDownloadRun:
                 f"leaving the whole carrier staged in {import_dir} for the "
                 "metadata-slot recovery gate (no inline import, retained "
                 "audio not deleted).")
-            return {
-                "imported": False,
-                "staged_for_slot_gate": True,
-                "existing_album_id": self.req.existing_album_id,
-                "missing_track_count": len(undelivered),
-                "undelivered_tracks": undelivered,
-            }
+            return self._deferred_result(import_dir, undelivered)
         if slot_dir:
             self._recovery_bind_folder(slot_dir)
+            if not self.req.recovery_carrier_id and not self._queue_deferred_for_review(slot_dir):
+                self.log.append("[import] WARN the unverified file(s) could not be queued for Review; "
+                                f"they stay in {slot_dir} and are still missing from the album.")
         return None
+
+    def _deferred_result(self, folder: str, undelivered: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Result for a download whose files all stayed staged unverified.
+
+        With a recovery carrier the advancer re-verifies the folder and moves
+        the carrier to review (ARCH-030). Without one nothing ever looks at the
+        folder again and the orphan sweep deletes it, so queue it for Review
+        (the sweep keeps folders that have a Review row). Nothing imports."""
+        base = {"imported": False, "existing_album_id": self.req.existing_album_id,
+                "missing_track_count": len(undelivered), "undelivered_tracks": undelivered}
+        if self.req.recovery_carrier_id:
+            return {**base, "staged_for_slot_gate": True}
+        if self._queue_deferred_for_review(folder):
+            return {**base, "queued_for_review": True, "reason_code": "queued_for_review"}
+        return {**base, "ok": False, "error": "review_handoff_failed"}
+
+    def _queue_deferred_for_review(self, folder: str) -> bool:
+        """Queue unverified requested-track files (no recovery carrier) for a
+        Review decision. True when the Review row was written."""
+        req = self.req
+        reason = ("The downloaded file could not be fingerprint-verified as the requested "
+                  "MusicBrainz recording; listen and confirm it in Review before importing.")
+        suggestion = {"albumartist": req.artist, "album": req.album, "year": req.year,
+                      "mb_albumid": self.resolved_mbid}
+        try:
+            queued = bool(_queue_folder_for_manual_review(
+                folder, suggestion, reason, self.log, allow_existing=bool(req.existing_album_id)))
+        except Exception as ex:
+            self.log.append(f"  [import] WARN review hand-off raised: {type(ex).__name__}")
+            return False
+        if queued:
+            self.log.append(f"[import] Unverified requested-track file(s) are waiting in Review: {folder}")
+        return queued
 
     def _run_import_job(self, import_dir: str, active_wanted_tracks: List[Dict[str, Any]],
                         undelivered: List[Dict[str, Any]]) -> Dict[str, Any]:
