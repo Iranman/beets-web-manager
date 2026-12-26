@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- Playlists: a track-state tab whose count is larger than the rows loaded so far now says "Showing 35 of 60 available rows" with Load More, or names the rows the server did not return, instead of silently listing a subset. A counted tab with unloaded rows shows "counted but not loaded yet" or a loading line, never "No failed or review tracks". Failed/Review now lists the playable rows that need cleanup that its count includes.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
