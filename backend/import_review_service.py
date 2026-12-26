@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import json, os, time, uuid
+import json, os, stat, time, uuid
 from backend.matching import AcoustIDStatus
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -12,7 +12,7 @@ from backend.ai_service import _ai_artist_mismatch_reason, _compact_track_ai_can
 from backend.import_service import IMPORT_REVIEW_AUTO_IMPORT_CONFIDENCE_THRESHOLD, _IMPORT_REVIEW_IMPORTABLE_STATUSES, _import_review_auto_lock, _import_review_auto_state, _import_review_auto_update, _source_stat_identity, evaluate_import_eligibility, start_folder_import_with_id
 from backend.library_service import _album_folder_for_album_id, _folder_import_track_count, _target_preview_year
 from backend.ai_evidence_service import _enrich_track_ai_candidate
-from backend.pending_review_store import _AI_PENDING_FILE, _ai_pending_lock, _load_pending_reviews, _save_pending_reviews, _trusted_stored_review_path
+from backend.pending_review_store import _AI_PENDING_FILE, _ai_pending_lock, _load_pending_reviews, _read_pending_snapshot, _save_pending_reviews, _trusted_stored_review_path
 from backend.ai_batch_state_service import _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _is_music_format_policy_handled_error
 from backend.import_reconciliation_service import _import_review_auto_job_for_key, _resolve_import_review_selected_audio_file, _review_paths_equal, _review_status_key
 from backend.import_review_decision import pending_ai_auto_import_verdict
@@ -544,6 +544,95 @@ def _candidate_track_local_candidates(folder: str) -> List[Dict[str, Any]]:
     return candidates
 
 
+# ponytail: the folder signature is the top folder's mtime only, so a file
+# added in a disc subfolder can shift an index for up to the TTL; the file
+# served is still a checked file of that same row.
+_PENDING_AUDIO_CACHE_TTL = 5.0
+_pending_audio_cache: Dict[Tuple[str, int, str], Tuple[float, tuple, str, str, Any]] = {}
+
+
+def _pending_audio_dir_sig(folder: str) -> Any:
+    try:
+        st = os.stat(folder)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns)
+
+
+def _pending_review_audio_file(review_id: Any, track: int = -1,
+                               file: str = "") -> Optional[Tuple[Path, os.stat_result]]:
+    """The local file a Review row's track comparison numbers ``source_index``
+    == ``track``, or (exactly one of the two) the one candidate of that row
+    whose basename is exactly ``file`` (the recovery card's
+    ``identity_equivalence[].file``), so the user can listen to it before
+    importing, with the ``lstat`` it passed the checks with (the route opens it
+    only if the opened file is this same file). ``file`` is only compared with
+    the basenames of the row's own candidates, never joined into a path; no
+    match or several (the same name on two discs) is None.
+
+    The client never names a path: ``review_id`` only selects a row already in
+    the Pending Review store (exact id match), and the folder is that row's
+    stored path. It must still be a real folder under a configured download root (never the music library, no
+    symlink component), and the file a regular, non-symlink audio file whose
+    realpath stays inside that folder and that root. Anything else is None
+    (the route answers 404)."""
+    rid = _s(review_id)
+    if not rid.startswith("pending:") or (track < 0) == (not file):
+        return None
+    # A seek is a fresh Range request, so the queue parse and the folder walk
+    # (the expensive part) are reused for a few seconds; every check below
+    # still runs on every request. The entry is dropped when the store file
+    # or the folder changes, so a removed row or a renumbered folder is
+    # looked up again.
+    try:
+        q = _AI_PENDING_FILE.stat()
+        queue_sig = (q.st_mtime_ns, q.st_size)
+    except OSError:
+        return None
+    now = time.monotonic()
+    key = (rid, track, file)
+    hit = _pending_audio_cache.get(key)
+    stored, path = "", ""
+    if hit and hit[0] > now and hit[1] == queue_sig and hit[4] == _pending_audio_dir_sig(hit[2]):
+        stored, path = hit[2], hit[3]
+    else:
+        stored = next((_s(row.get("path")) for row in _read_pending_snapshot()
+                       if isinstance(row, dict) and "pending:" + _s(row.get("path")) == rid), "")
+    if not stored or _trusted_stored_review_path(stored) is None:
+        return None
+    source, err = _resolve_import_review_source_path(stored, allow_music=False)
+    if err or source is None:
+        return None
+    if not path:
+        dir_sig = _pending_audio_dir_sig(stored)
+        candidates = _candidate_track_local_candidates(str(source))
+        if file:
+            named = [c["path"] for c in candidates if os.path.basename(c["path"]) == file]
+            if len(named) != 1:
+                return None
+            path = named[0]
+        elif track >= len(candidates):
+            return None
+        else:
+            path = candidates[track]["path"]
+        if len(_pending_audio_cache) >= 64:
+            _pending_audio_cache.clear()
+        _pending_audio_cache[key] = (now + _PENDING_AUDIO_CACHE_TTL, queue_sig, stored, path, dir_sig)
+    base = os.path.realpath(str(source))
+    real = os.path.realpath(path)
+    roots = [os.path.realpath(str(r)) for r in _import_review_cleanup_roots(allow_music=False)]
+    if (os.path.islink(path)
+            or not real.startswith(base + os.sep)
+            or not any(real.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
+            or os.path.splitext(real)[1].lower() not in AUDIO_EXT):
+        return None
+    try:
+        st = os.lstat(real)
+    except OSError:
+        return None
+    return (Path(real), st) if stat.S_ISREG(st.st_mode) else None
+
+
 def _candidate_track_build_comparison(
     mb_albumid: str,
     tracklist: Dict[str, Any],
@@ -625,6 +714,8 @@ def _candidate_track_build_comparison(
             "mb_trackid": mb_track.get("mb_trackid", ""),
             "status": status,
             "source_path": source_path,
+            # The index the pending-audio route takes (never a path).
+            "source_index": mb_display[i][0] if i in mb_display else None,
             "source_size": src_size,
             "source_mtime_ns": src_mtime_ns,
         })
@@ -638,6 +729,7 @@ def _candidate_track_build_comparison(
                 "mb_trackid": "",
                 "status": "conflicting" if cand.get("acoustid_mismatch") else "extra",
                 "source_path": cand.get("path", ""),
+                "source_index": j,
             })
 
     matched_count = len(matched_indices)

@@ -35,6 +35,8 @@ export interface TrackRow {
     | 'unmatched_extra'
     | 'ignored_for_this_import';
   source_path?: string;
+  /** Index of the local file; GET /api/import-review/pending-audio streams it by this, never by path. */
+  source_index?: number | null;
 }
 
 export type TargetPreviewState = {
@@ -263,6 +265,10 @@ export type IdentityRejectionSource = {
   mb_releasegroupid?: string;
   representative_mb_albumid?: string;
   mb_albumid?: string;
+  /** The suggestion's backend album preflight: authoritative for this same candidate (D04). */
+  preflight?: ReviewEvidence['preflight'] | null;
+  preflight_note?: string;
+  review_evidence?: Pick<ReviewEvidence, 'deterministic_decision'>;
 };
 
 /**

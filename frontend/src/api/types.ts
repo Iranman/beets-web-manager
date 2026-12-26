@@ -216,6 +216,8 @@ export interface MatchingDecisionDimensions {
  * authorization field. Read-only. */
 export interface MatchingDecision {
   action_allowed?: boolean;
+  /** A person may confirm this match by hand (backend matching_contract); never an automatic grant. */
+  manual_import_allowed?: boolean;
   explanation?: string;
   reason_code?: string;
   reason?: string;
@@ -277,6 +279,8 @@ export interface RecoveryTrackStatus {
 
 export interface ReviewPreflight {
   ok?: boolean;
+  /** The tracklist heuristic alone passed; `ok` can still be false when the identity decision refuses. */
+  tracklist_ok?: boolean;
   matches?: number;
   expected?: number;
   audio_count?: number;
@@ -3162,7 +3166,12 @@ export interface ImportTargetPreviewResponse extends ApiOkResponse {
   cleanup_required_count?: number;
   blocked_reasons: string[];
   warnings: string[];
+  /** Beets' selected path format; "" when no destination was computed. */
   path_template: string;
+  /** "beets": album_path and track target paths are where Beets will write.
+   * "unavailable": Beets could not say ahead of import (destination_reasons). */
+  destination_source?: 'beets' | 'unavailable';
+  destination_reasons?: string[];
   release_group_id: string;
   representative_release_id: string;
   artist_folder: string;
