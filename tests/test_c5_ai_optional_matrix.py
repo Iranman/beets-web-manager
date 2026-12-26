@@ -29,7 +29,7 @@ REL = "33333333-3333-3333-3333-333333333333"
 RG = "44444444-4444-4444-4444-444444444444"
 REC = "11111111-1111-1111-1111-111111111111"
 _CSRF = {"X-Requested-With": "XMLHttpRequest"}
-_PLACEHOLDER = "sk-test-placeholder-not-a-real-key"
+_PLACEHOLDER = "test-placeholder-not-a-real-key"
 _AI_ENV = ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL")
 
 # name -> (environment, what the fake AI endpoint does: "ok" or an exception)
