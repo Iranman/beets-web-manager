@@ -438,6 +438,39 @@ class MultiDiscNumberingTests(_BackendCase):
         self.assertEqual(preview["destination_source"], "unavailable")
 
 
+class DestinationPreviewWorkTests(_PluginCase):
+    """Security review N2/N3 of #906: no template evaluation for an
+    unreliable preview; queries and the %aunique twin lookup once per request."""
+
+    TRACKS3 = [{"title": f"T{i}", "track": i, "ext": "mp3"} for i in (1, 2, 3)]
+
+    def test_unreliable_preview_does_not_evaluate_destinations(self):
+        beets_config["original_date"] = True
+        beets_config["paths"]["default"] = "$albumartist/$album ($year)/$track $title"
+        with mock.patch.object(Item, "destination", autospec=True, side_effect=Item.destination) as dest:
+            res = self.preview(tracks=self.TRACKS3)
+        self.assertFalse(res["reliable"])
+        self.assertEqual(dest.call_count, 0)
+        self.assertEqual(res["items"], [{"destination": ""}] * 3)
+
+    def test_queries_and_twin_lookup_run_once_per_request(self):
+        import beetsplug.webmanager.read_ops as ro
+        beets_config["paths"] = {"comp:true": "C/$album/$track", "albumartist:Nobody": "S/$album/$track",
+                                 "default": "%aunique{}$albumartist/$album/$track $title"}
+        with mock.patch.object(ro, "parse_query_string", side_effect=ro.parse_query_string) as pqs, \
+                mock.patch.object(type(self.lib), "albums", autospec=True, side_effect=type(self.lib).albums) as albums, \
+                mock.patch.object(Item, "destination", autospec=True, side_effect=Item.destination) as dest:
+            res = self.preview(tracks=self.TRACKS3)
+        self.assertTrue(res["reliable"], res["reasons"])
+        from beets.util.pathformats import PF_KEY_DEFAULT
+        n_queries = sum(1 for q, _f in self.lib.path_formats if q != PF_KEY_DEFAULT)
+        self.assertGreaterEqual(n_queries, 2)
+        self.assertEqual(pqs.call_count, n_queries)  # not n_queries per item
+        self.assertEqual(albums.call_count, 1)
+        self.assertEqual(dest.call_count, 3)
+        self.assertEqual(res["items"], [{"destination": d} for d in self.beets_destinations(tracks=self.TRACKS3)])
+
+
 class ImportOptionTests(_PluginCase):
     """QA #906 F1/N8: Beets import options that rewrite path fields."""
 

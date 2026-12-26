@@ -230,8 +230,13 @@ def destination_preview():
     rewrites = _plugin_field_rewrites()
 
     reasons = set()
-    out = []
+    placed = []
     selected = (None, None)
+    # Parsed once per request; Beets checks them in this order.
+    queries = [(q_str, parse_query_string(q_str, Item)[0], q_fmt)
+               for q_str, q_fmt in lib.path_formats if q_str != PF_KEY_DEFAULT]
+    default = next(((q, f) for q, f in lib.path_formats if q == PF_KEY_DEFAULT), (None, None))
+    twins = {}  # %aunique key values -> whether the library has such an album
     for fields, ext in rows:
         # TrackInfo.item_data: track is the release-wide index, or the
         # position on the disc (and tracktotal the disc's count) with
@@ -253,16 +258,13 @@ def destination_preview():
         # Beets' own selection order (Item.destination): first matching query, else default.
         checked = set()
         query_str, fmt = None, None
-        for q_str, q_fmt in lib.path_formats:
-            if q_str == PF_KEY_DEFAULT:
-                continue
-            query, _ = parse_query_string(q_str, Item)
+        for q_str, query, q_fmt in queries:
             checked |= set(query.field_names)
             if query.match(item):
                 query_str, fmt = q_str, q_fmt
                 break
         else:
-            query_str, fmt = next(((q, f) for q, f in lib.path_formats if q == PF_KEY_DEFAULT), (None, None))
+            query_str, fmt = default
         if fmt is None:
             return jsonify({"error": "Beets has no default path format", "error_code": "NO_DEFAULT_PATH_FORMAT"}), 409
         selected = (query_str, fmt)
@@ -284,14 +286,21 @@ def destination_preview():
                 if set(keys) - item_known:
                     reasons.add("%aunique{} compares fields that are only known after import")
                 else:
-                    try:
-                        twin = lib.albums(AndQuery([MatchQuery(k, item.get(k)) for k in keys])).get()
-                    except Exception:
-                        twin = True  # cannot tell, so do not claim the folder
-                    if twin is not None:
+                    values = tuple((k, item.get(k)) for k in keys)
+                    if values not in twins:
+                        try:
+                            twins[values] = lib.albums(AndQuery([MatchQuery(k, v) for k, v in values])).get() is not None
+                        except Exception:
+                            twins[values] = True  # cannot tell, so do not claim the folder
+                    if twins[values]:
                         reasons.add("The library already has an album with the same "
                                     + ", ".join(keys) + "; Beets may add a disambiguator to the folder name")
-        out.append({"destination": util.displayable_path(item.destination(extension=ext))})
+        placed.append((item, ext))
+    # Beets evaluates the template (plugin functions, inline fields) only
+    # for a preview that will be shown; an unreliable one keeps the item
+    # count with empty destinations, which callers do not read.
+    out = [{"destination": "" if reasons else util.displayable_path(item.destination(extension=ext))}
+           for item, ext in placed]
     return jsonify({
         "reliable": not reasons,
         "reasons": sorted(reasons),
