@@ -725,7 +725,7 @@ class LidarrWantedTests(_BoundaryCase):
                 mock.patch.object(acq.time, "monotonic", lambda: next(clock)), \
                 mock.patch.object(urllib.request, "urlopen", side_effect=fake) as urlopen:
             rows, error = acq.fetch_lidarr_wanted()
-        self.assertEqual((rows, error), ([], "Lidarr did not respond in time (wanted list)"))
+        self.assertEqual((rows, error), ([], acq.LIDARR_WANTED_OVER_BUDGET))
         self.assertEqual(urlopen.call_count, 2)  # stopped well short of the ten pages
 
     def test_one_retry_on_timeout_then_success(self):  # ACQ-11
