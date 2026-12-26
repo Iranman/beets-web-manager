@@ -233,7 +233,7 @@ describe('Batch retry reports what happened (QA #395 F4/F5)', () => {
       state: { ...failedBatch.state, status: 'completed', folders_retryable: 0 },
     } as never);
     renderIntake();
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed import' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed folder' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Retry 1 folder' }));
     expect(await screen.findByText(/^Nothing was retried/)).toBeTruthy();
@@ -249,7 +249,7 @@ describe('Batch retry reports what happened (QA #395 F4/F5)', () => {
       state: { ...failedBatch.state, status: 'running', job_id: 'j9' },
     } as never);
     renderIntake();
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed import' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed folder' }));
     const dialog = await screen.findByRole('dialog');
     const retry = await within(dialog).findByRole('button', { name: 'Retry 1 folder' });
     mocked.getAiBatchStatus.mockResolvedValue({ state: { ...failedBatch.state, status: 'running', job_id: 'j9' } } as never);
@@ -262,7 +262,7 @@ describe('Batch retry reports what happened (QA #395 F4/F5)', () => {
     mocked.getSetupStatus.mockResolvedValue({ paths: { downloads: { path: '/srv/dl', exists: true } } } as never);
     mocked.getAiBatchStatus.mockResolvedValueOnce(failedBatch as never);
     renderIntake();
-    const button = await screen.findByRole('button', { name: 'Retry 1 failed import' });
+    const button = await screen.findByRole('button', { name: 'Retry 1 failed folder' });
     mocked.getAiBatchStatus.mockReturnValue(new Promise(() => undefined) as never);
     fireEvent.click(button);
     const dialog = await screen.findByRole('dialog');

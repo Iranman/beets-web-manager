@@ -151,7 +151,7 @@ describe('Intake: retry and recover actions confirm first', () => {
     mocked.recoverAiBatch.mockResolvedValue({ ok: true, job_id: 'job2', state: { status: 'running', job_id: 'job2', batch_job_id: 'batch1' } } as never);
     const confirmSpy = vi.spyOn(window, 'confirm');
     wrap(<IntakePanel />);
-    const button = await screen.findByRole('button', { name: 'Retry 1 failed import' });
+    const button = await screen.findByRole('button', { name: 'Retry 1 failed folder' });
 
     fireEvent.click(button);
     let dialog = await screen.findByRole('dialog');
@@ -183,7 +183,7 @@ describe('Intake: retry and recover actions confirm first', () => {
       state: { status: 'completed', batch_job_id: 'batch1', source_path: '/srv/dl', folders_retryable: 0, folders: [] },
     } as never);
     wrap(<IntakePanel />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed import' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed folder' }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText(/has no failed folders that can be retried/)).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: 'Retry 0 folders' }) as HTMLButtonElement).disabled).toBe(true);
@@ -195,7 +195,7 @@ describe('Intake: retry and recover actions confirm first', () => {
     } as never);
     mocked.getAiBatchStatus.mockRejectedValue(new Error('HTTP 503'));
     wrap(<IntakePanel />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed import' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed folder' }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText(/Could not load the last batch import: HTTP 503\. Nothing was retried/)).toBeTruthy();
     expect(mocked.recoverAiBatch).not.toHaveBeenCalled();
