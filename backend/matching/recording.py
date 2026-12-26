@@ -674,6 +674,15 @@ def verify_audio_against_request(
     ``disambiguation_fn(recording_id)`` returns a recording's MusicBrainz
     disambiguation ("" for none, None when unknown); the equivalent-recording
     rule cannot accept without it."""
+    if disambiguation_fn is not None:
+        # strong_only_agrees evaluates twice: ask MusicBrainz once per id.
+        lookup, memo = disambiguation_fn, {}
+
+        def disambiguation_fn(rid):  # noqa: F811
+            if rid not in memo:
+                memo[rid] = lookup(rid)
+            return memo[rid]
+
     def run(rows):
         return _verify_audio_against_hits(rows, expected_title=expected_title, expected_artist=expected_artist,
                                           expected_recording_id=expected_recording_id, similarity_fn=similarity_fn,
@@ -930,10 +939,14 @@ def _equivalence(tier: Sequence[Mapping[str, Any]], *, expected: str, expected_t
             _add(wanted_failed, "disambiguation_unknown")
         else:
             wanted_markers |= set(recording_version_markers("", wanted_disambiguation))
+        unknown = wanted_disambiguation is None
         for m in members:
+            if unknown:
+                break  # already disambiguation_unknown: no more MusicBrainz calls (outage cost)
             m["disambiguation"] = _lookup(m["recording_id"])
             if m["disambiguation"] is None:
                 _add(m["failed"], "disambiguation_unknown")
+                unknown = True
             else:
                 m["version_markers"] |= set(recording_version_markers("", m["disambiguation"]))
         _mark_versions()

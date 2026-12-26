@@ -198,6 +198,31 @@ class EquivalentRecordingVerdict(unittest.TestCase):
         self.assertEqual(eq["wanted_failed"], [])
         self.assertEqual(eq["failed"], ["duration_differs"])
 
+    def _counted(self, values):
+        calls = []
+
+        def fn(rid):
+            calls.append(rid)
+            return values.get(rid, "")
+        return calls, fn
+
+    def test_one_member_tier_asks_musicbrainz_at_most_twice(self):
+        calls, fn = self._counted({})
+        self.assertEqual(verdict([twin()], disambiguation_fn=fn)["decision"], "accept")
+        self.assertEqual(sorted(calls), sorted([WANTED, ALBUM_TWIN]))
+
+    def test_outage_asks_musicbrainz_once_then_stops(self):
+        calls, fn = self._counted({WANTED: None, ALBUM_TWIN: None})
+        self._review(verdict([twin(), twin(mb_trackid=THIRD, score=96)], disambiguation_fn=fn),
+                     "disambiguation_unknown")
+        self.assertEqual(calls, [WANTED])
+
+    def test_member_outage_stops_further_lookups(self):
+        calls, fn = self._counted({ALBUM_TWIN: None})
+        self._review(verdict([twin(), twin(mb_trackid=THIRD, score=96)], disambiguation_fn=fn),
+                     "disambiguation_unknown")
+        self.assertEqual(calls, [WANTED, ALBUM_TWIN])
+
     def test_weak_only_downgrade_does_not_claim_acceptance(self):
         strong = twin(mb_trackid=THIRD, score=60, sources=100)
         v = verdict([twin(sources=2, weak_sources=True), strong])
@@ -253,6 +278,9 @@ class MusicBrainzDisambiguationLookup(unittest.TestCase):
     def setUp(self):
         helpers_mb._MB_DISAMBIGUATION_CACHE.clear()
         self.addCleanup(helpers_mb._MB_DISAMBIGUATION_CACHE.clear)
+        down = mock.patch.object(helpers_mb, "_MB_DISAMBIGUATION_DOWN_UNTIL", 0.0)
+        down.start()
+        self.addCleanup(down.stop)
 
     def _call(self, opened):
         real = _patch.temp_original
@@ -264,6 +292,20 @@ class MusicBrainzDisambiguationLookup(unittest.TestCase):
             raise OSError("down")
         self.assertIsNone(self._call(boom))
         self.assertNotIn(ALBUM_TWIN, helpers_mb._MB_DISAMBIGUATION_CACHE)
+
+    def test_outage_pauses_lookups_for_a_while(self):
+        calls = []
+
+        def boom(*a, **k):
+            calls.append(1)
+            raise OSError("down")
+        self.assertIsNone(self._call(boom))
+        self.assertIsNone(self._call(boom))  # inside the pause: MusicBrainz not asked
+        self.assertEqual(len(calls), 1)
+        with mock.patch.object(helpers_mb.time, "monotonic",
+                               return_value=helpers_mb._MB_DISAMBIGUATION_DOWN_UNTIL + 1):
+            self.assertIsNone(self._call(boom))
+        self.assertEqual(len(calls), 2)
 
     def test_answer_is_returned_and_cached(self):
         import contextlib

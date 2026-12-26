@@ -201,13 +201,18 @@ def _compact_mb_recording_release(release: Dict[str, Any], mb_trackid: str) -> D
 #: recording id -> MusicBrainz disambiguation (answers only; never failures).
 _MB_DISAMBIGUATION_CACHE: Dict[str, str] = {}
 _MB_DISAMBIGUATION_LOCK = threading.Lock()
+#: After a failed MusicBrainz request, skip disambiguation lookups until this
+#: monotonic time, so a batch during an outage does not wait on MB per file.
+_MB_DISAMBIGUATION_DOWN_SECONDS = 60.0
+_MB_DISAMBIGUATION_DOWN_UNTIL = 0.0
 
 
 def mb_recording_disambiguation(recording_id: str) -> Optional[str]:
     """MusicBrainz disambiguation of one recording, through the provider
     boundary: "" when it has none, None when MusicBrainz could not be asked
     or did not answer for that exact id (outage, throttle, merged or unknown
-    id). Answers are cached for the process; failures are not.
+    id). Answers are cached for the process; after a failed request every
+    lookup returns None for _MB_DISAMBIGUATION_DOWN_SECONDS (outage only).
 
     AcoustID's lookup meta returns no disambiguation, and the
     equivalent-recording rule needs it to tell a clean, live or re-recorded
@@ -215,15 +220,20 @@ def mb_recording_disambiguation(recording_id: str) -> Optional[str]:
     rid = str(recording_id or "").strip().lower()
     if not _MB_UUID_RE.match(rid):
         return None
+    global _MB_DISAMBIGUATION_DOWN_UNTIL
     with _MB_DISAMBIGUATION_LOCK:
         if rid in _MB_DISAMBIGUATION_CACHE:
             return _MB_DISAMBIGUATION_CACHE[rid]
+        if time.monotonic() < _MB_DISAMBIGUATION_DOWN_UNTIL:
+            return None
     req = _ur.Request(f"https://musicbrainz.org/ws/2/recording/{rid}?fmt=json",
                       headers={"User-Agent": "BeetsWebControl/1.0"})
     try:
         with provider_boundary.opened("musicbrainz", req, timeout=10) as r:
             data = json.loads(r.read())
     except Exception:
+        with _MB_DISAMBIGUATION_LOCK:
+            _MB_DISAMBIGUATION_DOWN_UNTIL = time.monotonic() + _MB_DISAMBIGUATION_DOWN_SECONDS
         return None
     if not isinstance(data, dict) or str(data.get("id") or "").strip().lower() != rid:
         return None
