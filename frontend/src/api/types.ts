@@ -2745,6 +2745,36 @@ export interface RecoveryCarrierIdentity {
   confidence?: 'high' | 'medium' | 'review_required' | '' | string;
   /** Why the carrier is at review (verification_evidence.rejection_reason). */
   review_reason?: string;
+  /** Equivalent-recording rule evidence per downloaded file: wanted vs the
+   * recording the fingerprint matched, and why the rule accepted it or not.
+   * Absent on backends that predate the rule. */
+  identity_equivalence?: RecoveryIdentityEquivalence[];
+}
+
+/** One `_equivalence` evidence entry (backend/matching/recording.py). */
+export interface RecoveryIdentityEquivalence {
+  rule?: string;
+  accepted?: boolean;
+  failed?: string[];
+  file?: string;
+  wanted_recording_id?: string;
+  matched_recording_id?: string;
+  wanted_title?: string;
+  matched_title?: string;
+  wanted_artist?: string;
+  matched_artist?: string;
+  wanted_duration_s?: number | null;
+  matched_duration_s?: number | null;
+  file_duration_s?: number | null;
+  duration_delta_s?: number | null;
+  duration_tolerance_s?: number | null;
+  /** AcoustID score, 0..1. */
+  score?: number | null;
+  /** Equivalence score threshold, 0..1 (backend key `min_score`). */
+  min_score?: number | null;
+  score_threshold?: number | null;
+  version_markers?: string[];
+  embedded_recording_id?: string;
 }
 
 export interface AiSuggestion {

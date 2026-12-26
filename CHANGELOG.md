@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Added
+
+- Review Queue: the missing-track recovery card shows the equivalent-recording evidence when a download's fingerprint matched a different MusicBrainz recording than the wanted one. A Wanted/Matched table compares title, artist and length, with the file's own length, the largest length gap, the AcoustID score against its threshold, any version markers, both recording links, and either "Accepted as the same song" or the reasons in plain words. The section stays hidden until the backend sends `identity_equivalence`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
