@@ -202,7 +202,7 @@ REASON_SENTENCES: Dict[str, str] = {
                           "downloaded."),
     "no_results": "No download source had a usable copy of this album.",
     # The search worked, but no Soulseek response holds the requested track(s).
-    "no_peer_has_track": "No Soulseek user shares the requested track(s).",
+    "no_peer_has_track": "No Soulseek result for this album had the requested track(s).",
     "no_track_results": "No download source had a usable copy of the missing track(s).",
     "provider_failed": "The download source failed. Try again later.",
     "verification_failed": "The downloaded files did not match this album, so they were not imported.",

@@ -18,7 +18,7 @@ export const REASON: Record<string, string> = {
   items_gone: "The tracks chosen for replacement are no longer on this album, so nothing was downloaded.",
   identity_unproven: "The album's MusicBrainz release group could not be confirmed, so nothing was downloaded.",
   no_results: "No download source had a usable copy of this album.",
-  no_peer_has_track: "No Soulseek user shares the requested track(s).",
+  no_peer_has_track: "No Soulseek result for this album had the requested track(s).",
   no_track_results: "No download source had a usable copy of the missing track(s).",
   provider_failed: "The download source failed. Try again later.",
   verification_failed: "The downloaded files did not match this album, so they were not imported.",
@@ -72,7 +72,8 @@ const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The missing-track sentences backend download_failure_summary builds from fixed text, counts, requested
  * titles and source labels: one pattern per template, never free text. */
 const TRACK_DETAIL_SENTENCE = new RegExp('^(?:'
-  + String.raw`No Soulseek user shares '.+'(?: and \d+ more)?\.(?: \d+ Soulseek responses? checked\.)?`
+  + String.raw`(?:None of the \d+ Soulseek results|No Soulseek result) for this album had '.+'(?: and \d+ more)?\.`
+  + String.raw`|The downloaded files did not match '.+'(?: and \d+ more)?, so they were not imported\.`
   + String.raw`|No download source had a usable copy of '.+'(?: and \d+ more)?\.(?: \d+ Soulseek cop(?:y|ies) failed\.)?`
   + `|${escapeRe(REASON.no_peer_has_track)}|${escapeRe(REASON.no_track_results)})`
   + String.raw`(?: Fallback sources \([A-Za-z, ]+\) are off for this download, so they were not tried\.`

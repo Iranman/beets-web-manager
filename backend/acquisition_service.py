@@ -625,8 +625,19 @@ _IMPORT_FAILED_RE = re.compile(r"import stopped|import job failed|requested miss
 # nothing is no_results / no_peer_has_track).
 _PROVIDER_FAILED_RE = re.compile(r"slskd is unavailable|not configured|\bHTTP (?:Error )?(?:401|403|429|5\d\d)\b|"
                                  r"unauthori[sz]ed|forbidden|connection (?:refused|reset|error|failed|aborted)|"
-                                 r"timed out|could not connect|unreachable|name or service not known", re.I)
+                                 r"timed out|could not connect|unreachable|name or service not known|"
+                                 r"stayed busy|blocked by the outbound network policy|unexpected response|"
+                                 r"too many requests|rate limit|auth failed|sign in to confirm", re.I)
 _PROVIDER_FAILED_TYPES = (urllib.error.URLError, ConnectionError, TimeoutError, socket.timeout)
+# _try_direct_sources_after_slskd joins the Soulseek reason and the fallbacks' with this.
+_FALLBACK_SPLIT = "; direct-source fallback also failed: "
+
+
+def _is_provider_error(text: str, excs: List[BaseException]) -> bool:
+    """A source that itself failed: by its fixed text, its exception type, or
+    a source that marked the error (a rate-limited or blocked yt-dlp)."""
+    return bool(_PROVIDER_FAILED_RE.search(text)) or any(
+        isinstance(e, _PROVIDER_FAILED_TYPES) or getattr(e, "provider_refused", False) for e in excs)
 
 
 def _failure_chain(exc: BaseException) -> List[BaseException]:
@@ -653,20 +664,30 @@ def download_failure_code(exc: BaseException, cancelled: bool = False, track_mod
     if isinstance(exc, job_contract.WorkflowBusyError):
         return "already_downloading"
     chain = _failure_chain(exc)
-    # The search worked and no peer holds the track: not a source failure.
+    text = _s(exc)
+    slskd_text, _, fallback_text = text.partition(_FALLBACK_SPLIT)
+    if _REVIEW_RE.search(text):
+        return "queued_for_review"
+    # What a fallback copy reached (downloaded, then refused or not imported)
+    # is the job's last outcome.
+    for pattern, code in ((_VERIFY_FAILED_RE, "verification_failed"), (_IMPORT_FAILED_RE, "import_failed")):
+        if fallback_text and pattern.search(fallback_text):
+            return code
+    # A source that itself failed is never "no copy", even when a fallback
+    # then found nothing: the source was not searched.
+    if _is_provider_error(slskd_text, chain) or (
+            fallback_text and _is_provider_error(fallback_text, _chain_attr(chain, "fallback_errors") or [])):
+        return "provider_failed"
+    # The search worked and no result holds the track: not a source failure.
     # After peers that had it failed, the track was shared, so it is not this.
     if any(isinstance(e, SoulseekTrackNotShared) for e in chain) and not _chain_attr(chain, "failed_candidates"):
         return "no_peer_has_track"
-    text = _s(exc)
-    for pattern, code in ((_REVIEW_RE, "queued_for_review"), (_NO_RESULTS_RE, "no_results"),
-                          (_VERIFY_FAILED_RE, "verification_failed"), (_IMPORT_FAILED_RE, "import_failed"),
-                          (_PROVIDER_FAILED_RE, "provider_failed")):
+    for pattern, code in ((_NO_RESULTS_RE, "no_results"), (_VERIFY_FAILED_RE, "verification_failed"),
+                          (_IMPORT_FAILED_RE, "import_failed")):
         if pattern.search(text):
             return "no_track_results" if code == "no_results" and track_mode else code
     if isinstance(exc, (AudioInspectionIncomplete, ChildJobFailed)):
         return "import_failed"
-    if any(isinstance(e, _PROVIDER_FAILED_TYPES) for e in chain):
-        return "provider_failed"
     return "download_failed"
 
 
@@ -690,15 +711,20 @@ def download_failure_summary(exc: BaseException, code: str, wanted_titles: Optio
     whether fallback sources ran. Built only from fixed text, counts, titles
     from the request (MusicBrainz) and source labels; never provider text."""
     base = acquisition_batch.failure_reason(code)
+    if code == "verification_failed" and wanted_titles:
+        titles = _quoted_titles(wanted_titles)
+        return f"The downloaded files did not match {titles}, so they were not imported." if titles else base
     if code not in TRACK_DETAIL_CODES:
         return base
     chain = _failure_chain(exc)
     not_shared = next((e for e in chain if isinstance(e, SoulseekTrackNotShared)), None)
     titles = _quoted_titles((not_shared.tracks if not_shared else None) or wanted_titles or [])
     if code == "no_peer_has_track":
-        text = f"No Soulseek user shares {titles}." if titles else base
-        if not_shared and not_shared.responses:
-            text += f" {_plural(not_shared.responses, 'Soulseek response', 'Soulseek responses')} checked."
+        # slskd searches "{artist} {album}", so this is about that search's results.
+        n = not_shared.responses if not_shared else 0
+        text = (base if not titles
+                else f"None of the {_plural(n, 'Soulseek result', 'Soulseek results')} for this album had {titles}."
+                if n > 1 else f"No Soulseek result for this album had {titles}.")
     else:
         text = f"No download source had a usable copy of {titles}." if titles else base
         failed = _chain_attr(chain, "failed_candidates")
@@ -2023,6 +2049,7 @@ class _AlbumDownloadRun:
             unavailable.fallback = "unavailable"  # type: ignore[attr-defined]
             raise unavailable from slskd_error
         failures: List[str] = []
+        fallback_errors: List[BaseException] = []
         log.append(
             f"[fallback] SLSKD could not provide a valid candidate for "
             f"{fallback_scope}; trying direct sources: "
@@ -2047,6 +2074,7 @@ class _AlbumDownloadRun:
             except AudioInspectionIncomplete:
                 raise  # files kept for retry; do not delete or try another source
             except Exception as direct_ex:
+                fallback_errors.append(direct_ex)
                 failures.append(
                     f"{_download_method_label(fallback_source)}: {direct_ex}"
                 )
@@ -2071,10 +2099,9 @@ class _AlbumDownloadRun:
                         f"[fallback] Not trying other direct sources: import refused "
                         f"for a reason that is not specific to this copy ({reason_code}).")
                     break
-        tried = RuntimeError(
-            f"SLSKD failed: {slskd_reason}; direct-source fallback also failed: "
-            + "; ".join(failures))
+        tried = RuntimeError(f"SLSKD failed: {slskd_reason}{_FALLBACK_SPLIT}" + "; ".join(failures))
         tried.fallback = "tried"  # type: ignore[attr-defined]
+        tried.fallback_errors = fallback_errors  # type: ignore[attr-defined]
         tried.fallback_labels = [_download_method_label(m) for m in methods]  # type: ignore[attr-defined]
         raise tried from slskd_error
 

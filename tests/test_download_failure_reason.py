@@ -55,7 +55,7 @@ class FailureCodeTests(unittest.TestCase):
         self.assertEqual(code, "no_peer_has_track")
         self.assertEqual(
             acq.download_failure_summary(exc, code),
-            "No Soulseek user shares 'Jr. Gong the Dreadful'. 27 Soulseek responses checked. "
+            "None of the 27 Soulseek results for this album had 'Jr. Gong the Dreadful'. "
             "Fallback sources (YouTube, SoundCloud) are off for this download, so they were not tried.")
 
     def test_no_peer_shares_it_and_the_fallbacks_were_tried(self):
@@ -64,7 +64,7 @@ class FailureCodeTests(unittest.TestCase):
         code = acq.download_failure_code(exc, track_mode=True)
         self.assertEqual(code, "no_peer_has_track")
         self.assertEqual(acq.download_failure_summary(exc, code),
-                         "No Soulseek user shares 'Jr. Gong the Dreadful'. 1 Soulseek response checked. "
+                         "No Soulseek result for this album had 'Jr. Gong the Dreadful'. "
                          "YouTube, SoundCloud were also tried.")
 
     def test_no_fallback_available(self):
@@ -97,7 +97,7 @@ class FailureCodeTests(unittest.TestCase):
     def test_many_titles_are_shortened(self):
         exc = _not_shared(("a", "b", "c", "d", "e"))
         self.assertTrue(acq.download_failure_summary(exc, "no_peer_has_track")
-                        .startswith("No Soulseek user shares 'a', 'b', 'c' and 2 more."))
+                        .startswith("None of the 27 Soulseek results for this album had 'a', 'b', 'c' and 2 more."))
 
     def test_a_source_name_alone_is_not_a_provider_failure(self):
         for text, code in [
@@ -132,6 +132,141 @@ class FailureCodeTests(unittest.TestCase):
                              batch_model.failure_reason(code))
 
 
+FB_EMPTY = "; direct-source fallback also failed: YouTube: yt-dlp: no missing tracks downloaded"
+
+
+class ProviderErrorThenEmptyFallbackTests(unittest.TestCase):
+    """QA B1: Soulseek itself failed, then a fallback found nothing: the
+    source failed; it is not "no usable copy"."""
+
+    def test_slskd_failures_before_an_empty_fallback(self):
+        for slskd in ["slskd POST /searches -> HTTP 401 (slskd rejected the API key; check SLSKD_API_KEY)",
+                      "slskd is unavailable; the search could not be completed.",
+                      "slskd is not configured (SLSKD_API_KEY)",
+                      "slskd GET /x -> HTTP 500",
+                      "slskd POST /searches is unreachable"]:
+            with self.subTest(slskd=slskd):
+                exc = RuntimeError(f"SLSKD failed: {slskd}{FB_EMPTY}")
+                self.assertEqual(acq.download_failure_code(exc, track_mode=True), "provider_failed")
+                self.assertEqual(acq.download_failure_code(exc), "provider_failed")
+
+    def test_through_the_real_fallback_loop(self):
+        for slskd in ["slskd POST /searches -> HTTP 401", "slskd is unavailable; the search could not be completed.",
+                      "slskd is not configured (SLSKD_API_KEY)"]:
+            with self.subTest(slskd=slskd):
+                exc = _run_fallback(RuntimeError(slskd), RuntimeError("yt-dlp: no missing tracks downloaded"))
+                self.assertEqual(acq.download_failure_code(exc, track_mode=True), "provider_failed")
+
+    def test_a_refusing_fallback_after_an_empty_search_is_a_source_failure(self):
+        refused = RuntimeError("yt-dlp: no missing tracks downloaded; the source refused requests (rate limit or block)")
+        refused.provider_refused = True
+        exc = _run_fallback(_not_shared(), refused)
+        self.assertEqual(acq.download_failure_code(exc, track_mode=True), "provider_failed")
+        marked_only = RuntimeError("opaque")
+        marked_only.provider_refused = True
+        exc = _run_fallback(_not_shared(), marked_only)
+        self.assertEqual(acq.download_failure_code(exc, track_mode=True), "provider_failed")
+
+    def test_n1_provider_texts(self):
+        for text in ["slskd stayed busy and would not start a new search after 24 retry attempt(s).",
+                     "slskd is blocked by the outbound network policy.",
+                     "slskd GET /searches/x returned an unexpected response",
+                     "ERROR: [youtube] x: Unable to download API page: HTTP Error 429: Too Many Requests",
+                     "yt-dlp YouTube auth failed: Sign in to confirm you're not a bot"]:
+            with self.subTest(text=text):
+                self.assertEqual(acq.download_failure_code(RuntimeError(text), track_mode=True), "provider_failed")
+        # Chosen: a 404 and a missing binary are not "try again later".
+        for text in ["slskd POST /transfers/downloads/u -> HTTP 404", "yt-dlp not installed"]:
+            with self.subTest(text=text):
+                self.assertEqual(acq.download_failure_code(RuntimeError(text)), "download_failed")
+
+
+class FallbackOutcomeWinsTests(unittest.TestCase):
+    """QA B2: no Soulseek result had the track, then a fallback copy got
+    further: its outcome is the job's."""
+
+    def test_each_fallback_outcome(self):
+        for direct, code in [("Import did not finish; the folder was queued for review", "queued_for_review"),
+                             ("Import job failed", "import_failed"),
+                             ("Downloaded audio did not fingerprint-verify as requested", "verification_failed")]:
+            with self.subTest(code=code):
+                exc = _run_fallback(_not_shared(), RuntimeError(direct))
+                self.assertEqual(acq.download_failure_code(exc, track_mode=True), code)
+
+    def test_n2_a_track_mismatch_names_the_track(self):
+        exc = _run_fallback(_not_shared(), RuntimeError("Downloaded audio did not fingerprint-verify as requested"))
+        self.assertEqual(acq.download_failure_summary(exc, "verification_failed", ["The Big Blue"]),
+                         "The downloaded files did not match 'The Big Blue', so they were not imported.")
+        self.assertEqual(acq.download_failure_summary(exc, "verification_failed"),
+                         batch_model.failure_reason("verification_failed"))
+        self.assertNotIn("album", batch_model.failure_reason("import_failed"))
+
+
+class YtdlpRefusalTests(unittest.TestCase):
+    """QA B1: a missing-track yt-dlp run that was only refused (429, bot
+    check) says so, instead of "no missing tracks downloaded"."""
+
+    def _download(self, error):
+        import sys
+        import tempfile
+        import threading
+        import backend.ytdlp_guard as guard
+        import backend.ytdlp_service as yts
+
+        class FakeYDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def extract_info(self, query, download=False):
+                return {"entries": [{"url": "https://soundcloud.com/a/good", "duration": 200}]}
+
+            def download(self, targets):
+                raise RuntimeError(error)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ready = threading.Event()
+        ready.set()
+        with mock.patch.dict(sys.modules, {"yt_dlp": types.SimpleNamespace(YoutubeDL=FakeYDL)}), \
+                mock.patch.object(yts, "_ytdlp_ready", ready), mock.patch.object(guard, "resolve_public_target"):
+            with self.assertRaises(RuntimeError) as ctx:
+                yts._ytdlp_missing_tracks_download("Artist", "Album", "", tmp.name, [],
+                                                   [{"disc": 1, "track": 1, "title": "Song", "duration_ms": 200_000}],
+                                                   source="soundcloud")
+        return ctx.exception
+
+    def test_rate_limited(self):
+        exc = self._download("ERROR: [soundcloud] 1: HTTP Error 429: Too Many Requests")
+        self.assertTrue(getattr(exc, "provider_refused", False))
+        self.assertEqual(acq.download_failure_code(_run_fallback(_not_shared(), exc), track_mode=True),
+                         "provider_failed")
+
+    def test_nothing_found_is_still_no_copy(self):
+        exc = self._download("ERROR: [soundcloud] 1: Unable to extract")
+        self.assertFalse(getattr(exc, "provider_refused", False))
+        self.assertEqual(str(exc), "yt-dlp: no missing tracks downloaded")
+
+
+def _run_fallback(slskd_err, direct_err):
+    """``_try_direct_sources_after_slskd`` with one YouTube fallback raising ``direct_err``."""
+    def dl(tracks, direct_method=None):
+        raise direct_err
+    run = types.SimpleNamespace(
+        log=[], cancel_event=None, job_wanted_tracks=[{"disc": 1, "track": 2, "title": "Song"}],
+        req=types.SimpleNamespace(try_source_fallback=True, source_fallback_methods=["ytdlp"], auto_import=True),
+        _available_fallbacks=lambda: ["ytdlp"], _download_ytdlp_selection=dl)
+    try:
+        acq._AlbumDownloadRun._try_direct_sources_after_slskd(run, slskd_err)
+    except Exception as exc:
+        return exc
+    raise AssertionError("expected the fallback to fail")
+
+
 class FailureContractTests(unittest.TestCase):
     def test_the_job_state_names_the_track(self):
         states = []
@@ -146,7 +281,7 @@ class FailureContractTests(unittest.TestCase):
             job(log, None, lambda **kw: states.append(kw))
         self.assertEqual(states[-1]["error_code"], "no_peer_has_track")
         self.assertEqual(states[-1]["error_summary"],
-                         "No Soulseek user shares 'Jr. Gong the Dreadful'. 27 Soulseek responses checked. "
+                         "None of the 27 Soulseek results for this album had 'Jr. Gong the Dreadful'. "
                          "Fallback sources are off for this download.")
         self.assertIn("[download] Stopped: no_peer_has_track", log)
 
@@ -160,7 +295,7 @@ class FailureContractTests(unittest.TestCase):
         self.assertEqual((ctx.exception.fallback, ctx.exception.fallback_labels), ("off", ["YouTube", "SoundCloud"]))
 
     def test_a_batch_row_takes_the_childs_track_sentence(self):
-        sentence = "No Soulseek user shares 'X'. 3 Soulseek responses checked."
+        sentence = "None of the 3 Soulseek results for this album had 'X'."
         child = types.SimpleNamespace(state={"error_code": "no_peer_has_track", "error_summary": sentence})
         with mock.patch.object(acq.jobs, "get", return_value=child):
             self.assertEqual(acq._acq_child_failure("c1", RuntimeError("x"), False), ("no_peer_has_track", sentence))
