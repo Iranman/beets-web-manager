@@ -125,7 +125,9 @@ class PlaylistIndexExistenceTests(unittest.TestCase):
             for it in self.items
         }
         blocked = [it.id for it in self.items if Path(it.path).parent == folder]
-        self.assertTrue(all("path_check_failed" in expected[i] for i in blocked))
+        # <=3.13 exists() raises (path_check_failed); 3.14 returns False (missing_file).
+        flagged = {"path_check_failed", "missing_file"}
+        self.assertTrue(blocked and all(flagged & set(expected[i]) for i in blocked))
         self.assertEqual(self._index_flags(), expected)
 
     def test_symlinks_use_real_exists(self):
