@@ -268,7 +268,7 @@ describe('K3: held refinements do not outlive their item', () => {
     mocked.deletePendingReview.mockReturnValue(remove.promise as never);
     renderPage();
     await screen.findAllByText(/Cand One/);
-    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/')));
+    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/'), expect.anything()));
     await confirmRemove();
     // The tracklist refinement arrives while Remove runs: it is held.
     await act(async () => { tracks.resolve(TRACKLIST); });
@@ -440,7 +440,7 @@ describe('Held refinements around a confirmed submission (QA probes 891e, 891f)'
     mocked.matchAlbum.mockReturnValue(matchCall.promise as never);
     renderPage('missing_ids');
     await screen.findAllByText(/Cand One/);
-    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/')));
+    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/'), expect.anything()));
     fireEvent.click(screen.getByRole('button', { name: 'Match album' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain(RG);
@@ -468,7 +468,7 @@ describe('Held refinements around a confirmed submission (QA probes 891e, 891f)'
     mocked.deletePendingReview.mockReturnValue(remove.promise as never);
     renderPage();
     await screen.findAllByText(/Cand One/);
-    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/')));
+    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/'), expect.anything()));
     await confirmRemove();
     await act(async () => { tracks.resolve(TRACKLIST); });
     await settle();
