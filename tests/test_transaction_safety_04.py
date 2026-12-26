@@ -601,7 +601,8 @@ class RootFolderRepairLeadingSpaceTests(unittest.TestCase):
         (root / " (0000)" / "01.flac").write_bytes(b"x")
         (root / "Untracked").mkdir()
         (root / "Untracked" / "01.flac").write_bytes(b"y")
-        items = [SimpleNamespace(id=7, path=(root / " (0000)" / "01.flac").as_posix().encode())]
+        # An album item (a singleton folder is Beets' own layout and is skipped, C3).
+        items = [SimpleNamespace(id=7, album_id=1, path=(root / " (0000)" / "01.flac").as_posix().encode())]
         with mock.patch.object(ls, "lib", SimpleNamespace(items=lambda q: items)):
             scan = ls._root_folder_repair_scan(root)
         self.assertEqual([(f["name"], f["item_ids"]) for f in scan["shallow_folders"]], [(" (0000)", [7])])
