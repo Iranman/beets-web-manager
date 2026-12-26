@@ -119,6 +119,22 @@ data = fh.read(1000) + fh.read()
 fh.close()
 with open(items[0]["path"], "rb") as f:
     out["file_matches"] = data == f.read()
+# The Library player seeks with Range: 206, Content-Range, only those bytes.
+fh = a.open_item_file(iid, "bytes=10-109")
+part = fh.read()
+fh.close()
+with open(items[0]["path"], "rb") as f:
+    whole = f.read()
+out["range"] = [fh.status, fh.headers.get("Content-Range"), part == whole[10:110],
+                fh.headers.get("Content-Range") == f"bytes 10-109/{len(whole)}"]
+# A range past the end comes back as 416 with Content-Range, not as an error.
+fh = a.open_item_file(iid, f"bytes={len(whole) + 10}-")
+fh.close()
+out["range_416"] = [fh.status, fh.headers.get("Content-Range") == f"bytes */{len(whole)}"]
+# Werkzeug also answers 416 for a Range it cannot parse (the route then retries without it).
+fh = a.open_item_file(iid, "bytes=abc")
+fh.close()
+out["range_unparsable"] = fh.status
 try:
     a.modify({"no_such_field": "x"}, item_ids=[iid])
     out["bad_modify"] = None
@@ -261,6 +277,9 @@ class EmbeddedBeetsScenarios(unittest.TestCase):
         self.assertEqual({r["title"] for r in out["fields"]}, {"Track 1", "Track 2"})
         self.assertEqual(out["item_after"]["title"], "Renamed")
         self.assertTrue(out["file_matches"])
+        self.assertEqual((out["range"][0], out["range"][2], out["range"][3]), (206, True, True), out["range"])
+        self.assertEqual(out["range_416"], [416, True])
+        self.assertEqual(out["range_unparsable"], 416)
         self.assertEqual(out["bad_modify"][:2], ["BeetsAdapterBadRequestError", 400])
         self.assertIsNone(out["missing_item"])
         self.assertEqual(out["plugin_status"]["library_directory"], self.music)
