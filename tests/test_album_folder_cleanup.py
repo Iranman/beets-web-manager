@@ -146,6 +146,7 @@ def _load_album_cleanup_helpers() -> Dict[str, Any]:
         "_album_cleanup_canonical_name",
         "_album_cleanup_majority",
         "_album_cleanup_file_inventory",
+        "_folder_cleanup_is_empty",
         "_album_cleanup_embedded_musicbrainz_tags",
         "_album_cleanup_folder_record",
         "_album_cleanup_issue_id",
