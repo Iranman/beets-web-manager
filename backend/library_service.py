@@ -4656,6 +4656,7 @@ def _root_folder_repair_scan(root: Optional[Path] = None) -> Dict[str, Any]:
     # shallow folder was queued as "untracked audio". Never strip: a leading
     # space is part of a folder name such as " (0000)" (D6).
     shallow_by_folder: Dict[str, List[int]] = {}
+    singleton_tops: set = set()
     roots = {scan_root.as_posix(), Path(root or MUSIC_ROOT).as_posix()}
     try:
         for item in lib.items([]):
@@ -4668,7 +4669,12 @@ def _root_folder_repair_scan(root: Optional[Path] = None) -> Dict[str, Any]:
                     continue
                 path = path[len(base.rstrip("/")) + 1:]
             parts = path.split("/")
-            if len(parts) == 2:
+            if not int(getattr(item, "album_id", 0) or 0):
+                # A Beets singleton sits where the user's own `paths: singleton:`
+                # template put it (e.g. "Singles/$artist - $title"); its folder
+                # is never an album that lost its artist wrapper (C3).
+                singleton_tops.add(parts[0])
+            elif len(parts) == 2:
                 shallow_by_folder.setdefault(parts[0], []).append(int(item.id))
     except Exception:
         pass
@@ -4685,6 +4691,8 @@ def _root_folder_repair_scan(root: Optional[Path] = None) -> Dict[str, Any]:
         subdirs = [c for c in children if c.is_dir() and not c.name.startswith(".")]
         if subdirs:
             continue  # real artist folder; its albums live one level down
+        if top.name in singleton_tops:
+            continue  # Beets' own singleton folder (`paths: singleton:`), not a lost album
 
         item_ids = shallow_by_folder.get(top.name) or []
         if item_ids:

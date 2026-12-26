@@ -1862,6 +1862,24 @@ def start_import():
     search_id     = _extract_mb_uuid(raw_search_id)   # Beets --search-id (a Release ID)
     if raw_search_id and not search_id:
         return jsonify({"ok": False, "error": "search_id must be a MusicBrainz Release ID or URL"}), 400
+    if payload.get("singletons") is True:
+        # beet import -s: one audited, reversible singleton import per file
+        # (backend/singleton_import_service). search_id is then a Recording ID
+        # for one file, and naming it is the explicit human confirmation.
+        if not Path(path).exists():
+            return jsonify({"ok": False, "error": f"Path not found: {path}"}), 400
+
+        def _do_singletons(log, cancel_event=None):
+            from backend.singleton_import_service import run_singleton_import
+            return run_singleton_import(path, log, cancel_event, mb_trackid=search_id or "",
+                                        human_confirmed=bool(search_id))
+
+        job = jobs.start_python(
+            job_contract.guarded(_do_singletons, workflow="singleton-import-" + job_contract.slug(path)),
+            label=f"Import singletons: {Path(path).name or path}",
+            metadata={"type": "singleton-import", "mutating": True, "transaction_operation": "Import",
+                      "dedupe_key": f"import-source:{path}"})
+        return jsonify({"ok": True, "job_id": job.job_id, "singletons": True})
     # A quality-upgrade row at, inside or above the path: Beets would import
     # the upgrade's files too.
     if _pending_review_is_quality_upgrade(path):
