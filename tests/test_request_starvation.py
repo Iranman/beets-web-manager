@@ -78,9 +78,39 @@ class BinaryStatusCacheTests(unittest.TestCase):
             self.assertFalse(second["available"])
             second["available"] = True  # a caller's copy never changes the cache
             self.assertFalse(setup_service._binary_status("ffmpeg")["available"])
-            clock[0] += setup_service._BINARY_STATUS_TTL_SECONDS + 1
+            clock[0] += setup_service._BINARY_STATUS_FAILURE_TTL_SECONDS + 1
             setup_service._binary_status("ffmpeg")
             self.assertEqual(len(runs), 2)
+
+    def test_failure_is_cached_60_seconds_success_10_minutes(self):
+        outcomes = [subprocess.TimeoutExpired("ffmpeg", 5),
+                    mock.Mock(returncode=0, stdout="ffmpeg version 6.1", stderr="")]
+        runs = []
+
+        def run(*a, **kw):
+            runs.append(a[0])
+            out = outcomes[min(len(runs), len(outcomes)) - 1]
+            if isinstance(out, Exception):
+                raise out
+            return out
+
+        clock = [1000.0]
+        with mock.patch.object(setup_service.shutil, "which", return_value="/usr/bin/ffmpeg"), \
+                mock.patch.object(setup_service.subprocess, "run", side_effect=run), \
+                mock.patch.object(setup_service.time, "monotonic", side_effect=lambda: clock[0]):
+            self.assertFalse(setup_service._binary_status("ffmpeg")["available"])  # timed out
+            clock[0] += 59
+            self.assertFalse(setup_service._binary_status("ffmpeg")["available"])  # cached failure
+            self.assertEqual(len(runs), 1)
+            clock[0] += 2  # 61 s after the failure: probe again
+            self.assertTrue(setup_service._binary_status("ffmpeg")["available"])
+            self.assertEqual(len(runs), 2)
+            clock[0] += 599  # a success is kept for 10 minutes
+            self.assertTrue(setup_service._binary_status("ffmpeg")["available"])
+            self.assertEqual(len(runs), 2)
+            clock[0] += 2
+            setup_service._binary_status("ffmpeg")
+            self.assertEqual(len(runs), 3)
 
 
 if __name__ == "__main__":
