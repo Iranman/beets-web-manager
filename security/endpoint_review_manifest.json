@@ -634,7 +634,7 @@
    "method": "GET",
    "endpoint": "import_review_pending_audio",
    "security_classification": "ADMIN_ONLY",
-   "purpose": "Stream one downloaded, not-yet-imported audio file of a Review Queue row, read-only, so an ambiguous match can be checked by ear. Takes the row's review id and the track comparison's source_index, never a path: the folder is the stored row's path, confined to a configured download root (no library, no symlink component), and the file a regular audio file whose realpath stays inside it. Range/206/416 handled; unparsable Range ignored.",
+   "purpose": "Stream one downloaded, not-yet-imported audio file of a Review Queue row, read-only, so an ambiguous match can be checked by ear. Takes the row's review id and either the track comparison's source_index or the exact basename of one of that row's own files (compared, never joined into a path; no match or several is 404), never a path: the folder is the stored row's path, confined to a configured download root (no library, no symlink component), and the file a regular audio file whose realpath stays inside it. Range/206/416 handled; unparsable Range ignored.",
    "required_role_or_privilege": "owner/admin shared application secret",
    "handles_secrets": false,
    "accesses_files": true,

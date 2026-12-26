@@ -907,8 +907,9 @@ def candidate_tracks(mb_albumid: str):
 def import_review_pending_audio():
     """Stream one downloaded, not-yet-imported file of a Review row, read-only,
     so an ambiguous match can be checked by ear. Takes the row's review id and
-    the track comparison's ``source_index``; never a path (see
-    ``_pending_review_audio_file``). Range works like the library stream: 206
+    either the track comparison's ``source_index`` (``track``) or the exact
+    basename of one of the row's files (``file``), never both and never a path
+    (see ``_pending_review_audio_file``). Range works like the library stream: 206
     for a satisfiable range, 416 with ``Content-Range: bytes */N`` for one past
     the end, and an unparsable Range is ignored (200, RFC 9110)."""
     import mimetypes
@@ -917,8 +918,12 @@ def import_review_pending_audio():
     from werkzeug.http import parse_range_header
     from werkzeug.wsgi import wrap_file
     gone = jsonify({"ok": False, "error": "This file is no longer in the download folder."}), 404
-    track, error = query_int_arg(request.args, "track", -1, 10000)
-    found = None if error else _pending_review_audio_file(request.args.get("id", ""), track)
+    if "file" in request.args:
+        found = None if "track" in request.args else _pending_review_audio_file(
+            request.args.get("id", ""), file=request.args.get("file", ""))
+    else:
+        track, error = query_int_arg(request.args, "track", -1, 10000)
+        found = None if error else _pending_review_audio_file(request.args.get("id", ""), track)
     if found is None:
         return gone
     path, checked = found

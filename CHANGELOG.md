@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Added
+
+- **Review: the pending-audio stream can pick a file by name.** `GET /api/import-review/pending-audio` now also takes `file=<basename>` instead of `track=<n>`, so the missing-track recovery card, which only knows the staged file's name (`identity_equivalence[].file`), can play it beside the equivalence comparison. The name is only compared with the basenames of the files already listed for that Review row's folder, never joined into a path: it streams only when exactly one file has that exact name. An unknown name, the same name in two disc folders, a path-like value (`../x`, `a/b`, a backslash, NUL, an absolute path), both `file` and `track`, or neither is a 404. Every other check and the Range handling are unchanged.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
