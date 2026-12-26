@@ -228,6 +228,10 @@ _VERSION_MARKERS = {
     "extended": "edit",
 }
 _WORD_RE = re.compile(r"[a-z]+")
+# A featured-artist credit ("feat. Clean Bandit", "(with Live Crew)") names
+# people, not a version: it runs to the end of its bracket or to " - ".
+_FEAT_CREDIT_RE = re.compile(
+    r"(?:\b(?:feat|ft|featuring)\b\.?|(?<=[(\[])\s*with\b)(?:(?!\s[-\u2013\u2014]\s)[^()\[\]])*")
 
 
 def version_markers(title: str) -> frozenset:
@@ -235,10 +239,15 @@ def version_markers(title: str) -> frozenset:
     Title normalization intentionally strips these, so they are compared
     here as separate evidence. Remaster/mono/stereo are ignored: MusicBrainz
     normally keeps those on the same recording."""
-    words = _WORD_RE.findall((title or "").casefold())
-    # "Original Mix" names the default version (store/Beatport naming), not a remix.
-    return frozenset(_VERSION_MARKERS[w] for i, w in enumerate(words)
-                     if w in _VERSION_MARKERS and not (w == "mix" and i and words[i - 1] == "original"))
+    words = _WORD_RE.findall(_FEAT_CREDIT_RE.sub(" ", (title or "").casefold()))
+    found = {_VERSION_MARKERS[w] for i, w in enumerate(words)
+             # "Original Mix" names the default version (store/Beatport naming), not a remix.
+             if w in _VERSION_MARKERS and not (w == "mix" and i and words[i - 1] == "original")}
+    # "Single Version" is its own recording (owner policy: counted when missing);
+    # a bare "single" ("Single Ladies") is not a qualifier.
+    if any(w == "single" and words[i + 1] == "version" for i, w in enumerate(words[:-1])):
+        found.add("single")
+    return frozenset(found)
 
 
 _FILENAME_PREFIX_RE = re.compile(r"^\s*\d{1,3}\s*[-_.)\s]\s*")

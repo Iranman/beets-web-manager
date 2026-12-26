@@ -146,5 +146,46 @@ class QaOwnedFilesStayOwnedTests(unittest.TestCase):
             "01 - In Da Club (A Capella).flac", _want(1, "In da Club"))["ok"])
 
 
+class QaFeatAndLiveAlbumTests(unittest.TestCase):
+    """QA (#944 follow-up): feat. credits and live albums must not hide owned tracks."""
+
+    def _align(self, items, tracks, secondary_types=()):
+        return summarize_mb_track_alignment(
+            items, tracks, match_fn=ms._version_match_fn_for_release({"release_group_secondary_types": list(secondary_types)}),
+            threshold=ms._MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, repair_threshold=ms._MB_TRACK_REPAIR_MATCH_THRESHOLD)
+
+    def test_featured_artist_name_is_not_a_version(self):
+        self.assertEqual(version_markers("Solo (feat. Clean Bandit)"), frozenset())
+        self.assertEqual(version_markers("Song [ft. Live Remix Crew]"), frozenset())
+        self.assertEqual(version_markers("Song featuring DJ Mix - Live"), frozenset({"live"}))
+        self.assertEqual(version_markers("Song (feat. X) [Remix]"), frozenset({"remix"}))
+        self.assertEqual(version_markers("Song (with Clean Bandit)"), frozenset())
+        self.assertTrue(_slskd_file_wanted_match_score(
+            "01 - Solo (feat. Clean Bandit).flac", _want(1, "Solo"))["ok"])
+        tracks = [_mb(1, 1, "Solo (feat. Demi Lovato)"), _mb(1, 2, "Other")]
+        items = [_item(1, 1, 1, "Solo (feat. Clean Bandit)"), _item(2, 1, 2, "Other")]
+        self.assertEqual(self._align(items, tracks)["missing"], [])
+
+    def test_live_album_tracks_without_suffix_are_owned_by_live_files(self):
+        tracks = [_mb(1, 1, "Kryptonite"), _mb(1, 2, "Loser")]
+        items = [_item(1, 1, 1, "Kryptonite (Live)"), _item(2, 1, 2, "Loser")]
+        self.assertEqual(self._align(items, tracks, ["Live"])["missing"], [])
+        # On a studio release a live file still does not own the studio position.
+        self.assertEqual([m["title"] for m in self._align(items, tracks)["missing"]], ["Kryptonite"])
+
+    def test_live_album_still_separates_other_versions(self):
+        tracks = [_mb(1, 1, "Kryptonite"), _mb(1, 2, "Loser")]
+        items = [_item(1, 1, 1, "Kryptonite (Live Instrumental)"), _item(2, 1, 2, "Loser")]
+        self.assertEqual([m["title"] for m in self._align(items, tracks, ["Live"])["missing"]], ["Kryptonite"])
+
+    def test_single_version_is_a_distinct_version(self):
+        self.assertEqual(version_markers("In da Hood (Single Version)"), frozenset({"single"}))
+        self.assertEqual(version_markers("Single Ladies"), frozenset())
+        self.assertFalse(_slskd_file_wanted_match_score(
+            "21 - In da Hood.flac", _want(21, "In da Hood (single version)"))["ok"])
+        tracks = [_mb(1, 1, "In da Hood (single version)")]
+        self.assertEqual(len(self._align([_item(1, 1, 1, "In da Hood")], tracks)["missing"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
