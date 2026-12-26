@@ -36,7 +36,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from backend.app_runtime import AUDIO_EXT, MUSIC_ROOT, _path_is_under, _s, transactions
+from backend.app_runtime import AUDIO_EXT, _s, transactions
 
 #: The persisted workflow label on each singleton import transaction.
 SINGLETON_WORKFLOW = "singleton_import"
@@ -231,9 +231,6 @@ def import_file(path: str, log: List[str], *, mb_trackid: str = "", human_confir
 def run_singleton_import(path: str, log: List[str], cancel_event: Any = None, *, mb_trackid: str = "",
                          human_confirmed: bool = False, adapter: Any = None, store: Any = None) -> Dict[str, Any]:
     """The job body behind ``POST /api/import`` with ``singletons: true``."""
-    if _path_is_under(Path(path), MUSIC_ROOT) or Path(path) == MUSIC_ROOT:
-        raise RuntimeError("Singleton import reads from the downloads folder; files already inside the "
-                           "music library are tracked from Library > Untracked files instead.")
     files = audio_files(path)
     if mb_trackid and len(files) != 1:
         raise RuntimeError("A Recording ID can only be given for a single file.")

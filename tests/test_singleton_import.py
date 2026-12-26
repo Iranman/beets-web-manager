@@ -149,6 +149,7 @@ class SingletonRouteTests(unittest.TestCase):
             start = mock.Mock(return_value=types.SimpleNamespace(job_id="job-s"))
             with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_DISABLED": "1"}), \
                     mock.patch.object(routes_import, "_resolve_import_source_path", return_value=(src, None)), \
+                    mock.patch.object(routes_import, "DOWNLOADS_ALLOWED_ROOTS", [Path(td)]), \
                     mock.patch.object(routes_import.jobs, "start_python", start):
                 res = app_module.app.test_client().post(
                     "/api/import", json={"path": str(src), "singletons": True, "search_id": F},
@@ -156,6 +157,21 @@ class SingletonRouteTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
         self.assertEqual(res.get_json(), {"ok": True, "job_id": "job-s", "singletons": True})
         self.assertEqual(start.call_args.kwargs["metadata"]["type"], "singleton-import")
+
+    def test_singleton_source_outside_downloads_is_refused(self):
+        import app as app_module
+        import routes_import
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as other:
+            start = mock.Mock()
+            with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_DISABLED": "1"}), \
+                    mock.patch.object(routes_import, "_resolve_import_source_path", return_value=(Path(other), None)), \
+                    mock.patch.object(routes_import, "DOWNLOADS_ALLOWED_ROOTS", [Path(td)]), \
+                    mock.patch.object(routes_import.jobs, "start_python", start):
+                res = app_module.app.test_client().post(
+                    "/api/import", json={"path": other, "singletons": True},
+                    headers={"Origin": "http://localhost", "X-Beets-CSRF": "1"})
+        self.assertEqual(res.status_code, 400)
+        start.assert_not_called()
 
 
 if __name__ == "__main__":
