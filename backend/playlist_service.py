@@ -7878,14 +7878,34 @@ def _playlist_apply_track_action(name: str,
     return {"ok": True, "action": action, "track": canonical, **file_result, "playlist": detail}
 
 
+def _playlist_state_key_index(states: Dict[str, Dict[str, Any]]) -> Dict[Any, Tuple[int, Dict[str, Any]]]:
+    """match key -> (position, state): one pass instead of one scan per track."""
+    index: Dict[Any, Tuple[int, Dict[str, Any]]] = {}
+    for position, row in enumerate(states.values()):
+        if isinstance(row, dict):
+            for key in _playlist_manifest_match_keys(row):
+                index.setdefault(key, (position, row))
+    return index
+
+
+def _playlist_indexed_state(keys: set,
+                            key_index: Dict[Any, Tuple[int, Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
+    # Same answer as the scan in _playlist_state_for_track: the first state (in order) sharing a key.
+    hits = [key_index[key] for key in keys if key in key_index]
+    return min(hits, key=lambda hit: hit[0])[1] if hits else None
+
+
 def _playlist_state_for_track(name: str,
                               track: Dict[str, Any],
-                              states: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+                              states: Optional[Dict[str, Dict[str, Any]]] = None,
+                              key_index: Optional[Dict[Any, Tuple[int, Dict[str, Any]]]] = None) -> Dict[str, Any]:
     states = states if isinstance(states, dict) else _playlist_manifest_track_states(name)
     direct = states.get(_playlist_status_id(track))
     if isinstance(direct, dict):
         return dict(direct)
     keys = _playlist_manifest_match_keys(track)
+    if key_index is not None:
+        return dict(_playlist_indexed_state(keys, key_index) or {})
     for row in states.values():
         if isinstance(row, dict) and keys & _playlist_manifest_match_keys(row):
             return dict(row)
@@ -7895,9 +7915,10 @@ def _playlist_state_for_track(name: str,
 def _playlist_track_with_state(name: str,
                                track: Dict[str, Any],
                                default_status: str,
-                               states: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+                               states: Optional[Dict[str, Dict[str, Any]]] = None,
+                               key_index: Optional[Dict[Any, Tuple[int, Dict[str, Any]]]] = None) -> Dict[str, Any]:
     row = dict(track)
-    state = _playlist_state_for_track(name, track, states)
+    state = _playlist_state_for_track(name, track, states, key_index)
     row["pipeline_status"] = _s(state.get("status") or default_status)
     row["pipeline_source"] = _s(state.get("source") or state.get("method") or track.get("source") or "")
     row["pipeline_message"] = _s(state.get("message") or "")
@@ -8048,6 +8069,7 @@ def _playlist_page_slice(rows: List[Dict[str, Any]], offset: int, limit: int) ->
 
 
 def _playlist_state_rows_page(clean_name: str, group: str, offset: int, limit: int) -> Tuple[List[Dict[str, Any]], bool, int]:
+    """Removed/excluded and Plex-pending rows (the other groups: _playlist_matched_rows_page)."""
     manifest = _playlist_read_manifest(clean_name)
     if group == "removed":
         rows = [
@@ -8067,51 +8089,71 @@ def _playlist_state_rows_page(clean_name: str, group: str, offset: int, limit: i
             payload["plex_issue"] = _s(payload.get("reason") or "Plex match pending")
             rows.append(payload)
     else:
-        rows = []
-        states = manifest.get("track_states") if isinstance(manifest.get("track_states"), dict) else {}
-        index = _playlist_library_index()
-        for row in states.values():
-            if not isinstance(row, dict):
-                continue
-            payload = _playlist_state_payload(row, "missing")
-            if _playlist_row_group(payload, matched=False) != group:
-                continue
-            if _playlist_match_reference_track(row, index)[1]:
-                continue  # now in Beets: listed under available, not here
-            rows.append(payload)
-        rows.sort(key=lambda row: float(row.get("pipeline_updated_at") or 0), reverse=True)
+        raise ValueError(f"not a state-only group: {group}")
     page, has_more = _playlist_page_slice(rows, offset, limit)
     return page, has_more, len(rows)
 
 
 def _playlist_matched_rows_page(clean_name: str, group: str, offset: int,
-                                limit: int) -> Tuple[List[Dict[str, Any]], bool, int, Dict[str, int]]:
-    """One page of ``group`` plus the live available/missing totals.
+                                limit: int) -> Tuple[List[Dict[str, Any]], bool, int, Dict[str, Any]]:
+    """One page of available/missing/waiting/failed plus the live totals.
 
-    Every desired track is classified once, so the page and the totals come
-    from the same pass and can never disagree (the stored manifest counts can
-    go stale when items leave Beets).
+    All four groups and their counts come from one classification, so a tab
+    count always equals its rows and every track is in exactly one group (the
+    stored manifest counts go stale when items leave Beets). ``live`` holds the
+    group sizes and the per-status ``counts`` the summary badges add up.
     """
     index = _playlist_library_index()
     tracks, _source = _playlist_desired_reference_tracks(clean_name)
     states = _playlist_manifest_track_states(clean_name)
-    grouped: List[Dict[str, Any]] = []
-    totals = {"available": 0, "missing": 0}
+    key_index = _playlist_state_key_index(states)
+    groups: Dict[str, List[Dict[str, Any]]] = {"available": [], "missing": [], "waiting": [], "failed": []}
+    owned_states: set = set()      # ids of states whose desired track Beets holds
+    unowned_states: set = set()    # ids of states whose desired track it does not
     for track in tracks:
         track_payload, item = _playlist_match_reference_track(track, index)
+        raw = states.get(_playlist_status_id(item or track_payload))
+        if not isinstance(raw, dict):
+            raw = _playlist_indexed_state(_playlist_manifest_match_keys(item or track_payload), key_index)
+        if raw is not None:
+            (owned_states if item else unowned_states).add(id(raw))
         if item:
             item["query_artist"] = track_payload.get("artist") or item.get("artist", "")
             item["query_title"] = track_payload.get("title") or item.get("title", "")
-            row = _playlist_track_with_state(clean_name, item, "available", states)
+            row = _playlist_track_with_state(clean_name, item, "available", states, key_index)
+            groups["available"].append(row)
         else:
-            row = _playlist_track_with_state(clean_name, track_payload, "missing", states)
-        row_group = _playlist_row_group(row, matched=bool(item))
-        if row_group in totals:
-            totals[row_group] += 1
-        if row_group == group:
-            grouped.append(row)
-    page, has_more = _playlist_page_slice(grouped, offset, limit)
-    return page, has_more, len(tracks), totals
+            row = _playlist_track_with_state(clean_name, track_payload, "missing", states, key_index)
+            if _playlist_row_group(row, matched=False) == "missing":
+                groups["missing"].append(row)
+    # Waiting/failed rows are the pipeline states themselves (a download can
+    # outlive its desired row), minus the ones for tracks Beets now holds. The
+    # unmatched desired tracks they belong to were left out of missing above.
+    counts = {"downloaded": 0, "waiting_import": 0, "importing": 0, "failed": 0, "review_required": 0}
+    for state in states.values():
+        if not isinstance(state, dict):
+            continue
+        payload = _playlist_state_payload(state, "missing")
+        row_group = _playlist_row_group(payload, matched=False)
+        if row_group not in {"waiting", "failed"}:
+            continue
+        if id(state) in owned_states and id(state) not in unowned_states:
+            continue
+        if id(state) not in unowned_states and _playlist_match_reference_track(state, index)[1]:
+            continue  # a state for no desired track, now held by Beets
+        groups[row_group].append(payload)
+        status = _s(payload.get("pipeline_status")).strip().lower()
+        if row_group == "waiting":
+            # The UI adds downloaded + waiting_import; importing/staged-only fold in.
+            counts["downloaded" if status == "downloaded" else "waiting_import"] += 1
+        else:
+            counts["review_required" if status == "review_required" else "failed"] += 1
+    for name in ("waiting", "failed"):
+        groups[name].sort(key=lambda row: float(row.get("pipeline_updated_at") or 0), reverse=True)
+    live: Dict[str, Any] = {name: len(rows) for name, rows in groups.items()}
+    live["counts"] = counts
+    page, has_more = _playlist_page_slice(groups[group], offset, limit)
+    return page, has_more, len(tracks), live
 
 
 def _playlist_group_known_total(summary: Dict[str, Any], group: str) -> int:
