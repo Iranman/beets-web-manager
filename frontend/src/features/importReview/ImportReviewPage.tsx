@@ -698,6 +698,10 @@ function selectedMatchAutomationReason(
   if (!identityProven) {
     return `Review required because the artist identity is unresolved.${missingSuffix}`;
   }
+  if (confidenceLevel === 'unverified') {
+    // Gate unchanged; only the wording: a text/MB-score-only match never reads "100% confidence".
+    return `Auto-import eligible — tracklist match only, no fingerprint confirmation.${missingSuffix}`;
+  }
   return `Auto-import eligible — ${formatPercent(confidenceScore)} confidence.${missingSuffix}`;
 }
 function candidateName(candidate: ReviewCandidate): string {

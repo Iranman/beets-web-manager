@@ -180,7 +180,7 @@ class AltCandidateSerializerTests(unittest.TestCase):
         self.assertEqual((c["tracks_present"], c["tracks_total"], c["conflict_files"]), (2, 5, 2))
         self.assertTrue(c["incomplete"])
         self.assertIn("2 of 5 tracks present", c["summary"])
-        self.assertIn("2 local files contradict this release", c["summary"])
+        self.assertIn("2 local files conflict with their matched track", c["summary"])
         self.assertNotIn("4 of 5", c["summary"])
 
     def test_completeness_conflict_without_missing_is_not_called_incomplete(self):
@@ -198,7 +198,7 @@ class AltCandidateSerializerTests(unittest.TestCase):
             {"deterministic_decision": {"candidates": [cand]}})["completeness"]
         self.assertFalse(c["incomplete"])
         self.assertEqual(c["summary"],
-                         "1 of 2 tracks match this release (1 local file contradicts this release)")
+                         "1 of 2 tracks match this release (1 local file conflicts with its matched track)")
 
     def test_absent_or_malformed_evidence_is_empty(self):
         for ev in (None, {}, {"deterministic_decision": {}}, {"deterministic_decision": {"candidates": "x"}}):

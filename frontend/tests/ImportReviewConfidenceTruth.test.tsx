@@ -77,4 +77,20 @@ describe('review card confidence follows fingerprint evidence', () => {
     const noPreflight = buildAiSelectedMatch({ ...suggestion, preflight: undefined, confidence: 'high' } as unknown as AiSuggestion);
     expect(noPreflight.confidence_level).toBe('unverified');
   });
+
+  it('an eligible text-only match never claims a percent confidence in its reason (QA #962)', () => {
+    const fullTrackData = {
+      ...textOnlyTrackData,
+      comparison: [1, 2, 3, 4, 5].map((num) => ({ num, local_title: `t${num}`, mb_title: `t${num}`, mb_trackid: '', status: 'matched', source_path: `/d/0${num}.flac` })),
+      matched_count: 5, extra_count: 0, local_track_count: 5,
+      preflight: { ok: true, matches: 5, expected: 5, audio_count: 5 },
+    };
+    const match = buildCandidateSelectedMatch(mbCandidate, fullTrackData as never, undefined, '', { mb_releasegroupid: RG, identity_validated: true } as never);
+    expect(match.confidence_level).toBe('unverified');
+    expect(match.auto_fix_eligible).toBe(true); // gate unchanged
+    expect(match.auto_fix_reason).not.toMatch(/\d+% confidence/);
+    expect(match.auto_fix_reason).toContain('no fingerprint confirmation');
+    const confirmed = buildCandidateSelectedMatch({ ...mbCandidate, acoustid_hits: 5 } as ReviewCandidate, fullTrackData as never, undefined, '', { mb_releasegroupid: RG, identity_validated: true } as never);
+    expect(confirmed.auto_fix_reason).toBe('Auto-import eligible — 100% confidence.');
+  });
 });

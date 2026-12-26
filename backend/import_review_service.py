@@ -411,8 +411,10 @@ def _alt_completeness(per_track: List[Dict[str, Any]]) -> Dict[str, Any]:
     incomplete = bool(total) and missing > 0
     notes = []
     if conflict:
+        # Slot-level, not release-level: an acoustid_conflict file's fingerprint
+        # may point at ANOTHER track of this same release.
         notes.append(f"{conflict} local file{'' if conflict == 1 else 's'} "
-                     f"contradict{'s' if conflict == 1 else ''} this release")
+                     f"conflict{'s' if conflict == 1 else ''} with {'its' if conflict == 1 else 'their'} matched track")
     if extra:
         notes.append(f"{extra} extra local file{'' if extra == 1 else 's'} not on this release")
     note = f" ({'; '.join(notes)})" if notes else ""
