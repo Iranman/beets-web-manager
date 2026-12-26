@@ -167,6 +167,18 @@ class BeetsplugWebManagerTests(unittest.TestCase):
             self.assertIn(key, data)
         self.assertIsInstance(data["allowed_roots"], list)
 
+    def test_status_reports_the_resolved_fpcalc_path(self):
+        auth = {"Authorization": f"Bearer {self.token}"}
+        fake = os.path.join(self.td, "bin", "fpcalc")
+        with patch.object(ops_mod.shutil, "which", side_effect=lambda n: fake if n == "fpcalc" else None):
+            data = self.client.get("/webmanager/status", headers=auth).get_json()
+        self.assertTrue(data["fpcalc_available"])
+        self.assertEqual(data["fpcalc_path"], fake)
+        with patch.object(ops_mod.shutil, "which", return_value=None):
+            data = self.client.get("/webmanager/status", headers=auth).get_json()
+        self.assertFalse(data["fpcalc_available"])
+        self.assertEqual(data["fpcalc_path"], "")
+
     def test_version_consistency(self):
         """Plugin version must be identical in __init__.__version__, version.py, and status endpoint."""
         import beetsplug.webmanager

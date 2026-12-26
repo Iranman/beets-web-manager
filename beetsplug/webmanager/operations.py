@@ -542,6 +542,8 @@ def get_status():
             "import_roots": list(get_import_roots()),
             "web_include_paths": get_web_include_paths(),
             "fpcalc_available": _binary_available("fpcalc"),
+            # Added in plugin 1.30.0 (additive): which fpcalc is in use.
+            "fpcalc_path": _binary_path("fpcalc"),
             "ffmpeg_available": _binary_available("ffmpeg"),
             # Added in plugin 1.29.1 (additive): where rollbacks quarantine files.
             "quarantine_root": _engine_quarantine_root(),
@@ -559,10 +561,15 @@ def get_web_include_paths() -> Optional[bool]:
 
 def _binary_available(name: str) -> bool:
     """Whether an executable is on PATH inside the Beets container."""
+    return bool(_binary_path(name))
+
+
+def _binary_path(name: str) -> str:
+    """The executable's resolved PATH location, or "" when it is not found."""
     try:
-        return shutil.which(name) is not None
+        return shutil.which(name) or ""
     except Exception:
-        return False
+        return ""
 
 
 @webmanager_bp.route("/operations/<string:op_id>", methods=["GET"])
