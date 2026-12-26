@@ -5753,11 +5753,8 @@ def start_playlist_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             },
         )
     except BaseException as exc:
-        # No job runs: a "running" entry left here would answer every retry
-        # with resumed=True and no job (QA #925); nothing else ends it (#229, #939).
-        with _PL_DL_LOCK:
-            if _pl_dl_jobs.get(jid) is state:
-                del _pl_dl_jobs[jid]
+        # No job runs, so nothing else ends this "running" entry (#229, #939);
+        # left running it would answer every retry with resumed=True (QA #925).
         state["status"] = state["phase"] = "error"
         state["current"] = str(exc)
         _playlist_save_job_state(state)
