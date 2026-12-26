@@ -395,7 +395,7 @@ function RetryFailuresDialog({
       <DialogBackdrop className="fixed inset-0 bg-graphite-950/70" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogPanel className="w-full max-w-lg rounded-md border border-graphite-700 bg-graphite-900 p-5 shadow-2xl">
-          <DialogTitle className="text-base font-semibold text-zinc-100">Retry failed imports from this batch?</DialogTitle>
+          <DialogTitle className="text-base font-semibold text-zinc-100">Retry failed folders from this batch?</DialogTitle>
           {loading ? (
             <div className="mt-3"><LinearProgress aria-label="Loading the last batch import" /></div>
           ) : error ? (
@@ -1050,24 +1050,33 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     }
   }, []);
 
+  // Set when the last-batch status request failed, so "could not check" is not
+  // shown the same way as "nothing to retry" (both hide the retry button).
+  const [retryCheckFailed, setRetryCheckFailed] = useState(false);
+  const loadLastBatch = useCallback(async (isActive: () => boolean = () => true) => {
+    try {
+      const result = await getAiBatchStatus();
+      if (!isActive()) return;
+      setRetryCheckFailed(false);
+      setLastBatchRetryable(result.state ? result.state.folders_retryable ?? retryableFolders(result.state).length : 0);
+      if (!result.state || isAiBatchTerminal(result.state.status)) return; // null: no batch
+      const nextJobId = result.state.job_id || result.state.batch_job_id;
+      if (nextJobId) rememberJobId(nextJobId);
+      if (result.state.source_path) setPath(result.state.source_path);
+      if (result.state.source_mode === 'qbittorrent') setSource('qbittorrent');
+    } catch {
+      if (isActive()) setRetryCheckFailed(true);
+    }
+  }, [rememberJobId]);
+
   useEffect(() => {
     if (jobId) return;
     let active = true;
-    getAiBatchStatus()
-      .then((result) => {
-        if (!active) return;
-        setLastBatchRetryable(result.state ? result.state.folders_retryable ?? retryableFolders(result.state).length : 0);
-        if (!result.state || isAiBatchTerminal(result.state.status)) return; // null: no batch
-        const nextJobId = result.state.job_id || result.state.batch_job_id;
-        if (nextJobId) rememberJobId(nextJobId);
-        if (result.state.source_path) setPath(result.state.source_path);
-        if (result.state.source_mode === 'qbittorrent') setSource('qbittorrent');
-      })
-      .catch(() => undefined);
+    void loadLastBatch(() => active);
     return () => {
       active = false;
     };
-  }, [jobId, rememberJobId]);
+  }, [jobId, loadLastBatch]);
   const scan = useCallback(async () => {
     const nextPath = path.trim() || downloadsRoot;
     if (!nextPath) return;
@@ -1146,6 +1155,8 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     try {
       const result = await getAiBatchStatus();
       setRetryState(result.state?.batch_job_id || result.state?.job_id ? result.state : null);
+      setRetryCheckFailed(false);
+      setLastBatchRetryable(result.state ? result.state.folders_retryable ?? retryableFolders(result.state).length : 0);
     } catch (err) {
       setRetryError(errorMessage(err));
     } finally {
@@ -1166,6 +1177,8 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
       setRetryDialogOpen(false);
       setRetryNotice(retryOutcomeMessage(outcome, retryState.folders_retryable ?? retryableFolders(retryState).length));
       if (outcome === 'started') await onJobStarted?.();
+      // A started retry refreshes the count when its job finishes (jobId resets).
+      else if (outcome === 'nothing_to_retry') void loadLastBatch();
     } catch (err) {
       setRetryDialogOpen(false);
       setRetryError(sentences(`Could not start the retry: ${errorMessage(err)}`, 'Nothing was retried.'));
@@ -1298,8 +1311,16 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                 >
                   {retryingFailed
                     ? 'Retrying…'
-                    : `Retry ${lastBatchRetryable} failed import${lastBatchRetryable !== 1 ? 's' : ''}`}
+                    : `Retry ${lastBatchRetryable} failed folder${lastBatchRetryable !== 1 ? 's' : ''}`}
                 </Button>
+              ) : null}
+              {!jobId && retryCheckFailed ? (
+                <span className="flex items-center gap-1 text-xs text-muted" role="status">
+                  Couldn&apos;t check the last batch import for failed folders.
+                  <Button size="small" variant="text" onClick={() => void loadLastBatch()}>
+                    Retry check
+                  </Button>
+                </span>
               ) : null}
             </div>
           </div>
