@@ -397,45 +397,34 @@ def _alt_completeness(per_track: List[Dict[str, Any]]) -> Dict[str, Any]:
     missing/extra semantics the #830 pinned-reject reason reports). The common
     owner complaint is an incomplete download (e.g. 1 of 14 tracks present), so
     the Review card can state that plainly instead of the generic no-match text.
+
+    ``conflict`` == local files the alignment placed on a release slot whose
+    evidence (e.g. AcoustID) contradicts that recording. They hold a slot, so
+    they count toward the total, but they are NOT present tracks: counting them
+    overstated "4 of 5 present" for a folder where only 2 files match.
     """
     rows = [r for r in (per_track if isinstance(per_track, list) else []) if isinstance(r, dict)]
-    missing = sum(1 for r in rows if r.get("status") == "missing")
-    extra = sum(1 for r in rows if r.get("status") == "unmatched_local")
-    # A "conflict" row is a local file the alignment placed on a release slot
-    # but whose evidence (e.g. AcoustID) contradicts that recording. It holds a
-    # release slot, so it counts toward the total, but it is NOT a present
-    # track: counting it as present overstated "4 of 5" for a folder where
-    # only 2 files actually match the release.
-    conflict = sum(1 for r in rows if r.get("status") == "conflict")
+    missing, extra, conflict = (sum(1 for r in rows if r.get("status") == s)
+                                for s in ("missing", "unmatched_local", "conflict"))
     present = len(rows) - missing - extra - conflict
     total = present + missing + conflict
     incomplete = bool(total) and missing > 0
-    extra_phrase = f"{extra} extra local file{'' if extra == 1 else 's'}"
     notes = []
     if conflict:
         notes.append(f"{conflict} local file{'' if conflict == 1 else 's'} "
                      f"contradict{'s' if conflict == 1 else ''} this release")
     if extra:
-        notes.append(f"{extra_phrase} not on this release")
+        notes.append(f"{extra} extra local file{'' if extra == 1 else 's'} not on this release")
     note = f" ({'; '.join(notes)})" if notes else ""
     if incomplete:
         summary = f"Incomplete download — {present} of {total} tracks present{note}"
     elif conflict:
         summary = f"{present} of {total} tracks match this release{note}"
-    elif extra and total:
-        # No missing release tracks, but local files that are not on this
-        # release -- a tracklist mismatch worth stating, though not "incomplete".
-        summary = f"{extra_phrase} not on this release"
     else:
-        summary = ""
-    return {
-        "tracks_present": present,
-        "tracks_total": total,
-        "extra_files": extra,
-        "conflict_files": conflict,
-        "incomplete": incomplete,
-        "summary": summary,
-    }
+        # Only extra local files: a tracklist mismatch worth stating, not "incomplete".
+        summary = notes[0] if notes and total else ""
+    return {"tracks_present": present, "tracks_total": total, "extra_files": extra,
+            "conflict_files": conflict, "incomplete": incomplete, "summary": summary}
 
 
 def serialize_review_alt_candidates(evidence: Optional[Dict[str, Any]],
