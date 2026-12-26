@@ -83,7 +83,7 @@ def _playlist_resolve_item_path(path_value: Any) -> Path:
     # .resolve()/.exists() on the returned path.
     candidate = MUSIC_ROOT / raw
     try:
-        candidate.resolve(strict=False).relative_to(_resolved_roots((MUSIC_ROOT,))[0])
+        candidate.resolve(strict=False).relative_to(MUSIC_ROOT.resolve(strict=False))
     except Exception:
         return _PLAYLIST_UNRESOLVED_PATH
     return candidate
