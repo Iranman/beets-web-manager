@@ -415,6 +415,8 @@ export interface ReviewAltCompleteness {
   tracks_present: number;
   tracks_total: number;
   extra_files: number;
+  /** Local files placed on a release slot whose evidence contradicts it; not counted as present. */
+  conflict_files?: number;
   incomplete: boolean;
   summary: string;
 }
@@ -2892,7 +2894,7 @@ export interface ImportReviewSelectedMatch {
   is_importable: boolean;
   is_partial_import: boolean;
   confidence_score: number | null;
-  confidence_level: 'high' | 'medium' | 'low' | 'blocked' | 'not_importable';
+  confidence_level: 'high' | 'medium' | 'low' | 'unverified' | 'blocked' | 'not_importable';
   auto_fix_eligible: boolean;
   auto_fix_requires_review: boolean;
   auto_fix_reason: string;
@@ -3029,7 +3031,7 @@ export interface ImportReviewRevalidatedMatch {
   is_importable: boolean;
   is_partial_import: boolean;
   confidence_score: number | null;
-  confidence_level: 'high' | 'medium' | 'low' | 'blocked' | 'not_importable';
+  confidence_level: 'high' | 'medium' | 'low' | 'unverified' | 'blocked' | 'not_importable';
   auto_fix_eligible: boolean;
   auto_fix_requires_review: boolean;
   auto_fix_reason: string;

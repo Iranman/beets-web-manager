@@ -151,7 +151,54 @@ class AltCandidateSerializerTests(unittest.TestCase):
     def test_completeness_empty_when_no_candidates(self):
         c = serialize_review_alt_candidates({})["completeness"]
         self.assertEqual(c, {"tracks_present": 0, "tracks_total": 0, "extra_files": 0,
-                             "incomplete": False, "summary": ""})
+                             "conflict_files": 0, "incomplete": False, "summary": ""})
+
+    def test_completeness_does_not_count_conflicting_files_as_present(self):
+        # Production shape (Aaron Neville "Everybody Plays the Fool", RG 2aa86160):
+        # 4 local files, 5-track release. The canonical alignment placed files on
+        # slots 1 and 3 but AcoustID contradicts both (status "conflict"), slots
+        # 4 and 5 matched, slot 2 has no file. The card used to read "4 of 5
+        # tracks present" by counting the two conflicting files as present.
+        def asg(idx, status, acoustid):
+            return {"target_index": idx, "local_title": f"L{idx}", "target_title": f"T{idx}",
+                    "target_recording_id": REC1, "status": status, "acoustid_status": acoustid,
+                    "is_deterministic": False,
+                    "conflicts": ["acoustid_conflict"] if status == "conflict" else [],
+                    "warnings": []}
+        cand = _candidate(RG1, REL1, 1, 0.41, action_allowed=False, verified=0, total=4,
+                          with_alignment=False)
+        cand["matching_decision"]["evidence"]["canonical_match"]["track_alignment"] = {
+            "assignments": [asg(0, "conflict", "conflict"), asg(2, "conflict", "conflict"),
+                            asg(3, "matched", "ambiguous"), asg(4, "matched", "no_result")],
+            "unmatched_local": [],
+            "missing_tracks": [{"track": 2, "title": "T1", "mb_trackid": REC2}],
+        }
+        ev = {"deterministic_decision": {"auto_import": {"eligible": False,
+                                                         "reasons": ["no_release_group_verified"]},
+                                         "candidates": [cand]}}
+        c = serialize_review_alt_candidates(ev)["completeness"]
+        self.assertEqual((c["tracks_present"], c["tracks_total"], c["conflict_files"]), (2, 5, 2))
+        self.assertTrue(c["incomplete"])
+        self.assertIn("2 of 5 tracks present", c["summary"])
+        self.assertIn("2 local files conflict with their matched track", c["summary"])
+        self.assertNotIn("4 of 5", c["summary"])
+
+    def test_completeness_conflict_without_missing_is_not_called_incomplete(self):
+        cand = _candidate(RG1, REL1, 1, 0.5, action_allowed=False, verified=0, total=2,
+                          with_alignment=False)
+        cand["matching_decision"]["evidence"]["canonical_match"]["track_alignment"] = {
+            "assignments": [
+                {"target_index": 0, "status": "matched", "target_recording_id": REC1},
+                {"target_index": 1, "status": "conflict", "target_recording_id": REC2,
+                 "conflicts": ["acoustid_conflict"]},
+            ],
+            "unmatched_local": [], "missing_tracks": [],
+        }
+        c = serialize_review_alt_candidates(
+            {"deterministic_decision": {"candidates": [cand]}})["completeness"]
+        self.assertFalse(c["incomplete"])
+        self.assertEqual(c["summary"],
+                         "1 of 2 tracks match this release (1 local file conflicts with its matched track)")
 
     def test_absent_or_malformed_evidence_is_empty(self):
         for ev in (None, {}, {"deterministic_decision": {}}, {"deterministic_decision": {"candidates": "x"}}):
