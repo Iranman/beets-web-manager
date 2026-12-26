@@ -2134,7 +2134,18 @@ def _best_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[str, Any]
 
 
 
-def _version_aware_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _version_match_fn_for_release(mb: Dict[str, Any]):
+    """The version-aware matcher for one release. On a live release
+    (release-group secondary type "Live") the track titles usually carry no
+    "(live)" suffix, so the live qualifier tells nothing there and is ignored;
+    every other version qualifier still separates recordings."""
+    types = {_s(t).strip().casefold() for t in (mb.get("release_group_secondary_types") or [])}
+    ignore = frozenset({"live"}) if "live" in types else frozenset()
+    return lambda item, mb_tracks: _version_aware_album_track_match(item, mb_tracks, ignore)
+
+
+def _version_aware_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[str, Any]],
+                                     ignore: frozenset = frozenset()) -> Dict[str, Any]:
     """``_best_album_track_match`` for owned-versus-missing counts: without a
     recording-ID match, a local file only fills a position of the same
     version. An instrumental, live, a cappella, remix, clean or edit file is a
@@ -2147,10 +2158,14 @@ def _version_aware_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[
     # 05 - Title" title must not take "live" from an album such as LONG.LIVE.A$AP.
     # The whole title counts too, so "Live Wire - Part 2" still has its own "live".
     raw = _s(item.get("title")) or Path(_s(item.get("path"))).stem
-    own = {_version_markers(raw), _version_markers(re.split(r"\s[-–—]\s", raw)[-1])}
-    if _version_markers(_s((best.get("track") or {}).get("title"))) in own:
+
+    def markers(title: str) -> frozenset:
+        return _version_markers(title) - ignore
+
+    own = {markers(raw), markers(re.split(r"\s[-–—]\s", raw)[-1])}
+    if markers(_s((best.get("track") or {}).get("title"))) in own:
         return best
-    same = [i for i, trk in enumerate(mb_tracks) if _version_markers(_s(trk.get("title"))) in own]
+    same = [i for i, trk in enumerate(mb_tracks) if markers(_s(trk.get("title"))) in own]
     if not same:
         return {"idx": -1, "track": {}, "score": 0.0, "title_score": 0.0, "exact_mbid": False}
     sub = _best_album_track_match(item, [mb_tracks[i] for i in same])
@@ -2625,7 +2640,7 @@ def _album_mb_completeness(album_id: int, mb_override: str = "",
     alignment = summarize_mb_track_alignment(
         items,
         mb_tracks,
-        match_fn=_version_aware_album_track_match,
+        match_fn=_version_match_fn_for_release(mb),
         file_exists_fn=lambda item: (
             not _album_item_abs_path(item.get("path", ""))
             or Path(_album_item_abs_path(item.get("path", ""))).exists()
