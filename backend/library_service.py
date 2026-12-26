@@ -2417,7 +2417,6 @@ def _build_library_payload() -> dict:
                 "disc":       item.disc or 1,
                 "tracktotal":  int(getattr(item, "tracktotal", 0) or 0),
                 "disctotal":  int(getattr(item, "disctotal", 0) or 0),
-            "disctotal":  int(getattr(item, "disctotal", 0) or 0),
                 "ok":         False,   # imported but file gone
                 "missing":    True,    # file doesn't exist on disk
                 "imported":   True,
