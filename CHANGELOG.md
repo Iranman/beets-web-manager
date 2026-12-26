@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Missing IDs: the batch suggestion job no longer needs an AI key (community C5).** `POST /api/albums/batch-ai-suggest` refused with HTTP 400 "AI is not configured" when no AI key was set, although each suggestion comes from MusicBrainz and AcoustID and AI only re-ranks the candidates. It now runs without a key and logs "AI suggestions unavailable … Using MusicBrainz and AcoustID only." A new test matrix (`tests/test_c5_ai_optional_matrix.py`) runs album, folder and track Find Match, Import All, the Missing IDs job, the Review AI banner, the Clean album-tracks scan and the setup status under seven AI setups (no key, URL without a key, a working provider, HTTP 401, unreachable, timeout, HTTP 429). The provider is faked below `provider_boundary`. In every setup MusicBrainz is still asked, the operation succeeds, and an AI failure shows as "AI unavailable: <reason>".
+- Settings and setup copy now say every AI setting is optional. README and `.env.example` say to leave the keys blank rather than use a placeholder key.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added

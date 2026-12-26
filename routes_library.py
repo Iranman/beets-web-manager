@@ -2387,10 +2387,14 @@ def ai_suggest_album(aid):
 def batch_ai_suggest():
     payload = request.get_json(silent=True) or {}
     limit = min(int(payload.get("limit") or 500), 2000)
-    if not _ai_api_key():
-        return jsonify({"ok": False, "error": "AI is not configured (set OPENAI_API_KEY, OPENROUTER_API_KEY, or AI_API_KEY)"}), 400
+    # C5: no AI gate. Each suggestion is built from MusicBrainz and AcoustID;
+    # AI only re-ranks the candidates when a provider answers.
+    ai_configured = bool(_ai_api_key())
 
     def _do(log, cancel_event=None):
+        if not ai_configured:
+            log.append("AI suggestions unavailable: no AI provider is configured (optional). "
+                       "Using MusicBrainz and AcoustID only.")
         try:
             unmatched_res = composite_workflows.get_unmatched_review_items(limit=min(limit, 1000), include_singletons=False)
             # An album with a Release ID (missing only its Release Group) is never sent to AI:
