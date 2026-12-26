@@ -343,9 +343,13 @@ class BeetsAdapter:
                                         error_code="MALFORMED_RESPONSE") from json_err
         return resp.get_data()
 
-    def _open(self, path: str, what: str):
-        """Stream a file route (item audio, album art)."""
-        resp = self._engine().call("GET", path, stream=True)
+    def _open(self, path: str, what: str, headers: Optional[Dict[str, str]] = None,
+              pass_status: Sequence[int] = ()):
+        """Stream a file route (item audio, album art). A status in
+        ``pass_status`` is returned to the caller instead of raised."""
+        resp = self._engine().call("GET", path, stream=True, headers=headers)
+        if resp.status_code in pass_status:
+            return _StreamedResponse(resp)
         if resp.status_code == 404:
             resp.close()
             raise BeetsAdapterNotFoundError(f"{what} not found", status_code=404)
@@ -522,10 +526,30 @@ class BeetsAdapter:
             log.info("webmanager plugin before 1.18.0 has no fields read; using the stock %s read", entity)
             self._no_fields_until = time.monotonic() + 600
             return self.get_items() if entity == "item" else self.get_albums()
+        except BeetsAdapterBadRequestError as ex:
+            # A plugin before 1.30.0 does not list a field this read asks for
+            # (e.g. album year): the stock full read has every field.
+            if ex.error_code != "INVALID_FIELD":
+                raise
+            log.warning("webmanager plugin does not list every requested %s field; using the stock read", entity)
+            return self.get_items() if entity == "item" else self.get_albums()
         rows = res.get("items" if entity == "item" else "albums") if isinstance(res, dict) else None
         if not isinstance(rows, list):
             raise BeetsAdapterError("Beets returned a malformed fields read response")
         return self._rows(rows)
+
+    def preview_destinations(self, album: Dict[str, Any], items: List[Dict[str, Any]],
+                             media_formats: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Where Beets would put not-yet-imported tracks, from Beets' own
+        ``paths:`` config and Item.destination (plugin 1.30.0, capability
+        ``destination_preview``). Read-only. ``reliable`` is False, with
+        ``reasons``, when the path depends on something only known after
+        import; callers must not show the path as fact then."""
+        res = self._request("POST", "/webmanager/destination_preview", json_data={"album": album, "items": items,
+                                                                                   "media_formats": list(media_formats or [])})
+        if not isinstance(res, dict) or not isinstance(res.get("items"), list) or len(res["items"]) != len(items):
+            raise BeetsAdapterError("Beets returned a malformed destination preview", error_code="MALFORMED_RESPONSE")
+        return res
 
     def get_unique_field_values(
         self, entity: str, key: str, sort_key: Optional[str] = None
@@ -537,9 +561,14 @@ class BeetsAdapter:
             return res.get("values") or []
         return []
 
-    def open_item_file(self, item_id: int):
-        """Stream an item's audio file."""
-        return self._open(f"/item/{int(item_id)}/file", f"Audio file for item {item_id}")
+    def open_item_file(self, item_id: int, range_header: str = ""):
+        """Stream an item's audio file. ``range_header`` (the browser's Range)
+        is passed on, so stock ``send_file`` answers 206 with Content-Range and
+        an <audio> element can seek."""
+        headers = {"Range": range_header} if range_header else None
+        # 416 (the range cannot be served) is an answer for the browser, not a failure.
+        return self._open(f"/item/{int(item_id)}/file", f"Audio file for item {item_id}", headers,
+                          pass_status=(416,) if range_header else ())
 
     def open_album_art(self, album_id: int):
         """Stream an album's cover art."""
@@ -1196,13 +1225,26 @@ class BeetsAdapter:
     def find_albums_by_releasegroupid_strict(self, rgid: str) -> List[Dict[str, Any]]:
         """Albums in a release group for a safety gate: unlike get_albums, a
         response that is not ``{"albums"|"results": [dict, ...]}`` raises
-        instead of reading as "no albums"."""
+        instead of reading as "no albums". So does a row without a positive
+        integer ``id`` or without a ``mb_releasegroupid`` string: such a row
+        cannot be ruled in or out, so the lookup is unusable. So does a row
+        whose group is not exactly ``rgid`` (Beets' query is a substring
+        match, so only a corrupt group reaches here): dropping it would let a
+        conflicting album through. Every row returned has a valid id and
+        exactly ``rgid``."""
         res = self._request("GET", self._build_query_path("album", f"mb_releasegroupid:{rgid}"))
         rows = None
         if isinstance(res, dict):
             rows = res["albums"] if "albums" in res else res.get("results")
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise BeetsAdapterError("Beets returned a malformed album query response")
+        want = str(rgid).strip().lower()
+        for r in rows:
+            rid, group = r.get("id"), r.get("mb_releasegroupid")
+            if (isinstance(rid, bool) or not isinstance(rid, (int, str))
+                    or not re.fullmatch(r"[0-9]+", str(rid).strip()) or int(rid) <= 0
+                    or not isinstance(group, str) or group.strip().lower() != want):
+                raise BeetsAdapterError("Beets returned an album row without a valid id or this release group")
         return self._rows(rows)
 
     def find_all_items_by_mbid(self, mbid: str) -> List[Dict[str, Any]]:
@@ -1266,8 +1308,9 @@ class BeetsAdapter:
             raise BeetsAdapterPathsUnavailableError()
 
     def list_distinct_item_paths(self) -> List[str]:
-        """Compatibility helper returning all distinct item paths."""
-        items = self.get_items()
+        """Compatibility helper returning all distinct item paths (one
+        projected read: Import's preflight calls it for every folder)."""
+        items = self.get_fields("item", ("path",))
         self._require_item_paths(items)
         paths = []
         for i in items:

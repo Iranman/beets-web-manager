@@ -1094,6 +1094,7 @@ export default function Playlists() {
           matched: detail.matched ?? [],
           missing: detail.missing ?? [],
           removed_excluded: detail.removed_excluded ?? [],
+          group_totals: result.group_totals && Object.keys(result.group_totals).length ? result.group_totals : detail.group_totals,
           tracks_loaded: false,
           partial_tracks_loaded: true,
         };
@@ -1178,6 +1179,7 @@ export default function Playlists() {
         tracks: nextTracks,
         missing: nextMissing,
         total: nextTracks.length || ((current.matched?.length ?? 0) + nextMissing.length),
+        group_totals: undefined,
       };
     });
   };
@@ -1290,19 +1292,30 @@ export default function Playlists() {
         ? 'failed'
         : 'idle';
   const loadedRowsAreComplete = savedDetailRowsLoaded && !partialDetailRows;
+  // Once a rows page has loaded, its exact totals win over the summary's state counts.
+  const groupTotals = savedDetail?.group_totals;
   const trackGroups: Array<{ id: TrackGroupId; label: string; count: number }> = [
-    { id: 'available', label: 'Available', count: matchedCount },
-    { id: 'missing', label: 'Missing', count: loadedRowsAreComplete ? missingOnlyTracks.length : Math.max(0, missingCount - downloadedWaitingCount - failedReviewCount) },
-    { id: 'waiting', label: 'Waiting Import', count: loadedRowsAreComplete ? waitingImportTracks.length : downloadedWaitingCount },
-    { id: 'failed', label: 'Failed/Review', count: loadedRowsAreComplete ? failedReviewTracks.length + qualityRows.length : failedReviewCount },
+    { id: 'available', label: 'Available', count: groupTotals?.available ?? matchedCount },
+    { id: 'missing', label: 'Missing', count: groupTotals?.missing ?? (loadedRowsAreComplete ? missingOnlyTracks.length : Math.max(0, missingCount - downloadedWaitingCount - failedReviewCount)) },
+    { id: 'waiting', label: 'Waiting Import', count: groupTotals?.waiting ?? (loadedRowsAreComplete ? waitingImportTracks.length : downloadedWaitingCount) },
+    { id: 'failed', label: 'Failed/Review', count: groupTotals?.failed !== undefined ? groupTotals.failed + qualityRows.length : (loadedRowsAreComplete ? failedReviewTracks.length + qualityRows.length : failedReviewCount) },
     { id: 'pending_plex', label: 'Pending Plex Match', count: loadedRowsAreComplete ? pendingPlexTracks.length : (savedDetail?.last_plex?.pending_plex_count ?? activePlaylist?.plex_pending_count ?? 0) },
     { id: 'removed', label: 'Removed/Excluded', count: loadedRowsAreComplete ? removedExcluded.length : removedExcludedCount },
   ];
   const currentGroupRows = currentRowsForGroup(trackGroup);
   const currentGroupTotal = trackGroups.find((group) => group.id === trackGroup)?.count ?? currentGroupRows.length;
+  // Failed/Review also lists the playable rows that need cleanup (they come from the Available rows).
+  const currentGroupShown = currentGroupRows.length + (trackGroup === 'failed' ? qualityRows.length : 0);
+  const currentGroupUnlisted = Math.max(0, currentGroupTotal - currentGroupShown);
+  const currentGroupLoading = loadingPlaylistRows === trackGroup;
   const canLoadCurrentGroupRows = viewingSavedPlaylist
-    && currentGroupTotal > currentGroupRows.length
+    && currentGroupUnlisted > 0
     && (trackPageHasMore[trackGroup] ?? true);
+  const currentGroupLabel = TRACK_GROUP_LABELS[trackGroup].toLowerCase();
+  // A counted-but-unlisted view never shows its "nothing here" text: that would contradict the tab count.
+  const unlistedEmptyText = currentGroupLoading
+    ? `Loading ${currentGroupLabel} rows…`
+    : `${currentGroupUnlisted.toLocaleString()} ${currentGroupLabel} row(s) counted but not loaded yet.`;
 
   const visibleMissingTracks = trackGroup === 'waiting'
     ? waitingImportTracks
@@ -1760,6 +1773,15 @@ export default function Playlists() {
             ))}
           </div>
 
+          {viewingSavedPlaylist && savedDetailRowsLoaded && currentGroupUnlisted > 0 && currentGroupShown > 0 ? (
+            <p className="text-sm text-zinc-300 tabular-nums" role="status" aria-live="polite">
+              Showing {currentGroupShown.toLocaleString()} of {currentGroupTotal.toLocaleString()} {currentGroupLabel} rows.
+              {canLoadCurrentGroupRows || currentGroupLoading
+                ? ' Load more to see the rest.'
+                : ` Web Manager returned no more rows, so ${currentGroupUnlisted.toLocaleString()} are not listed. Refresh Saved Playlists and view the playlist again; if the gap stays, the playlist's saved row state is out of date.`}
+            </p>
+          ) : null}
+
           {viewingSavedPlaylist && savedDetailRowsLoaded && canLoadCurrentGroupRows ? (
             <div className="flex justify-end">
               <Button
@@ -1803,6 +1825,21 @@ export default function Playlists() {
                 Repair them in Jobs &amp; Cleanup
               </Link>
             </p>
+          ) : null}
+          {viewingSavedPlaylist && savedDetailRowsLoaded && qualityRows.length && trackGroup === 'failed' ? (
+            <TrackList title="Needs cleanup" tone="text-warning" empty={false}>
+              <ul className="divide-y divide-graphite-800">
+                {qualityRows.map((track, idx) => (
+                  <li key={`cleanup:${idx}:${track.id}`} className="px-2.5 py-1.5 text-sm">
+                    <div className="truncate text-zinc-200">{[track.artist, track.title].filter(Boolean).join(' - ') || '(untitled)'}</div>
+                    <div className="truncate text-xs text-muted">
+                      {track.quality_flags?.length ? `${track.quality}: ${track.quality_flags.join(', ')}` : track.quality}
+                      {track.album ? ` · ${track.album}` : ''}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </TrackList>
           ) : null}
 
           {savedDetailRowsLoaded && trackGroup === 'available' ? (
@@ -1854,7 +1891,7 @@ export default function Playlists() {
                     </div>
                   ))}
                 </div>
-              ) : 'No matches found.'}
+              ) : currentGroupUnlisted ? unlistedEmptyText : 'No matches found.'}
             </TrackList>
           ) : null}
 
@@ -1969,14 +2006,16 @@ export default function Playlists() {
                     );
                   })}
                 </div>
-              ) : <span className="text-success">
+              ) : currentGroupUnlisted ? unlistedEmptyText : <span className="text-success">
                 {trackGroup === 'missing'
                   ? 'No unresolved missing tracks.'
                   : trackGroup === 'waiting'
                     ? 'No tracks are waiting for import.'
                     : trackGroup === 'pending_plex'
                       ? 'No pending Plex matches.'
-                      : 'No failed or review tracks.'}
+                      : qualityRows.length
+                        ? 'No failed downloads or review matches. The rows above only need cleanup.'
+                        : 'No failed or review tracks.'}
               </span>}
             </TrackList>
           ) : null}
@@ -2002,7 +2041,7 @@ export default function Playlists() {
                   </div>
                 ))}
               </div>
-              ) : 'No removed or excluded tracks.'}
+              ) : currentGroupUnlisted ? unlistedEmptyText : 'No removed or excluded tracks.'}
             </TrackList>
           ) : null}
 

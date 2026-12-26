@@ -11,6 +11,7 @@ vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
+  getStats: vi.fn(() => new Promise(() => {})),
 }));
 
 const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({
@@ -122,4 +123,29 @@ describe('Library cover-art grid', () => {
     expect(card.querySelector('img')).toBeNull();
     expect(within(card).getByRole('img', { name: 'Radiohead artwork' }).textContent).toBe('R');
   });
+
+  it('shows both cards of one Beets album that lives in two folders', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(apiGet).mockResolvedValue({
+      ok: true,
+      reconciled: true,
+      artists: [{
+        name: 'Bob Marley',
+        albums: [
+          album({ album_id: 2310, album: 'Soul Rebels', aldir: '/music/b/Soul Rebels (1970)', albumartist: 'Bob Marley' }),
+          album({ album_id: 2310, album: 'Soul Rebels', aldir: '/music/b/Soul Rebels (2004)', albumartist: 'Bob Marley', track_count: 1 }),
+        ],
+      }],
+      stats: { artists: 1, albums: 1, tracks: 13 },
+      library_version: 1,
+    } as LibraryResponse);
+    render(<MemoryRouter><Library /></MemoryRouter>);
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole('button', { name: /Bob Marley/ }));
+
+    expect(screen.getAllByRole('button', { name: 'Open Soul Rebels' })).toHaveLength(2);
+    expect(errors.mock.calls.some((call) => String(call[0]).includes('same key'))).toBe(false);
+    errors.mockRestore();
+  });
 });
+

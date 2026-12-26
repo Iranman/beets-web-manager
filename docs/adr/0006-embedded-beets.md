@@ -107,6 +107,7 @@ unchanged in Phase 1.
 | `get_artists`, `get_unique_field_values` | `GET /artist/`, `GET /<e>/values/<k>` (stock web) | in-process WSGI | P2: `lib.items()` distinct |
 | `get_items`, `get_item`, `get_albums`, `get_album`, query paths | `GET /item/…`, `/album/…` (stock web) | in-process WSGI | P2: `lib.items(query)` with the same row serializer |
 | `get_fields` | `GET /webmanager/fields/<e>` (`read_ops`) | in-process WSGI | P2: `read_ops` without Flask |
+| `preview_destinations` | `POST /webmanager/destination_preview` (`read_ops`) | in-process WSGI | P2: `read_ops` without Flask |
 | `open_item_file`, `open_album_art` | `GET /item/<id>/file`, `/album/<id>/art` (stock web) | in-process WSGI, streamed | P2: open the item's path through Beets |
 | `get_plugin_status` | `GET /webmanager/status` (`operations`) | in-process WSGI | P5: replaced by `beets_embedded.status()` |
 | `get_operation` | `GET /webmanager/operations/<id>` | in-process WSGI | P4: jobs replace plugin async threads |

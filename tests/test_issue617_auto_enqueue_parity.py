@@ -35,7 +35,7 @@ class _Base(unittest.TestCase):
             (prs, "_AI_PENDING_FILE", {"new": self.store}),
             (isvc, "_pending_review_matches", {"return_value": True}),
             (isvc, "_import_review_selected_source_files", {"return_value": [self.folder / "01.flac"]}),
-            (isvc, "_cached_import_target_preview", {"return_value": {"safe": True, "tracks_to_import_count": 1}}),
+            (isvc, "_cached_import_target_preview", {"return_value": {"safe": True, "tracks_to_import_count": 1, "destination_source": "beets"}}),
         ]
         if self.trusted:
             patches.append((routes_import, "_trusted_stored_review_path", {"side_effect": lambda p: str(p)}))
@@ -53,7 +53,8 @@ class _Base(unittest.TestCase):
             **extra, "path": str(self.folder), "status": status,
             "suggestion": {"mb_releasegroupid": RG, "mb_albumid": REL, "mb_valid": mb_valid,
                            "confidence_score": 0.95, "identity_validated": True},
-            "evidence": {}}]))
+            # Only the canonical decision authorizes auto-enqueue (NB5).
+            "evidence": {"preflight": {"ok": True, "matching_decision": {"action_allowed": True}}}}]))
 
     def enqueue(self):
         with mock.patch.object(routes_import, "_import_review_start_auto_import",

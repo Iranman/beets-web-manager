@@ -61,7 +61,7 @@ describe('configured downloads root (RC QA D4)', () => {
     expect(screen.getByText(`Downloads folder: ${ROOT}`)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Preview Import All' }));
     await waitFor(() => expect(runPreflight).toHaveBeenCalledWith(ROOT));
-    fireEvent.click(screen.getByRole('button', { name: 'Failed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use failed imports folder' }));
     expect(screen.getByDisplayValue(`${ROOT}/failed_imports`)).toBeTruthy();
   });
 
@@ -71,7 +71,7 @@ describe('configured downloads root (RC QA D4)', () => {
     expect(await screen.findByText(/Could not load the configured downloads folder \(DOWNLOADS_ROOT\).*HTTP 503/)).toBeTruthy();
     expect((screen.getByLabelText('Import/source path') as HTMLInputElement).value).toBe('');
     expect((screen.getByRole('button', { name: 'Preview Import All' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Downloads' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Use downloads folder' }) as HTMLButtonElement).disabled).toBe(true);
     // A manually entered path still works.
     fireEvent.change(screen.getByLabelText('Import/source path'), { target: { value: '/manual' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview Import All' }));

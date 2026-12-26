@@ -10,13 +10,15 @@ import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getAlbumTracks, getArtistImageUrl } from '../api/client';
+import { getAlbumTracks, getArtistImageUrl, getStats } from '../api/client';
 import { apiGet } from '../lib/api';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useInterval } from '../lib/hooks';
 import type { LibraryAlbum, LibraryArtist, LibraryResponse, LibraryTrack } from '../types/api';
+import type { StatsResponse } from '../api/types';
 import { useEngineOffline, useReloadOnEngineReturn } from '../components/EngineOfflineBanner';
 import { RecordRing } from '../components/RecordRing';
+import { SleeveNowPlaying, SleevePlayButton, useSleevePlayer, type Playback } from '../components/SleevePlayer';
 import CoverFlow, { type CoverFlowItem } from '../components/CoverFlow';
 
 type SearchScope = 'all' | 'artists' | 'albums' | 'tracks';
@@ -50,6 +52,12 @@ type AlbumRow = {
 
 const numberFmt = new Intl.NumberFormat();
 const countLabel = (n: number, noun: string) => `${numberFmt.format(n)} ${noun}${n === 1 ? '' : 's'}`;
+// The header's counts are the Beets library totals (GET /api/stats). The /api/library tree counts
+// disk folders and grouped cards, which can differ a lot from Beets rows; it is only a fallback.
+const isBeetsCounts = (v: unknown): v is StatsResponse => {
+  const o = v as Partial<StatsResponse> | null;
+  return Boolean(o) && [o?.artists, o?.albums, o?.tracks].every((n) => typeof n === 'number');
+};
 const ARTIST_LETTERS: ArtistLetter[] = ['all', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#'];
 
 const artistSortOptions: Array<{ value: ArtistSort; label: string }> = [
@@ -508,7 +516,7 @@ function ArtistBrowser({
   return (
     <section className="space-y-2">
       <AlphabetIndex active={letter} available={availableLetters} onChange={onLetterChange} />
-      {/* The count is already the liner's hero figure and the "N artists visible" line above; the
+      {/* The count is already the liner's hero figure and the "N entries listed" line above; the
           section heading repeats it only when a letter filter makes the shown count its own fact. */}
       <SectionHeading
         title={letter === 'all' ? 'Artists' : `Artists starting with ${letter}`}
@@ -615,7 +623,7 @@ function AlbumGrid({
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
             {rows.map((row) => (
               <AlbumCard
-                key={`${row.artist.name}::${row.album.album_id || row.album.aldir || row.album.album}`}
+                key={`${row.artist.name}::${albumRowKey(row)}`}
                 row={row}
                 libraryVersion={libraryVersion}
                 showArtist={showArtist}
@@ -650,8 +658,9 @@ function ViewToggle({ view, onChange }: { view: LibraryView; onChange: (view: Li
   );
 }
 
+// One Beets album can have a card per folder (the same album_id twice), so the folder is part of the key.
 function albumRowKey(row: AlbumRow) {
-  return String(row.album.album_id || row.album.aldir || row.album.album);
+  return row.album.album_id ? `${row.album.album_id}::${row.album.aldir ?? ''}` : String(row.album.aldir || row.album.album);
 }
 
 function AlbumFlow({
@@ -827,7 +836,21 @@ function prefersReducedMotion() {
 const FLIP_MS = 620;
 const FADE_MS = 180;
 
-function SleeveSide({ label, tracks, startIndex, multiDisc }: { label: string; tracks: LibraryTrack[]; startIndex: number; multiDisc: boolean }) {
+function SleeveSide({
+  label,
+  tracks,
+  startIndex,
+  multiDisc,
+  playback,
+  onToggle,
+}: {
+  label: string;
+  tracks: LibraryTrack[];
+  startIndex: number;
+  multiDisc: boolean;
+  playback: Playback;
+  onToggle: (track: LibraryTrack, title: string) => void;
+}) {
   if (!tracks.length) return null;
   return (
     <section className="sleeve-side">
@@ -836,11 +859,14 @@ function SleeveSide({ label, tracks, startIndex, multiDisc }: { label: string; t
         {tracks.map((track, offset) => {
           const index = startIndex + offset;
           const missing = trackIsMissing(track);
+          const name = stripStamps(track.title) || 'Untitled track';
+          const current = playback.trackId === track.id && playback.status !== 'idle';
           return (
-            <li key={`${track.id || index}-${track.title}`} className={cx('sleeve-track', missing && 'is-missing')}>
+            <li key={`${track.id || index}-${track.title}`} className={cx('sleeve-track', missing && 'is-missing', current && 'is-current')}>
+              <SleevePlayButton missing={missing} playback={playback} title={name} track={track} onToggle={onToggle} />
               <span className="sleeve-track-no">{multiDisc && track.disc ? `${track.disc}.` : ''}{track.track || index + 1}</span>
               <span className="sleeve-track-title">
-                {stripStamps(track.title) || 'Untitled track'}
+                {name}
                 {missing ? <span className="sleeve-track-note">missing</span> : null}
               </span>
               <span className="sleeve-track-time">{formatLength(track.length)}</span>
@@ -880,11 +906,14 @@ function AlbumDetailsDialog({
   // fetch); when there is no art, or it fails, it falls back to plain aged paper.
   const [backArtFailures, setBackArtFailures] = useState(0);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const player = useSleevePlayer();
+  const resetPlayer = player.reset;
 
   useEffect(() => {
     setClosing(false);
     setBackArtFailures(0);
-  }, [row]);
+    resetPlayer();
+  }, [row, resetPlayer]);
 
   // Esc, the Close control and a click on the table all turn the sleeve back over, then close.
   function requestClose(after?: () => void) {
@@ -957,6 +986,9 @@ function AlbumDetailsDialog({
                     </div>
                   </div>
 
+                  <SleeveNowPlaying playback={player.playback} />
+                  {player.audio}
+
                   {/* The paper area scrolls inside the square when a tracklist runs long. */}
                   <div aria-label="Tracklist" className="sleeve-body" role="region" tabIndex={0}>
                     {loading ? <p className="sleeve-small" aria-live="polite">Loading the tracklist…</p> : null}
@@ -964,8 +996,8 @@ function AlbumDetailsDialog({
                     {!loading && !error && !tracks.length ? <p className="sleeve-small">No track rows loaded for this album.</p> : null}
                     {!loading && tracks.length ? (
                       <div className="sleeve-sides">
-                        <SleeveSide label="Side A" tracks={tracks.slice(0, half)} startIndex={0} multiDisc={multiDisc} />
-                        <SleeveSide label="Side B" tracks={tracks.slice(half)} startIndex={half} multiDisc={multiDisc} />
+                        <SleeveSide label="Side A" tracks={tracks.slice(0, half)} startIndex={0} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
+                        <SleeveSide label="Side B" tracks={tracks.slice(half)} startIndex={half} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
                       </div>
                     ) : null}
 
@@ -1061,6 +1093,8 @@ function LibraryEmpty() {
 
 export default function Library() {
   const [data, setData] = useState<LibraryResponse | null>(null);
+  // Beets library totals for the header: undefined while unread, null when the read failed.
+  const [beetsCounts, setBeetsCounts] = useState<StatsResponse | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -1126,8 +1160,21 @@ export default function Library() {
   useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
+  // Read the Beets totals once the library has loaded, again whenever it changes, and on Retry.
+  const [countsAttempt, setCountsAttempt] = useState(0);
+  const libraryVersionForCounts = data?.library_version;
+  useEffect(() => {
+    if (libraryVersionForCounts === undefined) return;
+    let cancelled = false;
+    getStats().then(
+      (counts) => { if (!cancelled) setBeetsCounts(isBeetsCounts(counts) ? counts : null); },
+      () => { if (!cancelled) setBeetsCounts(null); },
+    );
+    return () => { cancelled = true; };
+  }, [libraryVersionForCounts, countsAttempt]);
   const engineOffline = useEngineOffline();
   useReloadOnEngineReturn(useCallback(() => {
+    setCountsAttempt((n) => n + 1);
     void loadLibrary();
   }, [loadLibrary]));
 
@@ -1299,7 +1346,8 @@ export default function Library() {
 
   const loadFailed = !data && Boolean(error);
   // A genuinely empty library (loaded, zero artists): the character empty state, not "No matching…".
-  const libraryEmpty = Boolean(data) && (data?.stats.artists ?? 0) === 0;
+  // Keyed on the rows shown, not stats.artists (the engine count, which excludes disk-only folders).
+  const libraryEmpty = Boolean(data) && (data?.artists.length ?? 0) === 0;
   // The liner-note stat header collapses to one line once the reader scrolls past the fold.
   const headerCollapsed = useCollapseOnScroll();
   // The first loaded cover (no extra request) blurs behind the liner-note glass band.
@@ -1313,6 +1361,11 @@ export default function Library() {
     return urls;
   }, [allAlbumRows, libraryVersion]);
   const shownError = panelError(error, engineOffline);
+  // Exact Beets totals when the engine answered; else the folder-tree counts, marked approximate.
+  const headerCounts = beetsCounts ?? (beetsCounts === null && data ? data.stats : null);
+  const countsApproximate = !beetsCounts && Boolean(headerCounts);
+  const figure = (n: number | undefined, noun: string) =>
+    headerCounts ? `${countsApproximate ? '≈ ' : ''}${countLabel(n ?? 0, noun)}` : `— ${noun}s`;
 
   return (
     <div className="touch-controls space-y-4">
@@ -1325,11 +1378,20 @@ export default function Library() {
         <div className={cx('lib-liner', headerCollapsed && 'is-collapsed')}>
           <h1 className="lib-title">Browse music library</h1>
           <div className="lib-liner-figures">
-            {/* No library loaded yet, or the load failed: counts are unknown, not zero. */}
-            <span className={cx('lib-liner-figure', !data && 'is-unknown')}>{data ? countLabel(data.stats.artists, 'artist') : '— artists'}</span>
-            <span className={cx('lib-liner-figure', !data && 'is-unknown')}>{data ? countLabel(data.stats.albums, 'album') : '— albums'}</span>
-            <span className={cx('lib-liner-figure', !data && 'is-unknown')}>{data ? countLabel(data.stats.tracks, 'track') : '— tracks'}</span>
+            {/* Nothing read yet, or every read failed: counts are unknown, not zero. Approximate
+                counts are muted and prefixed, never shown as exact. */}
+            <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.artists, 'artist')}</span>
+            <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.albums, 'album')}</span>
+            <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.tracks, 'track')}</span>
           </div>
+          {countsApproximate ? (
+            <p className="lib-liner-approx" data-testid="library-counts-approximate">
+              <span>Approximate: library engine unavailable. These counts come from the music folders and can differ from Beets.</span>
+              <button className="inline-flex min-h-11 min-w-11 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={() => { setCountsAttempt((n) => n + 1); void loadLibrary(Boolean(data?.tracks_included)); }}>
+                Retry
+              </button>
+            </p>
+          ) : null}
           <div className="lib-liner-meta">
             <span className="liner-label">{data?.tracks_included ? 'Track search loaded' : 'Fast library summary'}</span>
             {libraryVersion ? <span className="liner-label">Catalog v{libraryVersion}</span> : null}
@@ -1343,7 +1405,7 @@ export default function Library() {
         <span className="font-semibold text-zinc-100">Browsing artists</span>
         {selectedArtist ? <span className="text-zinc-200">{`Artist: ${displayArtistName(selectedArtist)}`}</span> : null}
         <span className="text-muted">
-          {`${numberFmt.format(filteredArtists.length)} artists visible`}
+          {`${numberFmt.format(filteredArtists.length)} ${filteredArtists.length === 1 ? 'entry' : 'entries'} listed, including folders and credits`}
         </span>
         {/* Cover Flow / Grid toggle is album-only: the artist level is always the grid. */}
         {albumMode ? <ViewToggle view={view} onChange={changeView} /> : null}

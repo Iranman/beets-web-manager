@@ -16,7 +16,9 @@ import type { ImportTargetPreviewResponse, ReviewEvidence, ReviewItem } from '..
 
 export type MatchBucket = 'ready' | 'blocked' | 'audio_mismatch' | 'failed' | 'no_candidate' | 'needs_id';
 
-export type MatchConfidenceLevel = 'high' | 'medium' | 'low' | 'blocked' | 'not_importable';
+// 'unverified': a text/MusicBrainz-score match with no fingerprint proof for
+// this candidate. It is never shown as high confidence or auto-import eligible.
+export type MatchConfidenceLevel = 'high' | 'medium' | 'low' | 'unverified' | 'blocked' | 'not_importable';
 
 export interface TrackRow {
   num: number;
@@ -35,6 +37,8 @@ export interface TrackRow {
     | 'unmatched_extra'
     | 'ignored_for_this_import';
   source_path?: string;
+  /** Index of the local file; GET /api/import-review/pending-audio streams it by this, never by path. */
+  source_index?: number | null;
 }
 
 export type TargetPreviewState = {
@@ -263,6 +267,10 @@ export type IdentityRejectionSource = {
   mb_releasegroupid?: string;
   representative_mb_albumid?: string;
   mb_albumid?: string;
+  /** The suggestion's backend album preflight: authoritative for this same candidate (D04). */
+  preflight?: ReviewEvidence['preflight'] | null;
+  preflight_note?: string;
+  review_evidence?: Pick<ReviewEvidence, 'deterministic_decision'>;
 };
 
 /**
@@ -305,7 +313,9 @@ export function applyBlockReason(
       return selectedMatch.candidate_identity_error || IDENTITY_REJECTED_REASON;
     }
     if (selectedMatch?.preflight_status === 'failed') {
-      return 'Import blocked because this candidate failed tracklist preflight.';
+      // The backend reason, never a guess: a failed status can be an
+      // identity refusal whose tracklist passed.
+      return selectedMatch.preflight_reason || 'Import blocked because this candidate failed preflight.';
     }
     return '';
   }
@@ -331,7 +341,7 @@ export function applyBlockReason(
     return 'Import blocked until preflight is refreshed for the selected visible candidate.';
   }
   if (selectedMatch.preflight_status === 'failed') {
-    return selectedMatch.preflight_reason || 'Import blocked because this candidate failed tracklist preflight.';
+    return selectedMatch.preflight_reason || 'Import blocked because this candidate failed preflight.';
   }
   if (!selectedMatch.is_importable) {
     return selectedMatch.preflight_reason || 'Import blocked because the selected match is not importable.';
@@ -403,6 +413,8 @@ export function blockedActionHint(reason: string): string {
   if (value.includes('target path')) return 'Fix the target path conflict, then retry this item.';
   if (value.includes('out of sync') || value.includes('visible musicbrainz match')) return 'Select the visible candidate again so the ID field and comparison agree.';
   if (value.includes('release group id') || value.includes('valid musicbrainz')) return 'Use Find Match or enter a valid MusicBrainz Release or Release Group ID.';
+  // The tracklist matched; never suggest deleting a correct album's audio.
+  if (value.includes('identity was not verified') || value.includes('identity not verified')) return 'Review the identity evidence, then confirm the match by hand or choose another candidate.';
   if (value.includes('preflight') || value.includes('tracklist') || value.includes('not importable')) return 'Choose a release that matches the files, or delete the source folder if the audio is wrong.';
   if (value.includes('no verified tracks') || value.includes('selected file count')) return 'Adjust the selected track mapping before importing.';
   return 'Resolve this block before importing; uncertain audio stays in review.';

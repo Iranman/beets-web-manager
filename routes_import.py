@@ -6,10 +6,10 @@ from __future__ import annotations
 import json, os, re, threading, time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from flask import jsonify, request
 import backend.job_contract as job_contract
-from backend.beets_adapter import BeetsError, BeetsUnavailableError
+from backend.beets_adapter import BeetsError, BeetsUnavailableError, beets_adapter
 import backend.composite_workflows as composite_workflows
 from backend.json_state import atomic_write_json
 import backend.import_reconciliation as _import_reconciliation
@@ -18,9 +18,9 @@ from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATC
 from backend.import_identity import WalkBudget, is_hidden_entry
 from backend.ai_service import _AI_BATCH_AI_TIMEOUT, ScanRootUnreadable, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _recent_imports_lock, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
-from backend.artwork_service import _ART_EXTS, _album_art_status
+from backend.artwork_service import _ART_EXTS, _album_art_status, _release_art_cache_info
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
-from backend.import_review_service import _STALE_STORED_SUGGESTION, _UNTRUSTED_STORED_REVIEW_PATH, _pending_item_is_ready_for_backend_auto_import, _candidate_track_comparison_payload, _import_review_payload_from_pending_item, _import_review_stored_item_for_path, _import_review_auto_job_for_submission, _import_review_build_revalidated_match, _import_review_job_last_line, _import_review_revalidation_preflight, _import_review_start_auto_import, _import_review_suggestion_is_stale, _manual_review_validate_album_identifier, _manual_review_validate_recording_identifier, _resolve_import_review_folder_path, _review_blocked_metadata, _review_item_origin_type, _review_queue_status_matches, _run_import_review_auto_enqueue_ready_batch, _run_import_review_revalidation, _compact_revalidation_summary, _update_pending_review_revalidation, serialize_review_alt_candidates, review_ai_availability, REVIEW_PENDING_STATUS_LABEL, IMPORT_REVIEW_REVALIDATE_JOB_TYPE, IMPORT_REVIEW_REVALIDATE_SYNC_MAX
+from backend.import_review_service import _STALE_STORED_SUGGESTION, _UNTRUSTED_STORED_REVIEW_PATH, _pending_item_is_ready_for_backend_auto_import, _candidate_track_comparison_payload, CANDIDATE_TRACKS_INTERACTIVE_BUDGET_SECONDS, _pending_review_audio_file, _import_review_payload_from_pending_item, _import_review_stored_item_for_path, _import_review_auto_job_for_submission, _import_review_build_revalidated_match, _import_review_job_last_line, _import_review_revalidation_preflight, _import_review_start_auto_import, _import_review_suggestion_is_stale, _manual_review_validate_album_identifier, _manual_review_validate_recording_identifier, _resolve_import_review_folder_path, _review_blocked_metadata, _review_item_origin_type, _review_queue_status_matches, _run_import_review_auto_enqueue_ready_batch, _run_import_review_revalidation, _compact_revalidation_summary, _update_pending_review_revalidation, serialize_review_alt_candidates, review_ai_availability, REVIEW_PENDING_STATUS_LABEL, IMPORT_REVIEW_REVALIDATE_JOB_TYPE, IMPORT_REVIEW_REVALIDATE_SYNC_MAX
 from backend.import_service import _cached_import_target_preview, _delete_staged_import_folder, _import_review_auto_lock, _import_review_auto_state, _import_review_auto_update, _import_skipped_items, _read_log_tail, _record_import_skips, _resolve_import_source_path, evaluate_import_eligibility, start_folder_import_with_id
 from backend.library_service import MISSING_MB_MOVED_TO, _delete_review_source_folder, _library_no_mb_album_matches_folder, _preserve_torrent_source_path, _review_torrent_files_protected, _scan_artist_folder_groups
 from backend.matching_service import _ai_api_key, _invalidate_lib_cache
@@ -391,7 +391,58 @@ def get_recent_imports():
         data = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
     except Exception:
         data = []
-    return jsonify({"imports": data})
+    return jsonify({"imports": _with_art_album_ids(data)})
+
+
+_ART_IDS_TTL = 300.0
+_art_ids_cache: Optional[Tuple[float, Dict[str, List[int]]]] = None
+
+
+def _art_album_ids_by_release() -> Optional[Dict[str, List[int]]]:
+    """mb_albumid -> library album ids, cached for ``_ART_IDS_TTL`` seconds so
+    the Workbench's 45 s poll does not read every album each time. None when
+    the read fails (nothing is cached then)."""
+    # ponytail: one whole-library map with a 300 s TTL and no lock (a race only
+    # means two reads); a cover for an album added since shows up within 5 min.
+    # Upgrade to invalidation on library change if that lag or memory matters.
+    global _art_ids_cache
+    now = time.monotonic()
+    if _art_ids_cache and now - _art_ids_cache[0] < _ART_IDS_TTL:
+        return _art_ids_cache[1]
+    try:
+        rows = beets_adapter.get_fields("album", ("mb_albumid",))
+    except Exception:
+        _app_logger.warning("Recently Imported: could not read library albums for cover art", exc_info=True)
+        return None
+    ids: Dict[str, List[int]] = {}
+    for row in rows:
+        mbid = _s(row.get("mb_albumid")).strip().lower()
+        if mbid and row.get("id"):
+            ids.setdefault(mbid, []).append(int(row["id"]))
+    _art_ids_cache = (now, ids)
+    return ids
+
+
+def _with_art_album_ids(entries: Any) -> Any:
+    """Older History rows were recorded without ``album_id``, so their covers
+    could not load. Add ``art_album_id``: the one library album holding the
+    row's ``mb_albumid``. A cover-art hint only, never identity: an ambiguous
+    or missing match adds nothing, and nothing is written back."""
+    if not isinstance(entries, list):
+        return entries
+    wanted = {_s(e.get("mb_albumid")).strip().lower() for e in entries
+              if isinstance(e, dict) and not e.get("album_id") and _s(e.get("mb_albumid")).strip()}
+    if not wanted:
+        return entries
+    ids = _art_album_ids_by_release()
+    if ids is None:
+        return entries
+    for e in entries:
+        if isinstance(e, dict) and not e.get("album_id"):
+            match = ids.get(_s(e.get("mb_albumid")).strip().lower(), [])
+            if len(match) == 1:
+                e["art_album_id"] = match[0]
+    return entries
 
 
 @app.get("/api/ai-match-history")
@@ -748,9 +799,18 @@ def import_review_queue():
         filtered_rows = [r for r in status_rows if _review_item_origin_type(r) == origin_filter]
 
     counts = Counter(r["type"] for r in filtered_rows)
+    page = filtered_rows[offset:offset + limit]
+    for r in page:
+        # Cover art the release-art cache already holds (local disk only, no
+        # provider call). The Submissions list shows only this URL, so a row
+        # whose art was never cached shows its blank sleeve instead of
+        # requesting /api/release-art-cache/<rgid> and getting a 404.
+        url = _release_art_cache_info(_s(r.get("mb_releasegroupid")).lower()).get("url")
+        if url:
+            r["cover_art_url"] = url
     return jsonify({
         "ok": True,
-        "items": filtered_rows[offset:offset + limit],
+        "items": page,
         "total": len(filtered_rows),
         "offset": offset,
         "limit": limit,
@@ -836,9 +896,80 @@ def candidate_tracks(mb_albumid: str):
     """Return per-track comparison between a MusicBrainz release and a local folder."""
     folder = request.args.get("folder", "").strip()
     release_group_id = request.args.get("release_group_id", "").strip()
-    payload = _candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id)
+    # Interactive: bounded, so the Review card answers instead of spinning.
+    payload = _candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id,
+                                                  budget_seconds=CANDIDATE_TRACKS_INTERACTIVE_BUDGET_SECONDS)
     status = 200 if payload.get("ok") else 400
     return jsonify(payload), status
+
+
+@app.get("/api/import-review/pending-audio")
+def import_review_pending_audio():
+    """Stream one downloaded, not-yet-imported file of a Review row, read-only,
+    so an ambiguous match can be checked by ear. Takes the row's review id and
+    the track comparison's ``source_index``; never a path (see
+    ``_pending_review_audio_file``). Range works like the library stream: 206
+    for a satisfiable range, 416 with ``Content-Range: bytes */N`` for one past
+    the end, and an unparsable Range is ignored (200, RFC 9110)."""
+    import mimetypes
+    import stat as _stat
+    from flask import Response as _FlaskResponse
+    from werkzeug.http import parse_range_header
+    from werkzeug.wsgi import wrap_file
+    gone = jsonify({"ok": False, "error": "This file is no longer in the download folder."}), 404
+    track, error = query_int_arg(request.args, "track", -1, 10000)
+    found = None if error else _pending_review_audio_file(request.args.get("id", ""), track)
+    if found is None:
+        return gone
+    path, checked = found
+    # #928 F1: open the checked file itself. O_NOFOLLOW refuses a symlink
+    # swapped in after the check (where the platform has it); the fstat must
+    # be the same regular file (st_dev, st_ino) that passed the checks. A file
+    # that vanished or changed since is the same 404.
+    try:
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return gone
+    st = os.fstat(fd)
+    # An ancestor folder swapped for a symlink between the realpath check and
+    # the lstat moves both onto the same outside file, so also ask the kernel
+    # where the open file really is: it must be the checked path. Skipped
+    # where /proc is not available.
+    proc = f"/proc/self/fd/{fd}"
+    try:
+        where = os.readlink(proc) if os.path.isdir("/proc/self/fd") else str(path)
+    except OSError:
+        where = ""
+    if (not _stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (checked.st_dev, checked.st_ino)
+            or where != str(path)
+            # Linux reuses a deleted file's inode at once, so a file deleted and
+            # recreated at the same path can keep (st_dev, st_ino) (#928 B1).
+            # Windows sets ctime lazily after a write (it read ~1 ms apart via
+            # path and handle), so ctime is compared on POSIX only.
+            or (st.st_size, st.st_mtime_ns) != (checked.st_size, checked.st_mtime_ns)
+            or (os.name == "posix" and st.st_ctime_ns != checked.st_ctime_ns)):
+        os.close(fd)
+        return gone
+    size = st.st_size
+    range_header = request.headers.get("Range", "")
+    ranges = parse_range_header(range_header) if range_header else None
+    if ranges is not None and ranges.range_for_length(size) is None:
+        os.close(fd)
+        # Answered here: the app's HTTPException handler would send JSON
+        # without the Content-Range a 416 must carry.
+        resp = _FlaskResponse(status=416)
+        del resp.headers["Content-Type"]
+        resp.headers["Content-Range"] = f"bytes */{size}"
+    else:
+        resp = _FlaskResponse(wrap_file(request.environ, os.fdopen(fd, "rb")), direct_passthrough=True,
+                              mimetype=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        resp.content_length = size
+        resp.last_modified = st.st_mtime
+        if not range_header or ranges is not None:  # an unparsable Range is ignored: 200
+            resp = resp.make_conditional(request.environ, accept_ranges=True, complete_length=size)
+    resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/import-review/manual-id/validate")
@@ -1311,7 +1442,7 @@ def ai_suggest_folder():
 def import_folder_with_id():
     """Two-step import for a skipped folder:"""
     payload = request.get_json(silent=True)
-    body, status = start_folder_import_with_id(payload if isinstance(payload, dict) else {})
+    body, status = start_folder_import_with_id(payload if isinstance(payload, dict) else {}, human_review=True)
     return json_route_result(body, status)
 
 
@@ -1890,19 +2021,30 @@ def import_preflight():
     try:
         paths = composite_workflows.list_distinct_item_paths()
         root_s = str(root_res)
+        # Only the resolved folder is used, so each folder is resolved once
+        # (resolving all 19,200 file paths took about 25 s). A file that is
+        # itself a symlink is still resolved on its own.
+        resolved_dirs: Dict[str, Path] = {}
         for raw_path in paths:
             p = _s(raw_path)
             if p and not p.startswith("/"):
                 p = str(MUSIC_ROOT / p)
             try:
-                item_path = Path(p).resolve(strict=False)
+                raw = Path(p)
+                if raw.is_symlink():
+                    item_dir = raw.resolve(strict=False).parent
+                else:
+                    key = str(raw.parent)
+                    item_dir = resolved_dirs.get(key)
+                    if item_dir is None:
+                        item_dir = resolved_dirs[key] = raw.parent.resolve(strict=False)
             except Exception:
                 continue
             try:
-                item_path.relative_to(root_res)
+                item_dir.relative_to(root_res)
             except Exception:
                 continue
-            cur = item_path.parent
+            cur = item_dir
             while True:
                 tracked_dirs.add(str(cur))
                 if str(cur) == root_s or cur == cur.parent:

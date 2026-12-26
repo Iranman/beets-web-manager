@@ -395,7 +395,7 @@ function RetryFailuresDialog({
       <DialogBackdrop className="fixed inset-0 bg-graphite-950/70" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogPanel className="w-full max-w-lg rounded-md border border-graphite-700 bg-graphite-900 p-5 shadow-2xl">
-          <DialogTitle className="text-base font-semibold text-zinc-100">Retry failed imports from this batch?</DialogTitle>
+          <DialogTitle className="text-base font-semibold text-zinc-100">Retry failed folders from this batch?</DialogTitle>
           {loading ? (
             <div className="mt-3"><LinearProgress aria-label="Loading the last batch import" /></div>
           ) : error ? (
@@ -1029,6 +1029,8 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
   const [retryingFailed, setRetryingFailed] = useState(false);
   const [retryNotice, setRetryNotice] = useState('');
   const [retryError, setRetryError] = useState('');
+  // Retryable folders in the last finished batch; the button shows only when > 0.
+  const [lastBatchRetryable, setLastBatchRetryable] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [jobId, setJobId] = useState<string | null>(() => {
     try {
@@ -1048,22 +1050,35 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     }
   }, []);
 
+  // Set when the last-batch status request failed, so "could not check" is not
+  // shown the same way as "nothing to retry" (both hide the retry button).
+  const [retryCheckFailed, setRetryCheckFailed] = useState(false);
+  const loadLastBatch = useCallback(async (isActive: () => boolean = () => true) => {
+    try {
+      const result = await getAiBatchStatus();
+      if (!isActive()) return;
+      setRetryCheckFailed(false);
+      setLastBatchRetryable(result.state ? result.state.folders_retryable ?? retryableFolders(result.state).length : 0);
+      if (!result.state || isAiBatchTerminal(result.state.status)) return; // null: no batch
+      const nextJobId = result.state.job_id || result.state.batch_job_id;
+      if (nextJobId) rememberJobId(nextJobId);
+      if (result.state.source_path) setPath(result.state.source_path);
+      if (result.state.source_mode === 'qbittorrent') setSource('qbittorrent');
+    } catch {
+      if (!isActive()) return;
+      setRetryCheckFailed(true);
+      setLastBatchRetryable(0); // the old count may be stale: show only the notice
+    }
+  }, [rememberJobId]);
+
   useEffect(() => {
     if (jobId) return;
     let active = true;
-    getAiBatchStatus()
-      .then((result) => {
-        if (!active || !result.state || isAiBatchTerminal(result.state.status)) return; // null: no batch
-        const nextJobId = result.state.job_id || result.state.batch_job_id;
-        if (nextJobId) rememberJobId(nextJobId);
-        if (result.state.source_path) setPath(result.state.source_path);
-        if (result.state.source_mode === 'qbittorrent') setSource('qbittorrent');
-      })
-      .catch(() => undefined);
+    void loadLastBatch(() => active);
     return () => {
       active = false;
     };
-  }, [jobId, rememberJobId]);
+  }, [jobId, loadLastBatch]);
   const scan = useCallback(async () => {
     const nextPath = path.trim() || downloadsRoot;
     if (!nextPath) return;
@@ -1128,7 +1143,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     [newFolders],
   );
 
-  // "Retry failed imports" retries the failed folders of this tab's last batch
+  // "Retry N failed folders" retries the failed folders of this tab's last batch
   // import, after a confirmation that names them; the job is then tracked below.
   const [retryDialogOpen, setRetryDialogOpen] = useState(false);
   const [retryState, setRetryState] = useState<AiBatchState | null>(null);
@@ -1142,6 +1157,8 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     try {
       const result = await getAiBatchStatus();
       setRetryState(result.state?.batch_job_id || result.state?.job_id ? result.state : null);
+      setRetryCheckFailed(false);
+      setLastBatchRetryable(result.state ? result.state.folders_retryable ?? retryableFolders(result.state).length : 0);
     } catch (err) {
       setRetryError(errorMessage(err));
     } finally {
@@ -1162,6 +1179,8 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
       setRetryDialogOpen(false);
       setRetryNotice(retryOutcomeMessage(outcome, retryState.folders_retryable ?? retryableFolders(retryState).length));
       if (outcome === 'started') await onJobStarted?.();
+      // A started retry refreshes the count when its job finishes (jobId resets).
+      else if (outcome === 'nothing_to_retry') void loadLastBatch();
     } catch (err) {
       setRetryDialogOpen(false);
       setRetryError(sentences(`Could not start the retry: ${errorMessage(err)}`, 'Nothing was retried.'));
@@ -1238,7 +1257,10 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               ) : null}
             </div>
           ) : (
-          <div className="flex flex-col gap-3 lg:flex-row">
+          <>
+          {/* Two rows (#905 follow-up): the path with the shortcuts that fill it, then the actions on it.
+              One wrapping group squeezed beside a full-width field broke into ragged right-hand rows. */}
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
             <TextField
               fullWidth
               label="Import/source path"
@@ -1248,20 +1270,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               onKeyDown={(event) => event.key === 'Enter' && void scan()}
               slotProps={{ input: { style: { fontFamily: 'monospace', fontSize: '0.82rem' } } }}
             />
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={scanning || Boolean(jobId) || !(path.trim() || downloadsRoot)} variant="outlined" onClick={() => void scan()}>
-                {scanning ? `Previewing… ${scanElapsedSeconds}s` : 'Preview Import All'}
-              </Button>
-              {!jobId ? (
-                <Button
-                  disabled={importing || scanning || !preflight || newFolderCount === 0}
-                  title={!preflight ? 'Preview Import All first' : newFolderCount === 0 ? 'No new source folders in the latest preview' : ''}
-                  variant="contained"
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  Import All
-                </Button>
-              ) : null}
+            <div className="flex flex-wrap gap-2 lg:shrink-0">
               <Button
                 disabled={scanning || Boolean(jobId) || !downloadsRoot}
                 title={downloadsRoot ? `Use the configured downloads folder (${downloadsRoot})` : 'Configured downloads folder not available'}
@@ -1271,7 +1280,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                   setPreflight(null);
                 }}
               >
-                Downloads
+                Use downloads folder
               </Button>
               <Button
                 disabled={scanning || Boolean(jobId) || !failedImportsPath}
@@ -1282,32 +1291,57 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                   setPreflight(null);
                 }}
               >
-                Failed
-              </Button>
-              <Button
-                color="warning"
-                disabled={scanning || Boolean(jobId) || retryingFailed}
-                variant="outlined"
-                title="Retry the failed folders from the last batch import"
-                onClick={() => void openRetryDialog()}
-              >
-                {retryingFailed ? 'Retrying…' : 'Retry failed imports'}
+                Use failed imports folder
               </Button>
             </div>
           </div>
+          <div className="flex flex-wrap gap-2">
+              <Button disabled={scanning || Boolean(jobId) || !(path.trim() || downloadsRoot)} variant="outlined" onClick={() => void scan()}>
+                {scanning ? `Previewing… ${scanElapsedSeconds}s` : 'Preview Import All'}
+              </Button>
+              {!jobId && !preflight ? (
+                <Button
+                  disabled={importing || scanning || !preflight || newFolderCount === 0}
+                  title={!preflight ? 'Preview Import All first' : newFolderCount === 0 ? 'No new source folders in the latest preview' : ''}
+                  variant="contained"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  Import All
+                </Button>
+              ) : null}
+              {!jobId && lastBatchRetryable > 0 ? (
+                <Button
+                  color="warning"
+                  disabled={scanning || retryingFailed}
+                  variant="outlined"
+                  title="Retry the failed folders from the last batch import"
+                  onClick={() => void openRetryDialog()}
+                >
+                  {retryingFailed
+                    ? 'Retrying…'
+                    : `Retry ${lastBatchRetryable} failed folder${lastBatchRetryable !== 1 ? 's' : ''}`}
+                </Button>
+              ) : null}
+              {/* Always mounted: screen readers can miss a live region inserted with its text. */}
+              <span className={!jobId && retryCheckFailed ? 'flex items-center gap-1 text-xs text-muted' : 'sr-only'} role="status">
+                {!jobId && retryCheckFailed ? (
+                  <>
+                    Couldn&apos;t check the last batch import for failed folders.
+                    <Button size="small" variant="text" onClick={() => void loadLastBatch()}>
+                      Retry check
+                    </Button>
+                  </>
+                ) : null}
+              </span>
+          </div>
+          </>
           )}
           {source === 'qbittorrent' && importError ? <Alert severity="error">{importError}</Alert> : null}
 
-          <div className="flex flex-wrap gap-2">
-            <Chip
-              label={downloads.loading ? 'Downloads folder: loading…' : `Downloads folder: ${downloadsRoot || 'unavailable'}`}
-              size="small"
-              variant="outlined"
-            />
-            <Chip label="Preview is read-only" size="small" color="info" variant="outlined" />
-            <Chip label="Eligible matches import" size="small" color="success" variant="outlined" />
-            <Chip label="Unsafe matches stay in Review" size="small" color="warning" variant="outlined" />
-          </div>
+          <p className="m-0 text-xs text-muted">
+            <span>{downloads.loading ? 'Downloads folder: loading…' : `Downloads folder: ${downloadsRoot || 'unavailable'}`}</span>.
+            {' '}Preview reads only and changes nothing. Import All imports eligible matches; unsafe matches stay in Review.
+          </p>
           {downloadsProblem ? <Alert severity="warning">{downloadsProblem}</Alert> : null}
           {scanning ? (
             <div className="text-sm text-muted">

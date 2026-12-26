@@ -4,23 +4,13 @@ import { useGlobalJobs } from '../lib/hooks';
 import { REVIEW_QUEUE_PATH, buildJobFeed, cleanJobLogLine, friendlyJobTitle, isTechnicalLogNoise, outcomeView, type JobFeedStatus } from '../lib/jobFeed';
 import type { Job } from '../types/api';
 import { RecordRing } from './RecordRing';
-import { SleeveArt, albumArtSources } from './SleeveArt';
+import { SleeveArt, jobArtSources } from './SleeveArt';
 
 // The "now working" station: a persistent, compact bar docked at the foot of the shell showing the
 // one running job, built entirely from job state the frontend already holds (the shared ['jobs']
 // query via useGlobalJobs). It is presentational only — it never starts, cancels or changes a job.
 // Idle: it renders nothing. On completion it shows a short, quiet confirmation (a brass check and a
 // state word), announced politely so it never relies on motion or colour alone.
-
-// ponytail: mirrors Jobs.tsx jobArtSources; keep the metadata keys in sync if that one changes.
-function jobArt(job: Job): string[] {
-  const m = job.metadata;
-  if (!m) return [];
-  return albumArtSources({
-    albumId: (m.existing_album_id ?? m.album_id) as number | string | undefined,
-    releaseGroupId: typeof m.mb_releasegroupid === 'string' ? m.mb_releasegroupid : null,
-  });
-}
 
 function jobPercent(job: Job): number | null {
   const raw = job.state?.progress_percent;
@@ -113,7 +103,7 @@ export default function NowWorkingBar() {
 
   if (running && model) {
     const pct = stale ? null : jobPercent(running);
-    const art = jobArt(running);
+    const art = jobArtSources(running);
     const { title } = model.summary;
     // No guessed step: the feed's 'Preparing' default is not something the job said.
     const step = stale ? 'Status unknown' : model.summary.phaseReported ? model.summary.currentPhase : 'Progress not reported yet';

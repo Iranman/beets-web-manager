@@ -662,9 +662,6 @@ def _read_beets_plugin_list(config_path: str = "/config/config.yaml") -> List[st
 _ARTIST_FOLDER_PATH_TEMPLATE = "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}"
 
 
-_DEFAULT_ALBUM_PATH_TEMPLATE = _ARTIST_FOLDER_PATH_TEMPLATE + "/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$albumartist - $album - %right{00$track,2} - $title"
-
-
 _SINGLE_TRACK_PATH_TEMPLATE = _ARTIST_FOLDER_PATH_TEMPLATE + "/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$artist - $album - %right{00$track,2} - $title ($disc)%if{$mb_artistid,{$mb_artistid$}}"
 
 
@@ -1080,6 +1077,16 @@ def _durable_jobs_dir() -> Optional[Path]:
 
 jobs = JobStore(_durable_jobs_dir())
 transactions = TransactionStore()
+
+
+def handle_sigterm(_signum=None, _frame=None):
+    """SIGTERM (container stop), installed by the server entrypoint: refuse
+    new jobs, let running ones finish their final write (``jobs.shutdown``
+    cancels nothing), then exit. This cannot save a long job: a deploy drains
+    admission first and waits for running_count == 0 (docs/TRUENAS_ROLLOUT.md)."""
+    _app_logger.warning("SIGTERM: draining job admission and shutting down")
+    jobs.shutdown(timeout=8.0)  # ponytail: fits Docker's default 10 s stop timeout
+    raise SystemExit(0)
 
 
 # ── Flask application handle ──

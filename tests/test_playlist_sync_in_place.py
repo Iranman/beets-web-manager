@@ -593,8 +593,8 @@ class QaAuditDefectTests(tir._RouteCase):
         self.assertEqual(acq._lidarr_wanted_error(json.JSONDecodeError("x", "<html>", 0)),
                          "Lidarr returned an unexpected response")
         with mock.patch.object(routes_lidarr, "_lidarr_config_error", return_value=""), \
-                mock.patch.object(routes_lidarr, "_acq_fetch_lidarr_wanted",
-                                  return_value=([], "Lidarr returned an unexpected response")):
+                mock.patch.object(routes_lidarr, "lidarr_wanted_from_snapshot",
+                                  return_value=(None, "Lidarr returned an unexpected response", {})):
             res = self.client.get("/api/wanted/lidarr")
         self.assertEqual(res.status_code, 502)
         self.assertEqual(res.get_json()["error"], "Lidarr returned an unexpected response")

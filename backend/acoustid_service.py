@@ -245,6 +245,8 @@ def _audio_identity_compact_candidate(candidate: Dict[str, Any]) -> Dict[str, An
         "album": _s(candidate.get("album") or ""),
         "year": _s(candidate.get("year") or ""),
         "source": _s(candidate.get("source") or "acoustid"),
+        "recording_duration": candidate.get("recording_duration"),
+        "release_group_secondary_types": list(candidate.get("release_group_secondary_types") or []),
     }
 
 
@@ -252,8 +254,16 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
                              expected_title: str = "",
                              expected_mb_trackid: str = "",
                              text_match: Optional[Dict[str, Any]] = None,
-                             acoustid_candidates: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """Shared AcoustID-first identity decision for file-level workflow gates."""
+                             acoustid_candidates: Optional[List[Dict[str, Any]]] = None,
+                             expected_duration_ms: Any = None,
+                             expected_disambiguation: str = "",
+                             disambiguation_fn: Any = None) -> Dict[str, Any]:
+    """Shared AcoustID-first identity decision for file-level workflow gates.
+
+    ``expected_duration_ms`` / ``expected_disambiguation`` (the wanted MB
+    recording's length and disambiguation) feed the equivalent-recording rule
+    (backend.matching.recording.EQUIVALENT_RECORDING_RULE); without a length
+    that rule cannot accept."""
     path_text = _s(file_path).strip()
     text_match = text_match or {}
     result: Dict[str, Any] = {
@@ -298,6 +308,7 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
         })
         return result
 
+    file_duration = None
     try:
         if acoustid_candidates is not None:
             candidates = acoustid_candidates
@@ -315,6 +326,7 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
                 })
                 return result
             candidates = lookup.data
+            file_duration = (lookup.evidence or {}).get("duration")
     except Exception as ex:
         result.update({
             "fingerprint_status": "failed",
@@ -352,12 +364,29 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
     # (backend.matching.verify_audio_against_request): canonical AcoustID
     # score floor and ambiguity window, and an expected Recording ID that the
     # fingerprint contradicts is never accepted on title/artist text.
+    embedded_mbid = ""
+    if _s(expected_mb_trackid).strip():
+        # The file's own embedded Recording ID is evidence too: one naming a
+        # third recording blocks the equivalent-recording rule.
+        try:
+            from backend.acoustid_service import _read_file_media_tags  # self-import: tests AST-extract this function
+            embedded_mbid = _s(_read_file_media_tags(path).get("mb_trackid") or "").strip().lower()
+        except Exception:
+            embedded_mbid = ""
+    if disambiguation_fn is None:
+        import helpers_mb  # late lookup: tests patch helpers_mb.mb_recording_disambiguation
+        disambiguation_fn = helpers_mb.mb_recording_disambiguation
     verdict = verify_audio_against_request(
         candidates,
         expected_title=_s(expected_title).strip(),
         expected_artist=_s(expected_artist).strip(),
         expected_recording_id=_s(expected_mb_trackid).strip().lower(),
         similarity_fn=_canonical_similarity,
+        expected_duration_ms=expected_duration_ms,
+        expected_disambiguation=_s(expected_disambiguation).strip(),
+        embedded_recording_id=embedded_mbid,
+        file_duration_s=file_duration,
+        disambiguation_fn=disambiguation_fn,
     )
     chosen = next(
         (c for c in candidates if _s(c.get("mb_trackid") or "").strip().lower() == verdict.get("recording_id")),
@@ -747,7 +776,8 @@ def _album_item_abs_path(raw_path: str) -> str:
 
 
 def _album_track_fingerprint_check(item: Dict[str, Any],
-                                   mb_tracks: List[Dict[str, Any]]) -> Dict[str, Any]:
+                                   mb_tracks: List[Dict[str, Any]],
+                                   lookup: Optional[Any] = None) -> Dict[str, Any]:
     """Fingerprint-check one library item against a candidate MB tracklist.
 
     ARCH-002 Part 7: `status` is a canonical `AcoustIDStatus` value, not an
@@ -765,12 +795,14 @@ def _album_track_fingerprint_check(item: Dict[str, Any],
       "unclear"  (weak/uncertain candidate)        -> AMBIGUOUS
     A lookup with no answer returns acoustid_failure_status() instead
     (not_configured / auth_failed / lookup_failed), never NO_RESULT.
+    ``lookup`` (path -> ProviderResult) replaces the cached AcoustID lookup,
+    so a caller checking one file against several tracklists asks once.
     """
     path = _album_item_abs_path(item.get("path", ""))
     if not path or not Path(path).exists():
         return {"status": AcoustIDStatus.UNAVAILABLE.value, "path": path}
     from backend.acoustid_service import acoustid_failure_status  # self-import: tests AST-extract this function
-    lookup = _acoustid_lookup_cached_outcome(path)
+    lookup = (lookup or _acoustid_lookup_cached_outcome)(path)
     failure = acoustid_failure_status(lookup)
     if failure:
         # Not checked is not "no recording" (D5): never NO_RESULT.

@@ -167,6 +167,40 @@ file nor `.env` is touched. What it does do outside the stack:
 
 `tests/test_deploy_truenas_rollout.py` exercises it.
 
+## Drain jobs before the container stops
+
+Recreating the container kills every running job: after the restart a
+read-only job is `failed` and anything else `recovery_required`, and nothing
+is re-run. An idle check alone is not enough, because a job (manual or
+scheduled) can start between the check and the stop. So a deploy drains job
+admission first:
+
+1. `POST /api/system/admission` with
+   `{"accepting": false, "reason": "deploy <VERSION>", "ttl_seconds": 900}`
+   (authenticated like any other `/api` write: `Authorization: Bearer
+   <BEETS_WEB_AUTH_TOKEN>`; a request with an explicit Authorization header
+   and no browser Origin passes the CSRF check). From now on new job
+   starts answer `503 ADMISSION_DRAINING` and scheduled ticks are skipped;
+   running jobs keep running.
+2. Poll `GET /api/system/admission` until `running_count == 0`. `running`
+   names what is still busy (jobs, scheduled ticks, in-flight mutating
+   requests). Only a successful `200` with `accepting: false` and
+   `running_count: 0` counts as idle: a failed, unauthorized, timed-out or
+   unparseable answer is **not idle**, and the deploy stops (or keeps waiting)
+   instead of recreating. If the wait outlives your limit, end the drain with
+   `{"accepting": true}` and abort; do not recreate.
+3. Back up, stop and recreate (below) while the drain is still in force.
+   Re-POST the drain to extend it if the backup may outlast its TTL.
+4. The new container starts accepting by itself (the drain is in memory
+   only). If the deploy fails before the recreate, `{"accepting": true}` ends
+   the drain; if nothing does, it ends at its TTL, so Web Manager can never
+   be left refusing work.
+
+On SIGTERM Web Manager also drains and waits up to 8 s for job threads to
+write their final state before it exits, but that only covers jobs that are
+about to finish; it does not protect a long job, which is why the deploy
+waits for `running_count == 0`.
+
 ## Real rollout
 
 ```bash

@@ -14,12 +14,12 @@ from typing import Any, Dict, List, Tuple
 from flask import jsonify, request
 
 from backend.acquisition_batch import failure_reason
+from backend.acquisition_service import lidarr_wanted_from_snapshot
 from backend.job_contract import WorkflowBusyError
 
 from app import (  # noqa: E402
     LIDARR_KEY,
     LIDARR_URL,
-    _acq_fetch_lidarr_wanted,
     LIDARR_SEARCH_MAX_ALBUMS,
     lidarr_album_search,
     _s,
@@ -173,7 +173,7 @@ _WANTED_FIXED_ERRORS = frozenset({
 
 
 def _wanted_error_text(error: str) -> str:
-    """Map an _acq_fetch_lidarr_wanted() reason to a fixed, safe text."""
+    """Map a wanted-list fetch reason to a fixed, safe text."""
     if error in _WANTED_FIXED_ERRORS:
         return error
     if re.fullmatch(r"Lidarr refused the request \(HTTP \d{3}\)", error):
@@ -187,20 +187,32 @@ def _wanted_error_text(error: str) -> str:
 def wanted_lidarr():
     # Check configuration ourselves, via this file's own type-safe
     # _lidarr_config_error(), rather than pattern-matching the text of
-    # whatever _acq_fetch_lidarr_wanted() (app.py) returns -- that
+    # whatever the wanted-list fetch (acquisition_service) recorded -- that
     # function's error string is either this same fixed message or an
     # unbounded str(exc) from its own broad except clause, and no
     # substring match on exception text can safely tell them apart.
     config_error = _lidarr_config_error()
     if config_error:
         return jsonify({"ok": False, "error": config_error, "missing": [], "total": 0}), 503
-    rows, error = _acq_fetch_lidarr_wanted()
-    if error:
-        app.logger.warning("Lidarr wanted-list fetch failed: %s", error)
-        # Show the reason only when it is one of _lidarr_wanted_error's fixed
-        # texts (QA D13); anything else is never echoed (CodeQL #407).
-        return jsonify({"ok": False, "error": _wanted_error_text(error), "missing": [], "total": 0}), 502
-    return jsonify({"ok": True, "missing": rows, "total": len(rows)})
+    # Served from the Find Music snapshot: the paged fetch (minutes on a large or
+    # slow Lidarr) runs in the background build job, never on a request thread.
+    rows, error, status = lidarr_wanted_from_snapshot()
+    # Show the reason only when it is one of _lidarr_wanted_error's fixed
+    # texts (QA D13); anything else is never echoed (CodeQL #407).
+    safe_error = _wanted_error_text(error) if error else None
+    lidarr = {key: status.get(key) for key in ("state", "fetched_at", "age_seconds", "last_good",
+                                               "rows_from_last_good", "rows_reconstructed", "job_id", "refreshing")}
+    if rows is None:
+        if error:
+            return jsonify({"ok": False, "error": safe_error, "missing": [], "total": 0, "lidarr": lidarr}), 502
+        # Nothing fetched yet: say so instead of answering an empty list.
+        return jsonify({"ok": False, "pending": True, "missing": [], "total": None, "lidarr": lidarr,
+                        "error": "The Lidarr wanted list is being fetched in the background; try again shortly."}), 202
+    # stale: rows are the last good fetch's (the latest fetch failed or is old), or only the
+    # Lidarr rows a pre-upgrade list kept.
+    stale = bool(error) or status.get("state") == "stale" or bool(status.get("rows_reconstructed"))
+    return jsonify({"ok": True, "missing": rows, "total": len(rows), "lidarr": lidarr, "error": safe_error,
+                    "stale": stale})
 
 
 @app.get("/api/lidarr/artist-albums-by-name")

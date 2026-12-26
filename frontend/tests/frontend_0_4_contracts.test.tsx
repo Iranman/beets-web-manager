@@ -237,6 +237,27 @@ describe('a job whose result waits in Review is not "completed" (#889 round 12)'
       }
     }
   });
+
+  it('a Find Music build whose Lidarr list ran out of time is Partial, never a plain success (F6)', () => {
+    const scalars = { ok: true, degraded: true, outcome: 'partial', reason_code: 'lidarr_over_budget', lidarr_pages: 68,
+      lidarr_rows: 17000, lidarr_total: 40000, lidarr_deadline_seconds: 600, lidarr_last_good_at: null };
+    for (const job of [{ ...base, result: scalars }, { ...base, result_summary: { type: 'dict', scalars } }] as Job[]) {
+      const { summary, items } = buildJobFeed(job);
+      expect(summary.status).toBe('warning');
+      expect(summary.statusLabel).toBe('Partial');
+      expect(summary.resultTitle).toBe(`Partial: the Lidarr wanted list stopped at the 10-minute limit after 68 pages (${(17000).toLocaleString()} of ${(40000).toLocaleString()} wanted albums). Find Music lists library albums only.`);
+      expect(items.find((item) => item.id === 'final-j')?.title).toBe(summary.resultTitle);
+    }
+    const failed = buildJobFeed({ ...base, result: { outcome: 'partial', reason_code: 'lidarr_wanted_failed' } });
+    expect(failed.summary.resultTitle).toBe('Partial: the Lidarr wanted list could not be read. Find Music lists library albums only.');
+  });
+
+  it('a running Lidarr fetch shows its page progress (F6)', () => {
+    const job: Job = { ...base, status: 'running', state: { phase: 'lidarr', done: 750, total: 1000,
+      current_task: 'Reading the Lidarr wanted list: page 3, 750 of 1,000 wanted albums' } };
+    const { summary } = buildJobFeed(job);
+    expect(summary.progressText).toBe(`750 / ${(1000).toLocaleString()} (75%)`);
+  });
 });
 
 describe('not checked is never no match (#252 NF-4)', () => {

@@ -7,6 +7,7 @@ import backend.provider_boundary as provider_boundary
 import difflib, json, math, os, re, socket, time, uuid
 import urllib.error
 from backend.matching import strip_track_filename_id_suffix as _canonical_strip_track_filename_id_suffix
+from backend.matching.recording import version_markers
 from backend.title_normalize import split_ws_led, strip_bracket_credits
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -33,6 +34,13 @@ SLSKD_API_KEY = os.environ.get("SLSKD_API_KEY", "").strip() or _slskd_api_key_fr
 SLSKD_NOT_CONFIGURED = "slskd is not configured (SLSKD_API_KEY)"
 
 
+class SlskdProviderError(RuntimeError):
+    """slskd itself failed: not configured, unreachable, timed out, blocked,
+    busy, an HTTP error or a response it could not read. A search that
+    worked but found nothing is never this."""
+    provider_error = True
+
+
 def slskd_configured() -> bool:
     return bool(SLSKD_API_KEY)
 
@@ -42,7 +50,7 @@ def slskd_configured() -> bool:
 def _slskd_req(method: str, path: str, body=None) -> Any:
     """Thin wrapper for slskd REST API using the API key."""
     if not SLSKD_API_KEY:
-        raise RuntimeError(SLSKD_NOT_CONFIGURED)
+        raise SlskdProviderError(SLSKD_NOT_CONFIGURED)
     url  = f"{SLSKD_URL}/api/v0/{path.lstrip('/')}"
     hdrs = {"X-API-Key": SLSKD_API_KEY, "Accept": "application/json"}
     data = None
@@ -59,12 +67,12 @@ def _slskd_req(method: str, path: str, body=None) -> Any:
         hint = {401: " (slskd rejected the API key; check SLSKD_API_KEY)",
                 403: " (slskd rejected the API key; check SLSKD_API_KEY)",
                 429: " (slskd is rate limiting requests)"}.get(e.code, "")
-        raise RuntimeError(f"slskd {method} /{path} → HTTP {e.code}{hint}") from None
+        raise SlskdProviderError(f"slskd {method} /{path} → HTTP {e.code}{hint}") from None
     except Exception as e:
         block = provider_boundary.outbound_block(e, "slskd")
         if block:
             # Fixed text naming the allowlist entry, wherever slskd errors show.
-            raise RuntimeError(block["error"]) from None
+            raise SlskdProviderError(block["error"]) from None
         # ACQ-2: fixed text only -- this reaches the job log and final error.
         if isinstance(e, ValueError):
             reason = "returned an unexpected response"
@@ -72,7 +80,7 @@ def _slskd_req(method: str, path: str, body=None) -> Any:
             reason = "timed out"
         else:
             reason = "is unreachable"
-        raise RuntimeError(f"slskd {method} /{path} {reason}") from None
+        raise SlskdProviderError(f"slskd {method} /{path} {reason}") from None
 
 
 def _normalise_wanted_tracks(raw) -> List[Dict[str, Any]]:
@@ -122,6 +130,8 @@ def _normalise_wanted_tracks(raw) -> List[Dict[str, Any]]:
             duration_ms = 0
         if duration_ms > 0:  # MusicBrainz length, for the SoundCloud length filter (ACQ-6)
             row["duration_ms"] = duration_ms
+        if item.get("release_live") is True:  # stamped server-side from MB release-group data
+            row["release_live"] = True
         tracks.append(row)
     tracks.sort(key=lambda t: (int(t.get("disc") or 1), int(t.get("track") or 0), t.get("title", "")))
     return tracks
@@ -244,6 +254,16 @@ def _wanted_track_key(track: Dict[str, Any]) -> tuple:
     return ("title", title) if title else ("unknown", "")
 
 
+class SoulseekTrackNotShared(RuntimeError):
+    """The search worked, but no response holds a requested missing track.
+    ``tracks`` are the requested titles; ``responses`` the responses checked."""
+
+    def __init__(self, tracks: List[str], responses: int, detail: str) -> None:
+        super().__init__(detail)
+        self.tracks = [t for t in tracks if t]
+        self.responses = int(responses or 0)
+
+
 def _wanted_track_label(track: Dict[str, Any]) -> str:
     disc = int(track.get("disc") or 1)
     num = int(track.get("track") or 0)
@@ -283,7 +303,25 @@ def _slskd_file_wanted_match_score(remote_name: str,
                 "key": _wanted_track_key(track),
             }
 
-    file_title = _slskd_title_norm(_slskd_title_guess_from_name(remote_name))
+    file_raw_title = _slskd_title_guess_from_name(remote_name)
+    file_title = _slskd_title_norm(file_raw_title)
+    file_versions = version_markers(file_raw_title)
+    # A different version (instrumental, live, a cappella, remix, clean, edit) is
+    # a different recording: it never fills the wanted track's slot, and the
+    # original never fills a version's slot. The normalized titles drop these
+    # qualifiers, so they are compared separately here. On a live release
+    # (``release_live``, set only from the MusicBrainz release group's secondary
+    # type "Live") the track titles carry no "(live)", so only that marker is
+    # ignored, as in matching_service._version_match_fn_for_release.
+    def _same_version(track: Dict[str, Any]) -> bool:
+        title = _s(track.get("title")).strip()
+        if not title:
+            return True
+        ignore = frozenset({"live"}) if track.get("release_live") is True else frozenset()
+        return version_markers(title) - ignore == file_versions - ignore
+
+    if file_title:
+        wanted_tracks = [t for t in wanted_tracks if _same_version(t)]
 
     def _title_score(want_title: str) -> tuple:
         want_title = _slskd_title_norm(want_title)
@@ -575,7 +613,7 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
             if not busy:
                 raise
             if attempt >= busy_retries:
-                raise RuntimeError(
+                raise SlskdProviderError(
                     f"slskd stayed busy and would not start a new search after "
                     f"{busy_retries} retry attempt(s). Wait for the current SLSKD operation to "
                     "finish, then retry."
@@ -649,7 +687,7 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
         # the server log only (security N2).
         _app_logger.warning("slskd search polling failed: %s", _redact_security_text(poll_error))
         log.append("  [slskd] Search polling failed: slskd is unavailable.")
-        raise RuntimeError("slskd is unavailable; the search could not be completed.") from poll_error
+        raise SlskdProviderError("slskd is unavailable; the search could not be completed.") from poll_error
     log.append(f"  [slskd] {resp_count} response(s) returned")
     if not resp_count:
         raise RuntimeError(f"No Soulseek results for '{search_text}'")
@@ -674,7 +712,7 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
         responses = _inline_responses
     if not responses and fetch_error is not None:
         _app_logger.warning("slskd search responses failed: %s", _redact_security_text(fetch_error))
-        raise RuntimeError("slskd is unavailable; search results could not be read.") from fetch_error
+        raise SlskdProviderError("slskd is unavailable; search results could not be read.") from fetch_error
     if not responses:
         raise RuntimeError(
             f"Got {resp_count} matches but responses list is empty "
@@ -776,7 +814,8 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
                 f"@{row[4]['username'] or '?'}:{row[0]} match(es)"
                 for row in wanted_ranked[:5]
             )
-            raise RuntimeError(
+            raise SoulseekTrackNotShared(
+                [_s(t.get("title", "")).strip() for t in wanted_tracks], resp_count,
                 f"Best Soulseek candidate only matched {best_wanted_count}/{len(wanted_tracks)} "
                 f"requested missing track(s) ({wanted_desc})"
                 + (f": {found}" if found else "")

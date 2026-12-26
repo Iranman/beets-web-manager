@@ -16,7 +16,7 @@ from backend.pending_review_store import _apply_review_origin, _is_music_root_pa
 from backend.playlist_service import _artist_folder_merge_key, _safe_artist_folder_name
 from backend.import_reconciliation_service import _apply_artist_folder_reconcile_resilient
 from backend.cleanup_service import _album_cleanup_file_info, _album_cleanup_quality_tuple, _album_cleanup_remove_empty_tree, _album_cleanup_verified_same_file, _artist_alias_key, _unique_dest
-from backend.app_runtime import PLAYLIST_DOWNLOAD_ALLOWED_ROOTS, _path_is_under, _path_under, _redact_security_text, _safe_inventory_error_message, _safe_path_component, _split_beets_multi, _split_collab_credit, _split_mbid_values
+from backend.app_runtime import PLAYLIST_DOWNLOAD_ALLOWED_ROOTS, _path_is_under, _path_under, _redact_security_text, _safe_inventory_error_message, _split_beets_multi, _split_collab_credit, _split_mbid_values
 from backend.import_guard import release_track_matches_missing_target as _guard_release_track_matches_missing_target
 from backend.title_normalize import restore_time_colon_title as _restore_time_colon_title
 from helpers_mb import _mb_recording_search, _mb_release_search, _clean_for_mb, _resolve_release_group_to_release, _resolve_mb_release_id, _fetch_mb_release_candidate, _mb_release_group_candidates
@@ -1492,7 +1492,8 @@ def _artist_names_for_album(album: Dict[str, Any], fallback_artist: str,
 
 
 def _recompute_artist_totals(artist: Dict[str, Any]) -> None:
-    albums = artist.get("albums", [])
+    # A folder-fragment card's tracks are already rows of its folder's card.
+    albums = [a for a in artist.get("albums", []) if not a.get("folder_fragment_of")]
     real_albums = [a for a in albums if not a.get("virtual_appearance")]
     artist["total"] = sum(int(a.get("track_count") or len(a.get("tracks", []))) for a in albums)
     artist["imported"] = sum(
@@ -1552,6 +1553,10 @@ def _merge_same_name_artists(result: List[Dict[str, Any]]) -> None:
         _recompute_artist_totals(primary)
         merged.append(primary)
     result[:] = merged
+
+
+def _collab_album_key(album: Dict[str, Any]) -> tuple:
+    return (album.get("album_id") or 0, album.get("aldir") or "", "" if album.get("album_id") else album.get("album"))
 
 
 def _apply_collaboration_album_views(result: List[Dict[str, Any]]) -> None:
@@ -1621,9 +1626,11 @@ def _apply_collaboration_album_views(result: List[Dict[str, Any]]) -> None:
             }
             by_name[_artist_display_key(target_name)] = target
             result.append(target)
-        album_key = album.get("album_id") or album.get("aldir") or album.get("album")
-        if any((a.get("album_id") or a.get("aldir") or a.get("album")) == album_key
-               for a in target.get("albums", [])):
+        # One album can have a card per folder (e.g. "Soul Rebels (1970)" and
+        # "Soul Rebels (2004)"): key on album AND folder, or the second card --
+        # and its tracks -- vanished from the Library.
+        album_key = _collab_album_key(album)
+        if any(_collab_album_key(a) == album_key for a in target.get("albums", [])):
             continue
         target["albums"].append(album)
 
@@ -1781,9 +1788,10 @@ def _library_album_is_disk_only(album: Dict[str, Any]) -> bool:
 def _library_recompute_artist_counts(artist: Dict[str, Any]) -> Dict[str, Any]:
     next_artist = dict(artist)
     albums = list(next_artist.get("albums") or [])
-    total = sum(int(album.get("track_count") or len(album.get("tracks") or [])) for album in albums)
-    missing = sum(int(album.get("missing") or 0) for album in albums)
-    not_imported = sum(int(album.get("not_imported") or 0) for album in albums)
+    counted = [album for album in albums if not album.get("folder_fragment_of")]  # see _recompute_artist_totals
+    total = sum(int(album.get("track_count") or len(album.get("tracks") or [])) for album in counted)
+    missing = sum(int(album.get("missing") or 0) for album in counted)
+    not_imported = sum(int(album.get("not_imported") or 0) for album in counted)
     next_artist["total"] = total
     next_artist["missing"] = missing
     next_artist["not_imported"] = not_imported
@@ -1884,6 +1892,8 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
 
             if album_id > 0:
                 album_ids_seen.add(album_id)
+                if album.get("folder_fragment_of"):
+                    continue  # its tracks are already counted as rows of its folder's card
                 # track_count is the card's total file count -- imported +
                 # not-yet-imported extras + missing-on-disk (see
                 # _build_library_payload: "track_count": len(tracks), where
@@ -1929,6 +1939,7 @@ def _library_track_dict(item) -> Dict[str, Any]:
         "track": int(get_val("track", 0) or 0),
         "disc": int(get_val("disc", 0) or 1),
         "tracktotal": int(get_val("tracktotal", 0) or 0),
+        "disctotal": int(get_val("disctotal", 0) or 0),
         "ok": exists,
         "missing": not exists,
         "imported": True,
@@ -2033,6 +2044,7 @@ def _build_library_payload_fast() -> dict:
             "track":      int(getattr(item, "track", 0) or 0),
             "disc":       int(getattr(item, "disc", 0) or 1) or 1,
             "tracktotal":  int(getattr(item, "tracktotal", 0) or 0),
+            "disctotal":  int(getattr(item, "disctotal", 0) or 0),
             "ok":         True,
             "missing":    False,
             "imported":   True,
@@ -2148,8 +2160,44 @@ def _build_library_payload_fast() -> dict:
     }
 
 
+def _with_engine_totals(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Overwrite the payload's album/track totals with the engine's own counts
+    (the numbers GET /api/stats reports).
+
+    The tree cannot supply them: each disk-folder card carries ONE album_id, so
+    a second Beets album whose files share that folder (an import fragment of
+    the same release) shows up only as "other_album" tracks on the first card
+    and is never counted, and imported tracks inside a mostly not-imported
+    folder land on a disk-only card that is excluded from "tracks". Artists
+    likewise: the tree lists every artist folder, disk-only ones included, so
+    the count comes from the engine's artist list, as /api/stats does. On an
+    engine failure the tree-derived counts are kept rather than failing the
+    page load."""
+    try:
+        engine = beets_adapter.get_stats()
+        albums, tracks = int(engine["albums"]), int(engine["items"])
+        artists = len(beets_adapter.get_artists())
+    except Exception as exc:
+        _app_logger.warning("Library totals: engine stats unavailable (%s); using tree counts", type(exc).__name__)
+        # The include_tracks+include_disk_only payload still carries the builder's
+        # raw per-card totals (disk-only cards included); recount from the tree.
+        out = dict(payload)
+        out["stats"] = {**(payload.get("stats") or {}), **_library_stats_for_artists(payload.get("artists") or [])}
+        return out
+    out = dict(payload)
+    out["stats"] = {**(payload.get("stats") or {}), "artists": artists, "albums": albums, "tracks": tracks}
+    return out
+
+
 def get_library_payload(*, force: bool = False, include_tracks: bool = False,
                         include_disk_only: bool = False, block: bool = True) -> Dict[str, Any]:
+    """See _get_library_payload; the header totals come from the engine (_with_engine_totals)."""
+    return _with_engine_totals(_get_library_payload(
+        force=force, include_tracks=include_tracks, include_disk_only=include_disk_only, block=block))
+
+
+def _get_library_payload(*, force: bool = False, include_tracks: bool = False,
+                         include_disk_only: bool = False, block: bool = True) -> Dict[str, Any]:
     """Library page payload (ARCH-001). Request-free service behind GET /api/library.
 
     block=True (the default, pre-existing synchronous behavior): serve a fresh
@@ -2206,11 +2254,53 @@ def _refresh_library_cache() -> dict:
 # ARCH-031: the only Beets fields _build_library_payload reads. Fetching just
 # these (plugin 1.18.0 fields read) skips stock web's full serialisation and
 # its per-item file stat. Add a field here when the builder starts using it.
-_LIBRARY_ITEM_FIELDS = ("id", "path", "album_id", "title", "track", "disc", "tracktotal", "mb_trackid",
+_LIBRARY_ITEM_FIELDS = ("id", "path", "album_id", "title", "track", "disc", "tracktotal", "disctotal", "mb_trackid",
                         "albumartist", "artist", "album", "year")
 _LIBRARY_ALBUM_FIELDS = ("id", "album", "albumartist", "artist", "albumartist_credit", "albumartists",
                          "albumartists_credit", "mb_albumartistid", "mb_albumartistids", "mb_albumid",
                          "mb_releasegroupid", "albumtype", "albumtypes", "artpath")
+
+
+def _folder_fragment_cards(card: Dict[str, Any], albums_by_id: Dict[int, dict]) -> List[Dict[str, Any]]:
+    """One extra card per other Beets album whose tracks sit in ``card``'s folder.
+
+    A folder card carries a single album_id; tracks of another Beets album in
+    the same folder (an import fragment of the same release) are marked
+    "other_album" on it, and that album had no card of its own, so it could
+    not be seen, opened or played. Its card lists copies of its own tracks.
+    The folder card keeps its rows unchanged (its health and the Find Music
+    list read them), and ``folder_fragment_of`` names it so Find Music keeps
+    ignoring the fragment as it did before. Display only: nothing merges.
+    """
+    by_album: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+    for t in card.get("tracks") or []:
+        if t.get("status") == "other_album" and t.get("other_album_id"):
+            by_album[int(t["other_album_id"])].append(t)
+    out = []
+    for fid, rows in by_album.items():
+        meta = albums_by_id.get(fid)
+        if not meta:
+            continue
+        tracks = []
+        for t in rows:
+            row = {k: v for k, v in t.items() if k != "other_album_id"}
+            row["status"] = "missing_file" if row.get("missing") else "imported"
+            tracks.append(row)
+        missing = sum(1 for t in tracks if t.get("missing"))
+        expected = _expected_track_count_from_library_rows(tracks)
+        frag = {**card,
+                "album": _s(meta.get("album") or card.get("album") or ""),
+                "tracks": tracks, "track_count": len(tracks), "expected_track_count": expected,
+                "not_imported": 0, "not_imported_is_extra": False, "missing": missing,
+                "folder_fragment_of": int(card.get("album_id") or 0)}
+        for key in ("id", "albumartist", "albumartist_credit", "albumartists", "albumartists_credit",
+                    "mb_albumartistid", "mb_albumartistids", "mb_albumid", "mb_releasegroupid",
+                    "albumtype", "albumtypes"):
+            frag["album_id" if key == "id" else key] = meta.get(key, "")
+        frag["artpath"] = meta.get("artpath") or card.get("disk_art") or ""
+        frag.update(_fast_album_mb_health_fields(tracks, expected, missing))
+        out.append(frag)
+    return out
 
 
 def _build_library_payload() -> dict:
@@ -2326,6 +2416,7 @@ def _build_library_payload() -> dict:
                 "track":      item.track or 0,
                 "disc":       item.disc or 1,
                 "tracktotal":  int(getattr(item, "tracktotal", 0) or 0),
+                "disctotal":  int(getattr(item, "disctotal", 0) or 0),
                 "ok":         False,   # imported but file gone
                 "missing":    True,    # file doesn't exist on disk
                 "imported":   True,
@@ -2439,6 +2530,7 @@ def _build_library_payload() -> dict:
                     "track":      (item.track if item else 0) or 0,
                     "disc":       disc_num or 1,
                     "tracktotal":  int(getattr(item, "tracktotal", 0) or 0) if item else 0,
+                    "disctotal":  int(getattr(item, "disctotal", 0) or 0) if item else 0,
                     "ok":         iid is not None,
                     "missing":    False,
                     "imported":   iid is not None,
@@ -2483,13 +2575,14 @@ def _build_library_payload() -> dict:
             for k in extra_keys:
                 missing_here += _pop_missing(k)
 
-            # Deduplicate missing tracks by (title, track) so re-imports don't double-count
+            # Deduplicate by Beets item id. Not by (title, track): two items for the
+            # same track (a re-import) are two library rows, and hiding one left
+            # it unreachable from the Library page.
             seen_mt: set = set()
             deduped: list = []
             for t in missing_here:
-                key_mt = (t.get("title", "").lower(), t.get("track", 0))
-                if key_mt not in seen_mt:
-                    seen_mt.add(key_mt)
+                if t.get("id") not in seen_mt:
+                    seen_mt.add(t.get("id"))
                     deduped.append(t)
             missing_here = deduped
 
@@ -2598,6 +2691,8 @@ def _build_library_payload() -> dict:
                 "albumtypes":        ba_info.get("albumtypes", ""),
                 **mb_health,
             })
+            if album_db_id:
+                albums.extend(_folder_fragment_cards(albums[-1], beets_album_lk_by_id))
 
         # Inject missing-only albums (library items with no matching disk folder).
         # Group multiple beets entries for the SAME album (different release dates) into ONE card.
@@ -2650,13 +2745,10 @@ def _build_library_payload() -> dict:
                     "aldir":             "",
                     "disk_art":          "",
                 }
-            # Merge tracks, dedup by (title, track)
-            existing_keys = {
-                (t.get("title","").lower(), t.get("track",0))
-                for t in missing_album_groups[group_key]["tracks"]
-            }
+            # Merge tracks, dedup by Beets item id (see the disk-folder merge above)
+            existing_keys = {t.get("id") for t in missing_album_groups[group_key]["tracks"]}
             for t in mitems:
-                tk = (t.get("title","").lower(), t.get("track",0))
+                tk = t.get("id")
                 if tk not in existing_keys:
                     existing_keys.add(tk)
                     missing_album_groups[group_key]["tracks"].append(t)
@@ -2684,7 +2776,7 @@ def _build_library_payload() -> dict:
             a["album"].lower()
         ))
 
-        missing_total = sum(a["missing"] for a in albums)
+        missing_total = sum(a["missing"] for a in albums if not a.get("folder_fragment_of"))
         artist_name_display = _artist_folder_name_without_mbid(artist_name)
         result.append({
             "name":                artist_name_display,
@@ -2760,12 +2852,10 @@ def _build_library_payload() -> dict:
             }
 
         album_entry = artist_extras[artist_key]["albums_by_key"][album_key]
-        existing_keys = {
-            (t.get("title", "").lower(), t.get("track", 0))
-            for t in album_entry["tracks"]
-        }
+        # Dedup by Beets item id, as for disk folders: two items for one track are two rows.
+        existing_keys = {t.get("id") for t in album_entry["tracks"]}
         for t in mitems:
-            tk = (t.get("title", "").lower(), t.get("track", 0))
+            tk = t.get("id")
             if tk not in existing_keys:
                 existing_keys.add(tk)
                 album_entry["tracks"].append(t)
@@ -2848,26 +2938,6 @@ def _album_db_folder_from_item_paths(rows: List[sqlite3.Row]) -> Optional[Path]:
 def _target_preview_year(value: Any) -> str:
     match = re.search(r"\d{4}", _s(value))
     return match.group(0) if match else ""
-
-
-def _target_preview_artist_folder(folder_path: str, artist: str) -> str:
-    source, error = _resolve_import_review_source_path(
-        folder_path,
-        allow_music=True,
-        expected_type=None,
-        require_exists=True,
-    ) if _s(folder_path).strip() else (None, "source path missing")
-    if source is not None and not error:
-        try:
-            music_resolved = MUSIC_ROOT.resolve(strict=False)
-            source.relative_to(music_resolved)
-            if source.parent and source.parent != MUSIC_ROOT:
-                parent_name = _s(source.parent.name).strip()
-                if parent_name:
-                    return _safe_path_component(parent_name, "Unknown Artist")
-        except Exception:
-            pass
-    return _safe_artist_folder_name(_normalize_albumartist(artist) or artist or "Unknown Artist")
 
 
 # ── Library scan ──────────────────────────────────────────────────────────────
@@ -4978,8 +5048,12 @@ def _apply_artist_folder_groups(root: str, keys: Optional[List[str]],
                     f"  Skipping {src.name!r}: folder name matches {canonical.name!r} but {reason}"
                 )
                 continue
-            log.append(f"  Merge folder: {src.name} -> {canonical.name}")
-            _merge_artist_dir_contents(src, canonical, dry_run=dry_run, log=log, moves=all_moves)
+            # Unsupported: keep the folder-level preview, but no per-file
+            # "Would move/remove" lines for moves the planner refuses.
+            supported = composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED
+            log.append(f"  {'Merge folder:' if supported else 'Not applied: merge folder'} {src.name} -> {canonical.name}")
+            _merge_artist_dir_contents(src, canonical, dry_run=dry_run, log=log, moves=all_moves,
+                                       verbose_files=supported)
             summary["folders"] += 1
             reconcile_candidates.append({
                 "source_path": str(src),
@@ -5000,6 +5074,8 @@ def _apply_artist_folder_groups(root: str, keys: Optional[List[str]],
     if dry_run:
         log.append(f"\nDry run: {summary['groups']} artist group(s), "
                    f"{summary['folders']} folder(s), {summary['files']} file move(s).")
+        if not composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED:
+            log.append(composite_workflows.ARTIST_FOLDER_CHANGES_UNSUPPORTED_REASON)
         return summary
 
     if not reconcile_candidates:
@@ -5080,8 +5156,9 @@ def _stamp_artist_folder_scan(root: Path) -> Dict[str, Any]:
 
     A folder is eligible when >=75% of its Beets albums share a single
     mb_albumartistid UUID and the folder is not already canonical.
-    Already-stamped same-UUID duplicates are also candidates, even when they
-    are disk-only and have no imported Beets albums yet.
+    Already-stamped same-UUID duplicates are also candidates, but only when
+    the Beets albums in each folder carry that UUID; a UUID in a folder name
+    alone is not evidence.
     Returns both eligible candidates and skipped folders with blockers.
     """
     candidates = []
@@ -5214,7 +5291,16 @@ def _stamp_artist_folder_scan(root: Path) -> Dict[str, Any]:
         if stamped_mbid:
             stamped_folders_by_mbid.setdefault(stamped_mbid, []).append(folder)
 
+    def _beets_corroborates(folder: Path, mbid: str) -> bool:
+        # A UUID in a folder name is only a claim. The folder's Beets albums
+        # must carry it (same 75% bar as above) before it counts as evidence.
+        total = int(folder_album_totals.get(str(folder)) or 0)
+        with_id = len((folder_id_album_sets.get(str(folder)) or {}).get(mbid) or ())
+        return bool(total) and with_id / total >= 0.75
+
     for stamped_mbid, same_id_folders in stamped_folders_by_mbid.items():
+        # Uncorroborated folders keep the skip reason the loop above gave them.
+        same_id_folders = [f for f in same_id_folders if _beets_corroborates(f, stamped_mbid)]
         if len(same_id_folders) < 2:
             continue
         canonical_lookup = _mb_artist_lookup_by_id(stamped_mbid)
@@ -5339,8 +5425,12 @@ def _stamp_artist_folder_scan(root: Path) -> Dict[str, Any]:
 
 
 def _append_stamp_candidate_log(log: List[str], candidates: List[Dict[str, Any]], limit: int = 20) -> None:
+    supported = composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED
+    if candidates and not supported:
+        log.append(composite_workflows.ARTIST_FOLDER_CHANGES_UNSUPPORTED_REASON)
     for c in candidates[:limit]:
         action = "merge into" if c.get("target_exists") else "rename to"
+        prefix = "Would" if supported else "Not applied:"
         detail = (
             "same MBID duplicate"
             if c.get("same_mbid_duplicate")
@@ -5348,7 +5438,7 @@ def _append_stamp_candidate_log(log: List[str], candidates: List[Dict[str, Any]]
             if c.get("plain_stamped_duplicate")
             else f"{c['album_count']} album(s), {c['match_ratio']*100:.0f}% match"
         )
-        log.append(f"  Would {action}: {c['name']!r} → {c['new_name']!r}  ({detail})")
+        log.append(f"  {prefix} {action} {c['name']!r} → {c['new_name']!r}  ({detail})")
     if len(candidates) > limit:
         log.append(f"  … and {len(candidates) - limit} more candidate folder(s)")
 
@@ -5683,6 +5773,10 @@ def library_missing_mb_payload(*, kind: str = "all", search: str = "", offset: i
             "counts": counts_out}
 
 
+_MBID_STATUS_ITEM_FIELDS = ("album_id", "path", "mb_albumid", "mb_trackid", "title", "track", "disc")
+_MBID_STATUS_ALBUM_FIELDS = ("mb_albumid", "albumartist", "album", "year")
+
+
 def library_mbid_status_payload() -> Dict[str, Any]:
     """MusicBrainz coverage for albums/tracks already under the music root."""
     total_albums = missing_album_mb = total_tracks = missing_track_mb = 0
@@ -5697,8 +5791,16 @@ def library_mbid_status_payload() -> Dict[str, Any]:
     release_gap_examples: List[Dict[str, Any]] = []
     track_gap_examples: List[Dict[str, Any]] = []
     template_token_examples: List[Dict[str, Any]] = []
-    for album in lib.albums([]):
-        items = list(album.items())
+    # One projected album read and one projected item read grouped by album
+    # (both in Beets' default sort, so each album's items keep the order
+    # album.items() gave), not one items query per album. An older plugin
+    # answers both with the stock full read inside get_fields().
+    items_by_album: Dict[Any, List[Any]] = {}
+    for item in lib.items([], fields=_MBID_STATUS_ITEM_FIELDS):
+        if item.album_id:
+            items_by_album.setdefault(item.album_id, []).append(item)
+    for album in lib.albums([], fields=_MBID_STATUS_ALBUM_FIELDS):
+        items = items_by_album.get(album.id, [])
         music_items = [i for i in items if _is_music_root_path(getattr(i, "path", ""))]
         if not music_items:
             continue
@@ -5804,16 +5906,37 @@ def album_tracks_with_disk_files(album: Any, aid: int) -> List[Dict[str, Any]]:
         for t in tracks
         if t.get("path")
     }
-    all_path_items: Dict[str, Any] = {}
-    try:
-        for other in lib.items([]):
-            raw_path = _s(getattr(other, "path", "") or "")
-            if not raw_path:
-                continue
-            abs_path = raw_path if Path(raw_path).is_absolute() else str(MUSIC_ROOT / raw_path)
-            all_path_items[str(Path(abs_path).resolve(strict=False)).lower()] = other
-    except Exception:
-        all_path_items = {}
+    all_path_items: Optional[Dict[str, Any]] = None
+
+    def _library_paths() -> Dict[str, Any]:
+        # Built only when the folder holds a file that is not one of this
+        # album's tracks: reading and resolving every library path took about
+        # 20 s on 19,200 items, on every album the user opened. Only path and
+        # album_id are read; an other-album row reads its item in full below.
+        # Each folder is resolved once; a file that is itself a symlink is
+        # resolved on its own.
+        nonlocal all_path_items
+        if all_path_items is None:
+            all_path_items = {}
+            resolved_dirs: Dict[str, Path] = {}
+            try:
+                for other in lib.items([], fields=("path", "album_id")):
+                    raw_path = _s(getattr(other, "path", "") or "")
+                    if not raw_path:
+                        continue
+                    abs_path = Path(raw_path if Path(raw_path).is_absolute() else str(MUSIC_ROOT / raw_path))
+                    if abs_path.is_symlink() or abs_path.name in ("", ".", ".."):
+                        resolved = abs_path.resolve(strict=False)
+                    else:
+                        key = str(abs_path.parent)
+                        if key not in resolved_dirs:
+                            resolved_dirs[key] = abs_path.parent.resolve(strict=False)
+                        resolved = resolved_dirs[key] / abs_path.name
+                    all_path_items[str(resolved).lower()] = other
+            except Exception:
+                all_path_items = {}
+        return all_path_items
+
     album_dir = _album_dir_for_art(album)
     if album_dir and album_dir.exists():
         disc_sub_re = re.compile(r'^(?:cd|disc|disk)\s*0*(\d+)$', re.IGNORECASE)
@@ -5841,13 +5964,13 @@ def album_tracks_with_disk_files(album: Any, aid: int) -> List[Dict[str, Any]]:
             key = str(fpath.resolve(strict=False)).lower()
             if key in known_paths:
                 continue
-            other_item = all_path_items.get(key)
+            other_item = _library_paths().get(key)
             if other_item:
                 other_album_id = int(getattr(other_item, "album_id", 0) or 0)
                 if other_album_id == aid:
                     continue
                 if other_album_id:
-                    row = _library_track_dict(other_item)
+                    row = _library_track_dict(lib.get_item(int(getattr(other_item, "id", 0) or 0)) or other_item)
                     row["status"] = "other_album"
                     row["other_album_id"] = other_album_id
                     row["imported"] = True

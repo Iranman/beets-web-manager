@@ -2511,7 +2511,8 @@ def _beets_plugin_diagnostics(config_path: Path) -> Dict[str, Any]:
         "discogs_token_configured": bool(config_layers.legacy_env_value("DISCOGS_TOKEN")),
         "listenbrainz_token_configured": bool(os.environ.get("LISTENBRAINZ_TOKEN")),
         "fpcalc_available": fpcalc_available,
-        "fpcalc_path": "",
+        # Plugin >= 1.30.0 reports which fpcalc it found; older plugins omit it.
+        "fpcalc_path": str(plugin_status.get("fpcalc_path") or "") if fpcalc_available else "",
         "ffmpeg_available": ffmpeg_available,
         "ffmpeg_path": "",
         "pyacoustid_available": mbsubmit_available,
@@ -3167,9 +3168,8 @@ def _build_setup_status_payload() -> Dict[str, Any]:
     beets_config_report_path = str(config_file_report.get("path") or beets_config_path)
     beets_reachable = bool(diagnostics.get("available"))
 
-    # Stock Beets reports fpcalc availability (chroma/mbsubmit loaded) but
-    # never a binary path -- the binary lives in the other container. Gate
-    # on availability, not on a path that is always empty.
+    # Gate on availability: the plugin reports a path only from 1.30.0, so
+    # an older plugin's empty path must not read as missing.
     fpcalc_available = bool(diagnostics.get("fpcalc_available"))
     fpcalc_state = str(diagnostics.get("fpcalc_state") or ("available" if fpcalc_available else "missing"))
     fpcalc_path = str(diagnostics.get("fpcalc_path") or "") if fpcalc_available else ""

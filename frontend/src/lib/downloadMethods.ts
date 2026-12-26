@@ -4,25 +4,21 @@ export type DirectDownloadMethod = Exclude<DownloadMethod, 'slskd'>;
 
 export const DIRECT_DOWNLOAD_METHODS: Array<{
   method: DirectDownloadMethod;
-  shortLabel: string;
   label: string;
   title: string;
 }> = [
   {
     method: 'spotiflac',
-    shortLabel: 'SP',
     label: 'SpotiFLAC',
     title: 'Download with SpotiFLAC',
   },
   {
     method: 'ytdlp',
-    shortLabel: 'YT',
     label: 'YouTube',
     title: 'Download with YouTube through yt-dlp',
   },
   {
     method: 'soundcloud',
-    shortLabel: 'SC',
     label: 'SoundCloud',
     title: 'Download with SoundCloud through yt-dlp',
   },

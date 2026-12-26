@@ -8,7 +8,11 @@ import time
 from flask import g, jsonify, request
 
 import backend.provider_boundary as provider_boundary
-from job_engine import DuplicateJobError, IdempotencyKeyReuseError, enter_start_scope, exit_start_scope
+from backend.artwork_service import _release_art_cache_info
+from backend.auth_service import _is_public_endpoint
+from backend.setup_service import _is_first_run_public_endpoint
+from job_engine import (AdmissionDrainingError, DuplicateJobError, IdempotencyKeyReuseError, JobStartNotRecordedError,
+                        enter_start_scope, exit_start_scope)
 
 # Imported after app.py has already defined app and jobs (circular-but-OK pattern)
 from app import app, jobs, _ai_batch_find_state, _ai_batch_reconcile_state, _AI_BATCH_TERMINAL_STATUSES  # noqa: E402
@@ -21,9 +25,36 @@ def _truthy_arg(name: str, default: bool = False) -> bool:
     return str(raw).strip().lower() in {"1", "true", "yes", "on"}
 
 
+_JOB_COVER_TTL_SECONDS = 30.0
+_job_cover_cache: dict = {}
+
+
+def _job_cover_url(rgid: str) -> str:
+    """The cached cover URL for ``rgid``, memoized for 30 s. /api/jobs is polled
+    every 3 s while a job runs and the cache lookup reads a JSON file and stats
+    the image (about 1 ms per row on NTFS), once per job row on every poll."""
+    if not rgid:
+        return ""
+    now = time.monotonic()
+    hit = _job_cover_cache.get(rgid)
+    if hit and now - hit[0] < _JOB_COVER_TTL_SECONDS:
+        return hit[1]
+    if len(_job_cover_cache) > 4096:  # ponytail: drop all, not LRU; refills in one poll
+        _job_cover_cache.clear()
+    url = _release_art_cache_info(rgid).get("url") or ""
+    _job_cover_cache[rgid] = (now, url)
+    return url
+
+
 def _present_job_row(job, *, include_log=False, include_result=True):
     row = job.to_dict(include_log=include_log, include_result=include_result)
     metadata = row.get("metadata") or {}
+    # Cover art the release-art cache already holds (local file check, no
+    # provider call), so Jobs and the Now Working bar never request
+    # /api/release-art-cache/<rgid> for art that was never cached (a 404).
+    cover = _job_cover_url(str(metadata.get("mb_releasegroupid") or "").lower())
+    if cover:
+        row["cover_art_url"] = cover
     if metadata.get("type") == "ai-batch-import":
         ident = metadata.get("batch_job_id") or row.get("job_id")
         state = _ai_batch_find_state(ident) if ident else None
@@ -98,6 +129,37 @@ def _close_job_start_scope(_exc=None):
         exit_start_scope(token)
 
 
+_ADMISSION_ENDPOINT_PATH = "/api/system/admission"
+
+
+@app.before_request
+def _track_mutating_request():
+    """An in-flight mutating request is work a deploy must wait for: it shows
+    in GET /api/system/admission ``running`` until the request ends. Runs
+    after the auth hook, so a refused request never gets here; public
+    endpoints (login, logout, first-run setup) pass that hook without
+    credentials, so they are skipped too: anonymous traffic must never hold
+    running_count above 0 and stall a deploy."""
+    if (request.method in _MUTATING_METHODS and request.path != _ADMISSION_ENDPOINT_PATH
+            and not _is_public_endpoint() and not _is_first_run_public_endpoint()):
+        g._admission_activity = jobs.begin_activity("request", f"{request.method} {request.path}")
+    return None
+
+
+@app.teardown_request
+def _untrack_mutating_request(_exc=None):
+    aid = g.pop("_admission_activity", None)
+    if aid is not None:
+        jobs.end_activity(aid)
+
+
+@app.errorhandler(AdmissionDrainingError)
+def _admission_draining(_exc):
+    """A job start refused while Web Manager drains for an update: nothing
+    was started; the client can retry once the update is done."""
+    return jsonify(AdmissionDrainingError.payload()), 503
+
+
 @app.errorhandler(DuplicateJobError)
 def _duplicate_job(exc):
     """Any route that starts a job: nothing was started. Either an identical
@@ -108,6 +170,14 @@ def _duplicate_job(exc):
     code = "job_already_started" if exc.replay and job.status != "running" else "job_already_running"
     return jsonify({"ok": False, "code": code, "error": str(exc), "job_id": job.job_id,
                     "status": job.status, "replay": bool(exc.replay)}), 409
+
+
+@app.errorhandler(JobStartNotRecordedError)
+def _job_start_not_recorded(exc):
+    """Nothing ran: the job's start could not be written to the data dir."""
+    return jsonify({"ok": False, "code": "job_start_not_recorded", "error_code": "job_start_not_recorded",
+                    "error": str(exc)
+                    + ". Check that the Web Manager data directory is writable and has free space, then try again."}), 503
 
 
 @app.errorhandler(IdempotencyKeyReuseError)

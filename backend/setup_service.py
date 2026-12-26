@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import os, shutil, subprocess
+import os, shutil, subprocess, time
 import logging
 from pathlib import Path
 from typing import Any, Dict, List
@@ -14,7 +14,25 @@ from backend.auth_service import _GENERATED_AUTH_TOKEN_FILE, _INITIAL_BROWSER_PA
 # ── ARCH-001 extracted code ──
 
 
+_BINARY_STATUS_TTL_SECONDS = 600.0
+# A failed probe (not found, non-zero exit, timeout) is retried sooner: one
+# timeout on a busy host must not show a working ffmpeg as unavailable for
+# ten minutes.
+_BINARY_STATUS_FAILURE_TTL_SECONDS = 60.0
+_binary_status_cache: Dict[str, Any] = {}
+
+
 def _binary_status(name: str) -> Dict[str, Any]:
+    """``<name> -version`` (up to 5 s), cached for 10 minutes when it works and
+    for 60 seconds when it failed. /api/ytdlp/status asks for ffmpeg and
+    ffprobe twice per call; the binaries only change with the image, and a
+    probe that timed out on a busy host must not hold a request worker again
+    on every page view."""
+    cached = _binary_status_cache.get(name)
+    if cached:
+        ttl = _BINARY_STATUS_TTL_SECONDS if cached[1].get("available") else _BINARY_STATUS_FAILURE_TTL_SECONDS
+        if time.monotonic() - cached[0] < ttl:
+            return dict(cached[1])
     path = shutil.which(name)
     fallback = Path("/usr/bin") / name
     if not path and fallback.exists():
@@ -25,7 +43,8 @@ def _binary_status(name: str) -> Dict[str, Any]:
         "version": "",
     }
     if not path:
-        return result
+        _binary_status_cache[name] = (time.monotonic(), result)
+        return dict(result)
     try:
         r = subprocess.run(
             [path, "-version"],
@@ -42,7 +61,8 @@ def _binary_status(name: str) -> Dict[str, Any]:
     except Exception as ex:
         logging.getLogger("app").warning("Binary version check failed for %r: %s", path, type(ex).__name__)
         result["error"] = f"Could not run {path}."
-    return result
+    _binary_status_cache[name] = (time.monotonic(), result)
+    return dict(result)
 
 
 def _persist_bootstrap_secret_file(target_file: Path, content: str) -> bool:

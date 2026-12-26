@@ -15,7 +15,7 @@ from backend.beets_adapter import BeetsError, BeetsUnavailableError
 from backend.resource_locks import ResourceLockConflictError
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import AUDIO_EXTS
-from backend.artwork_service import _ART_EXTS
+from backend.artwork_service import _ART_EXTS, _release_art_cache_info
 from backend.slskd_service import _strip_track_filename_id_suffix
 from backend.auth_service import _INITIAL_BROWSER_PASSWORD_FILE, _PERSISTED_BROWSER_PASSWORD_FILE, _browser_password_is_usable, _first_config_secret
 from backend.matching_service import _invalidate_lib_cache
@@ -1233,8 +1233,13 @@ def _folder_cleanup_review_for(source: Path, proposed: Optional[Path] = None) ->
     db_items = _folder_cleanup_db_items(source)
     album_ids = [int(item.get("album_id") or 0) for item in db_items]
     known_rgid = _folder_cleanup_known_release_group_id(album_ids)
-    source_rgid = _folder_cleanup_release_group_from_name(source.name)
-    target_rgid = _folder_cleanup_release_group_from_name(proposed.name) if proposed else ""
+    # A braced UUID in a folder name is not identity evidence: it may be a
+    # release ID, a recording ID, another tool's ID or random. It is reported
+    # as a release group only when it equals the release group Beets holds.
+    source_uuid = _folder_cleanup_release_group_from_name(source.name)
+    target_uuid = _folder_cleanup_release_group_from_name(proposed.name) if proposed else ""
+    source_rgid = source_uuid if known_rgid and source_uuid.lower() == known_rgid.lower() else ""
+    target_rgid = target_uuid if known_rgid and target_uuid.lower() == known_rgid.lower() else ""
     if proposed and source_exists and target_exists:
         comparison = _folder_cleanup_compare_files(source, proposed)
     else:
@@ -1317,13 +1322,16 @@ def _folder_cleanup_review_for(source: Path, proposed: Optional[Path] = None) ->
         "source_db_items": len(db_items),
         "source_db_album_ids": sorted(set(album_ids)),
         "db_items": db_items[:50],
-        "release_group_id": known_rgid or source_rgid or target_rgid,
+        "release_group_id": known_rgid,
         "known_release_group_id": known_rgid,
         "source_known_rgid": known_rgid or None,
         "source_release_group_id": source_rgid,
         "source_folder_rgid": source_rgid or None,
         "target_release_group_id": target_rgid,
         "target_folder_rgid": target_rgid or None,
+        # Unverified folder-name stamps, for display only; never an identity.
+        "source_folder_uuid": source_uuid or None,
+        "target_folder_uuid": target_uuid or None,
         "has_unresolved_placeholder": bool(_UNRESOLVED_TEMPLATE_TOKEN_RE.search(source.name)),
         "has_literal_placeholder": bool(_LITERAL_PLACEHOLDER_RE.search(source.name)),
         "source_has_unresolved_token": bool(_UNRESOLVED_TEMPLATE_TOKEN_RE.search(source.name)),
@@ -1866,7 +1874,9 @@ def _album_cleanup_folder_record(album_dir: Path, db_index: Dict[str, Any]) -> D
     known_rgids = db_rgids or (tag_rgids if len(tag_rgids) == 1 else [])
     known_release_ids = sorted(set(db_release_ids + tag_release_ids))
     release_id_stamp = bool(folder_uuid and folder_uuid in known_release_ids and folder_uuid not in known_rgids)
-    effective_rgid = known_rgids[0] if known_rgids else ("" if release_id_stamp else folder_uuid)
+    # The folder-name stamp is never identity on its own (it may be a release,
+    # recording or other tool's ID, or random); only Beets or embedded tags are.
+    effective_rgid = known_rgids[0] if known_rgids else ""
     album_title = (
         _album_cleanup_majority(album.get("album") for album in albums)
         or _album_cleanup_majority(tag_info.get("albums", []))
@@ -1896,6 +1906,7 @@ def _album_cleanup_folder_record(album_dir: Path, db_index: Dict[str, Any]) -> D
         "tag_rgid_conflict": len(tag_rgids) > 1,
         "musicbrainz_tag_files_inspected": int(tag_info.get("inspected") or 0),
         "release_id_stamp": release_id_stamp,
+        "folder_uuid_verified": bool(folder_uuid and folder_uuid in known_rgids),
         "has_literal_placeholder": bool(parsed.get("has_literal_placeholder")),
         "has_bad_mbid_suffix": bool(parsed.get("has_bad_mbid_suffix")),
         "has_unresolved_template": bool(parsed.get("has_unresolved_template")),
@@ -1904,9 +1915,33 @@ def _album_cleanup_folder_record(album_dir: Path, db_index: Dict[str, Any]) -> D
         "file_count": len(inventory),
         "audio_count": sum(1 for item in inventory.values() if item.get("is_audio")),
         "artwork_count": sum(1 for item in inventory.values() if item.get("is_artwork")),
-        "is_empty": len(inventory) == 0,
+        # The engine's remove_empty refuses any entry (an empty CD1/ too) and
+        # any symlink, so "empty" here means exactly that, not "no files".
+        "is_empty": not album_dir.is_symlink() and _folder_cleanup_is_empty(album_dir),
         "files": inventory,
     }
+
+
+def _album_cleanup_empty_subfolders(folder: Path) -> List[str]:
+    """Relative paths of the subfolders when *folder* holds nothing but
+    (nested) empty real directories; [] if it holds any file or symlink."""
+    found: List[str] = []
+
+    def _raise(exc: OSError) -> None:
+        raise exc
+
+    try:
+        for dirpath, dirnames, filenames in os.walk(folder, onerror=_raise):
+            if filenames:
+                return []
+            for name in dirnames:
+                sub = Path(dirpath) / name
+                if sub.is_symlink():
+                    return []
+                found.append(sub.relative_to(folder).as_posix())
+    except OSError:
+        return []
+    return sorted(found)
 
 
 def _album_cleanup_issue_id(paths: Iterable[str], canonical: str, issue_types: Iterable[str]) -> str:
@@ -1921,8 +1956,8 @@ def _album_cleanup_canonical_candidates(records: List[Dict[str, Any]]) -> List[D
         folder_uuid = _album_cleanup_valid_rgid(rec.get("folder_uuid"))
         if not folder_uuid or rec.get("release_id_stamp"):
             continue
-        effective = _album_cleanup_valid_rgid(rec.get("effective_rgid"))
-        if effective and effective != folder_uuid:
+        # Only a stamp corroborated by Beets or embedded tags can name a target.
+        if _album_cleanup_valid_rgid(rec.get("effective_rgid")) != folder_uuid:
             continue
         path = _s(rec.get("path"))
         key = (folder_uuid, path)
@@ -2095,6 +2130,10 @@ def _album_cleanup_build_issue(artist_dir: Path, records: List[Dict[str, Any]], 
         "album": _album_cleanup_majority(rec.get("album") for rec in records) or _s(records[0].get("album")),
         "year": _album_cleanup_majority(rec.get("year") for rec in records) or _s(records[0].get("year")),
         "release_group_id": rgid,
+        # Cached cover only (local file check), so the Jobs issue list never
+        # requests uncached art. ponytail: read at scan time; a cover evicted
+        # later 404s once and falls back to the blank sleeve.
+        "cover_art_url": _release_art_cache_info(_s(rgid).lower()).get("url") or "",
         "release_group_inference": inference,
         "current_folders": current_paths,
         "current_folder_names": [_s(rec.get("name")) for rec in records],
@@ -2159,7 +2198,9 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
         try:
             album_dirs = [
                 p for p in sorted(artist_dir.iterdir(), key=lambda x: x.name.casefold())
-                if p.is_dir() and not p.name.startswith(".")
+                # A symlinked album folder is refused by every apply step, so it
+                # is never planned (it used to pass as "empty": no files read).
+                if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")
             ]
         except Exception as exc:
             errors.append(f"{artist_dir}: {exc}")
@@ -2170,10 +2211,13 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
         for rec in records:
             if rec.get("is_empty") and int(rec.get("db_item_count") or 0) == 0:
                 issue = _album_cleanup_build_issue(artist_dir, [rec], ["empty_folder"])
-                if issue and not _album_cleanup_issue_identity_blockers({**issue, "safety": "Safe"}):
+                if (issue and issue.get("safety") != "Blocked"
+                        and not _album_cleanup_issue_identity_blockers({**issue, "safety": "Safe"})):
                     # Only "Safe" when the apply's identity gate will pass too (#298 N6);
-                    # otherwise it keeps its computed review status.
+                    # removing an empty folder needs no release group, so a missing
+                    # rgid (or an unverified folder-name stamp) does not matter here.
                     issue["proposed_action"] = "Remove empty album folder"
+                    issue["blocking_reasons"] = []
                     issue["safety"] = "Safe"
                     issue["safe"] = True
                     issue["risk_level"] = "Safe"
@@ -2183,11 +2227,40 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
                     if key not in seen_issue_keys:
                         seen_issue_keys.add(key)
                         issues.append(issue)
+            elif (not rec.get("file_count") and int(rec.get("db_item_count") or 0) == 0
+                  and (subfolders := _album_cleanup_empty_subfolders(Path(_s(rec.get("path")))))):
+                # Visible but never Safe: remove_empty refuses a folder with any
+                # entry, and cleanup has no recursive delete.
+                issue = _album_cleanup_build_issue(artist_dir, [rec], ["empty_subfolders_only"])
+                if issue:
+                    shown = ", ".join(subfolders[:5]) + (f" (+{len(subfolders) - 5} more)" if len(subfolders) > 5 else "")
+                    reason = f"Contains only empty subfolders: {shown}. Delete them by hand; cleanup does not remove nested folders."
+                    issue.update({
+                        "proposed_action": "Contains only empty subfolders",
+                        "safety": "Needs review",
+                        "safe": False,
+                        "risk_level": "Needs review",
+                        "risk_reason": f"Needs review: {reason}",
+                        "classification_reason": f"Needs review: {reason}",
+                        "blocking_reasons": ["contains only empty subfolders"],
+                        "empty_subfolders": subfolders,
+                        "apply_available": False,
+                        "canonical_folder": "",
+                        "proposed_canonical_folder": "",
+                        "folders_to_remove": [],
+                        "final_folder_layout": [],
+                    })
+                    key = tuple(sorted(issue["current_folders"]))
+                    if key not in seen_issue_keys:
+                        seen_issue_keys.add(key)
+                        issues.append(issue)
 
         title_groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         rgid_groups: Dict[str, List[Dict[str, Any]]] = {}
         for rec in records:
-            if rec.get("is_empty"):
+            # A folder with no files (e.g. only an empty CD1/) has nothing to
+            # merge or rename, and the engine will not remove it: never group it.
+            if rec.get("is_empty") or not rec.get("file_count"):
                 continue
             title_key = (_album_cleanup_norm_text(rec.get("album")), _s(rec.get("year")))
             if title_key[0]:
@@ -2384,6 +2457,9 @@ def _album_cleanup_apply_plan(issue: Dict[str, Any], scan_root: Path) -> Dict[st
     current_folders = [_s(p).strip() for p in issue.get("current_folders") or [] if _s(p).strip()]
     blockers: List[str] = []
     actions: List[Dict[str, Any]] = []
+    if "empty_subfolders_only" in (issue.get("issue_types") or []):
+        # No recursive delete exists, so this issue is report-only.
+        return {"safe": False, "blockers": ["folder contains only empty subfolders; delete them by hand"], "actions": actions}
     if not canonical_raw:
         blockers.append("target folder missing")
         return {"safe": False, "blockers": blockers, "actions": actions}
@@ -2425,6 +2501,8 @@ def _album_cleanup_apply_plan(issue: Dict[str, Any], scan_root: Path) -> Dict[st
                 blockers.append("source folder contains DB-tracked items")
             elif _album_cleanup_file_inventory(folder):
                 blockers.append("unknown leftover files")
+            elif not _folder_cleanup_is_empty(folder):
+                blockers.append("folder is not empty")
             else:
                 actions.append({"action": "remove_empty_folder", "source": str(folder)})
         return {"safe": not blockers, "blockers": blockers, "actions": actions}
@@ -2524,7 +2602,10 @@ def _album_cleanup_issue_identity_blockers(issue: Dict[str, Any]) -> List[str]:
         for value in (issue.get("issue_types") or [])
         if _s(value).strip()
     }
-    if not _album_cleanup_valid_rgid(issue.get("release_group_id")):
+    # Removing an empty folder asserts no identity, so it needs no rgid; the
+    # apply plan re-checks zero files and zero DB items before rmdir.
+    empty_folder_only = issue_types in ({"empty_folder"}, {"empty_subfolders_only"})
+    if not empty_folder_only and not _album_cleanup_valid_rgid(issue.get("release_group_id")):
         blockers.append("Release Group identity is required before album cleanup.")
     if _s(issue.get("safety") or issue.get("risk_level") or issue.get("status")).strip().casefold() == "blocked":
         blockers.append("Blocked album cleanup issues cannot be applied.")

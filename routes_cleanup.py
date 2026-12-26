@@ -1977,6 +1977,13 @@ def clean_album_folders_apply_issue():
     return jsonify({"ok": True, "job_id": job.job_id})
 
 
+def _artist_folder_apply_flags() -> Dict[str, Any]:
+    """Tell the panel whether apply exists, so it never derives it (ARCH-005)."""
+    supported = composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED
+    return {"apply_supported": supported,
+            "apply_unsupported_reason": "" if supported else composite_workflows.ARTIST_FOLDER_CHANGES_UNSUPPORTED_REASON}
+
+
 @app.post("/api/clean/artist-folders/scan")
 def clean_artist_folders_scan():
     payload = request.get_json(silent=True) or {}
@@ -2007,6 +2014,7 @@ def clean_artist_folders_scan():
             "count": len(groups),
             "name_group_count": name_count,
             "mbid_group_count": mbid_count,
+            **_artist_folder_apply_flags(),
         }
 
     job = jobs.start_python(
@@ -2029,7 +2037,8 @@ def clean_artist_folders_merge():
     if dry_run:
         log: List[str] = []
         summary = _apply_artist_folder_groups(root, keys, True, log)
-        return jsonify({"ok": True, "dry_run": True, "summary": summary, "log": log})
+        return jsonify({"ok": True, "dry_run": True, "summary": summary, "log": log,
+                        **_artist_folder_apply_flags()})
 
     def _do(log, cancel_event=None):
         return _apply_artist_folder_groups(root, keys, False, log)
@@ -2075,9 +2084,13 @@ def clean_artist_folders_stamp_mbid():
         skipped = scan["skipped"]
         _append_stamp_candidate_log(log, candidates)
         _append_stamp_skipped_log(log, skipped)
-        log.append(f"Dry run: {len(candidates)} folder(s) would be renamed or merged; {len(skipped)} skipped.")
+        if composite_workflows.ARTIST_FOLDER_CHANGES_SUPPORTED:
+            log.append(f"Dry run: {len(candidates)} folder(s) would be renamed or merged; {len(skipped)} skipped.")
+        else:
+            log.append(f"Dry run: {len(candidates)} folder(s) found, not applied; {len(skipped)} skipped.")
         return jsonify({"ok": True, "dry_run": True, "renamed": 0, "skipped": 0,
-                        "candidates": len(candidates), "skipped_total": len(skipped), "log": log})
+                        "candidates": len(candidates), "skipped_total": len(skipped), "log": log,
+                        **_artist_folder_apply_flags()})
 
     def _do(log, cancel_event=None):
         result = _maintenance_artist_folder_merge_step(

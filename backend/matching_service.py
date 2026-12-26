@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, AUDIO_EXT, DOWNLOADS_ROOT, MUSIC_ROOT, _MB_RELEASE_TRACKLIST_CACHE, _MB_RELEASE_TRACKLIST_CACHE_DIR, _MB_RELEASE_TRACKLIST_CACHE_LOCK, _MB_RELEASE_TRACKLIST_CACHE_TTL, _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _is_valid_mb_uuid, _s, _ur
 from backend.app_runtime import _path_is_under, _redact_security_text, _safe_inventory_error_message
 from backend.album_match import build_album_match_plan
+from backend.matching.recording import version_markers as _version_markers
 from backend.matching.track_alignment import summarize_mb_track_alignment
 from backend.matching_contract import build_album_matching_decision
 from backend.title_normalize import restore_time_colon_title as _restore_time_colon_title
@@ -1402,11 +1403,26 @@ def _preflight_rejection_reason(pre: Optional[Dict[str, Any]]) -> str:
     counts = f"{pre.get('matches', 0)}/{pre.get('expected', 0)} track(s) matched"
     if not pre.get("tracklist_ok"):
         return f"folder tracklist: {counts}"
+    return f"identity not verified ({_preflight_identity_refusal(pre)}), {counts}"
+
+
+def _preflight_identity_refused_text(pre: Dict[str, Any], release_label: str) -> str:
+    """One sentence for "tracklist passed, identity refused", shared by the
+    review queue and the AI suggestion note so both read the same."""
+    counts = f"{pre.get('matches', 0)}/{pre.get('expected') or '?'} tracks"
+    return (f"The folder tracklist matched {counts} of the {release_label}, but the "
+            f"identity was not verified: {_preflight_identity_refusal(pre)}.")
+
+
+def _preflight_identity_refusal(pre: Dict[str, Any]) -> str:
+    """Why the identity decision refused a preflight whose tracklist passed:
+    the decision codes plus fingerprint context, without the track count."""
     decision = pre.get("matching_decision") or {}
     codes = [*(decision.get("conflicts") or []),
              *[w for w in (decision.get("warnings") or []) if _s(w).startswith("acoustid_")]]
-    reason = (f"identity not verified "
-              f"({', '.join(codes) or decision.get('reason_code') or 'review_required'}), {counts}")
+    reason = ", ".join(codes) or _s(decision.get("reason_code")) or "review_required"
+    if pre.get("acoustid_mismatch"):
+        reason += "; AcoustID points to a different release"
     if "acoustid_unavailable" in codes:
         reason += "; no fingerprint evidence for these tracks"
         if not acoustid_api_key():
@@ -1435,9 +1451,8 @@ def _preflight_review_reason(preflight: Optional[Dict[str, Any]],
 
     if preflight.get("tracklist_ok") and not preflight.get("ok") and not error:
         # The tracklist passed; the identity decision refused it (F2).
-        return (f"The folder tracklist matched the {release_label}, but it was refused: "
-                f"{_preflight_rejection_reason(preflight)}. Review the identity "
-                "evidence before importing.")
+        return (f"{_preflight_identity_refused_text(preflight, release_label)} "
+                "Review the identity evidence before importing.")
 
     # req-5: a targeted missing-track recovery is judged against the expected
     # missing slot(s), never the whole release tracklist. Do not lead with
@@ -1645,6 +1660,8 @@ def _compact_preflight(preflight: Optional[Dict[str, Any]]) -> Optional[Dict[str
         return None
     return {
         "ok": preflight.get("ok", False),
+        # Lets consumers tell "tracklist failed" from "identity refused" (D04).
+        "tracklist_ok": bool(preflight.get("tracklist_ok", preflight.get("ok", False))),
         "matches": int(preflight.get("matches") or 0),
         "expected": int(preflight.get("expected") or 0),
         "audio_count": int(preflight.get("audio_count") or 0),
@@ -2003,8 +2020,10 @@ def _mb_release_tracklist_read_disk(mb_albumid: str, now: float) -> Optional[Dic
         payload = cached.get("payload")
         ts = float(cached.get("ts") or 0)
         # Entries without release_artist were fetched without artist-credits
-        # (before that inc was added) and are refetched.
+        # (before that inc was added), and entries without beets_release
+        # before the target preview needed Beets' artist names; both are refetched.
         if (isinstance(payload, dict) and payload.get("release_artist")
+                and payload.get("beets_release")
                 and (now - ts) < _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL):
             return copy.deepcopy(payload)
     except Exception:
@@ -2030,6 +2049,60 @@ def _mb_release_tracklist_write_disk(mb_albumid: str, payload: Dict[str, Any]) -
         pass
 
 
+def _beets_release_artist(credits: Any) -> Dict[str, str]:
+    """The release artist strings Beets' MusicBrainz source builds
+    (beetsplug.musicbrainz _flatten_artist_credit, without aliases):
+    ``artist`` from each credited artist's canonical name, ``artist_credit``
+    from the credit text, joinphrases kept. Beets writes ``artist`` to
+    albumartist unless its ``artist_credit`` option is on."""
+    artist, credit, first_id = [], [], ""
+    for el in credits or []:
+        if not isinstance(el, dict):
+            continue
+        data = el.get("artist") if isinstance(el.get("artist"), dict) else {}
+        join = _s(el.get("joinphrase"))
+        artist += [_s(data.get("name")), join]
+        credit += [_s(el.get("name") or data.get("name")), join]
+        first_id = first_id or _s(data.get("id")).strip().lower()
+    return {"artist": "".join(artist), "artist_credit": "".join(credit), "artist_id": first_id}
+
+
+def _beets_release_media(media: Any) -> List[Dict[str, Any]]:
+    """Per medium, what Beets' MusicBrainz source needs to number tracks:
+    the position, format and track count, plus the tracks it treats
+    specially (pregap, data and video tracks) so a preview can tell when
+    its numbering would differ."""
+    out = []
+    for m in media or []:
+        if not isinstance(m, dict):
+            continue
+        tracks = m.get("tracks") or []
+        out.append({
+            "position": int(m.get("position") or 0),
+            "format": _s(m.get("format")),
+            "track_count": int(m.get("track-count") or len(tracks)),
+            "special_tracks": int(bool(m.get("pregap"))) + len(m.get("data-tracks") or [])
+            + sum(1 for t in tracks if isinstance(t, dict) and (t.get("recording") or {}).get("video")),
+        })
+    return out
+
+
+def _cached_mb_release_tracklist(mb_albumid: str) -> Optional[Dict[str, Any]]:
+    """The cached release (memory, then disk) with Beets' artist names, or
+    None. Never calls MusicBrainz."""
+    mb_albumid = (mb_albumid or "").strip().lower()
+    if not _MB_UUID_RE.match(mb_albumid):
+        return None
+    now = time.time()
+    with _MB_RELEASE_TRACKLIST_CACHE_LOCK:
+        cached = _MB_RELEASE_TRACKLIST_CACHE.get(mb_albumid)
+        if cached and (now - float(cached.get("ts") or 0)) < _MB_RELEASE_TRACKLIST_CACHE_TTL:
+            payload = cached.get("payload") or {}
+            if payload.get("beets_release"):
+                return copy.deepcopy(payload)
+    return _mb_release_tracklist_read_disk(mb_albumid, now)
+
+
 def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None) -> Dict[str, Any]:
     mb_albumid = (mb_albumid or "").strip().lower()
     if not _MB_UUID_RE.match(mb_albumid):
@@ -2037,7 +2110,8 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
     now = time.time()
     with _MB_RELEASE_TRACKLIST_CACHE_LOCK:
         cached = _MB_RELEASE_TRACKLIST_CACHE.get(mb_albumid)
-        if cached and (now - float(cached.get("ts") or 0)) < _MB_RELEASE_TRACKLIST_CACHE_TTL:
+        if (cached and (now - float(cached.get("ts") or 0)) < _MB_RELEASE_TRACKLIST_CACHE_TTL
+                and (cached.get("payload") or {}).get("beets_release")):
             return copy.deepcopy(cached.get("payload") or {})
     disk_cached = _mb_release_tracklist_read_disk(mb_albumid, now)
     if disk_cached is not None:
@@ -2086,6 +2160,7 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
                 "title_norm": _album_track_norm(title),
                 "mb_trackid": _s(rec.get("id", "")).strip().lower(),
                 "duration_ms": int(trk.get("length") or rec.get("length") or 0),
+                "disambiguation": _s(rec.get("disambiguation") or "").strip(),
             })
     release_group = mb_data.get("release-group") or {}
     result = {
@@ -2095,6 +2170,8 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
         "tracks": tracks,
         "release_title": _s(mb_data.get("title", "")).strip(),
         "release_artist": release_artist,
+        "beets_release": {**_beets_release_artist(mb_data.get("artist-credit") or []),
+                          "media": _beets_release_media(mb_data.get("media") or [])},
         "release_artist_id": release_artist_info.get("mb_albumartistid", ""),
         "release_artistids": release_artist_info.get("mb_albumartistids", ""),
         "release_group": release_group.get("id", ""),
@@ -2131,6 +2208,46 @@ def _best_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[str, Any]
         from backend.matching import best_album_track_match as _fallback_best
         return _fallback_best(item, mb_tracks)
 
+
+
+def _version_match_fn_for_release(mb: Dict[str, Any]):
+    """The version-aware matcher for one release. On a live release
+    (release-group secondary type "Live") the track titles usually carry no
+    "(live)" suffix, so the live qualifier tells nothing there and is ignored;
+    every other version qualifier still separates recordings."""
+    types = {_s(t).strip().casefold() for t in (mb.get("release_group_secondary_types") or [])}
+    ignore = frozenset({"live"}) if "live" in types else frozenset()
+    return lambda item, mb_tracks: _version_aware_album_track_match(item, mb_tracks, ignore)
+
+
+def _version_aware_album_track_match(item: Dict[str, Any], mb_tracks: List[Dict[str, Any]],
+                                     ignore: frozenset = frozenset()) -> Dict[str, Any]:
+    """``_best_album_track_match`` for owned-versus-missing counts: without a
+    recording-ID match, a local file only fills a position of the same
+    version. An instrumental, live, a cappella, remix, clean or edit file is a
+    different recording, so it never makes the original count as owned (nor
+    the reverse); the title score strips these qualifiers."""
+    best = _best_album_track_match(item, mb_tracks)
+    if int(best.get("idx", -1)) < 0 or best.get("exact_mbid"):
+        return best
+    # Only the song part of the local title: a filename-style "Artist - Album -
+    # 05 - Title" title must not take "live" from an album such as LONG.LIVE.A$AP.
+    # The whole title counts too, so "Live Wire - Part 2" still has its own "live".
+    raw = _s(item.get("title")) or Path(_s(item.get("path"))).stem
+
+    def markers(title: str) -> frozenset:
+        return _version_markers(title) - ignore
+
+    own = {markers(raw), markers(re.split(r"\s[-–—]\s", raw)[-1])}
+    if markers(_s((best.get("track") or {}).get("title"))) in own:
+        return best
+    same = [i for i, trk in enumerate(mb_tracks) if markers(_s(trk.get("title"))) in own]
+    if not same:
+        return {"idx": -1, "track": {}, "score": 0.0, "title_score": 0.0, "exact_mbid": False}
+    sub = _best_album_track_match(item, [mb_tracks[i] for i in same])
+    if int(sub.get("idx", -1)) >= 0:
+        sub["idx"] = same[int(sub["idx"])]
+    return sub
 
 def _ai_review_album_track_candidates(album_info: Dict[str, Any],
                                       mb_tracks: List[Dict[str, Any]],
@@ -2599,7 +2716,7 @@ def _album_mb_completeness(album_id: int, mb_override: str = "",
     alignment = summarize_mb_track_alignment(
         items,
         mb_tracks,
-        match_fn=_best_album_track_match,
+        match_fn=_version_match_fn_for_release(mb),
         file_exists_fn=lambda item: (
             not _album_item_abs_path(item.get("path", ""))
             or Path(_album_item_abs_path(item.get("path", ""))).exists()

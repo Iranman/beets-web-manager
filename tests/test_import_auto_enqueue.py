@@ -235,14 +235,15 @@ class ImportAutoEnqueueTests(unittest.TestCase):
         body = section(APP, 'def _update_pending_review_revalidation', '@app.post("/api/import-review/revalidate")')
         self.assertIn('suggestion["track_mapping"] = selected_match.get("track_mapping") or []', body)
         self.assertIn('evidence["preflight"] = preflight', body)
-        self.assertIn('item["status"] = "ready_to_import" if selected_match.get("is_importable") else "no_verified_tracks"', body)
+        self.assertIn('item["status"] = ("ready_to_import" if selected_match.get("is_importable")', body)
+        self.assertIn('else "not_importable" if verified else "no_verified_tracks")', body)
 
     def test_candidate_route_and_revalidator_share_mapping_source(self):
         route_start = APP.index('@app.get("/api/candidates/<mb_albumid>/tracks")')
         route_end = APP.index('\ndef _target_preview_year(', route_start)
         route = APP[route_start:route_end]
         revalidator = section(APP, 'def _run_import_review_revalidation(', 'Revalidated {reviewed}')
-        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id)', route)
+        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id,', route)
         self.assertIn('release_group_id=release_group_id', revalidator)
 
     def test_revalidate_client_types_and_wrapper_are_registered(self):

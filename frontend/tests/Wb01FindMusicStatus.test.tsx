@@ -1014,6 +1014,32 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(screen.queryByText(/pa55/)).toBeNull();
   });
 
+  it('a missing-track failure shows the backend sentence that names the track', async () => {
+    const sentence = "None of the 27 Soulseek results for this album had 'Jr. Gong the Dreadful'. "
+      + 'Fallback sources (YouTube, SoundCloud) are off for this download, so they were not tried.';
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'no_peer_has_track', error_summary: sentence } })]);
+    expect(await screen.findByText(sentence)).toBeTruthy();
+  });
+
+  it('a partly imported missing-track download says what was imported and what is missing', async () => {
+    const sentence = "1 of 2 requested tracks was imported; 'Second Song' is still missing. "
+      + 'The downloaded copy did not match, so it was not imported. YouTube was also tried.';
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'tracks_partly_imported', error_summary: sentence } })]);
+    expect(await screen.findByText(sentence)).toBeTruthy();
+  });
+
+  it('a missing-track verification failure names the track, not the album', async () => {
+    const sentence = "The downloaded files did not match 'The Big Blue', so they were not imported.";
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'verification_failed', error_summary: sentence } })]);
+    expect(await screen.findByText(sentence)).toBeTruthy();
+  });
+
+  it('a missing-track code with free text after the template falls back to the fixed sentence', async () => {
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'no_peer_has_track', error_summary: "No Soulseek result for this album had 'x'. peer pa55 /music/a" } })]);
+    expect(await screen.findByText('No Soulseek result for this album had the requested track(s).')).toBeTruthy();
+    expect(screen.queryByText(/pa55/)).toBeNull();
+  });
+
   it('F2: a second failure in a row on the same album refreshes the list again', async () => {
     let n = 0;
     const events: string[] = [];

@@ -16,7 +16,7 @@ import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiGet } from '../../lib/api';
@@ -70,11 +70,13 @@ import {
   blockedActionHint,
   identityRejectionFor,
 } from './importReviewDecision';
+import { SleeveNowPlaying, SleevePlayButton, useSleevePlayer } from '../../components/SleevePlayer';
 import type { IdentityRejectionSource, MatchBucket, MatchConfidenceLevel, TrackRow, TargetPreviewState, SelectedMatch } from './importReviewDecision';
 import { MusicBrainzUnavailableNotice, acoustidNotCheckedText, fingerprintNotCheckedLabel } from '../../components/MusicBrainzUnavailableNotice';
 import { BlankSleeve } from '../../components/SleeveArt';
 import type {
   AiSuggestResponse,
+  ReviewPreflight,
   AiSuggestion,
   AttachRecordingResponse,
   DeleteReviewFolderResponse,
@@ -603,6 +605,18 @@ function confidenceLevelForScore(score: number | null): MatchConfidenceLevel {
   return 'low';
 }
 
+/** High / auto-import-eligible confidence needs fingerprint (AcoustID) proof
+ * for THIS candidate. A MusicBrainz search score or title similarity alone
+ * (e.g. MB score 100 with fingerprint status no_result) reads "unverified",
+ * never "High confidence (100%)". Display only: no import gate reads this. */
+function capUnverifiedConfidence(level: MatchConfidenceLevel, fingerprintConfirmed: boolean): MatchConfidenceLevel {
+  return !fingerprintConfirmed && (level === 'high' || level === 'medium') ? 'unverified' : level;
+}
+
+function hasFingerprintRow(rows: TrackRow[]): boolean {
+  return rows.some((row) => row.status === 'acoustid_verified');
+}
+
 function confidenceLevelFromAi(confidence?: string): MatchConfidenceLevel {
   if (confidence === 'high') return 'high';
   if (confidence === 'medium') return 'medium';
@@ -611,7 +625,9 @@ function confidenceLevelFromAi(confidence?: string): MatchConfidenceLevel {
 
 function confidenceLabel(level: MatchConfidenceLevel): string {
   if (level === 'high') return 'High confidence';
-  if (level === 'medium') return 'Auto-import eligible';
+  // A confidence band, not a verdict: eligibility comes only from auto_fix_eligible (D04).
+  if (level === 'medium') return 'Medium confidence';
+  if (level === 'unverified') return 'Unverified: no fingerprint match';
   if (level === 'blocked') return 'Blocked';
   if (level === 'not_importable') return 'Not importable';
   return 'Low confidence';
@@ -619,14 +635,14 @@ function confidenceLabel(level: MatchConfidenceLevel): string {
 
 function confidenceClassForLevel(level: MatchConfidenceLevel): string {
   if (level === 'high') return 'text-emerald-300';
-  if (level === 'medium') return 'text-amber-300';
+  if (level === 'medium' || level === 'unverified') return 'text-amber-300';
   if (level === 'blocked' || level === 'not_importable') return 'text-rose-300';
   return 'text-muted';
 }
 
 function confidenceChipColor(level: MatchConfidenceLevel): 'success' | 'warning' | 'error' | 'default' {
   if (level === 'high') return 'success';
-  if (level === 'medium') return 'warning';
+  if (level === 'medium' || level === 'unverified') return 'warning';
   if (level === 'blocked' || level === 'not_importable') return 'error';
   return 'default';
 }
@@ -646,6 +662,7 @@ function selectedMatchAutomationReason(
   matchCount: number | null,
   totalTracks: number | null,
   identityProven: boolean,
+  autoReady: boolean,
 ): string {
   if (!isReleaseGroupUsable) {
     return 'Auto-import blocked because this candidate does not include a valid MusicBrainz Release Group ID.';
@@ -684,6 +701,13 @@ function selectedMatchAutomationReason(
     : '';
   if (!identityProven) {
     return `Review required because the artist identity is unresolved.${missingSuffix}`;
+  }
+  if (!autoReady) {
+    return `Review required: the backend has not cleared this match for automatic import.${missingSuffix}`;
+  }
+  if (confidenceLevel === 'unverified') {
+    // Gate unchanged; only the wording: a text/MB-score-only match never reads "100% confidence".
+    return `Auto-import eligible — tracklist match only, no fingerprint confirmation.${missingSuffix}`;
   }
   return `Auto-import eligible — ${formatPercent(confidenceScore)} confidence.${missingSuffix}`;
 }
@@ -1433,10 +1457,21 @@ function matchTitle(sm?: SelectedMatch): { title: string; edition: string } {
   return { title: sm ? [sm.artist, sm.album].filter(Boolean).join(' – ') : '', edition: sm?.year || '' };
 }
 
+/** The folder to name in the confirmation: only one Beets itself computed
+ * (destination_source "beets") for exactly this Release Group and edition.
+ * Anything else, including Web Manager's guess, gets the generic wording. */
+function beetsDestination(payload: ImportWithIdPayload, preview?: ImportTargetPreviewResponse): string {
+  if (preview?.destination_source !== 'beets' || !preview.album_path) return DESTINATION_BY_TEMPLATE;
+  const sameEdition = sameMbid(payload.mb_releasegroupid, preview.release_group_id)
+    && sameMbid(payload.mb_albumid, preview.representative_release_id);
+  return sameEdition ? preview.album_path : DESTINATION_BY_TEMPLATE;
+}
+
 function importSubmission(
   payload: ImportWithIdPayload,
   sm: SelectedMatch | undefined,
   entityOf: (id: string) => MbEntity,
+  preview?: ImportTargetPreviewResponse,
 ): Submission {
   const allFiles = selectedImportSourceFiles(sm);
   const files = payload.selected_source_files ?? [];
@@ -1455,9 +1490,7 @@ function importSubmission(
     editionNote: albumIdIsGroup ? BEETS_PICKS_EDITION : '',
     files,
     filesNote: files.length ? '' : `The whole folder will be imported: ${payload.path}`,
-    // preview.album_path is Web Manager's own default layout, not Beets'
-    // `paths:` config, so it is never shown as where Beets writes.
-    destination: DESTINATION_BY_TEMPLATE,
+    destination: beetsDestination(payload, preview),
   };
 }
 
@@ -1564,7 +1597,7 @@ export function applySubmission(item: ReviewItem, snapshot: ApplySnapshot): Subm
     selected_source_files: selectedImportSourceFiles(sm, preview),
     track_mapping: sm?.track_mapping,
     ai_suggestion: suggestionWithOrigin(item, snapshot.suggestion?.suggestion as AiSuggestion | undefined),
-  }, sm, entityOf);
+  }, sm, entityOf, sm ? preview : undefined);
 }
 
 /** #813 Confirm match & import: the controlled import-with-id body. */
@@ -1585,7 +1618,7 @@ export function confirmImportSubmission(
     selected_source_files: selectedImportSourceFiles(sm, preview),
     track_mapping: sm?.track_mapping,
     queue_review: true,
-  }, sm, (id) => applyMbidEntity(item, id, sm));
+  }, sm, (id) => applyMbidEntity(item, id, sm), preview);
 }
 
 /** Sends a confirmation's request exactly as built. */
@@ -1911,7 +1944,87 @@ interface TrackData {
   candidate_identity_error?: string;
   release_group_diagnostics?: Record<string, unknown>;
   preflight?: TrackDataPreflight | null;
+  /** The server's time budget ran out: not every edition/fingerprint was checked. */
+  partial?: boolean;
 }
+
+/** The backend revalidation answer for a candidate, when the page holds one. */
+export interface RevalidationVerdict {
+  is_importable?: boolean;
+  manual_import_allowed?: boolean;
+  preflight_reason?: string;
+}
+
+/** D04: the target preview says Blocked, or could not be built. No "ready" wording then. */
+function isTargetPreviewBlocked(state?: TargetPreviewState): boolean {
+  return state?.status === 'error' || (state?.status === 'ready' && state.preview?.safe !== true);
+}
+
+const TARGET_PREVIEW_BLOCKED_TEXT = 'The match itself passed, but the target path preview refused this import.';
+const TARGET_PREVIEW_PENDING_TEXT = 'Waiting for the target path preview before this match can import.';
+
+/** Why "ready" wording is withheld: the preview refused (`blocked`), or an import still waits
+ * for it (`pending`: idle, not requested yet, or loading). null when nothing holds it back. */
+export type TargetPreviewHold = 'blocked' | 'pending' | null;
+
+export function targetPreviewHold(state: TargetPreviewState | undefined, awaitsPreview: boolean): TargetPreviewHold {
+  if (isTargetPreviewBlocked(state)) return 'blocked';
+  if (awaitsPreview && (!state || state.status === 'idle' || state.status === 'loading')) return 'pending';
+  return null;
+}
+
+function targetPreviewHoldText(hold: TargetPreviewHold): string {
+  return hold === 'pending' ? TARGET_PREVIEW_PENDING_TEXT : TARGET_PREVIEW_BLOCKED_TEXT;
+}
+
+const PREFLIGHT_NOT_RUN_REASON = 'Import blocked: the backend has not checked this candidate\'s album identity yet. Enter its Release Group ID and click Validate ID, or run Find Match.';
+
+/** D04 / ARCH-005: whether a match may import, mirrored from the backend album preflight (`ap`),
+ * its matching decision and the folder's deterministic verdict. The candidate track probe's own
+ * `preflight.ok` and the importable-row count are not authority; they only feed counts. */
+export function albumPreflightEligibility(input: {
+  hasTrackData: boolean;
+  status: SelectedMatch['preflight_status'];
+  ap: ReviewPreflight | null;
+  identityValidated: boolean | null;
+  isReleaseGroupUsable: boolean;
+  hasRepresentativeRelease: boolean;
+  importableTrackCount: number;
+  confidenceScore: number | null;
+  autoVerdict?: boolean;
+  revalidation?: RevalidationVerdict | null;
+}): Pick<SelectedMatch, 'preflight_status' | 'preflight_ok' | 'is_importable' | 'auto_fix_eligible' | 'manual_import_allowed'> {
+  const { ap, identityValidated, revalidation } = input;
+  const decision = ap?.matching_decision ?? null;
+  const preflightStatus: SelectedMatch['preflight_status'] = !input.hasTrackData ? input.status
+    : identityValidated === false ? 'failed'
+      : ap == null ? 'not_run'
+        : ap.ok === true && !ap.acoustid_mismatch && decision?.action_allowed !== false ? 'passed' : 'failed';
+  const isImportable = preflightStatus === 'passed' && identityValidated !== false
+    && input.isReleaseGroupUsable && input.hasRepresentativeRelease && input.importableTrackCount > 0
+    && (revalidation ? revalidation.is_importable === true : true);
+  return {
+    preflight_status: preflightStatus,
+    preflight_ok: ap == null ? null : preflightStatus === 'passed',
+    is_importable: isImportable,
+    auto_fix_eligible: isImportable && identityValidated === true && decision?.action_allowed === true
+      && input.autoVerdict !== false
+      && input.confidenceScore !== null && input.confidenceScore >= AUTO_IMPORT_CONFIDENCE_THRESHOLD,
+    manual_import_allowed: !isImportable && identityValidated !== false && ap?.ok === false && !ap.acoustid_mismatch
+      && decision?.manual_import_allowed === true && input.importableTrackCount > 0
+      && (revalidation ? revalidation.manual_import_allowed === true : true),
+  };
+}
+
+/** The backend's own words for a refused album preflight; never a count the page derived. */
+function backendPreflightReason(ap: ReviewPreflight, note?: string): string {
+  return (ap.matching_decision?.explanation || '').trim() || (note || '').trim() || preflightBlockedVerdict(ap);
+}
+
+/** The server answers within ~20 s; past this the card stops waiting and offers Retry. */
+export const TRACK_COMPARISON_TIMEOUT_MS = 45_000;
+export const TRACK_COMPARISON_TIMEOUT_MESSAGE =
+  'The track comparison is taking too long (MusicBrainz or AcoustID may be slow). Retry in a moment.';
 
 export function buildCandidateSelectedMatch(
   candidate: ReviewCandidate,
@@ -1919,6 +2032,7 @@ export function buildCandidateSelectedMatch(
   status: SelectedMatch['preflight_status'] = trackData ? 'passed' : 'not_run',
   reason = '',
   identityRejection?: IdentityRejectionSource,
+  revalidation?: RevalidationVerdict | null,
 ): SelectedMatch {
   const releaseGroupId = (trackData?.selected_release_group_id || trackData?.mb_releasegroupid || candidate.mb_releasegroupid || '').trim();
   const representativeReleaseId = (trackData?.representative_release_id || candidate.mb_albumid || '').trim();
@@ -1946,38 +2060,53 @@ export function buildCandidateSelectedMatch(
     trackData && importableTrackCount > 0
     && totalTracks !== null && importableTrackCount < totalTracks,
   );
-  const backendPreflightOk = Boolean(trackData?.preflight?.ok);
-  const preflightStatus: SelectedMatch['preflight_status'] = trackData
-    ? identityOk && (backendPreflightOk || importableTrackCount > 0) ? 'passed' : 'failed'
-    : status;
+  // D04: the suggestion's album preflight governs this same candidate; else the backend
+  // revalidation answer; else nothing has checked it. trackData.preflight is a tracklist probe only.
+  const suggestionPreflight = sameAsSuggestion ? identityRejection?.preflight ?? null : null;
+  const ap: ReviewPreflight | null = suggestionPreflight
+    ?? (revalidation ? { ok: revalidation.is_importable === true, matching_decision: { manual_import_allowed: revalidation.manual_import_allowed } } : null);
+  const isReleaseGroupUsable = isMusicBrainzUuid(releaseGroupId);
+  const hasRepresentativeRelease = isMusicBrainzUuid(representativeReleaseId);
+  const confidenceScore = normalizedScoreValue(scoreValue(candidate));
+  const eligibility = albumPreflightEligibility({
+    hasTrackData: Boolean(trackData),
+    status,
+    ap,
+    identityValidated,
+    isReleaseGroupUsable,
+    hasRepresentativeRelease,
+    importableTrackCount,
+    confidenceScore,
+    autoVerdict: sameAsSuggestion ? identityRejection?.review_evidence?.deterministic_decision?.auto_import?.eligible : undefined,
+    revalidation,
+  });
+  const preflightStatus = eligibility.preflight_status;
+  const isImportable = eligibility.is_importable;
   const missingFromRelease = totalTracks !== null ? Math.max(0, totalTracks - importableTrackCount) : 0;
   const extraCount = trackData?.extra_count ?? mapping.filter((row) => row.status === 'extra').length;
   const defaultReason = trackData
     ? !identityOk
       ? candidateIdentityError || 'Representative Release ID rejected: it does not belong to selected Release Group.'
-      : isPartialImport
-        ? `Partial import ready: ${importableTrackCount} verified track${importableTrackCount === 1 ? '' : 's'} will import.${extraCount > 0 ? ` ${extraCount} unmatched file${extraCount === 1 ? '' : 's'} will stay in review.` : ''}${missingFromRelease > 0 ? ` ${missingFromRelease} album track${missingFromRelease === 1 ? '' : 's'} can be acquired later.` : ''}`
-        : preflightStatus === 'passed'
-          ? `${importableTrackCount}/${totalTracks ?? 0} tracks matched.`
-          : trackData.preflight?.error || 'No track in selected Release Group matches cleaned local title.'
+      : preflightStatus === 'not_run'
+        ? PREFLIGHT_NOT_RUN_REASON
+        : preflightStatus === 'failed'
+          ? suggestionPreflight
+            ? backendPreflightReason(suggestionPreflight, identityRejection?.preflight_note)
+            : (revalidation?.preflight_reason || '').trim() || 'Import blocked by the backend album preflight.'
+          : isPartialImport && isImportable
+            ? `Partial import ready: ${importableTrackCount} verified track${importableTrackCount === 1 ? '' : 's'} will import.${extraCount > 0 ? ` ${extraCount} unmatched file${extraCount === 1 ? '' : 's'} will stay in review.` : ''}${missingFromRelease > 0 ? ` ${missingFromRelease} album track${missingFromRelease === 1 ? '' : 's'} can be acquired later.` : ''}`
+            : `${importableTrackCount}/${totalTracks ?? 0} tracks matched.`
     : 'Track comparison has not finished for this candidate.';
-  const isReleaseGroupUsable = isMusicBrainzUuid(releaseGroupId);
-  const hasRepresentativeRelease = isMusicBrainzUuid(representativeReleaseId);
-  const isImportable = (
-    identityOk &&
-    isReleaseGroupUsable &&
-    hasRepresentativeRelease &&
-    importableTrackCount > 0 &&
-    preflightStatus === 'passed'
-  );
-  const confidenceScore = normalizedScoreValue(scoreValue(candidate));
-  let confidenceLevel = confidenceLevelForScore(confidenceScore);
+  const fingerprintConfirmed = Number(candidate.acoustid_hits || candidate.acoustid_release_hits || 0) > 0
+    || Number(trackData?.release_group_diagnostics?.fingerprint_matches || 0) > 0
+    || hasFingerprintRow(mapping);
+  let confidenceLevel = capUnverifiedConfidence(confidenceLevelForScore(confidenceScore), fingerprintConfirmed);
   if (!identityOk || !isReleaseGroupUsable) {
     confidenceLevel = 'blocked';
-  } else if (preflightStatus === 'failed') {
+  } else if (preflightStatus === 'failed' || (trackData && preflightStatus === 'not_run')) {
     confidenceLevel = 'not_importable';
   }
-  const autoFixEligible = identityValidated === true && isImportable && confidenceScore !== null && confidenceScore >= AUTO_IMPORT_CONFIDENCE_THRESHOLD;
+  const autoFixEligible = eligibility.auto_fix_eligible;
   const autoFixRequiresReview = false;
   const autoFixReason = selectedMatchAutomationReason(
     confidenceLevel,
@@ -1994,6 +2123,7 @@ export function buildCandidateSelectedMatch(
     importableTrackCount || matched,
     totalTracks,
     identityValidated === true,
+    autoFixEligible,
   );
 
   return {
@@ -2018,7 +2148,8 @@ export function buildCandidateSelectedMatch(
     auto_fix_reason: autoFixReason,
     missing_track_count: missingFromRelease,
     match_count: importableTrackCount || matched,
-    preflight_ok: preflightStatus === 'passed' ? true : preflightStatus === 'failed' ? false : null,
+    preflight_ok: eligibility.preflight_ok,
+    manual_import_allowed: eligibility.manual_import_allowed,
     identity_validated: identityValidated,
     candidate_identity_error: candidateIdentityError,
     representative_release_group_id: trackData?.representative_release_group_id || '',
@@ -2034,9 +2165,6 @@ export function buildAiSelectedMatch(suggestion: AiSuggestion): SelectedMatch {
   const mapping = ((suggestion.track_mapping ?? []) as TrackRow[]).filter(Boolean);
   const importableTrackCount = selectedImportRows(mapping).length;
   const extraCount = mapping.filter((row) => row.status === 'extra').length;
-  const status: SelectedMatch['preflight_status'] = preflight
-    ? (preflight.ok || importableTrackCount > 0) ? 'passed' : 'failed'
-    : importableTrackCount > 0 ? 'passed' : 'not_run';
   const matched = suggestion.track_match_count ?? preflight?.matches ?? (importableTrackCount || null);
   const total = suggestion.mb_track_count ?? preflight?.expected ?? null;
   const localCount = suggestion.local_track_count ?? preflight?.audio_count ?? null;
@@ -2047,27 +2175,44 @@ export function buildAiSelectedMatch(suggestion: AiSuggestion): SelectedMatch {
   const candidateIdentityError = (suggestion.candidate_identity_error || '').trim();
   const isReleaseGroupUsable = isMusicBrainzUuid(releaseGroupId);
   const hasRepresentativeRelease = isMusicBrainzUuid(representativeReleaseId);
-  // Backend authority: the canonical album decision can veto importability;
-  // the UI never re-derives eligibility past it.
-  const canonicalVeto = preflight?.matching_decision?.action_allowed === false;
-  const isImportable = identityValidated && isReleaseGroupUsable && hasRepresentativeRelease && importableTrackCount > 0 && status === 'passed' && !canonicalVeto;
   const confidenceScore = normalizedScoreValue(suggestion.confidence_score ?? undefined);
-  let confidenceLevel = confidenceScore !== null ? confidenceLevelForScore(confidenceScore) : confidenceLevelFromAi(suggestion.confidence);
+  // D04 / ARCH-005: the backend album preflight and its matching decision decide; the mapping
+  // row count never turns a refused preflight into "passed".
+  const eligibility = albumPreflightEligibility({
+    hasTrackData: true,
+    status: 'not_run',
+    ap: preflight,
+    identityValidated: suggestion.identity_validated ?? null,
+    isReleaseGroupUsable,
+    hasRepresentativeRelease,
+    importableTrackCount,
+    confidenceScore,
+    autoVerdict: suggestion.review_evidence?.deterministic_decision?.auto_import?.eligible,
+  });
+  const status = eligibility.preflight_status;
+  const isImportable = eligibility.is_importable;
+  const fingerprintConfirmed = (Number(preflight?.acoustid_target_hits || 0) > 0 && preflight?.acoustid_mismatch !== true)
+    || hasFingerprintRow(mapping);
+  let confidenceLevel = capUnverifiedConfidence(
+    confidenceScore !== null ? confidenceLevelForScore(confidenceScore) : confidenceLevelFromAi(suggestion.confidence),
+    fingerprintConfirmed,
+  );
   if (!identityValidated || !isReleaseGroupUsable) {
     confidenceLevel = 'blocked';
-  } else if (status === 'failed') {
+  } else if (status !== 'passed') {
     confidenceLevel = 'not_importable';
   }
   const reason = candidateIdentityError
-    || (canonicalVeto ? (preflight?.matching_decision?.explanation || 'Backend matching decision requires review before import.') : '')
+    || (status === 'failed' && preflight ? backendPreflightReason(preflight, suggestion.preflight_note) : '')
+    || (status === 'not_run' ? 'Import blocked: the backend album preflight has not run for this match. Run Find Match again.' : '')
     || suggestion.preflight_note
-    || (isPartialImport
+    || (isPartialImport && isImportable
       ? `Partial import ready: ${importableTrackCount} verified track${importableTrackCount === 1 ? '' : 's'} will import.${extraCount > 0 ? ` ${extraCount} unmatched file${extraCount === 1 ? '' : 's'} will stay in review.` : ''}${missingTrackCount > 0 ? ` ${missingTrackCount} album track${missingTrackCount === 1 ? '' : 's'} can be acquired later.` : ''}`
       : preflight
         ? `${matched ?? 0}/${total ?? 0} tracks matched.`
         : 'Track comparison has not finished for this candidate.');
   // #596: an unresolved identity (null) is never auto-import eligible.
-  const autoFixEligible = suggestion.identity_validated === true && isImportable && confidenceScore !== null && confidenceScore >= AUTO_IMPORT_CONFIDENCE_THRESHOLD;
+  const autoFixEligible = eligibility.auto_fix_eligible;
   return {
     release_group_id: releaseGroupId,
     representative_release_id: representativeReleaseId,
@@ -2102,10 +2247,12 @@ export function buildAiSelectedMatch(suggestion: AiSuggestion): SelectedMatch {
       importableTrackCount || matched,
       total,
       suggestion.identity_validated === true,
+      autoFixEligible,
     ),
     missing_track_count: missingTrackCount,
     match_count: importableTrackCount || matched,
-    preflight_ok: status === 'passed' ? true : status === 'failed' ? false : null,
+    preflight_ok: eligibility.preflight_ok,
+    manual_import_allowed: eligibility.manual_import_allowed,
     identity_validated: identityValidated ? (suggestion.identity_validated ?? null) : false,
     candidate_identity_error: candidateIdentityError,
     representative_release_group_id: suggestion.representative_release_group_id || '',
@@ -2425,43 +2572,83 @@ function fileBasename(path: string): string {
   return path.replace(/\\/g, '/').split('/').pop() || path;
 }
 
-function TrackComparisonTable({ tracks }: { tracks: TrackRow[] }) {
+/** The pending-audio stream for one downloaded file of a Review row: the row's id and the
+ * comparison's source_index, never a path (the server resolves and confines the file). */
+export function pendingAudioUrl(reviewId: string, sourceIndex: number): string {
+  return `/api/import-review/pending-audio?${new URLSearchParams({ id: reviewId, track: String(sourceIndex) })}`;
+}
+
+function listenable(reviewId: string | undefined, row: TrackRow): row is TrackRow & { source_index: number } {
+  return Boolean(reviewId?.startsWith('pending:') && row.source_path && typeof row.source_index === 'number');
+}
+
+export function TrackComparisonTable({ tracks, reviewId }: { tracks: TrackRow[]; reviewId?: string }) {
+  // Listening: a downloaded file can be played before import, to tell which recording it is.
+  const player = useSleevePlayer();
   if (!tracks.length) return null;
   const hasSourcePaths = tracks.some((row) => row.source_path);
+  const canListen = tracks.some((row) => listenable(reviewId, row));
   return (
-    <div className="mt-3 max-h-48 overflow-auto rounded border border-graphite-700">
-      <table className="min-w-full text-xs">
-        <thead>
-          <tr className="border-b border-graphite-700 bg-graphite-850">
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">#</th>
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">Local Title</th>
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">MB Title</th>
-            {hasSourcePaths ? <th className="px-2 py-1.5 text-left font-semibold text-muted">File</th> : null}
-            <th className="px-2 py-1.5 text-left font-semibold text-muted">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tracks.map((row) => (
-            <tr key={`${row.num}-${row.mb_title}`} className="border-b border-graphite-800 last:border-b-0">
-              <td className="px-2 py-1 text-muted">{row.num}</td>
-              <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.local_title}>
-                {row.local_title || <span className="text-muted">—</span>}
-              </td>
-              <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.mb_title}>
-                {row.mb_title || <span className="text-muted">—</span>}
-              </td>
-              {hasSourcePaths ? (
-                <td className="max-w-[10rem] truncate px-2 py-1 font-mono text-muted" title={row.source_path}>
-                  {row.source_path ? fileBasename(row.source_path) : <span className="text-graphite-300">—</span>}
-                </td>
-              ) : null}
-              <td className={`px-2 py-1 font-medium ${TRACK_STATUS_COLORS[row.status]}`}>
-                {TRACK_STATUS_LABELS[row.status]}
-              </td>
+    <div className="review-listen mt-3">
+      {canListen ? <SleeveNowPlaying playback={player.playback} /> : null}
+      {canListen ? player.audio : null}
+      <div className="max-h-48 overflow-auto rounded border border-graphite-700">
+        <table className="min-w-full text-xs">
+          <thead>
+            <tr className="border-b border-graphite-700 bg-graphite-850">
+              {canListen ? <th className="w-0 pl-1.5 pr-1 py-1.5"><span className="sr-only">Listen</span></th> : null}
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">#</th>
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">Local Title</th>
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">MB Title</th>
+              {hasSourcePaths ? <th className="px-2 py-1.5 text-left font-semibold text-muted">File</th> : null}
+              <th className="px-2 py-1.5 text-left font-semibold text-muted">Status</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {tracks.map((row) => {
+              const key = `${reviewId}#${row.source_index}`;
+              const title = row.local_title || fileBasename(row.source_path || '') || `track ${row.num}`;
+              return (
+              <tr
+                key={`${row.num}-${row.mb_title}`}
+                className={`border-b border-graphite-800 last:border-b-0${listenable(reviewId, row) && player.playback.trackId === key ? ' is-current' : ''}`}
+              >
+                {canListen ? (
+                  <td className="py-1 pl-1.5 pr-1">
+                    {listenable(reviewId, row) ? (
+                      <SleevePlayButton
+                        missing={false}
+                        playable
+                        playback={player.playback}
+                        src={pendingAudioUrl(reviewId as string, row.source_index)}
+                        title={title}
+                        track={{ id: key }}
+                        onToggle={player.toggle}
+                      />
+                    ) : <span aria-hidden="true" className="sleeve-play-spacer" />}
+                  </td>
+                ) : null}
+                <td className="px-2 py-1 text-muted">{row.num}</td>
+                <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.local_title}>
+                  {row.local_title || <span className="text-muted">—</span>}
+                </td>
+                <td className="max-w-[12rem] truncate px-2 py-1 text-graphite-200" title={row.mb_title}>
+                  {row.mb_title || <span className="text-muted">—</span>}
+                </td>
+                {hasSourcePaths ? (
+                  <td className="max-w-[10rem] truncate px-2 py-1 font-mono text-muted" title={row.source_path}>
+                    {row.source_path ? fileBasename(row.source_path) : <span className="text-graphite-300">—</span>}
+                  </td>
+                ) : null}
+                <td className={`px-2 py-1 font-medium ${TRACK_STATUS_COLORS[row.status]}`}>
+                  {TRACK_STATUS_LABELS[row.status]}
+                </td>
+              </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -2568,9 +2755,14 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
         </DisclosureButton>
         <DisclosurePanel>
           <div className="mt-2 grid gap-1 text-graphite-200 md:grid-cols-2">
-            <div><span className="font-medium">Final album folder:</span> {preview.album_folder}</div>
+            <div>
+              <span className="font-medium">Final album folder:</span>{' '}
+              {preview.destination_source === 'beets'
+                ? preview.album_folder
+                : 'chosen by Beets at import (it could not be computed ahead of time)'}
+            </div>
             <div><span className="font-medium">Release Group ID:</span> <span className="font-mono">{preview.release_group_id || 'missing'}</span></div>
-            <div><span className="font-medium">Target folder exists:</span> {preview.target_folder_exists ? 'yes' : 'no'}</div>
+            <div><span className="font-medium">Target folder exists:</span> {preview.destination_source === 'unavailable' ? 'unknown' : preview.target_folder_exists ? 'yes' : 'no'}</div>
             <div><span className="font-medium">Tracks to import:</span> {importCount}</div>
             <div><span className="font-medium">Unmatched left behind:</span> {unmatchedCount}</div>
             {preview.rejected_cleanup_count ? (
@@ -2587,9 +2779,11 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
             <div><span className="font-medium">Placeholder warnings:</span> {preview.placeholder_warning_count}</div>
             <div><span className="font-medium">Release-ID path warnings:</span> {preview.release_id_path_warning_count}</div>
           </div>
-          <div className="mt-2 truncate font-mono text-xs text-muted" title={preview.album_path}>
-            {preview.album_path}
-          </div>
+          {preview.destination_source === 'beets' && preview.album_path ? (
+            <div className="mt-2 truncate font-mono text-xs text-muted" title={preview.album_path}>
+              {preview.album_path}
+            </div>
+          ) : null}
           {preview.tracks?.length ? (
             <Disclosure>
               <DisclosureButton className="mt-2 text-xs font-medium text-graphite-200 underline decoration-zinc-400 underline-offset-2 hover:text-graphite-50">
@@ -2614,7 +2808,7 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
                             {track.source_path ? shortPath(track.source_path) : <span className="text-muted">missing source</span>}
                           </td>
                           <td className="max-w-[18rem] px-2 py-1 font-mono text-graphite-200" title={track.target_path}>
-                            {shortPath(track.target_path)}
+                            {track.target_path ? shortPath(track.target_path) : <span className="text-muted">chosen by Beets</span>}
                           </td>
                           <td className={`px-2 py-1 font-medium ${
                             track.target_conflict || track.unresolved_placeholder || track.uses_release_id_in_path
@@ -2656,11 +2850,15 @@ export function CandidateCarousel({
   selectedMbid,
   selectedLabel = 'Selected',
   folder,
+  reviewId,
   onUseCandidate,
   onSelectMatch,
   identityRejection,
+  targetPreviewHold: previewHold = null,
 }: {
   candidates: ReviewCandidate[];
+  /** The Review row's id: lets its downloaded files be played from the track comparison. */
+  reviewId?: string;
   selectedMbid?: string;
   /** Chip for the candidate that matches selectedMbid: "AI pick" only when
    * AI ranking actually produced that selection. */
@@ -2670,7 +2868,10 @@ export function CandidateCarousel({
   onSelectMatch?: (match: SelectedMatch) => void;
   /** The suggestion whose identity rejection must survive a rebuilt match. */
   identityRejection?: IdentityRejectionSource;
+  /** D04: the card's target preview refused or is still pending; no "ready" chip, text or green tone. */
+  targetPreviewHold?: TargetPreviewHold;
 }) {
+  const targetPreviewBlocked = previewHold !== null;
   const initialIndex = useMemo(() => {
     if (!selectedMbid) return 0;
     const idx = candidates.findIndex(
@@ -2683,6 +2884,7 @@ export function CandidateCarousel({
   const [trackData, setTrackData] = useState<TrackData | null>(null);
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackError, setTrackError] = useState('');
+  const [trackAttempt, setTrackAttempt] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const onUseCandidateRef = useRef(onUseCandidate);
   const onSelectMatchRef = useRef(onSelectMatch);
@@ -2735,7 +2937,7 @@ export function CandidateCarousel({
     if (selectedRgid) params.set('release_group_id', selectedRgid);
     const qs = params.size ? `?${params.toString()}` : '';
     apiGet<TrackData & { ok: boolean }>
-      (`/api/candidates/${mbid}/tracks${qs}`)
+      (`/api/candidates/${mbid}/tracks${qs}`, { signal: AbortSignal.timeout(TRACK_COMPARISON_TIMEOUT_MS) })
       .then((data) => {
         if (!active) return;
         if (data.ok) {
@@ -2745,11 +2947,21 @@ export function CandidateCarousel({
             onUseCandidateRef.current(selected.release_group_id);
           }
           onSelectMatchRef.current?.(selected);
+        } else {
+          // An ok:false answer used to leave the card on "preflight not run" /
+          // "Import blocked until the visible candidate track comparison
+          // finishes" forever, with no visible way out. Surface it as a failed
+          // comparison so the card says why and what to do next.
+          const message = (data as { error?: string }).error || 'The candidate track comparison returned no result.';
+          setTrackError(message);
+          onSelectMatchRef.current?.(buildCandidateSelectedMatch(current, null, 'failed', `Track comparison failed: ${message}`, identityRejectionRef.current));
         }
       })
       .catch((err) => {
         if (!active) return;
-        const message = plainRequestError(err, 'Loading the candidate tracklist');
+        const message = (err as { category?: string } | null)?.category === 'timeout'
+          ? TRACK_COMPARISON_TIMEOUT_MESSAGE
+          : plainRequestError(err, 'Loading the candidate tracklist');
         setTrackError(message);
         onSelectMatchRef.current?.(buildCandidateSelectedMatch(current, null, 'failed', `Track comparison failed: ${message}`, identityRejectionRef.current));
       })
@@ -2757,7 +2969,7 @@ export function CandidateCarousel({
         if (active) setTrackLoading(false);
       });
     return () => { active = false; };
-  }, [current, current?.mb_albumid, folder]);
+  }, [current, current?.mb_albumid, folder, trackAttempt]);
 
   if (!candidates.length || !current) return null;
 
@@ -2818,11 +3030,11 @@ export function CandidateCarousel({
               <Chip
                 size="small"
                 color={confidenceChipColor(visibleConfidence)}
-                label={normalizedScore !== null
+                label={normalizedScore !== null && visibleConfidence !== 'unverified'
                   ? `${confidenceLabel(visibleConfidence)} (${formatPercent(normalizedScore)})`
                   : confidenceLabel(visibleConfidence)}
               />
-              {visibleMatch.auto_fix_eligible && visibleMatch.identity_validated === true ? (
+              {visibleMatch.auto_fix_eligible && visibleMatch.identity_validated === true && !targetPreviewBlocked ? (
                 <Chip
                   size="small"
                   color="success"
@@ -2856,11 +3068,11 @@ export function CandidateCarousel({
             ) : null}
             {visibleMatch.auto_fix_reason ? (
               <div className={`mt-2 rounded border px-2 py-1 text-xs ${
-                visibleMatch.auto_fix_eligible
+                visibleMatch.auto_fix_eligible && !targetPreviewBlocked
                   ? 'border-emerald-500/30 bg-emerald-950/40 text-emerald-200'
                   : 'border-graphite-700 bg-graphite-850 text-muted'
               }`}>
-                {visibleMatch.auto_fix_reason}
+                {targetPreviewBlocked && visibleMatch.is_importable ? targetPreviewHoldText(previewHold) : visibleMatch.auto_fix_reason}
               </div>
             ) : null}
             {current.acoustid_hits || current.acoustid_release_hits ? (
@@ -2955,14 +3167,23 @@ export function CandidateCarousel({
         {trackLoading ? (
           <div className="mt-3 text-xs text-muted">Loading track comparison…</div>
         ) : trackError ? (
-          <div className="mt-3 text-xs text-rose-400">Track fetch failed: {trackError}</div>
+          <div className="mt-3 flex items-center gap-2 text-xs text-rose-400">
+            <span>Track fetch failed: {trackError}</span>
+            <Button size="small" variant="outlined" onClick={() => setTrackAttempt((n) => n + 1)}>Retry</Button>
+          </div>
         ) : trackData ? (
           <Disclosure>
+            {trackData.partial ? (
+              <div className="mt-3 text-xs text-amber-300">
+                Time limit reached: not every edition or fingerprint was checked.{' '}
+                <button type="button" className="underline" onClick={() => setTrackAttempt((n) => n + 1)}>Check again</button>
+              </div>
+            ) : null}
             <DisclosureButton className="mt-3 text-xs font-medium text-graphite-200 underline decoration-zinc-400 underline-offset-2 hover:text-graphite-50">
               Track matches ({trackData.matched_count}/{trackData.mb_track_count})
             </DisclosureButton>
             <DisclosurePanel>
-              <TrackComparisonTable tracks={trackData.comparison} />
+              <TrackComparisonTable tracks={trackData.comparison} reviewId={reviewId} />
             </DisclosurePanel>
           </Disclosure>
         ) : null}
@@ -2995,16 +3216,41 @@ function DiscogsHint({ candidate }: { candidate: NonNullable<AiSuggestion['disco
   );
 }
 
+/** One sentence for a failed preflight: what blocked the import, the count it refers to, and the
+ * next safe step. It only words the backend's own fields (`error`, `tracklist_ok`,
+ * `matching_decision`); it never decides importability. */
+export function preflightBlockedVerdict(preflight: ReviewPreflight): string {
+  const matched = preflight.matches ?? 0;
+  const expected = preflight.expected ?? 0;
+  const counted = `${matched} of ${expected} release track${expected === 1 ? '' : 's'} matched`;
+  const error = (preflight.error || '').trim();
+  if (error) {
+    return `Import blocked: the check could not finish (${error.replace(/[.\s]+$/, '')}). Run Find Match again, or enter a MusicBrainz ID by hand.`;
+  }
+  if (preflight.tracklist_ok === true) {
+    const why = (preflight.matching_decision?.explanation || '').trim().replace(/[.\s]+$/, '');
+    return `Import blocked: the tracklist passed (${counted}), but the album identity is not confirmed${why ? `: ${why}` : ''}. Check the track evidence below, then confirm the match by hand or choose another candidate.`;
+  }
+  if (preflight.tracklist_ok === false && preflight.min_required) {
+    return `Import blocked: only ${counted}; at least ${preflight.min_required} must match. Check that the folder holds this album, or choose another candidate.`;
+  }
+  return `Import blocked: ${counted}. Check the track evidence below, or choose another candidate.`;
+}
+
 function AiSuggestionPanel({
   response,
   folder,
+  reviewId,
   onUseCandidate,
   onSelectMatch,
+  targetPreviewHold: previewHold = null,
 }: {
   response?: AiSuggestResponse;
   folder?: string;
+  reviewId?: string;
   onUseCandidate: (mbid: string) => void;
   onSelectMatch?: (match: SelectedMatch) => void;
+  targetPreviewHold?: TargetPreviewHold;
 }) {
   if (!response) return null;
   const suggestion = response.suggestion;
@@ -3044,8 +3290,8 @@ function AiSuggestionPanel({
             ) : null}
           </div>
           {suggestionPreflightFailed && suggestion.preflight ? (
-            <p className="mt-1 text-xs font-medium text-rose-300">
-              {`Tracklist check: ${suggestion.preflight.matches ?? 0} of ${suggestion.preflight.expected ?? 0} tracks matched — import blocked.`}
+            <p className="mt-1 max-w-prose text-xs font-medium text-pretty text-rose-300">
+              {preflightBlockedVerdict(suggestion.preflight)}
             </p>
           ) : null}
           {/* During a MusicBrainz outage "no match" is unproven: no Discogs hint. */}
@@ -3060,11 +3306,13 @@ function AiSuggestionPanel({
         <CandidateCarousel
           candidates={candidates}
           folder={folder}
+          reviewId={reviewId}
           selectedMbid={suggestion?.mb_releasegroupid || suggestion?.mb_albumid}
           selectedLabel={aiUsed ? 'AI pick' : 'Selected'}
           onUseCandidate={onUseCandidate}
           onSelectMatch={onSelectMatch}
           identityRejection={suggestion}
+          targetPreviewHold={previewHold}
         />
       ) : null}
     </div>
@@ -3336,7 +3584,7 @@ export function ReviewCard({
   const selectedConfidence = selectedMatch ? selectedMatch.confidence_level : null;
   const selectedConfidenceScore = selectedMatch?.confidence_score ?? null;
   const selectedConfidenceText = selectedConfidence
-    ? `${confidenceLabel(selectedConfidence)}${selectedConfidenceScore !== null ? ` (${formatPercent(selectedConfidenceScore)})` : ''}`
+    ? `${confidenceLabel(selectedConfidence)}${selectedConfidenceScore !== null && selectedConfidence !== 'unverified' ? ` (${formatPercent(selectedConfidenceScore)})` : ''}`
     : '';
   // Year is NOT folded into this meta line: it is shown as a distinct,
   // explicitly labelled source/edition field below so the folder's original
@@ -3376,8 +3624,16 @@ export function ReviewCard({
   const isLibraryNoMb = item.type === 'library_no_mb' && Boolean(item.album_id);
   const matchBucket = itemMatchBucket(item);
   const selectedMatchActive = Boolean(selectedMatch);
+  // D04: no "ready" wording while the target preview says Blocked (or could not be built).
+  // F2: an import also waits for its preview (idle or loading), so no "ready" wording then either.
+  const previewHold = targetPreviewHold(
+    targetPreviewState,
+    item.type === 'pending_ai' && !existingAlbumId(item) && selectedMatch?.is_importable === true,
+  );
+  const targetPreviewBlocked = previewHold !== null;
   // #584: an unresolved artist identity is never shown as auto-import ready.
-  const autoFixShown = Boolean(selectedMatch?.auto_fix_eligible && selectedMatch.identity_validated === true);
+  const autoFixShown = Boolean(selectedMatch?.auto_fix_eligible && selectedMatch.identity_validated === true && !targetPreviewBlocked);
+  const partialImportReady = Boolean(selectedMatch?.is_partial_import && selectedMatch.is_importable && !targetPreviewBlocked);
   const audioMismatchActive = hasAudioMismatchEvidence(item);
   const applyBlockedReason = applyBlockReason(item, mbid, selectedMatch, targetPreviewState);
   const upgradeRow = isQualityUpgrade(item.evidence);
@@ -3437,7 +3693,7 @@ export function ReviewCard({
     : blockedActive
       ? 'blocked'
       : selectedMatchActive
-        ? selectedMatch?.preflight_status === 'passed' && !readyVerdictRefused
+        ? selectedMatch?.preflight_status === 'passed' && selectedMatch.is_importable && !readyVerdictRefused && !targetPreviewBlocked
           ? 'ready'
           : selectedMatch?.preflight_status === 'failed'
             ? 'failed'
@@ -3470,7 +3726,10 @@ export function ReviewCard({
   const completeness = item.alt_candidates?.completeness;
   const visibleMatchNote = (selectedMatchActive && !audioMismatchActive) || decisionBannerShown ? '' : matchNote;
   const visibleBlockReason = applyBlockedReason || storedBlockedReason(item);
-  const visibleBlockHint = applyBlockedReason
+  // N7: a preview that has not finished is no conflict; the mirror's hint is for a refused path.
+  const visibleBlockHint = previewHold === 'pending' && applyBlockedReason
+    ? 'Wait for the target path preview to finish. If it does not, select the match again.'
+    : applyBlockedReason
     ? blockedActionHint(applyBlockedReason)
     : storedBlockedNextAction(item) || (visibleBlockReason ? blockedActionHint(visibleBlockReason) : '');
   const queueingImport = actionState?.status === 'running' && /queueing/i.test(actionState.message || '');
@@ -3511,7 +3770,9 @@ export function ReviewCard({
     selectedMatch?.total_tracks !== undefined
       ? `${selectedMatch.track_match_count}/${selectedMatch.total_tracks} tracks matched.`
       : '';
+  // A Blocked preview supersedes the match's own "ready" sentence (D04).
   const selectedPreflightReason = selectedMatch?.preflight_reason === selectedTrackReason
+    || (targetPreviewBlocked && selectedMatch?.is_importable)
     ? ''
     : selectedMatch?.preflight_reason || '';
   const cleanupFiles = selectedCleanupSourceFiles(selectedMatch, targetPreviewState?.preview);
@@ -3611,7 +3872,7 @@ export function ReviewCard({
                 />
               ) : null}
               {selectedMatchActive && selectedMatch?.is_release_group_usable && selectedMatch.identity_validated !== false ? (
-                <Chip size="small" color="success" label="Release Group ID ready" />
+                <Chip size="small" color="success" label="Release Group ID valid" />
               ) : item.mb_valid ? (
                 <Chip size="small" color="success" label="MB valid" />
               ) : null}
@@ -3761,11 +4022,10 @@ export function ReviewCard({
                   <span>Selected candidate: </span>
                   {selectedMatch.track_match_count !== null && selectedMatch.total_tracks !== null ? (
                     <strong className={
-                      selectedMatch.preflight_status === 'passed'
+                      // A count is not a verdict: green only when this match can import (N5).
+                      selectedMatch.preflight_status === 'passed' && selectedMatch.is_importable && !targetPreviewBlocked
                         ? 'text-emerald-300'
-                        : selectedMatch.preflight_status === 'failed'
-                          ? 'text-rose-300'
-                          : 'text-amber-400'
+                        : 'text-graphite-100'
                     }>
                       {selectedMatch.track_match_count}/{selectedMatch.total_tracks} tracks matched
                     </strong>
@@ -3777,7 +4037,7 @@ export function ReviewCard({
                   ) : null}
                 </div>
                 <div className={`rounded border px-2 py-1.5 ${
-                  selectedMatch.is_partial_import
+                  partialImportReady
                     ? 'border-sky-500/30 bg-sky-950/40 text-sky-200'
                     : autoFixShown && !readyVerdictRefused
                       ? 'border-emerald-500/30 bg-emerald-950/40 text-emerald-200'
@@ -3788,20 +4048,24 @@ export function ReviewCard({
                      passed preflight; it reads as candidate-scoped eligibility
                      so it does not contradict the "Needs decision" badge. */}
                   <div className="font-semibold">
-                    {selectedMatch.is_partial_import
+                    {partialImportReady
                       ? 'Partial import ready'
                       : autoFixShown
                         ? readyVerdictRefused
                           ? 'Selected candidate import-eligible'
                           : 'Auto-import eligible'
-                        : confidenceLabel(selectedMatch.confidence_level)}
+                        : targetPreviewBlocked && selectedMatch.is_importable
+                          ? previewHold === 'pending' ? 'Waiting for the target preview' : 'Blocked by the target preview'
+                          : confidenceLabel(selectedMatch.confidence_level)}
                   </div>
-                  <div className="mt-0.5">{selectedMatch.auto_fix_reason}</div>
-                  {!selectedMatch.is_partial_import && selectedMatch.missing_track_count > 0 ? (
-                    <div className="mt-1 font-medium text-amber-200">
-                      Incomplete: {selectedMatch.missing_track_count} release track{selectedMatch.missing_track_count === 1 ? '' : 's'} still need import/acquisition.
-                    </div>
-                  ) : null}
+                  <div className="mt-0.5">
+                    {targetPreviewBlocked && selectedMatch.is_importable
+                      ? targetPreviewHoldText(previewHold)
+                      : selectedMatch.auto_fix_reason}
+                  </div>
+                  {/* No "Incomplete: N still need import" line here: outside a partial import that count is
+                     release tracks minus importable rows, i.e. every track when nothing is importable, so it
+                     contradicted the preflight's own "8 of 9 matched". A partial import states its count above. */}
                 </div>
               </div>
             ) : (
@@ -3814,18 +4078,22 @@ export function ReviewCard({
               <CandidateCarousel
                 candidates={item.evidence?.top_candidates ?? []}
                 folder={item.path}
+                reviewId={item.id}
                 selectedMbid={mbid}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
                 identityRejection={item.suggestion}
+                targetPreviewHold={previewHold}
               />
             ) : null}
             {!isRecordingReview ? (
               <AiSuggestionPanel
                 response={suggestion}
                 folder={item.path}
+                reviewId={item.id}
                 onUseCandidate={onUseCandidate}
                 onSelectMatch={onSelectMatch}
+                targetPreviewHold={previewHold}
               />
             ) : null}
             <TargetPathPreviewPanel state={targetPreviewState} />
@@ -3970,7 +4238,7 @@ export function ReviewCard({
                 className="rounded border border-sky-500/40 bg-sky-950/40 px-2 py-2 text-xs text-sky-100"
                 data-testid="review-manual-confirm-panel"
               >
-                <div className="font-semibold text-sky-50">Match verified by you</div>
+                <div className="font-semibold text-sky-50">Confirm the match by hand</div>
                 <div className="mt-0.5 text-sky-200">
                   {selectedMatch?.preflight_reason
                     || 'Every local track matched this release with no conflicts, but it could not be automatically verified (its recordings may not be in AcoustID). Confirm the match to import it.'}
@@ -4009,7 +4277,10 @@ export function ReviewCard({
                   disabled={busy || upgradeRow || manualChecking || Boolean(applyBlockedReason)}
                   aria-describedby={upgradeRow ? upgradeReasonId : undefined}
                 >
-                  {actionLabel(item, selectedMatch, targetPreviewState?.preview)}
+                  {/* A disabled primary never promises "Import 8 matched tracks"; the reason is shown above. */}
+                  {applyBlockedReason && item.type !== 'library_no_mb'
+                    ? existingAlbumId(item) ? 'Repair blocked' : 'Import blocked'
+                    : actionLabel(item, selectedMatch, targetPreviewState?.preview)}
                 </Button>
               )}
             </div>
@@ -6115,7 +6386,10 @@ export function ImportReviewPage({
     await validateManualId(activeItem, value, staleInput(activeItem.id, value));
   }, [activeItem, mbids, staleInput, validateManualId]);
 
-  useEffect(() => {
+  // A layout effect, so the shortcut handler is swapped in the same commit that
+  // shows a new list. With a passive effect, a key pressed right after a reload
+  // still ran the previous render's handler and moved within the old list.
+  useLayoutEffect(() => {
     // REV-15: the panel stays mounted while another Import tab is shown, so gate on `active`.
     if (!active) return;
     const handler = (e: KeyboardEvent) => {

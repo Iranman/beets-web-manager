@@ -28,7 +28,10 @@ class AcquisitionExtraOnlyCleanupTests(unittest.TestCase):
         self.assertIn("def _acq_locally_satisfies_wanted", self.source)
         # IA-07: text fallback refuses a different release group; behavior is in
         # tests/test_integrations_reliability.AcquisitionQueueIdentityTests.
-        self.assertIn("if complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid):", self.source)
+        # A complete album hides the row only when it covers Lidarr's selected
+        # release (tests/test_find_music_absent_disc).
+        self.assertIn("complete = complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid)", self.source)
+        self.assertIn("widened = None if lidarr_rows_cached else _acq_widen_to_wanted(complete, wanted)\n                if widened is None:\n                    continue", self.source)
 
     def test_expected_count_uses_representative_tracktotal(self):
         self.assertIn("def _representative_tracktotal", self.source)

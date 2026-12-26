@@ -192,7 +192,8 @@ def _artist_local_art_url(artist_name: str) -> str:
     want = _artist_name_key(artist_name)
     fallback = ""
     try:
-        for album in lib.albums():
+        # Library asks this for every artist card without a cached photo.
+        for album in lib.albums([], fields=("albumartist", "artist", "artpath", "mb_releasegroupid", "mb_albumid")):
             album_artist = _s(getattr(album, "albumartist", "") or getattr(album, "artist", ""))
             if _artist_name_key(album_artist) != want:
                 continue
@@ -262,8 +263,12 @@ def _release_art_cache_info(mbid: str) -> Dict[str, Any]:
         if not ext:
             return {}
         mime = _RELEASE_ART_MIME[ext]
+    try:  # evicted or replaced since is_file(): no entry, never a 500 for the whole list
+        mtime = int(image_path.stat().st_mtime)
+    except OSError:
+        return {}
     return {
-        "url": f"/api/release-art-cache/{mbid}?v={int(image_path.stat().st_mtime)}",
+        "url": f"/api/release-art-cache/{mbid}?v={mtime}",
         "image_file": image_name,
         "path": image_path,
         "mime": mime,

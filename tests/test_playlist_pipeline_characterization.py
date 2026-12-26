@@ -145,12 +145,14 @@ class Pipeline:
             real(state)
         return save
 
-    def run(self, payload, *, job_dir, batch=0, max_rounds="8"):
+    def run(self, payload, *, job_dir, batch=0, max_rounds="8", start_error=None):
         """Start the job, run its body inline; (http body, http status, result, error)."""
         real_save = ps._playlist_save_job_state
         captured = {}
 
         def start_python(fn, **kwargs):
+            if start_error is not None:
+                raise start_error
             captured["fn"] = fn
             captured["kwargs"] = kwargs
             return mock.Mock(job_id="job-1")
@@ -311,6 +313,18 @@ class SourceResolution(PipelineCase):
         trace = self.golden("sync_only", self.go(self.payload(tracks=[], all_tracks=[_t("A"), _t("B")])))
         self.assertEqual(self.titles(trace, "slskd"), [])
         self.assertEqual(self.titles(trace, "outputs")[0][1], ["A"])
+
+    def test_a_refused_job_start_leaves_no_running_entry(self):
+        """#939: start_python refusing (no durable start record) must not leave
+        the playlist marked running, or every later start would "resume" it."""
+        from job_engine import JobStartNotRecordedError
+        with self.assertRaises(JobStartNotRecordedError):
+            self.go(self.payload(), start_error=JobStartNotRecordedError("Job not started"))
+        self.assertTrue(ps._pl_dl_jobs)
+        self.assertEqual({st["status"] for st in ps._pl_dl_jobs.values()}, {"error"})
+        body, status, _result, _error = self.go(self.payload())
+        self.assertEqual((status, body.get("resumed")), (200, None))
+        self.assertEqual(body.get("jobs_job_id"), "job-1")
 
     def test_no_tracks_refused_before_a_job_exists(self):
         body, status = ps.start_playlist_download({"name": "Mix"})
@@ -558,9 +572,10 @@ class SummaryPayloads(unittest.TestCase):
     MANIFEST = {
         "desired_tracks": [_t("A"), _t("B"), _t("C"), _t("D")],
         "track_states": {
-            "a": {"status": "available"}, "b": {"status": "waiting_import"},
-            "c": {"status": "review_required"}, "d": {"status": "plex_synced"},
-            "e": {"status": "downloaded"}, "f": {"status": "failed"}, "g": {"status": "imported"},
+            # Each state names its track; states for tracks not in the playlist (E/F/G) are not counted.
+            "a": _t("A", status="available"), "b": _t("B", status="waiting_import"),
+            "c": _t("C", status="review_required"), "d": _t("D", status="plex_synced"),
+            "e": _t("E", status="downloaded"), "f": _t("F", status="failed"), "g": _t("G", status="imported"),
             "h": "not a row",
         },
         "removed_tracks": [_t("X")],
@@ -579,14 +594,16 @@ class SummaryPayloads(unittest.TestCase):
             _playlist_manifest_path=lambda *_a, **_k: Path("/state/mix.playlist.json"),
             _playlist_manifest_exists_no_create=lambda *_a, **_k: True,
             _playlist_latest_job_state_summary=lambda *_a, **_k: {},
+            # No library here: an empty partition falls back to the manifest's counts.
+            _playlist_partition_rows=lambda *_a, **_k: {"available": [], "missing": [], "waiting": [], "failed": []},
         )
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def test_manifest_list_summary(self):
         self.assertEqual(ps._playlist_manifest_list_summary("Mix", self.MANIFEST), {
-            **self.ZERO, "tracks": 4, "available": 3, "missing": 1, "quality_review": 1, "m3u_tracks": 4,
-            "desired_source": "url", "downloaded": 2, "imported": 2, "failed": 1, "review_required": 1,
+            **self.ZERO, "tracks": 4, "available": 2, "missing": 2, "quality_review": 1, "m3u_tracks": 4,
+            "desired_source": "url", "downloaded": 1, "imported": 1, "failed": 0, "review_required": 1,
             "removed": 1, "excluded": 2, "plex_synced_count": 1,
         })
 
@@ -642,7 +659,8 @@ class SummaryPayloads(unittest.TestCase):
         self.assertEqual((counts["waiting_import"], counts["removed"], counts["excluded"]), (1, 1, 2))
         self.assertEqual(payload, self.common(
             m3u_tracks=4, desired_source="url", tracks=[], matched=[], missing=[], removed_excluded=[],
-            available=3, missing_count=1, total=4, detail_mode="summary", tracks_loaded=False))
+            available=2, missing_count=2, total=4, detail_mode="summary", tracks_loaded=False,
+            group_totals={"available": 0, "missing": 0, "waiting": 0, "failed": 0}))
 
     def test_detail_full_payload(self):
         rows = {"tracks": [_t("A"), _t("B")], "m3u_tracks": 2, "desired_source": "manifest",

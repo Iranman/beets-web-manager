@@ -854,6 +854,8 @@ def _folder_cleanup_known_release_group_id(album_ids: Iterable[int]) -> str:
 
 
 def _folder_cleanup_release_group_from_name(name: str) -> str:
+    """The first braced UUID in a folder name, or "". Despite the name this is
+    an unverified stamp, not a release group: callers must corroborate it."""
     for match in re.finditer(r"\{([0-9a-fA-F-]{36})\}", _s(name)):
         candidate = match.group(1)
         if _is_valid_mb_uuid(candidate):

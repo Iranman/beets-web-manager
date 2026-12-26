@@ -198,7 +198,8 @@ class StoredSuggestionStalenessTests(unittest.TestCase):
                 "suggestion": {"mb_valid": True, "mb_releasegroupid": RG, "mb_albumid": REL,
                                "folder_signature": signature,
                                "track_mapping": [{"status": "matched", "source_path": str(folder / "01 One.flac")}]},
-                "evidence": {"preflight": {"ok": True}}}
+                # Only the canonical decision authorizes auto-enqueue (NB5).
+                "evidence": {"preflight": {"ok": True, "matching_decision": {"action_allowed": True}}}}
 
     def test_an_added_or_replaced_file_makes_the_stored_suggestion_stale(self):
         item = self._item(self.folder, self._signature(self.folder))

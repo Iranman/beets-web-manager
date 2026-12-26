@@ -26,11 +26,14 @@ import type {
   ProviderHealthRow,
   RecoveryCarrierIdentity,
   RecoveryExpectedTrack,
+  RecoveryEquivalenceMember,
+  RecoveryIdentityEquivalence,
   RecoveryTrackStatus,
   ReviewItem,
   ReviewRecordingCandidate,
 } from '../../api/types';
 import { MbidLink, RecoveryStageIndicator, getRecoveryIdentity, isValidMbid } from './MbidLink';
+import type { ReactNode } from 'react';
 
 // ───────────────────────── provider-status classification ─────────────────────────
 
@@ -199,6 +202,250 @@ function alternativeCandidates(item: ReviewItem, suggestion?: AiSuggestResponse)
   // Keep the carrier's own RG out of the "alternatives" list — it is the
   // primary identity, not an alternative.
   return list.filter((c) => (c.mb_releasegroupid || '').toLowerCase() !== carrierRg).slice(0, 5);
+}
+
+// ───────────────────────── equivalent-recording evidence ─────────────────────────
+
+/** m:ss for a length in seconds; an em dash when unknown. */
+export function formatLength(s: number | null | undefined): string {
+  if (typeof s !== 'number' || !Number.isFinite(s) || s < 0) return '—';
+  const total = Math.round(s);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function fmtSeconds(n: number | null | undefined): string {
+  return typeof n === 'number' && Number.isFinite(n) ? `${Number(n.toFixed(1))} s` : '';
+}
+
+function pct(n: number | null | undefined): string {
+  return typeof n === 'number' && Number.isFinite(n) ? `${Math.round(n * 100)}%` : '';
+}
+
+/** Plain-language text for each `failed` code the equivalence rule emits. */
+export function equivalenceFailureText(code: string, e: RecoveryIdentityEquivalence): string {
+  switch (code) {
+    case 'duration_differs': {
+      const n = fmtSeconds(e.duration_tolerance_s);
+      return n ? `lengths differ by more than ${n}` : 'lengths differ too much';
+    }
+    case 'duration_unknown':
+      return 'a length is unknown';
+    case 'version_marker':
+      return 'a version marker was found';
+    case 'artist_differs':
+      return 'the artist differs';
+    case 'artist_unknown':
+      return 'the wanted artist is unknown';
+    case 'title_differs':
+      return 'the title differs';
+    case 'score_below_equivalence_threshold': {
+      const n = pct(e.min_score ?? e.score_threshold);
+      return n ? `fingerprint score below ${n}` : 'fingerprint score too low';
+    }
+    case 'embedded_recording_id_conflicts':
+      return "the file's embedded recording ID points elsewhere";
+    case 'disambiguation_unknown':
+      return 'MusicBrainz could not be checked for a version note';
+    case 'weak_sources_only':
+      return 'only a weakly sourced AcoustID link supports it';
+    default:
+      return code.replace(/_/g, ' ');
+  }
+}
+
+/** Plain-language summary of the rule that accepted an entry; unknown rules
+ * fall back to the raw rule name. */
+export function equivalenceRuleText(e: RecoveryIdentityEquivalence): string {
+  if (e.rule === 'equivalent_recording/v1') {
+    const n = fmtSeconds(e.duration_tolerance_s);
+    const m = pct(e.min_score ?? e.score_threshold);
+    return `same artist and title, lengths within ${n || 'tolerance'}, fingerprint ≥ ${m || 'threshold'}, no version markers.`;
+  }
+  return e.rule || 'equivalent recording rule';
+}
+
+/** A version marker in plain words: `release_group:clean` reads "album: clean". */
+export function markerLabel(m: string): string {
+  return m.startsWith('release_group:') ? `album: ${m.slice('release_group:'.length)}` : m;
+}
+
+function Markers({ list }: { list?: string[] }) {
+  const items = (list || []).filter(Boolean);
+  if (!items.length) return <span className="text-muted">none</span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {items.map((m) => (
+        <span key={m} className="rounded border border-graphite-700 bg-graphite-800 px-1.5 py-0.5 text-graphite-100">
+          {markerLabel(m)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Reasons({
+  codes,
+  e,
+  wantedSide,
+  unchecked,
+}: {
+  codes?: string[];
+  e: RecoveryIdentityEquivalence;
+  /** Wanted column: a length failure there is the FILE's length. */
+  wantedSide?: boolean;
+  /** Version note not checked: never claim "no problems". */
+  unchecked?: boolean;
+}) {
+  const list = (codes || []).filter(Boolean);
+  if (!list.length) return <span className="text-muted">{unchecked ? 'version not checked' : 'no problems'}</span>;
+  const text = (code: string) => {
+    if (wantedSide && code === 'duration_differs') {
+      const n = fmtSeconds(e.duration_tolerance_s);
+      return n ? `the file length differs by more than ${n}` : 'the file length differs too much';
+    }
+    return equivalenceFailureText(code, e);
+  };
+  return (
+    <ul className="list-disc pl-4 text-amber-200" data-testid="equivalence-failed">
+      {list.map((code) => (
+        <li key={code} data-failed-code={code}>{text(code)}</li>
+      ))}
+    </ul>
+  );
+}
+
+function disambiguationText(d: string | null | undefined): string {
+  if (d === null || d === undefined) return 'not checked';
+  return d.trim() || 'none';
+}
+
+function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
+  const failed = (e.failed || []).filter(Boolean);
+  const accepted = failed.length === 0;
+  // Current shape: one column per top-tier match, each with its own reasons.
+  // First shape (no members): only the top match is known, so the reasons stay
+  // whole-tier and are listed once below the table, never under one column.
+  const perMember = Array.isArray(e.members) && e.members.length > 0;
+  const members = perMember
+    ? e.members!
+    : [{
+        recording_id: e.matched_recording_id,
+        title: e.matched_title,
+        artist: e.matched_artist,
+        duration_s: e.matched_duration_s,
+        score: e.score,
+        version_markers: e.version_markers,
+      }];
+  // Whole-entry codes no column carries (e.g. weak_sources_only) must still
+  // be shown, or every column would read "no problems" on a refused match.
+  const placed = new Set([...(e.wanted_failed || []), ...members.flatMap((m) => m.failed || [])]);
+  const unplaced = perMember ? failed.filter((c) => !placed.has(c)) : failed;
+  const threshold = pct(e.min_score ?? e.score_threshold);
+  const gap = fmtSeconds(e.duration_delta_s);
+  const cell = 'px-2 py-1 align-top text-graphite-100 break-words';
+  const rowHead = 'px-2 py-1 text-left align-top font-semibold text-muted';
+  const matchedLabel = (i: number) => (members.length > 1 ? `Matched ${i + 1}` : 'Matched');
+  const row = (label: string, wanted: ReactNode, each: (m: RecoveryEquivalenceMember) => ReactNode) => (
+    <tr>
+      <th scope="row" className={rowHead}>{label}</th>
+      <td className={cell}>{wanted}</td>
+      {members.map((m, i) => (
+        <td key={i} className={cell}>{each(m)}</td>
+      ))}
+    </tr>
+  );
+  return (
+    <li className="space-y-2" data-testid="equivalence-entry" data-equivalence-accepted={accepted ? 'true' : 'false'}>
+      {e.file ? <p className="break-all font-mono text-xs text-muted">{e.file}</p> : null}
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Recording comparison (scrolls sideways)">
+        <table className="w-full min-w-[18rem] border-collapse text-xs">
+          <caption className="sr-only">Wanted recording compared with each recording the fingerprint matched</caption>
+          <thead>
+            <tr className="border-b border-graphite-700">
+              <td />
+              <th scope="col" className={rowHead}>Wanted</th>
+              {members.map((_, i) => (
+                <th key={i} scope="col" className={rowHead}>{matchedLabel(i)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {row('Title', e.wanted_title || '—', (m) => m.title || '—')}
+            {row('Artist', e.wanted_artist || '—', (m) => m.artist || '—')}
+            {row('Length', formatLength(e.wanted_duration_s), (m) => (
+              <>
+                {formatLength(m.duration_s)}
+                {fmtSeconds(m.duration_delta_s) ? <span className="text-muted"> · gap {fmtSeconds(m.duration_delta_s)}</span> : null}
+              </>
+            ))}
+            {row('AcoustID score', threshold ? <span className="text-muted">needs {threshold}</span> : '—', (m) => pct(m.score) || '—')}
+            {perMember || e.wanted_disambiguation !== undefined
+              ? row('Version note', disambiguationText(e.wanted_disambiguation), (m) => disambiguationText(m.disambiguation))
+              : null}
+            {row('Version markers', <Markers list={e.wanted_version_markers} />, (m) => <Markers list={m.version_markers} />)}
+            {perMember
+              ? row(
+                  'Problems',
+                  <Reasons codes={e.wanted_failed} e={e} wantedSide unchecked={e.wanted_disambiguation == null} />,
+                  (m) => <Reasons codes={m.failed} e={e} unchecked={m.disambiguation == null} />,
+                )
+              : null}
+          </tbody>
+        </table>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs tabular-nums">
+        <dt className="font-semibold text-muted">File length</dt>
+        <dd className="text-graphite-100">
+          {formatLength(e.file_duration_s)}
+          {gap ? <span className="text-muted"> · largest gap {gap}</span> : null}
+        </dd>
+      </dl>
+      {accepted ? (
+        <p className="text-xs font-semibold text-emerald-200" data-testid="equivalence-accepted">
+          Accepted as the same song: {equivalenceRuleText(e)}
+        </p>
+      ) : perMember && !unplaced.length ? (
+        <p className="text-xs font-semibold text-amber-200">Not accepted automatically. The problems are listed under each column.</p>
+      ) : (
+        <div className="text-xs">
+          <p className="font-semibold text-amber-200">Not accepted automatically because:</p>
+          <div className="mt-0.5 text-graphite-100">
+            <Reasons codes={unplaced} e={e} />
+          </div>
+        </div>
+      )}
+      <div className="space-y-1">
+        {isValidMbid(e.wanted_recording_id) ? (
+          <MbidLink entity="recording" id={e.wanted_recording_id} status="suggested" label="Wanted recording" />
+        ) : null}
+        {members.map((m, i) =>
+          isValidMbid(m.recording_id) ? (
+            <MbidLink key={i} entity="recording" id={m.recording_id} status="suggested" label={`${matchedLabel(i)} recording`} />
+          ) : null,
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** Why a fingerprint that points at a DIFFERENT MusicBrainz recording than the
+ * wanted one was (or was not) accepted as the same song. Read-only; renders
+ * nothing when the backend sends no evidence. */
+export function EquivalenceEvidence({ entries }: { entries?: RecoveryIdentityEquivalence[] }) {
+  const list = Array.isArray(entries) ? entries.filter((e) => e && typeof e === 'object') : [];
+  if (!list.length) return null;
+  return (
+    <section data-recovery-section="equivalence" data-testid="recovery-equivalence" aria-labelledby="recovery-equivalence-h">
+      <h3 id="recovery-equivalence-h" className="text-xs font-semibold text-graphite-100">
+        Fingerprint matched a different MusicBrainz recording
+      </h3>
+      <ul className="mt-2 space-y-3 divide-y divide-graphite-700 [&>li+li]:pt-3">
+        {list.map((e, i) => (
+          <EquivalenceEntry key={`${e.file || ''}:${e.matched_recording_id || ''}:${i}`} e={e} />
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 // ───────────────────────── the card ─────────────────────────
@@ -404,6 +651,8 @@ export function RecoveryReviewCard({
             </p>
           ) : null}
         </section>
+
+        <EquivalenceEvidence entries={carrier.identity_equivalence} />
 
         {/* ── NEXT ── exactly one primary action. In the AUTO case it is the
             automatic import; in the MANUAL case the same slot becomes the

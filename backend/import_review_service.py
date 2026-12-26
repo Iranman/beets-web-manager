@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import json, os, time, uuid
+import json, os, stat, time, uuid
 from backend.matching import AcoustIDStatus
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -12,7 +12,7 @@ from backend.ai_service import _ai_artist_mismatch_reason, _compact_track_ai_can
 from backend.import_service import IMPORT_REVIEW_AUTO_IMPORT_CONFIDENCE_THRESHOLD, _IMPORT_REVIEW_IMPORTABLE_STATUSES, _import_review_auto_lock, _import_review_auto_state, _import_review_auto_update, _source_stat_identity, evaluate_import_eligibility, start_folder_import_with_id
 from backend.library_service import _album_folder_for_album_id, _folder_import_track_count, _target_preview_year
 from backend.ai_evidence_service import _enrich_track_ai_candidate
-from backend.pending_review_store import _AI_PENDING_FILE, _ai_pending_lock, _load_pending_reviews, _save_pending_reviews, _trusted_stored_review_path
+from backend.pending_review_store import _AI_PENDING_FILE, _ai_pending_lock, _load_pending_reviews, _read_pending_snapshot, _save_pending_reviews, _trusted_stored_review_path
 from backend.ai_batch_state_service import _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _is_music_format_policy_handled_error
 from backend.import_reconciliation_service import _import_review_auto_job_for_key, _resolve_import_review_selected_audio_file, _review_paths_equal, _review_status_key
 from backend.import_review_decision import pending_ai_auto_import_verdict
@@ -20,9 +20,10 @@ from backend.app_runtime import _path_has_symlink_component_under, _path_is_unde
 from helpers_mb import _fetch_mb_recording_details, _resolve_release_group_to_release, _mb_release_group_candidates
 from backend.beets_adapter import lib
 from backend.acoustid_service import ACOUSTID_FAILURE_MESSAGES, _album_track_fingerprint_check, _album_track_norm
+import backend.acoustid_service as _acoustid_service
 from backend.slskd_service import _slskd_title_guess_from_name
 import backend.provider_boundary as provider_boundary
-from backend.matching_service import _ai_api_key, _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_match_ratio
+from backend.matching_service import _ai_api_key, _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_identity_refused_text, _preflight_match_ratio, _preflight_rejection_reason
 from backend.app_runtime import jobs
 from backend.serializers import _review_path_text, _import_review_cleanup_roots, _import_review_path_text_error, _json_from_flask_response, _normalize_review_origin_type, _resolve_import_review_source_path
 from backend.pending_review_store import _import_review_folder_signature
@@ -161,6 +162,9 @@ def _review_blocked_metadata(status: Any,
     lower = block_reason.casefold()
     if "music format preferences" in lower or "format policy" in lower:
         next_action = "Choose another source or update Music Format Preferences before retrying."
+    elif "identity was not verified" in lower or "identity not verified" in lower:
+        # The tracklist matched; never suggest deleting a correct album's audio.
+        next_action = "Review the identity evidence, then confirm the match by hand or choose another candidate."
     elif "acoustid" in lower or "fingerprint" in lower or "audio" in lower:
         next_action = "Verify the audio evidence; delete the source folder if the audio is wrong."
     elif "release group" in lower or "musicbrainz" in lower or "mbid" in lower:
@@ -397,31 +401,36 @@ def _alt_completeness(per_track: List[Dict[str, Any]]) -> Dict[str, Any]:
     missing/extra semantics the #830 pinned-reject reason reports). The common
     owner complaint is an incomplete download (e.g. 1 of 14 tracks present), so
     the Review card can state that plainly instead of the generic no-match text.
+
+    ``conflict`` == local files the alignment placed on a release slot whose
+    evidence (e.g. AcoustID) contradicts that recording. They hold a slot, so
+    they count toward the total, but they are NOT present tracks: counting them
+    overstated "4 of 5 present" for a folder where only 2 files match.
     """
-    rows = per_track if isinstance(per_track, list) else []
-    missing = sum(1 for r in rows if isinstance(r, dict) and r.get("status") == "missing")
-    extra = sum(1 for r in rows if isinstance(r, dict) and r.get("status") == "unmatched_local")
-    present = max(0, len(rows) - missing - extra)
-    total = present + missing
+    rows = [r for r in (per_track if isinstance(per_track, list) else []) if isinstance(r, dict)]
+    missing, extra, conflict = (sum(1 for r in rows if r.get("status") == s)
+                                for s in ("missing", "unmatched_local", "conflict"))
+    present = len(rows) - missing - extra - conflict
+    total = present + missing + conflict
     incomplete = bool(total) and missing > 0
-    extra_phrase = f"{extra} extra local file{'' if extra == 1 else 's'}"
+    notes = []
+    if conflict:
+        # Slot-level, not release-level: an acoustid_conflict file's fingerprint
+        # may point at ANOTHER track of this same release.
+        notes.append(f"{conflict} local file{'' if conflict == 1 else 's'} "
+                     f"conflict{'s' if conflict == 1 else ''} with {'its' if conflict == 1 else 'their'} matched track")
+    if extra:
+        notes.append(f"{extra} extra local file{'' if extra == 1 else 's'} not on this release")
+    note = f" ({'; '.join(notes)})" if notes else ""
     if incomplete:
-        summary = f"Incomplete download — {present} of {total} tracks present"
-        if extra:
-            summary += f" ({extra_phrase} not on this release)"
-    elif extra and total:
-        # No missing release tracks, but local files that are not on this
-        # release -- a tracklist mismatch worth stating, though not "incomplete".
-        summary = f"{extra_phrase} not on this release"
+        summary = f"Incomplete download — {present} of {total} tracks present{note}"
+    elif conflict:
+        summary = f"{present} of {total} tracks match this release{note}"
     else:
-        summary = ""
-    return {
-        "tracks_present": present,
-        "tracks_total": total,
-        "extra_files": extra,
-        "incomplete": incomplete,
-        "summary": summary,
-    }
+        # Only extra local files: a tracklist mismatch worth stating, not "incomplete".
+        summary = notes[0] if notes and total else ""
+    return {"tracks_present": present, "tracks_total": total, "extra_files": extra,
+            "conflict_files": conflict, "incomplete": incomplete, "summary": summary}
 
 
 def serialize_review_alt_candidates(evidence: Optional[Dict[str, Any]],
@@ -544,6 +553,114 @@ def _candidate_track_local_candidates(folder: str) -> List[Dict[str, Any]]:
     return candidates
 
 
+# ponytail: the folder signature is the top folder's mtime only, so a file
+# added in a disc subfolder can shift an index for up to the TTL; the file
+# served is still a checked file of that same row.
+_PENDING_AUDIO_CACHE_TTL = 5.0
+_pending_audio_cache: Dict[Tuple[str, int], Tuple[float, tuple, str, str, Any]] = {}
+
+
+def _pending_audio_dir_sig(folder: str) -> Any:
+    try:
+        st = os.stat(folder)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns)
+
+
+def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Path, os.stat_result]]:
+    """The local file a Review row's track comparison numbers ``source_index``
+    == ``track``, so the user can listen to it before importing, with the
+    ``lstat`` it passed the checks with (the route opens it only if the opened
+    file is this same file).
+
+    The client never names a path: ``review_id`` only selects a row already in
+    the Pending Review store (exact id match), and the folder is that row's
+    stored path. It must still be a real folder under a configured download root (never the music library, no
+    symlink component), and the file a regular, non-symlink audio file whose
+    realpath stays inside that folder and that root. Anything else is None
+    (the route answers 404)."""
+    rid = _s(review_id)
+    if not rid.startswith("pending:") or track < 0:
+        return None
+    # A seek is a fresh Range request, so the queue parse and the folder walk
+    # (the expensive part) are reused for a few seconds; every check below
+    # still runs on every request. The entry is dropped when the store file
+    # or the folder changes, so a removed row or a renumbered folder is
+    # looked up again.
+    try:
+        q = _AI_PENDING_FILE.stat()
+        queue_sig = (q.st_mtime_ns, q.st_size)
+    except OSError:
+        return None
+    now = time.monotonic()
+    key = (rid, track)
+    hit = _pending_audio_cache.get(key)
+    stored, path = "", ""
+    if hit and hit[0] > now and hit[1] == queue_sig and hit[4] == _pending_audio_dir_sig(hit[2]):
+        stored, path = hit[2], hit[3]
+    else:
+        stored = next((_s(row.get("path")) for row in _read_pending_snapshot()
+                       if isinstance(row, dict) and "pending:" + _s(row.get("path")) == rid), "")
+    if not stored or _trusted_stored_review_path(stored) is None:
+        return None
+    source, err = _resolve_import_review_source_path(stored, allow_music=False)
+    if err or source is None:
+        return None
+    if not path:
+        dir_sig = _pending_audio_dir_sig(stored)
+        candidates = _candidate_track_local_candidates(str(source))
+        if track >= len(candidates):
+            return None
+        path = candidates[track]["path"]
+        if len(_pending_audio_cache) >= 64:
+            _pending_audio_cache.clear()
+        _pending_audio_cache[key] = (now + _PENDING_AUDIO_CACHE_TTL, queue_sig, stored, path, dir_sig)
+    base = os.path.realpath(str(source))
+    real = os.path.realpath(path)
+    roots = [os.path.realpath(str(r)) for r in _import_review_cleanup_roots(allow_music=False)]
+    if (os.path.islink(path)
+            or not real.startswith(base + os.sep)
+            or not any(real.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
+            or os.path.splitext(real)[1].lower() not in AUDIO_EXT):
+        return None
+    try:
+        st = os.lstat(real)
+    except OSError:
+        return None
+    return (Path(real), st) if stat.S_ISREG(st.st_mode) else None
+
+
+#: Wall-clock budget for the interactive Review-card comparison (GET
+#: /api/candidates/<id>/tracks). Past it no further edition is loaded and no
+#: further file is fingerprinted, and the answer says so (``partial``).
+CANDIDATE_TRACKS_INTERACTIVE_BUDGET_SECONDS = 20.0
+
+
+def _candidate_track_fingerprint_lookup(deadline: Optional[float] = None):
+    """AcoustID lookup asked at most once per file per comparison.
+
+    The comparison checks every edition of a Release Group, and an unanswered
+    lookup (outage, throttle, fpcalc timeout) is never disk-cached, so without
+    this the same file was fingerprinted and looked up again for each edition.
+    Past ``deadline`` (time.monotonic()) a file not yet asked is reported as
+    not checked -- never as "no recording" (D5)."""
+    memo: Dict[str, Any] = {}
+
+    def lookup(path: str):
+        if path not in memo:
+            if deadline is not None and time.monotonic() >= deadline:
+                lookup.skipped += 1
+                return provider_boundary.ProviderResult(
+                    "acoustid", provider_boundary.ProviderOutcome.TRANSIENT_ERROR,
+                    data=[], message="comparison time budget reached")
+            memo[path] = _acoustid_service._acoustid_lookup_cached_outcome(path)
+        return memo[path]
+
+    lookup.skipped = 0
+    return lookup
+
+
 def _candidate_track_build_comparison(
     mb_albumid: str,
     tracklist: Dict[str, Any],
@@ -551,6 +668,7 @@ def _candidate_track_build_comparison(
     *,
     selected_release_group_id: str = "",
     diagnostics: Optional[Dict[str, Any]] = None,
+    fingerprint_lookup: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Build a track comparison for one MusicBrainz release using shared matching."""
     mb_tracks = tracklist.get("tracks") or []
@@ -570,7 +688,7 @@ def _candidate_track_build_comparison(
         for cand_idx, cand in enumerate(work_candidates):
             if cand_idx in matched_candidate_indices:
                 continue
-            fp = _album_track_fingerprint_check(cand, mb_tracks)
+            fp = _album_track_fingerprint_check(cand, mb_tracks, lookup=fingerprint_lookup)
             fp_status = _s(fp.get("status") or "unknown")
             fingerprint_status_counts[fp_status] = fingerprint_status_counts.get(fp_status, 0) + 1
             cand["fingerprint_status"] = fp_status
@@ -625,6 +743,8 @@ def _candidate_track_build_comparison(
             "mb_trackid": mb_track.get("mb_trackid", ""),
             "status": status,
             "source_path": source_path,
+            # The index the pending-audio route takes (never a path).
+            "source_index": mb_display[i][0] if i in mb_display else None,
             "source_size": src_size,
             "source_mtime_ns": src_mtime_ns,
         })
@@ -638,6 +758,7 @@ def _candidate_track_build_comparison(
                 "mb_trackid": "",
                 "status": "conflicting" if cand.get("acoustid_mismatch") else "extra",
                 "source_path": cand.get("path", ""),
+                "source_index": j,
             })
 
     matched_count = len(matched_indices)
@@ -716,9 +837,15 @@ def _candidate_track_comparison_payload(
     mb_albumid: str,
     folder: str = "",
     release_group_id: str = "",
+    budget_seconds: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Build Import Review track mapping with Release Group-scoped validation."""
+    """Build Import Review track mapping with Release Group-scoped validation.
+
+    ``budget_seconds`` (interactive callers only) bounds the edition loop and
+    the fingerprinting; a cut-short answer carries ``partial: True``."""
     log: list = []
+    deadline = time.monotonic() + budget_seconds if budget_seconds else None
+    fingerprint_lookup = _candidate_track_fingerprint_lookup(deadline)
     trusted_folder = _review_path_text(folder)
     if trusted_folder:
         resolved_folder, folder_error = _resolve_import_review_source_path(
@@ -786,7 +913,12 @@ def _candidate_track_comparison_payload(
         best_payload: Optional[Dict[str, Any]] = None
         valid_release_count = 0
         invalid_release_count = 0
-        for rel_id in release_ids[:25]:
+        unchecked_release_count = 0
+        checked_ids = release_ids[:25]
+        for pos, rel_id in enumerate(checked_ids):
+            if deadline is not None and best_payload is not None and time.monotonic() >= deadline:
+                unchecked_release_count = len(checked_ids) - pos
+                break
             tracklist = _fetch_mb_release_tracklist(rel_id, log)
             if not tracklist.get("ok"):
                 continue
@@ -801,11 +933,14 @@ def _candidate_track_comparison_payload(
                 candidates,
                 selected_release_group_id=selected_rgid,
                 diagnostics=diagnostics,
+                fingerprint_lookup=fingerprint_lookup,
             )
             if best_payload is None or _candidate_track_release_rank(payload) > _candidate_track_release_rank(best_payload):
                 best_payload = payload
         diagnostics["valid_release_count"] = valid_release_count
         diagnostics["invalid_release_count"] = invalid_release_count
+        diagnostics["unchecked_release_count"] = unchecked_release_count
+        diagnostics["unchecked_fingerprint_count"] = fingerprint_lookup.skipped
         if best_payload is None:
             error = "No representative release under the selected Release Group could be loaded."
             return {
@@ -829,6 +964,7 @@ def _candidate_track_comparison_payload(
         best_payload["mb_releasegroupid"] = selected_rgid
         best_payload["identity_validated"] = True
         best_payload["candidate_identity_error"] = ""
+        best_payload["partial"] = bool(unchecked_release_count or fingerprint_lookup.skipped)
         if rejected_rep:
             best_payload["rejected_representative_release_id"] = rejected_rep
             best_payload["representative_rejection_reason"] = diagnostics.get("representative_rejected_reason", "")
@@ -840,12 +976,15 @@ def _candidate_track_comparison_payload(
             "ok": False,
             "error": "MusicBrainz lookup failed.",
         }
-    return _candidate_track_build_comparison(
+    payload = _candidate_track_build_comparison(
         mb_albumid,
         tracklist,
         candidates,
         selected_release_group_id=tracklist.get("release_group", ""),
+        fingerprint_lookup=fingerprint_lookup,
     )
+    payload["partial"] = bool(fingerprint_lookup.skipped)
+    return payload
 
 
 def _manual_review_album_folder(payload: Dict[str, Any]) -> str:
@@ -1253,6 +1392,12 @@ def _pending_item_is_ready_for_backend_auto_import(item: Dict[str, Any]) -> bool
     preflight = evidence.get("preflight") if isinstance(evidence.get("preflight"), dict) else {}
     if preflight.get("ok") is False:
         return False
+    # Auto-enqueue replays the stored evidence without re-running preflight, so
+    # only the canonical MatchingDecision may authorize it. A row stored before
+    # that decision was kept (or by a path that never ran it) stays in review.
+    decision = preflight.get("matching_decision")
+    if not isinstance(decision, dict) or decision.get("action_allowed") is not True:
+        return False
     return bool((item or {}).get("path"))
 
 
@@ -1405,16 +1550,19 @@ def _import_review_revalidation_preflight(
             # SEC-002 Wave 14: the shared MatchingDecision authority must
             # survive this compaction step to reach the real Import Review
             # auto-import gate in _import_review_build_revalidated_match().
-            "release_group_id", "matching_decision",
+            "release_group_id", "matching_decision", "tracklist_ok",
         ):
             if key in compact:
                 base[key] = compact.get(key)
+        # D04: ``ok`` is the album preflight's automatic-action verdict
+        # (tracklist gate AND MatchingDecision.action_allowed), never "the
+        # comparison found a track". A refused album preflight stays refused.
         if compact.get("acoustid_mismatch"):
             base["ok"] = False
             base["error"] = "AcoustID points to a different release."
-        elif int(base.get("matches") or 0) > 0:
-            base["ok"] = True
-            base["error"] = ""
+        else:
+            base["ok"] = bool(compact.get("ok")) and int(base.get("matches") or 0) > 0
+            base["error"] = "" if base["ok"] else (_s(base.get("error")) or _s(compact.get("error")))
     return base
 
 
@@ -1506,7 +1654,16 @@ def _import_review_build_revalidated_match(
     local_tracks = int(comparison.get("local_track_count") or 0)
     matched = int(comparison.get("matched_count") or 0)
     missing = max(0, total_tracks - importable_count)
-    preflight_status = "passed" if identity_ok and importable_count > 0 and not preflight.get("acoustid_mismatch") else "failed"
+    # D04: mirror the album preflight, never re-derive "passed" from track
+    # counts. An explicit refusal (ok False, or action_allowed False) fails;
+    # an absent album preflight keeps the SEC-002 legacy heuristic.
+    matching_decision = preflight.get("matching_decision") if isinstance(preflight.get("matching_decision"), dict) else {}
+    preflight_status = "passed" if (
+        identity_ok and importable_count > 0
+        and not preflight.get("acoustid_mismatch")
+        and preflight.get("ok") is not False
+        and matching_decision.get("action_allowed", True) is not False
+    ) else "failed"
     is_release_group_usable = bool(release_group_id and _MB_UUID_RE.match(release_group_id))
     has_representative = bool(representative_release_id and _MB_UUID_RE.match(representative_release_id))
     # SEC-002 Wave 14: the shared MatchingDecision (build_album_matching_decision,
@@ -1518,8 +1675,10 @@ def _import_review_build_revalidated_match(
     # concludes. An absent/empty matching_decision (no album preflight ran)
     # does not itself block import -- the pre-existing heuristic below still
     # applies in that case -- but an explicit action_allowed=False always does.
-    matching_decision = preflight.get("matching_decision") if isinstance(preflight.get("matching_decision"), dict) else {}
     matching_decision_blocks = bool(matching_decision) and not matching_decision.get("action_allowed", True)
+    # Tracklist passed, identity refused: say that, in the review queue's words.
+    identity_refused = bool(preflight.get("tracklist_ok") and preflight.get("ok") is False
+                            and not _s(preflight.get("error")).strip())
     is_importable = bool(
         identity_ok
         and is_release_group_usable
@@ -1552,7 +1711,17 @@ def _import_review_build_revalidated_match(
     if not identity_ok:
         reason = candidate_identity_error or "Representative Release ID rejected: it does not belong to selected Release Group."
     elif matching_decision_blocks:
-        reason = _s(matching_decision.get("explanation") or matching_decision.get("reason")) or "Candidate requires review before import (deterministic identity not verified)."
+        explanation = _s(matching_decision.get("explanation") or matching_decision.get("reason")).strip()
+        if identity_refused:
+            reason = f"{_preflight_identity_refused_text(preflight, 'selected MusicBrainz release')} {explanation}".strip()
+        else:
+            reason = explanation or "Candidate requires review before import (deterministic identity not verified)."
+    elif importable_count and preflight_status != "passed":
+        detail = (_preflight_identity_refused_text(preflight, "selected MusicBrainz release") if identity_refused
+                  else f"Not automatically importable: "
+                       f"{(_preflight_rejection_reason(preflight) or 'the album preflight did not run').rstrip('.')}.")
+        reason = detail + (f" Confirm the match by hand to import the {importable_count} verified track(s)."
+                           if manual_import_allowed else "")
     elif importable_count:
         reason = (
             f"Revalidated: {importable_count} verified track(s) can import."
@@ -1654,7 +1823,14 @@ def _update_pending_review_revalidation(
                     "confidence_score": selected_match.get("confidence_score"),
                 }
                 item["evidence"] = evidence
-                item["status"] = "ready_to_import" if selected_match.get("is_importable") else "no_verified_tracks"
+                verified = sum(
+                    1 for row in (selected_match.get("track_mapping") or [])
+                    if _s((row if isinstance(row, dict) else {}).get("status")).strip().lower()
+                    in _IMPORT_REVIEW_IMPORTABLE_STATUSES
+                )
+                # Refused with verified tracks is "not importable", not "no verified tracks".
+                item["status"] = ("ready_to_import" if selected_match.get("is_importable")
+                                  else "not_importable" if verified else "no_verified_tracks")
                 item["status_note"] = note
                 item["updated_at"] = int(time.time())
                 changed = True

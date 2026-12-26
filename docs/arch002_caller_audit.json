@@ -513,6 +513,10 @@
       "CANONICAL_FINAL_DECISION",
       "Body of verify_audio_against_request (canonical download verification) over one hit list; the public wrapper runs it on all hits and on strong-sourced hits only (strong_only_agrees)."
     ],
+    "backend/matching/recording.py::_equivalence": [
+      "CANONICAL_FINAL_DECISION",
+      "Equivalent-recording rule (equivalent_recording/v1) inside the canonical download verification: deterministic conditions for accepting a different MB recording of the same song and version; no AI input."
+    ],
     "backend/matching/track_alignment.py::<module>": [
       "CANONICAL_FINAL_DECISION",
       "Canonical alignment."
@@ -664,6 +668,14 @@
     "backend/import_review_decision.py::pending_ai_auto_import_verdict": [
       "DISPLAY_ONLY",
       "ARCH-005: reads the already-computed deterministic auto-import verdict (folder_identity.decide_auto_import, classified CANONICAL_FINAL_DECISION) off the served Review row -- evidence.deterministic_decision.auto_import.eligible, with top-level auto_import and preflight.matching_decision.action_allowed as fallbacks -- and returns it so the Review 'Ready' presentation/bucket/filter never shows a refused folder as Ready. It decides nothing itself; the only pattern hit is the action_allowed fallback read."
+    ],
+    "backend/import_review_service.py::_import_review_revalidation_preflight": [
+      "COMPATIBILITY_WRAPPER",
+      "D04: copies the album preflight's canonical verdict (ok = tracklist gate AND matching_decision.action_allowed) onto the revalidation preflight; it can only keep a refusal, never turn one into a pass. The only pattern hit is a comment naming action_allowed."
+    ],
+    "backend/import_review_service.py::_pending_item_is_ready_for_backend_auto_import": [
+      "COMPATIBILITY_WRAPPER",
+      "Consume-only auto-enqueue gate (#927 NB5): a stored Review row is auto-ready only when its stored preflight carries the canonical MatchingDecision with action_allowed True; it never computes a decision and can only refuse."
     ],
     "backend/import_review_service.py::_revalidation_has_fresh_acoustid_proof": [
       "SAFE_SPECIALIZED_EVIDENCE",

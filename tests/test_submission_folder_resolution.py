@@ -29,8 +29,11 @@ class _FakeLib:
     def albums(self):
         return self._albums
 
-    def items(self):
+    def items(self, query=None, fields=None):
         return self._items
+
+    def get_item(self, item_id):
+        return next((i for i in self._items if i.id == item_id), None)
 
 
 class _FakeAlbum:

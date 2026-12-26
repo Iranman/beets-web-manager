@@ -31,7 +31,7 @@ import backend.composite_workflows as composite_workflows
 from backend.audio_preferences import AUDIO_INSPECTION_INCOMPLETE, AudioInspectionIncomplete
 from backend.acoustid_service import _album_track_norm
 from backend.slskd import SLOT_DEFERRED_SUFFIX, direct_download_folder_name, mark_app_download_dir
-from backend.slskd_service import SLSKD_NOT_CONFIGURED, slskd_configured, _find_slskd_downloaded_files, _normalise_download_method, _normalise_wanted_tracks, _slskd_cancel_queued_downloads, _slskd_cleanup_failed_candidate_files, _slskd_fallback_methods, _slskd_file_wanted_match_score, _slskd_search_and_queue, _slskd_wait_downloads, _wanted_track_key, _wanted_track_label
+from backend.slskd_service import SLSKD_NOT_CONFIGURED, SoulseekTrackNotShared, slskd_configured, _find_slskd_downloaded_files, _normalise_download_method, _normalise_wanted_tracks, _slskd_cancel_queued_downloads, _slskd_cleanup_failed_candidate_files, _slskd_fallback_methods, _slskd_file_wanted_match_score, _slskd_search_and_queue, _slskd_wait_downloads, _wanted_track_key, _wanted_track_label
 from backend.matching_service import EXISTING_ALBUM_MERGE_FAILED, IMPORT_REFUSAL_REASONS, import_refusal_reason_code, _album_key, _album_mb_completeness, _artist_folder_name_without_mbid, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _normalize_album
 from backend.app_runtime import jobs, WEB_MANAGER_DATA_DIR
 from backend.job_service import ALBUM_DOWNLOAD_WAIT, CHILD_OUTCOME_UNKNOWN, ChildJobFailed, _call_job_fn, _wait_for_child_job
@@ -179,6 +179,8 @@ def _album_download_request(data: Dict[str, Any]) -> _AlbumDownloadRequest:
     )
     wanted_tracks = _normalise_wanted_tracks(
         data.get("missing_tracks") or data.get("wanted_tracks") or [])
+    for track in wanted_tracks:  # live-release status comes from MusicBrainz only, never the client
+        track.pop("release_live", None)
     replace_existing_item_ids = []
     for raw_id in (data.get("replace_existing_item_ids") or []):
         try:
@@ -612,18 +614,59 @@ class DownloadRefused(RuntimeError):
 
 
 _NO_RESULTS_RE = re.compile(r"could not find a usable candidate|no (?:search |soulseek )?results|found no|"
-                            r"no (?:remaining )?(?:soulseek )?candidates|no audio files in soulseek results", re.I)
+                            r"no (?:remaining )?(?:soulseek )?candidates|no audio files in soulseek results|"
+                            r"refusing incomplete album candidate|no (?:missing )?tracks? downloaded|no \w+ results? downloaded", re.I)
 # Checked before the import-failure text: an import that went to Review did
 # not fail (#889 round 12, N2).
 _REVIEW_RE = re.compile(r"queued for review", re.I)
 _VERIFY_FAILED_RE = re.compile(r"fingerprint-verify|refusing incomplete import|no downloaded audio files", re.I)
+# _slskd_fill_remaining_tracks after at least one track was imported.
+_PARTIAL_IMPORT_RE = re.compile(r"SLSKD imported [1-9]\d*/\d+ requested missing track\(s\), but ")
 _IMPORT_FAILED_RE = re.compile(r"import stopped|import job failed|requested missing track\(s\), but|"
                                r"could not merge", re.I)
-_PROVIDER_FAILED_RE = re.compile(r"\bslskd\b|direct-source|soulseek|yt-?dlp|youtube|spotiflac|soundcloud", re.I)
+# A source that itself failed. Sources mark these errors where they raise
+# them (provider_error: SlskdProviderError, a refused yt-dlp run); this text
+# check is the fallback for a message that lost its exception, and matches
+# only the exact forms the sources write, after quoted search text is
+# removed, so an artist, album or track name can never trigger it.
+_PROVIDER_FAILED_RE = re.compile(
+    r"\bslskd [A-Z]+ /\S* (?:\S+ HTTP (?:401|403|429|5\d\d)\b|returned an unexpected response|timed out|is unreachable)"
+    r"|\bslskd is (?:unavailable;|not configured \(SLSKD_API_KEY\))"
+    r"|\bslskd stayed busy and would not start a new search"
+    r"|\bis blocked by the outbound network policy\."
+    r"|^SLSKD failed: HTTP (?:Error )?(?:401|403|429|5\d\d)\b|<urlopen error "
+    r"|\bHTTP Error (?:403|429): |\[youtube\] \S+: Sign in to confirm|^yt-dlp YouTube auth failed: "
+    r"|the source refused requests \(rate limit or block\)")
+# Quoted text ('{artist} {album}', a title); an apostrophe inside a word is not a quote.
+_QUOTED_RE = re.compile(r"(?<!\w)'[^']*'(?!\w)|(?<!\w)\"[^\"]*\"(?!\w)")
+_PROVIDER_FAILED_TYPES = (urllib.error.URLError, ConnectionError, TimeoutError, socket.timeout)
+# _try_direct_sources_after_slskd joins the Soulseek reason and the fallbacks' with this.
+_FALLBACK_SPLIT = "; direct-source fallback also failed: "
 
 
-def download_failure_code(exc: BaseException, cancelled: bool = False) -> str:
-    """The stable code for why a download job failed (#889 review round 11)."""
+def _is_provider_error(text: str, excs: List[BaseException]) -> bool:
+    """A source that itself failed: by its fixed text, its exception type, or
+    a source that marked the error (a rate-limited or blocked yt-dlp)."""
+    return bool(_PROVIDER_FAILED_RE.search(_QUOTED_RE.sub("''", text))) or any(
+        isinstance(e, _PROVIDER_FAILED_TYPES) or getattr(e, "provider_error", False) for e in excs)
+
+
+def _failure_chain(exc: BaseException) -> List[BaseException]:
+    """``exc`` and the exceptions it was raised from (``__cause__``)."""
+    chain: List[BaseException] = []
+    while exc is not None and all(exc is not seen for seen in chain):
+        chain.append(exc)
+        exc = exc.__cause__  # type: ignore[assignment]
+    return chain
+
+
+def _chain_attr(chain: List[BaseException], name: str) -> Any:
+    return next((getattr(e, name) for e in chain if getattr(e, name, None)), None)
+
+
+def download_failure_code(exc: BaseException, cancelled: bool = False, track_mode: bool = False) -> str:
+    """The stable code for why a download job failed (#889 review round 11).
+    ``track_mode``: the job asked for missing tracks, not a whole album."""
     if cancelled or _s(exc).strip().lower() == "cancelled":
         return "cancelled"
     code = _s(getattr(exc, "reason_code", ""))
@@ -631,31 +674,121 @@ def download_failure_code(exc: BaseException, cancelled: bool = False) -> str:
         return code
     if isinstance(exc, job_contract.WorkflowBusyError):
         return "already_downloading"
+    chain = _failure_chain(exc)
     text = _s(exc)
-    for pattern, code in ((_REVIEW_RE, "queued_for_review"), (_NO_RESULTS_RE, "no_results"),
-                          (_VERIFY_FAILED_RE, "verification_failed"), (_IMPORT_FAILED_RE, "import_failed"),
-                          (_PROVIDER_FAILED_RE, "provider_failed")):
-        if pattern.search(text):
+    slskd_text, _, fallback_text = text.partition(_FALLBACK_SPLIT)
+    if _REVIEW_RE.search(text):
+        return "queued_for_review"
+    # Some requested tracks were imported; the rest are still missing.
+    partial = _chain_attr(chain, "partial_import")
+    if (partial and partial.get("imported")) or _PARTIAL_IMPORT_RE.match(text):
+        return "tracks_partly_imported"
+    # What a fallback copy reached (downloaded, then refused or not imported)
+    # is the job's last outcome.
+    for pattern, code in ((_VERIFY_FAILED_RE, "verification_failed"), (_IMPORT_FAILED_RE, "import_failed")):
+        if fallback_text and pattern.search(fallback_text):
             return code
+    # A source that itself failed is never "no copy", even when a fallback
+    # then found nothing: the source was not searched.
+    if _is_provider_error(slskd_text, chain) or (
+            fallback_text and _is_provider_error(fallback_text, _chain_attr(chain, "fallback_errors") or [])):
+        return "provider_failed"
+    # The search worked and no result holds the track: not a source failure.
+    # After peers that had it failed, the track was shared, so it is not this.
+    if any(isinstance(e, SoulseekTrackNotShared) for e in chain) and not _chain_attr(chain, "failed_candidates"):
+        return "no_peer_has_track"
+    for pattern, code in ((_NO_RESULTS_RE, "no_results"), (_VERIFY_FAILED_RE, "verification_failed"),
+                          (_IMPORT_FAILED_RE, "import_failed")):
+        if pattern.search(text):
+            return "no_track_results" if code == "no_results" and track_mode else code
     if isinstance(exc, (AudioInspectionIncomplete, ChildJobFailed)):
         return "import_failed"
     return "download_failed"
 
 
-def _with_failure_contract(fn: Callable[..., Any]) -> Callable[..., Any]:
+#: Codes whose sentence names the requested tracks (download_failure_summary).
+TRACK_DETAIL_CODES = ("no_peer_has_track", "no_track_results", "tracks_partly_imported")
+#: Codes whose child-job sentence a Download All row shows as is.
+CHILD_SENTENCE_CODES = TRACK_DETAIL_CODES + ("verification_failed",)
+
+
+def _quoted_titles(titles: List[str]) -> str:
+    titles = [_s(t).strip()[:80] for t in titles if _s(t).strip()]
+    head = ", ".join(f"'{t}'" for t in titles[:3])
+    return head + (f" and {len(titles) - 3} more" if len(titles) > 3 else "")
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def download_failure_summary(exc: BaseException, code: str, wanted_titles: Optional[List[str]] = None) -> str:
+    """The plain sentence for a failed download: the code's fixed sentence,
+    and for the missing-track codes, the requested titles, counts and
+    whether fallback sources ran. Built only from fixed text, counts, titles
+    from the request (MusicBrainz) and source labels; never provider text."""
+    base = acquisition_batch.failure_reason(code)
+    if code == "verification_failed" and wanted_titles:
+        titles = _quoted_titles(wanted_titles)
+        return f"The downloaded files did not match {titles}, so they were not imported." if titles else base
+    if code not in TRACK_DETAIL_CODES:
+        return base
+    chain = _failure_chain(exc)
+    not_shared = next((e for e in chain if isinstance(e, SoulseekTrackNotShared)), None)
+    titles = _quoted_titles((not_shared.tracks if not_shared else None) or wanted_titles or [])
+    partial = _chain_attr(chain, "partial_import")
+    if code == "tracks_partly_imported":
+        if not partial:
+            return base
+        n, total, remaining = int(partial["imported"]), int(partial["total"]), partial["remaining"]
+        left = _quoted_titles(remaining)
+        text = (f"{n} of {total} requested tracks {'was' if n == 1 else 'were'} imported; "
+                + (f"{left} {'is' if len(remaining) == 1 else 'are'} still missing." if left
+                   else "the rest are still missing."))
+        if _VERIFY_FAILED_RE.search(_s(exc)):
+            text += " The downloaded copy did not match, so it was not imported."
+    elif code == "no_peer_has_track":
+        # slskd searches "{artist} {album}", so this is about that search's results.
+        n = not_shared.responses if not_shared else 0
+        text = (base if not titles
+                else f"None of the {_plural(n, 'Soulseek result', 'Soulseek results')} for this album had {titles}."
+                if n > 1 else f"No Soulseek result for this album had {titles}.")
+    else:
+        text = f"No download source had a usable copy of {titles}." if titles else base
+        failed = _chain_attr(chain, "failed_candidates")
+        if failed:
+            text += f" {_plural(int(failed), 'Soulseek copy', 'Soulseek copies')} failed."
+    fallback = _chain_attr(chain, "fallback")
+    labels = _chain_attr(chain, "fallback_labels") or []
+    if fallback == "off":
+        text += (f" Fallback sources ({', '.join(labels)}) are off for this download, so they were not tried."
+                 if labels else " Fallback sources are off for this download.")
+    elif fallback == "unavailable":
+        text += " No fallback source is available."
+    elif fallback == "tried" and labels:
+        text += f" {', '.join(labels)} {'was' if len(labels) == 1 else 'were'} also tried."
+    return text
+
+
+def _with_failure_contract(fn: Callable[..., Any],
+                           wanted_tracks: Optional[List[Dict[str, Any]]] = None) -> Callable[..., Any]:
     """Wrap a download job so every failure leaves ``error_code`` and a plain
     ``error_summary`` in its state (the frontend shows error_summary); the
-    raw detail stays in the job log."""
+    raw detail stays in the job log. ``wanted_tracks``: a missing-track job's
+    requested tracks (its failures name tracks, not the album)."""
+    wanted_titles = [_s(t.get("title", "")) for t in (wanted_tracks or [])]
 
     def _job(log, cancel_event=None, update_state=None):
-        def record(code: str) -> None:
+        def record(code: str, summary: str = "") -> None:
             log.append(f"[download] Stopped: {code}")
             if update_state is not None:
-                update_state(error_code=code, error_summary=acquisition_batch.failure_reason(code))
+                update_state(error_code=code, error_summary=summary or acquisition_batch.failure_reason(code))
         try:
             result = fn(log, cancel_event, update_state)
         except Exception as exc:
-            record(download_failure_code(exc, cancel_event is not None and cancel_event.is_set()))
+            code = download_failure_code(exc, cancel_event is not None and cancel_event.is_set(),
+                                         track_mode=bool(wanted_tracks))
+            record(code, download_failure_summary(exc, code, wanted_titles))
             raise
         _stamp_download_outcome(result)
         if isinstance(result, dict) and result.get("ok") is False:
@@ -665,7 +798,8 @@ def _with_failure_contract(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 # Results that end a download without a success (#890 QA F6).
-_OK_FALSE_CODES = {"review_handoff_failed": "review_unavailable", "recovery_carrier_unreadable": "recovery_unreadable"}
+_OK_FALSE_CODES = {"review_handoff_failed": "review_unavailable", "recovery_carrier_unreadable": "recovery_unreadable",
+                   "review_handoff_failed_kept": "review_unavailable_kept"}
 
 
 def _stamp_download_outcome(result: Any) -> Any:
@@ -922,7 +1056,7 @@ def start_album_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     if release_group:
         lock_keys.append(job_contract.workflow_key(DOWNLOAD_RG_WORKFLOW + release_group))
     guarded = job_contract.guarded(_do_and_patch, workflow=workflow, keys=lock_keys, fail_fast_in_process=True)
-    job = jobs.start_python(_with_failure_contract(guarded), label=label,
+    job = jobs.start_python(_with_failure_contract(guarded, req.wanted_tracks), label=label,
                             metadata={"type": "download-import", "mutating": True, "artist": req.artist,
                                       "album": req.album, "year": req.year,
                                       "track_count": req.track_count,
@@ -959,6 +1093,7 @@ class _AlbumDownloadRun:
         self.effective_track_count = req.track_count
         self.job_wanted_tracks = list(req.wanted_tracks)
         self.release_tracks: List[Any] = []  # the resolved release's tracklist
+        self.release_is_live = False  # MB release-group secondary type "Live"
         self.release_group_requested = False
         self.resolved_release_group_id = ""
         self.locked_release_group = ""  # the verified group whose lock this run holds
@@ -1366,7 +1501,8 @@ class _AlbumDownloadRun:
                     "Wait for it to finish in Jobs, then retry the download.")
 
     def _recovery_advance(self, state: str, checkpoint: str, *,
-                          source_folder: str = "") -> None:
+                          source_folder: str = "",
+                          extra: Optional[Dict[str, Any]] = None) -> None:
         """Advance the recovery carrier as the download progresses
         (CREATED->DOWNLOADED->STAGED) so the single guarded recovery
         workflow can resume from the last checkpoint. When ``source_folder``
@@ -1377,6 +1513,8 @@ class _AlbumDownloadRun:
             return
         payload_extra = (self._recovery_provenance_payload(source_folder)
                          if source_folder else None)
+        if extra:
+            payload_extra = {**(payload_extra or {}), **extra}
         try:
             recovery_carrier.advance_state(
                 self.req.recovery_carrier_id, state, checkpoint=checkpoint,
@@ -1492,6 +1630,8 @@ class _AlbumDownloadRun:
                 self.release_group_requested = True
             mb_release = _fetch_mb_release_tracklist(self.resolved_mbid, log)
             self.release_tracks = list(mb_release.get("tracks") or []) if mb_release.get("ok") else []
+            self.release_is_live = bool(mb_release.get("ok")) and "live" in {
+                _s(t).strip().casefold() for t in (mb_release.get("release_group_secondary_types") or [])}
             mb_tracks = len(mb_release.get("tracks") or []) if mb_release.get("ok") else 0
             if mb_release.get("release_group"):
                 self.resolved_release_group_id = _s(mb_release.get("release_group")).strip().lower()
@@ -1697,7 +1837,10 @@ class _AlbumDownloadRun:
         # reimport-disk child job carries the recovery identity, and record
         # that the files landed in it (DOWNLOADED = folder bound).
         self._recovery_bind_folder(import_dir)
-        self._recovery_advance("downloaded", "DOWNLOADED", source_folder=import_dir)
+        # Each attempt starts with no equivalence evidence: a retry must never
+        # show the previous attempt's files on the Review card.
+        self._recovery_advance("downloaded", "DOWNLOADED", source_folder=import_dir,
+                               extra={"identity_equivalence": []})
         self.report("validating", wait_reason="")
         active_wanted_tracks = (
             _normalise_wanted_tracks(import_wanted_tracks)
@@ -1726,7 +1869,10 @@ class _AlbumDownloadRun:
         # Verified audio is staged and ready for Beets (STAGED). Later
         # checkpoints (VERIFIED/IMPORTED/PLEX_SYNCED) are advanced by the
         # downstream import/verify/Plex owners.
-        self._recovery_advance("downloaded", "STAGED")
+        equivalences = [t["identity_equivalence"] for t in [*(active_wanted_tracks or []), *undelivered]
+                        if isinstance(t.get("identity_equivalence"), dict)]
+        self._recovery_advance("downloaded", "STAGED",
+                               extra={"identity_equivalence": equivalences})
         if had_wanted_tracks and not active_wanted_tracks:
             # ARCH-030 C1: every requested-track file returned a genuine
             # AcoustID NO_RESULT / UNAVAILABLE and was LEFT staged (not
@@ -1740,15 +1886,9 @@ class _AlbumDownloadRun:
             log.append(
                 f"[import] No downloaded file fingerprint-accepted; "
                 f"{len(undelivered)} requested track(s) left staged in "
-                f"{import_dir} for the metadata-slot recovery gate to verify."
+                f"{import_dir} for track verification."
             )
-            return {
-                "imported": False,
-                "staged_for_slot_gate": True,
-                "existing_album_id": req.existing_album_id,
-                "missing_track_count": len(undelivered),
-                "undelivered_tracks": undelivered,
-            }
+            return self._deferred_result(import_dir, undelivered)
         return self._run_import_job(import_dir, active_wanted_tracks, undelivered)
 
     def _separate_deferred_files(self, import_dir: str, deferred_slot_paths: List[str],
@@ -1782,16 +1922,57 @@ class _AlbumDownloadRun:
                 f"leaving the whole carrier staged in {import_dir} for the "
                 "metadata-slot recovery gate (no inline import, retained "
                 "audio not deleted).")
-            return {
-                "imported": False,
-                "staged_for_slot_gate": True,
-                "existing_album_id": self.req.existing_album_id,
-                "missing_track_count": len(undelivered),
-                "undelivered_tracks": undelivered,
-            }
+            return self._deferred_result(import_dir, undelivered)
         if slot_dir:
             self._recovery_bind_folder(slot_dir)
+            if not self.req.recovery_carrier_id and not self._queue_deferred_for_review(slot_dir):
+                self.log.append("[import] WARN the unverified file(s) could not be queued for Review; "
+                                f"they stay in {slot_dir} and are still missing from the album.")
         return None
+
+    def _deferred_result(self, folder: str, undelivered: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Result for a download whose files all stayed staged unverified.
+
+        With a recovery carrier the advancer re-verifies the folder and moves
+        the carrier to review (ARCH-030). Without one nothing ever looks at the
+        folder again and the orphan sweep deletes it, so queue it for Review
+        (the sweep keeps folders that have a Review row). Nothing imports."""
+        base = {"imported": False, "existing_album_id": self.req.existing_album_id,
+                "missing_track_count": len(undelivered), "undelivered_tracks": undelivered}
+        if self.req.recovery_carrier_id:
+            self.log.append("[import] The unverified file(s) wait for the recovery re-check.")
+            return {**base, "staged_for_slot_gate": True}
+        if self._queue_deferred_for_review(folder):
+            return {**base, "queued_for_review": True, "reason_code": "queued_for_review"}
+        # The file was downloaded and is still staged: say so (not "nothing
+        # was downloaded"), and keep the staging sweep off it for a retry.
+        if not recovery_service.mark_staging_folder_kept(folder):
+            self.log.append(f"[import] WARN could not mark {folder} as kept; the staging cleanup may remove it.")
+        return {**base, "ok": False, "error": "review_handoff_failed_kept"}
+
+    def _queue_deferred_for_review(self, folder: str) -> bool:
+        """Queue unverified requested-track files (no recovery carrier) for a
+        Review decision. True when the Review row was written."""
+        req = self.req
+        reason = ("The downloaded file could not be fingerprint-verified as the requested "
+                  "MusicBrainz recording; listen and confirm it in Review before importing.")
+        # Identity hints only: the store moves mb_albumid to rejected_mb_albumid
+        # and sets mb_valid False, so nothing here can be auto-accepted. The
+        # album id makes an approved import add the track to that album.
+        suggestion = {"albumartist": req.artist, "album": req.album, "year": req.year,
+                      "mb_albumid": self.resolved_mbid,
+                      "hint_mb_releasegroupid": _s(self.locked_release_group or req.requested_rgid),
+                      "missing_track_review": True}
+        try:
+            queued = bool(_queue_folder_for_manual_review(
+                folder, suggestion, reason, self.log, allow_existing=bool(req.existing_album_id),
+                existing_album_id=int(req.existing_album_id or 0)))
+        except Exception as ex:
+            self.log.append(f"  [import] WARN review hand-off raised: {type(ex).__name__}")
+            return False
+        if queued:
+            self.log.append(f"[import] Unverified requested-track file(s) are waiting in Review: {folder}")
+        return queued
 
     def _run_import_job(self, import_dir: str, active_wanted_tracks: List[Dict[str, Any]],
                         undelivered: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1924,6 +2105,9 @@ class _AlbumDownloadRun:
             else self.job_wanted_tracks
         )
         if not self.req.try_source_fallback:
+            slskd_error.fallback = "off"  # type: ignore[attr-defined]  # read by download_failure_summary
+            slskd_error.fallback_labels = [  # type: ignore[attr-defined]
+                _download_method_label(m) for m in self.req.source_fallback_methods]
             raise slskd_error
         # ACQ-2: the real slskd reason, in the log and first in the final error.
         slskd_reason = _redact_security_text(slskd_error)
@@ -1936,10 +2120,12 @@ class _AlbumDownloadRun:
         )
         methods = self._available_fallbacks()
         if not methods:
-            raise RuntimeError(
-                f"SLSKD failed: {slskd_reason}; no direct-source fallback is available"
-            ) from slskd_error
+            unavailable = RuntimeError(
+                f"SLSKD failed: {slskd_reason}; no direct-source fallback is available")
+            unavailable.fallback = "unavailable"  # type: ignore[attr-defined]
+            raise unavailable from slskd_error
         failures: List[str] = []
+        fallback_errors: List[BaseException] = []
         log.append(
             f"[fallback] SLSKD could not provide a valid candidate for "
             f"{fallback_scope}; trying direct sources: "
@@ -1964,6 +2150,7 @@ class _AlbumDownloadRun:
             except AudioInspectionIncomplete:
                 raise  # files kept for retry; do not delete or try another source
             except Exception as direct_ex:
+                fallback_errors.append(direct_ex)
                 failures.append(
                     f"{_download_method_label(fallback_source)}: {direct_ex}"
                 )
@@ -1988,10 +2175,14 @@ class _AlbumDownloadRun:
                         f"[fallback] Not trying other direct sources: import refused "
                         f"for a reason that is not specific to this copy ({reason_code}).")
                     break
-        raise RuntimeError(
+        # The joint is _FALLBACK_SPLIT (download_failure_code splits on it).
+        tried = RuntimeError(
             f"SLSKD failed: {slskd_reason}; direct-source fallback also failed: "
-            + "; ".join(failures)
-        ) from slskd_error
+            + "; ".join(failures))
+        tried.fallback = "tried"  # type: ignore[attr-defined]
+        tried.fallback_errors = fallback_errors  # type: ignore[attr-defined]
+        tried.fallback_labels = [_download_method_label(m) for m in methods]  # type: ignore[attr-defined]
+        raise tried from slskd_error
 
     def _available_fallbacks(self) -> List[str]:
         # ACQ-5: cheap availability checks, once per job.
@@ -2021,6 +2212,8 @@ class _AlbumDownloadRun:
         expected_count: int,
     ) -> Dict[str, Any]:
         req, log, cancel_event = self.req, self.log, self.cancel_event
+        if self.release_is_live:  # a "(Live)" file may fill this live release's slots
+            selection_tracks = [dict(t, release_live=True) for t in selection_tracks]
         last_slskd_error: Optional[Exception] = None
         for attempt in range(1, _SLSKD_MAX_ATTEMPTS + 1):
             username = ""
@@ -2062,10 +2255,11 @@ class _AlbumDownloadRun:
                 if cancelled:
                     raise
                 if self.slskd_skip_candidates:
-                    raise RuntimeError(
+                    exhausted = RuntimeError(
                         f"SLSKD could not find a usable candidate after "
-                        f"{len(self.slskd_skip_candidates)} failed candidate(s): {ex}"
-                    ) from ex
+                        f"{len(self.slskd_skip_candidates)} failed candidate(s): {ex}")
+                    exhausted.failed_candidates = len(self.slskd_skip_candidates)  # type: ignore[attr-defined]
+                    raise exhausted from ex
                 raise
         raise RuntimeError(
             f"SLSKD could not find a usable candidate after {_SLSKD_MAX_ATTEMPTS} attempts"
@@ -2248,6 +2442,12 @@ class _AlbumDownloadRun:
         """The job's result after a candidate imported: direct sources fetch any
         requested track the candidate did not deliver."""
         req, log = self.req, self.log
+        if download_result.get("queued_for_review") or download_result.get("staged_for_slot_gate") \
+                or download_result.get("ok") is False:
+            # The candidate's file is kept for a decision (Review / slot gate)
+            # or its hand-off failed: the track is not missing for want of a
+            # copy, so fetching a second one would only race the first.
+            return download_result
         job_wanted_tracks = self.job_wanted_tracks
         if job_wanted_tracks and dl_wanted_tracks and (
                 len(dl_wanted_tracks) < len(job_wanted_tracks)
@@ -2260,13 +2460,20 @@ class _AlbumDownloadRun:
                 remaining_desc = ", ".join(
                     _wanted_track_label(t) for t in remaining_after_slskd[:8]
                 )
+                partial = {"imported": slskd_imported_n, "total": len(job_wanted_tracks),
+                           "remaining": [_s(t.get("title", "")) for t in remaining_after_slskd]}
                 if not req.try_source_fallback:
-                    raise RuntimeError(
+                    remain = RuntimeError(
                         "SLSKD imported "
                         f"{slskd_imported_n}/{len(job_wanted_tracks)} "
                         "requested missing track(s), but these remain: "
                         f"{remaining_desc}"
                     )
+                    remain.partial_import = partial  # type: ignore[attr-defined]  # download_failure_code
+                    remain.fallback = "off"  # type: ignore[attr-defined]
+                    remain.fallback_labels = [  # type: ignore[attr-defined]
+                        _download_method_label(m) for m in req.source_fallback_methods]
+                    raise remain
                 log.append(
                     "[fallback] SLSKD satisfied "
                     f"{slskd_imported_n}/{len(job_wanted_tracks)} "
@@ -2283,12 +2490,14 @@ class _AlbumDownloadRun:
                         fallback_from="partial_slskd",
                     )
                 except Exception as direct_ex:
-                    raise RuntimeError(
+                    remain = RuntimeError(
                         "SLSKD imported "
                         f"{slskd_imported_n}/{len(job_wanted_tracks)} "
                         "requested missing track(s), but direct-source fallback for the "
                         f"remaining track(s) failed: {direct_ex}"
-                    ) from direct_ex
+                    )
+                    remain.partial_import = partial  # type: ignore[attr-defined]
+                    raise remain from direct_ex
                 combined = dict(download_result)
                 combined["method"] = f"slskd+{fallback_result.get('method') or 'fallback'}"
                 combined["files"] = int(download_result.get("files") or 0) + int(fallback_result.get("files") or 0)
@@ -2390,9 +2599,14 @@ def _download_identity_deferral(match: Optional[Dict[str, Any]]) -> str:
                    outage, rate limit, timeout, fpcalc missing). Not evidence of
                    anything -- never auto-import, but never delete either; retain
                    staged for manual review.
-      ""           AcoustID returned a candidate that contradicts the requested
-                   recording/RG (mismatch / ambiguous / candidate): wrong audio,
-                   delete as before.
+      review       AcoustID answered, but the canonical verifier returned REVIEW,
+                   not REJECT (``candidate``: a different MusicBrainz recording of
+                   the same song, e.g. the album twin of a single's recording;
+                   ``ambiguous``: the requested song shares the top tier with
+                   another). Not proof of wrong audio, and not NO_RESULT, so the
+                   slot gate can never auto-insert it: retain it for review.
+      ""           AcoustID contradicts the requested recording (``mismatch``,
+                   a REJECT verdict): wrong audio, delete as before.
     """
     identity = match.get("identity") if isinstance(match, dict) else None
     if not isinstance(identity, dict):
@@ -2411,6 +2625,10 @@ def _download_identity_deferral(match: Optional[Dict[str, Any]]) -> str:
     if status in ("failed", "not_attempted",
                   "not_configured", "auth_failed", "lookup_failed"):
         return "unavailable"
+    # recording_review.audio_identity_fields maps a REVIEW verdict to these two
+    # statuses and a REJECT verdict to "mismatch"; only REJECT may delete.
+    if status in ("candidate", "ambiguous"):
+        return "review"
     return ""
 
 
@@ -2460,6 +2678,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
         best_idx = -1
         best_ok_score = -1.0
         best_any_match: Optional[Dict[str, Any]] = None
+        best_any_idx = -1
         best_any_score = -1.0
         for idx, track in enumerate(remaining):
             title = _s(track.get("title") or "").strip()
@@ -2471,6 +2690,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
                 track_artist,
                 title,
                 _s(track.get("mb_trackid") or ""),
+                expected_duration_ms=track.get("duration_ms"),
             )
             identity = match.get("identity") if isinstance(match.get("identity"), dict) else {}
             score = (
@@ -2481,6 +2701,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             if score > best_any_score:
                 best_any_score = score
                 best_any_match = match
+                best_any_idx = idx
             if match.get("ok") and score > best_ok_score:
                 best_ok_score = score
                 best_idx = idx
@@ -2503,17 +2724,24 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             # STAGED to decide accept-vs-review downstream. Deleting it here (as
             # for wrong-audio) strands that gate and fails the recovery end to
             # end. So defer such a file: keep it staged, leave its track
-            # undelivered for now. Only a CONFLICT (AcoustID returned a candidate
-            # that contradicts the wanted recording/RG) or a format-rejected file
-            # is still deleted. A format failure is never deferred -- the slot
+            # undelivered for now. A REVIEW verdict (a different MB recording of
+            # the same song, or an ambiguous top tier) is retained the same way.
+            # Only a REJECT (AcoustID names a different song/version) or a
+            # format-rejected file is still deleted. A format failure is never deferred -- the slot
             # gate only resolves identity, not format policy.
             deferral = (_download_identity_deferral(best_any_match)
                         if best_idx < 0 and format_ok else "")
             if deferral:
+                any_identity = (best_any_match or {}).get("identity") or {}
+                if deferral == "review" and isinstance(any_identity.get("equivalence"), dict) and best_any_idx >= 0:
+                    # Why the equivalent-recording rule did not accept it, for
+                    # a quick decision in Review (lengths, titles, markers).
+                    remaining[best_any_idx] = {**remaining[best_any_idx], "identity_equivalence": {
+                        **any_identity["equivalence"], "file": Path(path_value).name}}
                 deferred.append(Path(path_value).name)
                 deferred_paths.append(path_value)
                 _identity_log(
-                    "deferred requested-track download to the metadata-slot gate "
+                    "kept unverified requested-track download for a decision, not imported "
                     f"(acoustid {deferral}): {Path(path_value).name}"
                 )
                 continue
@@ -2552,7 +2780,14 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             track_artist,
             title,
             _s(track.get("mb_trackid") or ""),
+            expected_duration_ms=track.get("duration_ms"),
         )
+        identity = match.get("identity") if isinstance(match.get("identity"), dict) else {}
+        if identity.get("reason_code") == "equivalent_recording":
+            # Accepted by the equivalent-recording rule: keep the evidence with
+            # the track so the stage can record it on the recovery carrier.
+            track = {**track, "identity_equivalence": {**identity["equivalence"],
+                                                       "file": Path(path_value).name}}
         verified.append(track)
         _identity_log(
             "accepted fingerprint-verified requested-track download "
@@ -2716,6 +2951,29 @@ def _acq_expected_track_count(album: Dict[str, Any]) -> int:
     return sum(_representative_tracktotal(values) for values in per_disc.values()) if per_disc else 0
 
 
+def _acq_absent_discs(album: Dict[str, Any]) -> List[int]:
+    """Discs the album's own tags say exist (every item agrees on disctotal)
+    but no local item is on: Lidarr-free sight of an absent disc 2. Empty on
+    any doubt: no release ID, files on disk not imported (R3: a download could
+    duplicate them), or a disctotal that is missing, 1, mixed, above 50 or
+    below a disc number. The size of an absent disc is unknown here; the
+    download's library gate reads its tracks from MusicBrainz."""
+    tracks = album.get("tracks") or []
+    if (album.get("tracks_deferred") or int(album.get("not_imported") or 0) > 0
+            or not _MB_UUID_RE.match(_s(album.get("mb_albumid") or "").strip().lower())
+            or any(track.get("disk_only") for track in tracks)):
+        return []
+    try:
+        totals = {int(track.get("disctotal") or 0) for track in tracks}
+        discs = {int(track.get("disc") or 1) for track in tracks}
+    except (TypeError, ValueError):
+        return []
+    total = totals.pop() if len(totals) == 1 else 0
+    if not (2 <= total <= 50 and discs and min(discs) >= 1 and max(discs) <= total):
+        return []
+    return [disc for disc in range(1, total + 1) if disc not in discs]
+
+
 def _acq_imported_count(album: Dict[str, Any]) -> int:
     if _acq_album_has_no_track_rows(album):
         return 0
@@ -2794,12 +3052,13 @@ def _acq_health(album: Dict[str, Any]) -> Dict[str, Any]:
     duplicate_recordings = int(album.get("mb_duplicate_recording_id_count") or 0)
     mb_repairable = int(album.get("mb_repairable_count") or 0)
     extra_tracks = int(album.get("extra_track_count") or 0)
-    extra_only_complete = _acq_is_extra_only_complete(album)
+    absent_discs = _acq_absent_discs(album)
+    extra_only_complete = not absent_discs and _acq_is_extra_only_complete(album)
     leftover_only_complete = _acq_is_leftover_only_complete(album)
     release_mb_missing = not bool(_s(album.get("mb_albumid") or "").strip())
     label = "Complete"
     color = "success"
-    if missing > 0:
+    if missing > 0 or absent_discs:
         label, color = "Missing files", "error"
     elif leftover_only_complete:
         label, color = "Leftover files", "warning"
@@ -2831,6 +3090,7 @@ def _acq_health(album: Dict[str, Any]) -> Dict[str, Any]:
         "extra_tracks": extra_tracks,
         "extra_only_complete": extra_only_complete,
         "leftover_only_complete": leftover_only_complete,
+        "absent_discs": absent_discs,
     }
 
 
@@ -2839,7 +3099,8 @@ def _acq_needs_acquisition(album: Dict[str, Any],
     health = health or _acq_health(album)
     if health.get("extra_only_complete") or health.get("leftover_only_complete"):
         return False
-    return health["missing"] > 0 or health["not_imported"] > 0 or _acq_album_has_no_track_rows(album)
+    return (health["missing"] > 0 or health["not_imported"] > 0 or bool(health.get("absent_discs"))
+            or _acq_album_has_no_track_rows(album))
 
 
 def _acq_locally_satisfies_wanted(album: Dict[str, Any],
@@ -2847,7 +3108,7 @@ def _acq_locally_satisfies_wanted(album: Dict[str, Any],
     health = health or _acq_health(album)
     if _acq_album_has_no_track_rows(album):
         return False
-    if int(health.get("missing") or 0) > 0:
+    if int(health.get("missing") or 0) > 0 or health.get("absent_discs"):
         return False
     if int(health.get("not_imported") or 0) > 0 and not health.get("leftover_only_complete"):
         return False
@@ -2859,6 +3120,11 @@ def _acq_locally_satisfies_wanted(album: Dict[str, Any],
 def _acq_local_issue(album: Dict[str, Any], health: Dict[str, Any]) -> str:
     if _acq_album_has_no_track_rows(album):
         return f"{int(album.get('track_count') or 0) or 'Unknown'} track row(s) need import"
+    absent = health.get("absent_discs") or []
+    if absent:
+        discs = (f"{len(absent)} disc(s) missing: disc {', '.join(map(str, absent))} "
+                 f"of {int(album['tracks'][0]['disctotal'])}")  # one agreed disctotal
+        return f"{health['missing']} missing track(s); {discs}" if health["missing"] > 0 else discs
     if health["missing"] > 0:
         return f"{health['missing']} missing track(s)"
     if health["not_imported"] > 0:
@@ -2873,6 +3139,8 @@ _LIDARR_WANTED_PAGE_SIZE = 250
 _LIDARR_WANTED_MAX_PAGES = 400  # 100,000 wanted albums; a paging bug must not loop forever
 _LIDARR_WANTED_PAGE_TIMEOUT = 60.0  # seconds per page; the lidarr policy retries once
 LIDARR_WANTED_CANCELLED = "Lidarr wanted-list fetch was cancelled"
+#: F6: the overall budget ran out with Lidarr still answering; not a read timeout.
+LIDARR_WANTED_OVER_BUDGET = "Lidarr did not send the whole wanted list within the time limit"
 
 
 def _lidarr_wanted_error(exc: BaseException) -> str:
@@ -2931,6 +3199,14 @@ def _lidarr_wanted_row(rec: Any) -> Optional[Dict[str, Any]]:
         lidarr_id = int(rec.get("id") or 0)
     except (TypeError, ValueError):
         lidarr_id = 0
+    # The selected (monitored) release's size: a local album counts only the
+    # discs it has files for, so this is what sees an absent disc.
+    releases = rec.get("releases") if isinstance(rec.get("releases"), list) else []
+    release = next((r for r in releases if isinstance(r, dict) and r.get("monitored") is True), {})
+    stats = rec.get("statistics") if isinstance(rec.get("statistics"), dict) else {}
+    track_count = next((v for v in (release.get("trackCount"), stats.get("totalTrackCount"))
+                        if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 1000), 0)
+    release_id = _s(release.get("foreignReleaseId") or "").strip().lower()
     return {
         "artist": _s(artist_obj.get("artistName") or ""),
         "album": _s(rec.get("title") or ""),
@@ -2941,7 +3217,35 @@ def _lidarr_wanted_row(rec: Any) -> Optional[Dict[str, Any]]:
         "mb_releasegroupid": rgid,
         "mb_url": _acq_release_group_url(rgid),
         "monitored": rec.get("monitored", True) is not False,
+        "track_count": track_count,
+        "mb_release_id": release_id if _MB_UUID_RE.match(release_id) else "",
     }
+
+
+def _acq_widen_to_wanted(item: Dict[str, Any], wanted: Dict[str, Any]) -> Optional[bool]:
+    """Lidarr's selected release has more tracks than the local album counts
+    (a whole absent disc included): True when it is the album's own release,
+    so its count and missing tracks now cover the gap; False when it is
+    another release or either ID is unknown (nothing changes: an album is
+    never completed against a different edition, identity ruling on #946);
+    None when there is no gap. Files on disk but not imported are left to
+    Review: a download could duplicate them."""
+    local = item.get("local") or {}
+    health = local.get("health") or {}
+    want = int(wanted.get("track_count") or 0)
+    imported = int(health.get("imported") or 0)
+    if int(health.get("not_imported") or 0) > 0 or want - imported <= int(health.get("missing") or 0):
+        return None
+    release = _s(wanted.get("mb_release_id") or "").strip().lower()
+    if not (_MB_UUID_RE.match(release) and release == _s(local.get("mb_albumid") or "").strip().lower()):
+        return False
+    missing = want - imported
+    local["expected_track_count"] = want
+    local["health"] = dict(health, expected=want, missing=missing, percent=round(imported / want * 100),
+                           label="Missing files", color="error",
+                           extra_only_complete=False, leftover_only_complete=False)
+    item["issue"] = f"{missing} missing track(s)"
+    return True
 
 
 def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None,
@@ -2955,7 +3259,7 @@ def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None
     provider_boundary with a 60 s timeout (the lidarr policy retries a
     timeout or 5xx once), under an overall wall-clock budget
     (``LIDARR_WANTED_DEADLINE_SECONDS``) so a slow Lidarr cannot page for
-    tens of minutes; exceeding it returns the read-timeout reason. Rows are
+    tens of minutes; exceeding it returns ``LIDARR_WANTED_OVER_BUDGET``. Rows are
     de-duplicated by Lidarr album id.
     Fewer distinct records than the last page's ``totalRecords`` is an
     error, also when the list changed during the fetch.
@@ -2965,7 +3269,7 @@ def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None
     ``([], LIDARR_WANTED_CANCELLED)``. ``include_unmonitored`` adds Lidarr's
     ``monitored=false`` list (a second paging pass). ``reason`` is one of
     ``_lidarr_wanted_error``'s fixed texts, "LIDARR_API_KEY not configured"
-    or ``LIDARR_WANTED_CANCELLED``."""
+    ``LIDARR_WANTED_CANCELLED`` or ``LIDARR_WANTED_OVER_BUDGET``."""
     if not LIDARR_KEY:
         return [], "LIDARR_API_KEY not configured"
     results: List[Dict[str, Any]] = []
@@ -2993,7 +3297,7 @@ def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None
                 if time.monotonic() >= deadline_at:
                     _app_logger.warning("Lidarr wanted-list fetch exceeded its %.0fs budget at page %d; "
                                         "degrading to the library side", LIDARR_WANTED_DEADLINE_SECONDS, page)
-                    return [], "Lidarr did not respond in time (wanted list)"
+                    return [], LIDARR_WANTED_OVER_BUDGET
                 try:
                     records, total = _lidarr_wanted_page(page, monitored)
                     pages = -(-total // _LIDARR_WANTED_PAGE_SIZE)
@@ -3058,6 +3362,8 @@ def _acq_item_mbid(item: Dict[str, Any]) -> str:
 
 
 def _acq_can_download(item: Dict[str, Any]) -> bool:
+    if item.get("edition_differs"):  # another edition than the library's: Review, never a download
+        return False
     mbid = _acq_item_mbid(item)
     if not mbid:
         return False
@@ -3126,7 +3432,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
     phase = update_state or (lambda **_kw: None)
     timings: Dict[str, float] = {}
     started = time.monotonic()
-    phase(phase="library")
+    phase(phase="library", current_task="Reading the library")
     # Acquisition needs the full disk-reconciled tree (disk-only folders
     # included) and already runs inside its own background job, so the default
     # block=True synchronous build here is off the page-load path.
@@ -3138,18 +3444,35 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
     library_error = "" if library_payload.get("ok") else _s(library_payload.get("error") or "")
     timings["library"] = round(time.monotonic() - started, 2)
     started = time.monotonic()
-    phase(phase="lidarr")
+    phase(phase="lidarr", current_task="Reading the Lidarr wanted list")
     try:  # bounded (round 14, T1), after the UI shows the Lidarr phase
         settle_lidarr_search_claims()
     except Exception as exc:  # never blocks the list
         _app_logger.warning("Lidarr search claims not checked: %s", type(exc).__name__)
+    fetched = {"pages": 0, "rows": 0, "total": 0}
+
+    def _lidarr_progress(done: int, total: int) -> None:
+        # F6: done/total/current_task are the keys the Jobs page renders.
+        fetched.update(pages=fetched["pages"] + 1, rows=done, total=total)
+        phase(phase="lidarr", lidarr_rows=done, lidarr_total=total, done=done, total=total,
+              current_task=f"Reading the Lidarr wanted list: page {fetched['pages']}, "
+                           f"{done:,} of {total:,} wanted albums")
     wanted_rows, wanted_error = _acq_fetch_lidarr_wanted(
-        progress=lambda done, total: phase(phase="lidarr", lidarr_rows=done, lidarr_total=total),
-        cancel=cancel, include_unmonitored=include_unmonitored)
+        progress=_lidarr_progress, cancel=cancel, include_unmonitored=include_unmonitored)
     timings["lidarr"] = round(time.monotonic() - started, 2)
     lidarr_fetched_at = time.time()
+    # A slow or failed Lidarr keeps its last good wanted rows on the list (merged with
+    # the library read just now) instead of dropping every Lidarr-only album; the
+    # status stays "unavailable" with last_good's time, so the UI can say how old they are.
+    lidarr_rows_cached = False
+    if wanted_error and wanted_error not in (LIDARR_WANTED_CANCELLED, _LIDARR_NOT_CONFIGURED):
+        with _acq_queue_lock:
+            _acq_queue_load()
+            cached_rows = _acq_cached_lidarr_rows(_acq_queue["snapshot"])
+        if cached_rows:
+            wanted_rows, lidarr_rows_cached = cached_rows, True
     started = time.monotonic()
-    phase(phase="merge")
+    phase(phase="merge", done=None, total=None, current_task="Merging the wanted list with the library")
     by_identity: Dict[str, Dict[str, Any]] = {}
     by_text: Dict[str, Dict[str, Any]] = {}
     complete_local_by_identity: Dict[str, Dict[str, Any]] = {}
@@ -3179,14 +3502,14 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             artist_name = _s(album.get("albumartist") or artist.get("name") or "Unknown artist")
             album_name = _s(album.get("album") or "Untitled album")
             year = _acq_display_year(album.get("year"))
+            if album.get("folder_fragment_of"):
+                continue  # display-only Library card; its folder's own card stands for it
             health = _acq_health(album)
             identity_key = _acq_release_identity(artist_name, album_name, year, album.get("mb_albumid") or "",
                                                  album.get("mb_releasegroupid") or "")
             text_key = _text_key(artist_name, album_name)
-            if not _acq_needs_acquisition(album, health):
-                if _acq_locally_satisfies_wanted(album, health):
-                    complete_local_by_identity[identity_key] = album
-                    complete_local_by_text[text_key] = album
+            complete = not _acq_needs_acquisition(album, health)
+            if complete and not _acq_locally_satisfies_wanted(album, health):
                 continue
             local = {
                 "album_id": int(album.get("album_id") or 0),
@@ -3211,7 +3534,11 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
                 "sources": ["beets"],
             }
             item["actions"] = _acq_action_flags(item)
-            _add(item)
+            if complete:  # hides a wanted row only when it covers it (below)
+                complete_local_by_identity[identity_key] = item
+                complete_local_by_text[text_key] = item
+            else:
+                _add(item)
 
     for wanted in wanted_rows:
         artist_name = _s(wanted.get("artist") or "Unknown artist")
@@ -3221,14 +3548,31 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         identity = _acq_release_identity(artist_name, album_name, year, "", rgid)
         fallback = _text_key(artist_name, album_name)
         existing = by_identity.get(identity) or _text_fallback(by_text, fallback, rgid)
+        other_edition: Optional[Tuple[int, int, str]] = None
+        if not existing:
+            complete = complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid)
+            if complete:
+                # A last good (cached) Lidarr row is unconfirmed: it never widens an album into a download.
+                widened = None if lidarr_rows_cached else _acq_widen_to_wanted(complete, wanted)
+                if widened is None:
+                    continue
+                if widened:
+                    existing = complete
+                    _add(existing)
+                else:  # its own review-only Lidarr row below, never downloaded
+                    held = complete.get("local") or {}
+                    other_edition = (int(wanted.get("track_count") or 0),
+                                     int((held.get("health") or {}).get("imported") or 0),
+                                     "a different" if _MB_UUID_RE.match(_s(held.get("mb_albumid")).strip().lower())
+                                     else "an unknown")
+        elif existing.get("local") and not lidarr_rows_cached:
+            _acq_widen_to_wanted(existing, wanted)
         if existing:
             existing["wanted"] = wanted
             existing["mbid"] = existing.get("mbid") or _acq_release_group_url(rgid)
             if "lidarr" not in existing["sources"]:
                 existing["sources"].append("lidarr")
             existing["actions"] = _acq_action_flags(existing)
-            continue
-        if complete_local_by_identity.get(identity) or _text_fallback(complete_local_by_text, fallback, rgid):
             continue
         item = {
             "key": identity,
@@ -3242,11 +3586,20 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             "wanted": wanted,
             "sources": ["lidarr"],
         }
+        if other_edition:
+            item["edition_differs"] = True
+            item["issue"] = (f"Lidarr's selected edition has {other_edition[0]} tracks; "
+                             f"the library holds {other_edition[2]} edition ({other_edition[1]} tracks)")
+        if lidarr_rows_cached:
+            # From the last good Lidarr list, not a fresh one: Lidarr may have unmonitored
+            # or deleted it since, so no bulk or automatic download takes it (one Get still can).
+            item["lidarr_cached"] = True
         item["actions"] = _acq_action_flags(item)
         _add(item)
 
     items = sorted(
-        [row for row in by_identity.values() if (row.get("actions") or {}).get("can_download")],
+        [row for row in by_identity.values()
+         if (row.get("actions") or {}).get("can_download") or row.get("edition_differs")],
         key=lambda row: row.get("sort_key") or "",
     )
     timings["merge"] = round(time.monotonic() - started, 2)
@@ -3260,6 +3613,9 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         # WB-01 T1.2: an exact count only for a successful fetch; None is "unknown".
         "wanted_count": None if wanted_error else len(wanted_rows),
         "lidarr_fetched_at": lidarr_fetched_at,
+        "lidarr_rows": wanted_rows,
+        "lidarr_rows_cached": lidarr_rows_cached,
+        "lidarr_progress": dict(fetched),
         "library_version": library_payload.get("library_version"),
         "include_unmonitored": bool(include_unmonitored),
         "timings": timings,
@@ -3421,8 +3777,13 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
                 _acq_queue.update(last_error=library_error, last_error_at=time.time())
             return {"ok": False, "error": f"Find Music list not updated: {library_error}"}
         if wanted_error and wanted_error != _LIDARR_NOT_CONFIGURED:
-            _app_logger.warning("Find Music built from the library side only: %s", wanted_error)
-            log.append(f"Lidarr wanted list unavailable ({wanted_error}); showing the library side only")
+            if payload.get("lidarr_rows_cached"):
+                _app_logger.warning("Find Music kept the last good Lidarr wanted list: %s", wanted_error)
+                log.append(f"Lidarr wanted list unavailable ({wanted_error}); keeping the last good Lidarr list "
+                           f"({len(payload.get('lidarr_rows') or [])} album(s))")
+            else:
+                _app_logger.warning("Find Music built from the library side only: %s", wanted_error)
+                log.append(f"Lidarr wanted list unavailable ({wanted_error}); showing the library side only")
         # A download that finished while this build ran may predate its library
         # read, so its row may be stale. But the read may also be newer than the
         # completion (a track deleted since): a row leaves only when the
@@ -3453,9 +3814,32 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
         suffix = " (Lidarr wanted list unavailable)" if degraded else ""
         log.append(f"Find Music list ready: {len(snapshot['items'])} row(s) in "
                    f"{snapshot['build_seconds']} s{suffix}")
-        return {"ok": True, "total": len(snapshot["items"]), "build_seconds": snapshot["build_seconds"],
-                "wanted_error": wanted_error, "degraded": degraded}
+        result = {"ok": True, "total": len(snapshot["items"]), "build_seconds": snapshot["build_seconds"],
+                  "wanted_error": wanted_error, "degraded": degraded}
+        if degraded:  # F6: the Jobs page shows "Partial", never a plain success
+            result.update(_acq_partial_outcome(payload, snapshot, wanted_error))
+            log.append(f"Partial: {result['partial_summary']}")
+        return result
     return _do
+
+
+def _acq_partial_outcome(payload: Dict[str, Any], snapshot: Dict[str, Any], wanted_error: str) -> Dict[str, Any]:
+    """The result fields of a build whose Lidarr side failed (F6): scalars
+    the job list keeps (result_summary), and a plain summary for the log."""
+    got = payload.get("lidarr_progress") or {}
+    pages, rows, total = int(got.get("pages") or 0), int(got.get("rows") or 0), int(got.get("total") or 0)
+    good_at = (snapshot.get("lidarr_last_good") or {}).get("fetched_at")
+    over_budget = wanted_error == LIDARR_WANTED_OVER_BUDGET
+    text = (f"the Lidarr wanted list stopped at the {LIDARR_WANTED_DEADLINE_SECONDS // 60}-minute limit after "
+            f"{pages} page(s) ({rows:,} of {total:,} wanted albums)" if over_budget
+            else f"the Lidarr wanted list could not be read ({wanted_error})")
+    text += "; Find Music lists library albums only"
+    if good_at:
+        text += "; the last complete Lidarr list is from " + time.strftime("%Y-%m-%d %H:%M", time.localtime(good_at))
+    return {"outcome": "partial", "reason_code": "lidarr_over_budget" if over_budget else "lidarr_wanted_failed",
+            "lidarr_pages": pages, "lidarr_rows": rows, "lidarr_total": total,
+            "lidarr_deadline_seconds": LIDARR_WANTED_DEADLINE_SECONDS if over_budget else None,
+            "lidarr_last_good_at": good_at, "partial_summary": text}
 
 
 def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[str, bool], wanted_error: str,
@@ -3469,6 +3853,9 @@ def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[s
         **_acq_lidarr_snapshot_fields(payload, _acq_queue["snapshot"]),
         "items": items,
         "counts": _acq_queue_counts(items),
+        # ponytail: the raw rows roughly double the snapshot file; keep only ids if it grows too large.
+        "lidarr_rows": list(payload.get("lidarr_rows") or []),
+        "lidarr_rows_cached": bool(payload.get("lidarr_rows_cached")),
         "library_error": "",
         "wanted_error": wanted_error,
         "library_version": payload.get("library_version"),
@@ -3495,6 +3882,42 @@ def _acq_lidarr_snapshot_fields(payload: Dict[str, Any], previous: Optional[Dict
     return {"wanted_count": count, "lidarr_fetched_at": fetched_at, "lidarr_last_good": last_good}
 
 
+def _acq_cached_lidarr_rows(snap: Optional[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """The last good Lidarr wanted rows a snapshot holds, or None when it has none.
+
+    Snapshots written before ``lidarr_rows`` existed give the Lidarr rows of
+    their list instead (each item's ``wanted``), so the first build after an
+    upgrade still has something to fall back on."""
+    if not snap:
+        return None
+    rows = snap.get("lidarr_rows")
+    if isinstance(rows, list):
+        rows = [row for row in rows if isinstance(row, dict)]
+    elif snap.get("lidarr_last_good") or isinstance(snap.get("wanted_count"), int):
+        rows = [item["wanted"] for item in snap.get("items") or []
+                if isinstance(item, dict) and isinstance(item.get("wanted"), dict)]
+    else:
+        return None
+    if not rows and snap.get("wanted_error") and not snap.get("lidarr_last_good"):
+        return None  # never fetched successfully: unknown, not "nothing wanted"
+    return rows
+
+
+def lidarr_wanted_from_snapshot() -> Tuple[Optional[List[Dict[str, Any]]], str, Dict[str, Any]]:
+    """``(rows or None, latest fetch error, lidarr status)`` from the Find Music
+    snapshot. Never contacts Lidarr: a request thread must not wait on a paged
+    fetch that may take minutes. A missing or stale snapshot starts the
+    background build (the same job Find Music uses)."""
+    ensure_acquisition_queue_fresh()
+    snap, cache = acquisition_queue_snapshot()
+    status = acquisition_lidarr_status(snap)
+    # A snapshot from before lidarr_rows existed only has its list's Lidarr rows: a subset.
+    status["rows_reconstructed"] = bool(snap) and not isinstance(snap.get("lidarr_rows"), list)
+    status["job_id"] = cache.get("job_id")
+    status["refreshing"] = bool(cache.get("refreshing"))
+    return _acq_cached_lidarr_rows(snap), _s((snap or {}).get("wanted_error")), status
+
+
 def acquisition_lidarr_status(snap: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """lidarr_wanted_status for the snapshot GET /api/acquisition/queue serves."""
     snap = snap or {}
@@ -3504,9 +3927,12 @@ def acquisition_lidarr_status(snap: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             "This list was built before Lidarr status was recorded; refresh it"),
             wanted_count=None, fetched_at=None)
     good = snap.get("lidarr_last_good") or {}
-    return lidarr_wanted_status(error=_s(snap.get("wanted_error")), wanted_count=snap.get("wanted_count"),
-                                fetched_at=snap.get("lidarr_fetched_at"),
-                                last_good_count=good.get("wanted_count"), last_good_at=good.get("fetched_at"))
+    status = lidarr_wanted_status(error=_s(snap.get("wanted_error")), wanted_count=snap.get("wanted_count"),
+                                  fetched_at=snap.get("lidarr_fetched_at"),
+                                  last_good_count=good.get("wanted_count"), last_good_at=good.get("fetched_at"))
+    # True when the list's Lidarr rows are last_good's, kept because this fetch failed.
+    status["rows_from_last_good"] = bool(snap.get("lidarr_rows_cached"))
+    return status
 
 
 def retry_lidarr_wanted() -> Tuple[str, bool]:
@@ -3995,10 +4421,14 @@ def _acq_child_failure(child_id: str, exc: BaseException, cancelled: bool) -> Tu
     child = jobs.get(child_id) if child_id else None
     state = (getattr(child, "state", None) or {}) if child is not None else {}
     code = _s(state.get("error_code"))
-    if code not in acquisition_batch.ACQUISITION_REASON_CODES:
-        code = _s(getattr(exc, "reason_code", ""))
-        if code not in acquisition_batch.ACQUISITION_REASON_CODES and code != CHILD_OUTCOME_UNKNOWN:
-            code = download_failure_code(exc, cancelled)
+    if code in CHILD_SENTENCE_CODES:
+        # The child's own sentence names the missing track(s).
+        return code, _s(state.get("error_summary")) or acquisition_batch.failure_reason(code)
+    if code in acquisition_batch.ACQUISITION_REASON_CODES:
+        return code, acquisition_batch.failure_reason(code)
+    code = _s(getattr(exc, "reason_code", ""))
+    if code not in acquisition_batch.ACQUISITION_REASON_CODES and code != CHILD_OUTCOME_UNKNOWN:
+        code = download_failure_code(exc, cancelled)
     return code, acquisition_batch.failure_reason(code)
 
 

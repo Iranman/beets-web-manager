@@ -140,7 +140,11 @@ class PageLoadNeverBlocksTests(unittest.TestCase):
     def setUp(self):
         ls.library_cache.invalidate()
         self.addCleanup(ls.library_cache.invalidate)
+        # Header totals come from the engine (test_library_header_totals); pin it to
+        # the fake library so the result doesn't depend on the host's real Beets.
         for p in (mock.patch.object(ls, "lib", _fake_lib()),
+                  mock.patch.object(ls.beets_adapter, "get_stats", return_value={"albums": 1, "items": len(_ITEMS)}),
+                  mock.patch.object(ls.beets_adapter, "get_artists", return_value=["Artist A", "Artist B"]),
                   mock.patch.object(ls, "_attach_artist_image_cache_urls", lambda artists: None)):
             p.start()
             self.addCleanup(p.stop)
@@ -240,9 +244,10 @@ class RealPluginFieldsPathTests(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_album_query_asks_only_for_allowlisted_fields(self):
-        # year is in the item set, never the album set -- asking for it 400s.
+        # Every album field the library builder asks for is allowlisted
+        # (album year only from plugin 1.30.0; an older plugin's 400 falls
+        # back to the stock read in get_fields).
         self.assertEqual(set(ls._LIBRARY_ALBUM_FIELDS) - set(READ_FIELDS["album"]), set())
-        self.assertNotIn("year", READ_FIELDS["album"])
 
     def test_real_album_rows_survive_the_fields_read(self):
         payload = ls._build_library_payload_fast()

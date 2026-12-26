@@ -16,7 +16,8 @@ from backend.config_service import (CONFIG_REDACTION_FAILED_MESSAGE, ConfigRedac
                                     _redact_config_content, _restore_redacted_config_secrets)
 from backend.playlist_service import _music_format_preferences
 from backend.setup_service import _first_run_setup_required
-from app import app  # noqa: E402  (route modules load after app.py defines app)
+from app import app, jobs  # noqa: E402  (route modules load after app.py defines app)
+from job_engine import ADMISSION_TTL_MAX_SECONDS, ADMISSION_TTL_MIN_SECONDS
 from backend.serializers import _config_error_response
 
 # ── ARCH-001 extracted code ──
@@ -258,3 +259,40 @@ def api_plugins_install_log():
 def api_plugins_installed():
     """Return which optional plugins are installed in the Python env."""
     return jsonify(_plugin_status_payload())
+
+
+# ── Job admission drain (deploys) ──
+# The deploy gate drains admission, waits for running_count == 0, then
+# recreates the container (docs/TRUENAS_ROLLOUT.md). Behind the normal /api
+# auth and CSRF checks (app.py before_request); in memory only.
+_ADMISSION_REASON_MAX = 200
+
+
+@app.get("/api/system/admission")
+def api_system_admission():
+    return jsonify(jobs.admission())
+
+
+@app.post("/api/system/admission")
+def api_system_admission_set():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("accepting"), bool):
+        return jsonify({"ok": False, "error": "Send a JSON object with a boolean 'accepting'.",
+                        "code": "invalid_admission_request"}), 400
+    if payload["accepting"]:
+        result = jobs.set_admission(True)
+        _app_logger.warning("Job admission resumed")
+        return jsonify(result)
+    ttl = payload.get("ttl_seconds")
+    if isinstance(ttl, bool) or not isinstance(ttl, int) or not (
+            ADMISSION_TTL_MIN_SECONDS <= ttl <= ADMISSION_TTL_MAX_SECONDS):
+        return jsonify({"ok": False, "code": "invalid_admission_request",
+                        "error": f"'ttl_seconds' must be a whole number from {ADMISSION_TTL_MIN_SECONDS} "
+                                 f"to {ADMISSION_TTL_MAX_SECONDS}."}), 400
+    reason = payload.get("reason")
+    if reason is not None and not isinstance(reason, str):
+        return jsonify({"ok": False, "error": "'reason' must be text.", "code": "invalid_admission_request"}), 400
+    reason = " ".join((reason or "").split())[:_ADMISSION_REASON_MAX] or None
+    result = jobs.set_admission(False, reason=reason, ttl_seconds=ttl)
+    _app_logger.warning("Job admission draining for %ss (%d running)", ttl, result["running_count"])
+    return jsonify(result)

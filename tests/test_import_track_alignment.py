@@ -63,7 +63,7 @@ class CandidateTracksAlignmentStructureTests(unittest.TestCase):
         route_start = self._src.index('@app.get("/api/candidates/<mb_albumid>/tracks")')
         route_end = self._src.index('\ndef _target_preview_year(', route_start)
         route = self._src[route_start:route_end]
-        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id)', route)
+        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id,', route)
 
     def test_candidate_route_passes_release_group_scope(self):
         route_start = self._src.index('@app.get("/api/candidates/<mb_albumid>/tracks")')
@@ -114,7 +114,7 @@ class CandidateTracksAlignmentStructureTests(unittest.TestCase):
 
     def test_unmatched_candidates_try_acoustid_fallback(self):
         """Automatic verification must promote fingerprint-confirmed rows into the shared mapping."""
-        self.assertIn("_album_track_fingerprint_check(cand, mb_tracks)", self._fn)
+        self.assertIn("_album_track_fingerprint_check(cand, mb_tracks, lookup=fingerprint_lookup)", self._fn)
         self.assertIn('cand["acoustid_verified"] = True', self._fn)
         self.assertIn('cand["acoustid_mismatch"] = True', self._fn)
         self.assertIn('"status": "conflicting" if cand.get("acoustid_mismatch") else "extra"', self._fn)
@@ -164,10 +164,12 @@ class TargetPreviewSourcePathTests(unittest.TestCase):
         self.assertIn("source_files", self._fn)
 
 
-    def test_target_preview_strips_lidarr_source_id_suffix(self):
-        """Preview must use the same cleaned track title as the import worker."""
-        self.assertIn("raw_title = row.get", self._fn)
-        self.assertIn("_strip_track_filename_id_suffix(raw_title)", self._fn)
+    def test_target_preview_names_tracks_from_the_release_title(self):
+        """Beets names imported tracks from the release's title, so the preview
+        passes only mb_title to Beets, never a local (possibly Lidarr-suffixed)
+        filename title (tests/test_destination_preview.py checks the paths)."""
+        self.assertIn('mb_title = _s(row.get("mb_title")).strip()', self._fn)
+        self.assertNotIn("local_title", self._fn)
 
 class PartialImportSubsetTests(unittest.TestCase):
     """Partial imports operate on verified source rows; extras remain in review."""
@@ -195,7 +197,7 @@ class PartialImportSubsetTests(unittest.TestCase):
     def test_extra_status_receives_no_target_path(self):
         """Target filenames are generated only after left-behind extras continue."""
         extra_pos = self._fn.index('if status in _IMPORT_REVIEW_LEFT_BEHIND_STATUSES:')
-        target_pos = self._fn.index('target_name =')
+        target_pos = self._fn.index('beets_fields: Dict[str, Any] =')
         self.assertLess(extra_pos, target_pos)
 
     def test_missing_tracks_are_informational_only(self):

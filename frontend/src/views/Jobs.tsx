@@ -62,7 +62,7 @@ import { LeakedPathsPanel } from '../features/leakedPaths/LeakedPathsPanel';
 import { FolderPlaceholdersPanel } from '../features/leakedPaths/FolderPlaceholdersPanel';
 import { PlaylistQualityPanel } from '../features/playlists/PlaylistQualityPanel';
 import { RecoveryStatusPanel } from '../features/recovery/RecoveryStatusPanel';
-import { SleeveArt, albumArtSources } from '../components/SleeveArt';
+import { SleeveArt, albumArtSources, jobArtSources } from '../components/SleeveArt';
 import { RecordRing } from '../components/RecordRing';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -145,6 +145,8 @@ interface AlbumFolderIssue {
   artist?: string;
   album?: string;
   release_group_id?: string;
+  /** Cached cover only; empty when the release-art cache had none at scan time. */
+  cover_art_url?: string;
   current_folders?: string[];
   current_folder_names?: string[];
   canonical_folder?: string;
@@ -165,6 +167,8 @@ interface AlbumFolderIssue {
   files_to_move?: number;
   files_to_safe_delete?: number;
   folders_to_remove?: string[];
+  /** false for report-only issues (e.g. only empty subfolders): no fix exists. */
+  apply_available?: boolean;
 }
 
 interface AlbumFolderJobResult {
@@ -807,7 +811,7 @@ function AlbumFolderIssueDialog({
   const unknownFiles = issue?.unknown_files ?? [];
   const conflicts = issue?.conflicts ?? [];
   const layout = issue?.final_folder_layout ?? [];
-  const blocked = issue ? issueRisk(issue) === 'Blocked' : false;
+  const blocked = issue ? issueRisk(issue) === 'Blocked' || issue.apply_available === false : false;
 
   const ListBlock = ({ title, rows, empty }: { title: string; rows: Array<Record<string, unknown>>; empty: string }) => (
     <div className="border-t border-graphite-700 pt-3">
@@ -1172,7 +1176,7 @@ function AlbumFolderCleanupPanel({
                 const current = issue.current_folder_names?.length ? issue.current_folder_names : issue.current_folders;
                 return (
                   <div key={issue.id ?? `${issue.artist}-${issue.album}-${canonical}`} className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 border-b border-graphite-800 py-3 text-sm last:border-b-0 xl:grid-cols-[2.5rem_1fr_1fr_1.1fr_1.1fr_0.8fr_0.9fr]">
-                    <SleeveArt size={40} sources={albumArtSources({ releaseGroupId: issue.release_group_id })} />
+                    <SleeveArt size={40} sources={albumArtSources({ coverArtUrl: issue.cover_art_url })} />
                     <div className="min-w-0">
                       <div className="truncate text-xs text-muted">{issueKind(issue)}</div>
                       <div className="truncate font-semibold text-zinc-100">{issue.artist || 'Unknown artist'}</div>
@@ -1204,7 +1208,7 @@ function AlbumFolderCleanupPanel({
                     <div className="col-start-2 flex flex-wrap gap-1 xl:col-start-auto">
                       <Button size="small" variant="outlined" onClick={() => setSelectedIssue(issue)}>Preview</Button>
                       <Button
-                        disabled={busy || issueRisk(issue) === 'Blocked' || issueStatus(issue) === 'Completed'}
+                        disabled={busy || issueRisk(issue) === 'Blocked' || issue.apply_available === false || issueStatus(issue) === 'Completed'}
                         size="small"
                         variant="contained"
                         onClick={() => void applyIssue(issue)}
@@ -1476,7 +1480,10 @@ function MaintenanceRunnerBar({
               </div>
           ) : null}
           {artistFolderSkip ? (
-            <div className="text-sm text-warning">Artist Folder Merge skipped: {artistFolderSkip.detail}</div>
+            <div className="text-sm text-warning">
+              {/* A "Not applied: …" reason already says it was skipped. */}
+              Artist Folder Merge{artistFolderSkip.detail?.startsWith('Not applied') ? ':' : ' skipped:'} {artistFolderSkip.detail}
+            </div>
           ) : null}
         </div>
         <div>
@@ -2034,15 +2041,6 @@ function StatusGlyph({ status, className = '' }: { status: JobFeedStatus; classN
 }
 
 /** The album a job works on, when its metadata names one: it drives the sleeve and platter art. */
-function jobArtSources(job: Job | null | undefined) {
-  const meta = job?.metadata;
-  if (!meta) return [];
-  return albumArtSources({
-    albumId: (meta.existing_album_id ?? meta.album_id) as number | string | undefined,
-    releaseGroupId: typeof meta.mb_releasegroupid === 'string' ? meta.mb_releasegroupid : null,
-  });
-}
-
 /**
  * The listening station's platter: a record on the turntable, its centre label the job's album
  * cover when there is one, a brass arc for progress and the tonearm down while the job plays.

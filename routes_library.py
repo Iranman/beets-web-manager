@@ -197,8 +197,26 @@ def api_search():
 @app.get("/api/item/<int:iid>/file")
 def item_audio_file(iid: int):
     """Proxy audio file stream from stock Beets to browser without buffering in memory."""
+    from flask import Response as _FlaskResponse
+    from werkzeug.http import parse_range_header
+    range_header = request.headers.get("Range", "")
     try:
-        upstream_resp = beets_adapter.open_item_file(iid)
+        # Range is passed on so the Library player can seek (206 + Content-Range).
+        upstream_resp = beets_adapter.open_item_file(iid, range_header)
+        if upstream_resp.status == 416:
+            content_range = upstream_resp.headers.get("Content-Range")
+            upstream_resp.close()
+            if parse_range_header(range_header) is not None:
+                # A well-formed range past the end of the file: 416 with only
+                # Content-Range (bytes */<length>), as RFC 9110 15.5.17 says.
+                out = _FlaskResponse(status=416)
+                del out.headers["Content-Type"]  # empty body: no type to claim
+                if content_range:
+                    out.headers["Content-Range"] = content_range
+                return out
+            # RFC 9110 14.2: a Range that cannot be parsed is ignored, so
+            # serve the whole file (Werkzeug answers 416 for it).
+            upstream_resp = beets_adapter.open_item_file(iid)
     except BeetsAdapterNotFoundError:
         return jsonify({"ok": False, "error": "Item audio file not found"}), 404
     except (BeetsAdapterConnectionError, BeetsAdapterTimeoutError) as ex:
@@ -222,12 +240,12 @@ def item_audio_file(iid: int):
     content_type = upstream_resp.headers.get("Content-Type", "audio/mpeg")
     if "Content-Length" in upstream_resp.headers:
         headers["Content-Length"] = upstream_resp.headers["Content-Length"]
-    if "Accept-Ranges" in upstream_resp.headers:
-        headers["Accept-Ranges"] = upstream_resp.headers["Accept-Ranges"]
+    for name in ("Accept-Ranges", "Content-Range"):
+        if name in upstream_resp.headers:
+            headers[name] = upstream_resp.headers[name]
     if "Content-Disposition" in upstream_resp.headers:
         headers["Content-Disposition"] = upstream_resp.headers["Content-Disposition"]
 
-    from flask import Response as _FlaskResponse
     return _FlaskResponse(generate_stream(), status=upstream_resp.status, mimetype=content_type, headers=headers)
 
 
@@ -481,6 +499,7 @@ def _item_attach_recording(iid: int, payload: Dict[str, Any]):
     if lib.get_item(iid) is None:
         return jsonify({"ok": False, "error": "Item not found.", "code": "review_item_not_found"}), 404
 
+    jobs.check_admission()  # draining for a deploy: 503 before an audit row is recorded
     if not _reserve_attach_recording_item(iid):
         return jsonify({
             "ok": False,
@@ -2656,7 +2675,7 @@ def library_mbid_status():
 @app.post("/api/albums/reimport-disk")
 def reimport_disk():
     """Tag & import audio files that are already in the music folder but not in the beets DB."""
-    body, status = start_reimport_disk(request.get_json(silent=True) or {})
+    body, status = start_reimport_disk(request.get_json(silent=True) or {}, human_review=True)
     return json_route_result(body, status)
 
 

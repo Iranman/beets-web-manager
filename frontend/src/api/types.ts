@@ -216,6 +216,8 @@ export interface MatchingDecisionDimensions {
  * authorization field. Read-only. */
 export interface MatchingDecision {
   action_allowed?: boolean;
+  /** A person may confirm this match by hand (backend matching_contract); never an automatic grant. */
+  manual_import_allowed?: boolean;
   explanation?: string;
   reason_code?: string;
   reason?: string;
@@ -277,6 +279,8 @@ export interface RecoveryTrackStatus {
 
 export interface ReviewPreflight {
   ok?: boolean;
+  /** The tracklist heuristic alone passed; `ok` can still be false when the identity decision refuses. */
+  tracklist_ok?: boolean;
   matches?: number;
   expected?: number;
   audio_count?: number;
@@ -415,6 +419,8 @@ export interface ReviewAltCompleteness {
   tracks_present: number;
   tracks_total: number;
   extra_files: number;
+  /** Local files placed on a release slot whose evidence contradicts it; not counted as present. */
+  conflict_files?: number;
   incomplete: boolean;
   summary: string;
 }
@@ -462,6 +468,8 @@ export interface ReviewItem {
   mb_releasegroupurl?: string;
   mb_url?: string;
   mb_valid?: boolean;
+  /** Review queue: set only when the release-art cache already holds this release group's cover. */
+  cover_art_url?: string;
   /** Deterministic auto-import verdict (backend decide_auto_import); ARCH-005
    * single authority for the Review "ready" bucket. eligible=false is an
    * explicit refusal (reasons e.g. release_lookup_failed, no_release_group_verified). */
@@ -796,6 +804,9 @@ export interface TransactionDetailResponse {
    * after an interrupted earlier rollback (no move was needed). */
   restored?: number | unknown[];
   adopted?: number;
+  /** Composite-family rollback counts (changes undone / not undone). */
+  rollback_ok?: number;
+  rollback_failed?: number;
   status?: string;
   /** Cancel of a running library sync: engine_cancelling (202). */
   code?: string;
@@ -931,6 +942,8 @@ export interface SetupStatusResponse {
   fpcalc: {
     available: boolean;
     path: string;
+    /** available | missing | unknown (Beets unavailable). Older servers omit it. */
+    state?: string;
   };
   beets?: {
     available: boolean;
@@ -1751,6 +1764,9 @@ export interface ArtistFolderScanResponse extends ApiOkResponse {
   name_group_count?: number;
   mbid_group_count?: number;
   groups: ArtistFolderGroup[];
+  /** Backend says whether folder changes can be applied; absent means no. */
+  apply_supported?: boolean;
+  apply_unsupported_reason?: string;
 }
 
 // ── Playlists ─────────────────────────────────────────────────────────────────
@@ -1895,8 +1911,11 @@ export interface PlaylistParseResponse extends ApiOkResponse {
   total: number;
 }
 
+/** Exact per-tab totals from the rows endpoint; these four tabs partition the playlist. */
+export type PlaylistGroupTotals = Partial<Record<'available' | 'missing' | 'waiting' | 'failed', number>>;
 export interface PlaylistDetailResponse extends PlaylistParseResponse {
   name: string;
+  group_totals?: PlaylistGroupTotals;
   m3u?: string;
   manifest?: string;
   manifest_tracks?: number;
@@ -2099,8 +2118,8 @@ export interface PlaylistRowsResponse extends ApiOkResponse {
   limit: number;
   row_count: number;
   known_total?: number;
+  group_totals?: PlaylistGroupTotals;
   has_more?: boolean;
-  scanned?: number;
   duration_ms?: number;
   summary?: PlaylistDetailResponse;
 }
@@ -2268,6 +2287,8 @@ export interface AcquisitionQueueHealth {
   track_mb_mismatch: number;
   duplicate_recording_ids: number;
   mb_repairable: number;
+  /** Disc numbers Beets' disctotal says exist but have no local tracks. */
+  absent_discs?: number[];
 }
 
 export interface AcquisitionQueueLocal {
@@ -2300,6 +2321,8 @@ export interface AcquisitionQueueItem {
   wanted: LidarrWantedAlbum | null;
   sources: AcquisitionQueueSource[];
   actions: AcquisitionQueueActions;
+  /** From Lidarr's last good list (Lidarr unavailable): Download All skips it; one Get still works. */
+  lidarr_cached?: boolean;
 }
 
 export type AcquisitionQueueSourceFilter = 'all' | 'beets' | 'lidarr' | 'merged' | 'unmonitored';
@@ -2372,6 +2395,9 @@ export interface LidarrWantedStatus {
   age_seconds: number | null;
   retryable: boolean;
   last_good: { wanted_count: number; fetched_at: number; age_seconds: number } | null;
+  /** Unavailable, but the list still holds Lidarr's rows from its last good fetch (the backend's
+   * flag, never re-derived here): those rows, and every total that counts them, are not fresh. */
+  rows_from_last_good?: boolean;
 }
 
 export interface LidarrRetryResponse extends ApiOkResponse {
@@ -2485,6 +2511,10 @@ export interface AcquisitionDownloadAllPayload {
 export interface AcquisitionDownloadAllStartResponse extends JobStartResponse {
   count: number;
   skipped: number;
+  /** Cached Lidarr-only rows the server left out of this batch. */
+  skipped_lidarr_cached?: number;
+  /** Set when rows were left out; shown until the next batch starts. */
+  notice?: string;
 }
 
 export interface AcquisitionDownloadAllFailure {
@@ -2745,6 +2775,57 @@ export interface RecoveryCarrierIdentity {
   confidence?: 'high' | 'medium' | 'review_required' | '' | string;
   /** Why the carrier is at review (verification_evidence.rejection_reason). */
   review_reason?: string;
+  /** Equivalent-recording rule evidence per downloaded file: wanted vs the
+   * recording the fingerprint matched, and why the rule accepted it or not.
+   * Absent on backends that predate the rule. */
+  identity_equivalence?: RecoveryIdentityEquivalence[];
+}
+
+/** One `_equivalence` evidence entry (backend/matching/recording.py). */
+export interface RecoveryIdentityEquivalence {
+  rule?: string;
+  accepted?: boolean;
+  failed?: string[];
+  file?: string;
+  wanted_recording_id?: string;
+  matched_recording_id?: string;
+  wanted_title?: string;
+  matched_title?: string;
+  wanted_artist?: string;
+  matched_artist?: string;
+  wanted_duration_s?: number | null;
+  matched_duration_s?: number | null;
+  file_duration_s?: number | null;
+  duration_delta_s?: number | null;
+  duration_tolerance_s?: number | null;
+  /** AcoustID score, 0..1. */
+  score?: number | null;
+  /** Equivalence score threshold, 0..1 (backend key `min_score`). */
+  min_score?: number | null;
+  score_threshold?: number | null;
+  version_markers?: string[];
+  embedded_recording_id?: string;
+  /** Failures on the wanted recording or the file itself. */
+  wanted_failed?: string[];
+  wanted_version_markers?: string[];
+  /** MusicBrainz disambiguation of the wanted recording; null = not checked. */
+  wanted_disambiguation?: string | null;
+  /** One per top-tier matched recording, each with its own `failed`. Absent
+   * on the first evidence shape, where only the top match is described. */
+  members?: RecoveryEquivalenceMember[];
+}
+
+export interface RecoveryEquivalenceMember {
+  recording_id?: string;
+  title?: string;
+  artist?: string;
+  duration_s?: number | null;
+  duration_delta_s?: number | null;
+  score?: number | null;
+  /** May include `release_group:<word>` from the album title. */
+  version_markers?: string[];
+  disambiguation?: string | null;
+  failed?: string[];
 }
 
 export interface AiSuggestion {
@@ -2892,7 +2973,7 @@ export interface ImportReviewSelectedMatch {
   is_importable: boolean;
   is_partial_import: boolean;
   confidence_score: number | null;
-  confidence_level: 'high' | 'medium' | 'low' | 'blocked' | 'not_importable';
+  confidence_level: 'high' | 'medium' | 'low' | 'unverified' | 'blocked' | 'not_importable';
   auto_fix_eligible: boolean;
   auto_fix_requires_review: boolean;
   auto_fix_reason: string;
@@ -3029,7 +3110,7 @@ export interface ImportReviewRevalidatedMatch {
   is_importable: boolean;
   is_partial_import: boolean;
   confidence_score: number | null;
-  confidence_level: 'high' | 'medium' | 'low' | 'blocked' | 'not_importable';
+  confidence_level: 'high' | 'medium' | 'low' | 'unverified' | 'blocked' | 'not_importable';
   auto_fix_eligible: boolean;
   auto_fix_requires_review: boolean;
   auto_fix_reason: string;
@@ -3111,7 +3192,12 @@ export interface ImportTargetPreviewResponse extends ApiOkResponse {
   cleanup_required_count?: number;
   blocked_reasons: string[];
   warnings: string[];
+  /** Beets' selected path format; "" when no destination was computed. */
   path_template: string;
+  /** "beets": album_path and track target paths are where Beets will write.
+   * "unavailable": Beets could not say ahead of import (destination_reasons). */
+  destination_source?: 'beets' | 'unavailable';
+  destination_reasons?: string[];
   release_group_id: string;
   representative_release_id: string;
   artist_folder: string;
@@ -3334,6 +3420,8 @@ export interface RecentImport {
   /** The library album and its canonical release group (WB-01; absent on older entries). */
   album_id?: number;
   mb_releasegroupid?: string;
+  /** Older entries without album_id: the one library album holding mb_albumid. Cover art only, never identity. */
+  art_album_id?: number;
   mb_url?: string;
   confidence?: string;
   reason?: string;

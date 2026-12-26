@@ -165,6 +165,13 @@ function lidarrStatusText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr']
       'Wanted albums shown may be out of date. Retry Lidarr fetches the list again without rescanning the library.',
     );
   }
+  if (lidarr.rows_from_last_good) {
+    const when = lidarr.last_good ? `, ${formatAge(lidarr.last_good.age_seconds)},` : '';
+    return sentences(
+      `Lidarr is unavailable. The Lidarr albums shown come from its last good list${when} and may be out of date`,
+      'Retry Lidarr fetches the wanted list again without rescanning the library.',
+    );
+  }
   const lastGood = lidarr.last_good ? ` The last good fetch, ${formatAge(lidarr.last_good.age_seconds)}, listed ${lidarr.last_good.wanted_count}.` : '';
   return sentences(
     'Lidarr could not be reached',
@@ -217,12 +224,15 @@ function slskdActionLabel(ytdlpEnabled: boolean) {
 
 function AcquisitionRow({
   item,
+  lidarrCached = false,
   onChanged,
   ytdlpEnabled,
   ytdlpMessage,
   ytdlpStatus,
 }: {
   item: AcquisitionQueueItem;
+  /** This list's Lidarr rows are its last good list (lidarr.rows_from_last_good). */
+  lidarrCached?: boolean;
   onChanged: () => void;
   ytdlpEnabled: boolean;
   ytdlpMessage: string;
@@ -266,6 +276,7 @@ function AcquisitionRow({
       : notImported || job?.status === 'cancelled' || job?.status === 'killed' || job?.status === 'recovery_required' ? 'warning'
         : job?.status === 'success' ? 'success' : 'error';
   const local = item.local;
+  const absentDiscs = local?.health?.absent_discs ?? [];
   const wanted = item.wanted;
   const mbid = item.mbid || local?.mb_albumid || wanted?.mb_albumid || '';
   const canDownload = Boolean(mbid && item.actions?.can_download);
@@ -347,7 +358,11 @@ function AcquisitionRow({
             <div className="mt-1 flex flex-wrap items-center gap-2">
               {!mbid ? <Chip color="error" label="No MB release ID" size="small" variant="filled" /> : null}
               {item.sources.includes('beets') ? <Chip color="info" label="Missing" size="small" variant="outlined" /> : null}
-              {item.sources.includes('lidarr') ? <Chip color="secondary" label="Wanted" size="small" variant="outlined" /> : null}
+              {item.sources.includes('lidarr') ? (
+                lidarrCached
+                  ? <Chip color="warning" label="Wanted (last known)" size="small" title="From Lidarr's last good list: Lidarr is unavailable now" variant="outlined" />
+                  : <Chip color="secondary" label="Wanted" size="small" variant="outlined" />
+              ) : null}
               {wanted && !wanted.monitored ? <Chip color="warning" label="unmonitored" size="small" variant="outlined" /> : null}
               {local?.health ? <Chip color={local.health.color} label={local.health.label} size="small" variant="outlined" /> : null}
             </div>
@@ -355,7 +370,12 @@ function AcquisitionRow({
               <span className={!mbid ? 'font-medium text-rose-300' : undefined}>
                 {!mbid ? 'Download disabled until a MusicBrainz release ID is linked.' : item.issue || 'Needs acquisition'}
               </span>
-              {local ? <span>{local.health?.imported ?? 0}/{local.health?.expected || local.expected_track_count || local.track_count || 0} local</span> : null}
+              {local ? (
+                // An absent disc's tracks are not in `expected`, so its total is unknown (#947).
+                absentDiscs.length
+                  ? <span title={`${absentDiscs.length === 1 ? 'Disc' : 'Discs'} ${absentDiscs.join(', ')} ${absentDiscs.length === 1 ? 'is' : 'are'} missing, so ${absentDiscs.length === 1 ? 'its' : 'their'} track count is unknown`}>{local.health?.imported ?? 0}/? local</span>
+                  : <span>{local.health?.imported ?? 0}/{local.health?.expected || local.expected_track_count || local.track_count || 0} local</span>
+              ) : null}
             </div>
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
@@ -368,12 +388,14 @@ function AcquisitionRow({
           </div>
         </div>
 
+        {/* Row hierarchy without a second lamp: SLSKD is the row's one bordered (secondary) action;
+            direct sources and Lidarr are tertiary text buttons. Brass stays on "Download next N". */}
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button
             disabled={busy || action !== null || !canDownload}
             size="small"
             title={!mbid ? 'No MusicBrainz release ID is linked for this row' : undefined}
-            variant="contained"
+            variant="outlined"
             onClick={() => void runDownload('slskd')}
           >
             {action === 'slskd' ? 'Starting…' : primaryActionLabel}
@@ -384,14 +406,14 @@ function AcquisitionRow({
               disabled={busy || action !== null || !canDownload || !directDownloadMethodEnabled(source.method, ytdlpStatus)}
               size="small"
               title={directDownloadMethodTitle(source.method, ytdlpStatus, ytdlpMessage)}
-              variant="outlined"
+              variant="text"
               onClick={() => void runDownload(source.method)}
             >
-              {action === source.method ? 'Starting…' : source.shortLabel}
+              {action === source.method ? 'Starting…' : source.label}
             </Button>
           ))}
           {canSearchLidarr ? (
-            <Button disabled={busy || action !== null} size="small" variant="outlined" onClick={() => void runLidarrSearch()}>
+            <Button disabled={busy || action !== null} size="small" variant="text" onClick={() => void runLidarrSearch()}>
               {action === 'lidarr' ? 'Queuing…' : 'Search Lidarr'}
             </Button>
           ) : null}
@@ -473,6 +495,7 @@ export function AcquisitionPanel({
   const [lidarrRetrying, setLidarrRetrying] = useState(false);
   const [batchStarting, setBatchStarting] = useState(false);
   const [batchError, setBatchError] = useState('');
+  const [batchNotice, setBatchNotice] = useState('');
   /** Albums the last retry/resume left out, with the server's reason. */
   const [retrySkips, setRetrySkips] = useState<RetrySkip[]>([]);
   /** Albums a refused retry (nothing started) skipped; shown apart, so the last notice stays. */
@@ -640,6 +663,7 @@ export function AcquisitionPanel({
   const lidarr = queue?.lidarr;
   /** null while Lidarr is unavailable: unknown, never shown as 0. */
   const lidarrCount = queue?.counts ? queue.counts.lidarr : 0;
+  const lidarrCached = Boolean(lidarr?.state === 'unavailable' && lidarr.rows_from_last_good);
   const mergedCount = queue?.counts?.merged ?? 0;
   const ytdlpEnabled = anyDirectDownloadMethodEnabled(ytdlpStatus);
   const ytdlpMessage = ytdlpStatus?.message || 'Checking yt-dlp status…';
@@ -668,7 +692,16 @@ export function AcquisitionPanel({
     [batchMissingFirst, processableItems],
   );
   const parsedBatchLimit = Math.max(1, Math.min(500, Number.parseInt(batchLimit, 10) || 25));
-  const batchItems = orderedProcessableItems.slice(0, parsedBatchLimit);
+  // The server never takes a row from Lidarr's last good list in a batch, so neither the
+  // count nor the confirm may include one (#921 F6).
+  const batchCachedSkipped = orderedProcessableItems.filter((item) => item.lidarr_cached).length;
+  const batchItems = useMemo(
+    () => orderedProcessableItems.filter((item) => !item.lidarr_cached).slice(0, parsedBatchLimit),
+    [orderedProcessableItems, parsedBatchLimit],
+  );
+  const batchCachedNote = batchCachedSkipped
+    ? `${batchCachedSkipped} Lidarr album${batchCachedSkipped === 1 ? '' : 's'} from its last good list won't be included.`
+    : '';
   const batchHasDownloads = batchItems.some((item) => Boolean(item.actions?.can_download));
   const batchCanStart = Boolean(
     batchItems.length &&
@@ -803,11 +836,12 @@ export function AcquisitionPanel({
     const selectedKeys = batchItems.map((item) => item.key);
     if (!batchCanStart || !selectedKeys.length) return;
     const confirmed = window.confirm(
-      `Start sequential ${downloadMethodLabel(batchMethod)} download for ${selectedKeys.length} Acquire item(s)? Each finished download is imported into the library, which can write tags and move files.`,
+      `Start sequential ${downloadMethodLabel(batchMethod)} download for ${selectedKeys.length} Acquire item(s)? Each finished download is imported into the library, which can write tags and move files.${batchCachedNote ? ` ${batchCachedNote}` : ''}`,
     );
     if (!confirmed) return;
     setBatchStarting(true);
     setBatchError('');
+    setBatchNotice('');
     try {
       if (!(await batchIsFree())) return;
       const useFallback = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
@@ -823,6 +857,7 @@ export function AcquisitionPanel({
       // The notices belonged to earlier retries; a new batch has started.
       setRetrySkips([]);
       setRefusedSkips([]);
+      setBatchNotice(started.notice || '');
       followBatch(started.job_id);
     } catch (err) {
       if (batchSlotHeld(err)) {
@@ -964,6 +999,8 @@ export function AcquisitionPanel({
       {error ? <Alert severity="error">{error}</Alert> : null}
       {refreshError ? <Alert severity="error" onClose={() => setRefreshError('')}>{refreshError}</Alert> : null}
       {batchError && !batchRunning ? <Alert severity="error" onClose={() => setBatchError('')}>{batchError}</Alert> : null}
+      {batchNotice ? <Alert severity="info" onClose={() => setBatchNotice('')}>{batchNotice}</Alert> : null}
+      {batchCachedNote && !batchRunning ? <p className="text-xs text-muted">{batchCachedNote}</p> : null}
       <RetrySkips skips={retrySkips} onDismiss={() => setRetrySkips([])} />
       <RetrySkips nothingStarted skips={refusedSkips} onDismiss={() => setRefusedSkips([])} />
       {sources && !sources.slskd_configured && batchMethod === 'slskd' ? (
@@ -1043,13 +1080,13 @@ export function AcquisitionPanel({
               sx={{ minWidth: '18rem' }}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <div aria-label="Show rows from" className="flex overflow-hidden rounded border border-graphite-700" role="group">
+            <div aria-label="Show rows from" className="flex max-w-full flex-wrap overflow-hidden rounded border border-graphite-700" role="group">
               {SOURCE_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   aria-pressed={sourceFilter === option.value}
                   className={[
-                    'px-3 py-2 text-sm transition-colors',
+                    'flex-auto px-3 py-2 text-sm whitespace-nowrap transition-colors',
                     sourceFilter === option.value
                       ? 'bg-brass-500 text-graphite-950'
                       : 'bg-graphite-950 text-zinc-300 hover:bg-graphite-900',
@@ -1097,8 +1134,8 @@ export function AcquisitionPanel({
             </label>
           </div>
 
-          <h3 ref={listTopRef} className="text-sm text-zinc-400 outline-none" tabIndex={-1}>
-            {total ? `Showing ${pageStart}-${pageEnd} of ${total}` : 'No rows'}
+          <h3 ref={listTopRef} className="text-sm text-zinc-400 outline-none [text-wrap:balance]" tabIndex={-1}>
+            {total ? `Showing ${pageStart}-${pageEnd} of ${total}${lidarrCached ? ', with Lidarr albums from its last good list' : ''}` : 'No rows'}
           </h3>
 
           {!visibleItems.length ? (
@@ -1115,6 +1152,7 @@ export function AcquisitionPanel({
                 <AcquisitionRow
                   key={item.key}
                   item={item}
+                  lidarrCached={lidarrCached}
                   onChanged={onRowChanged}
                   ytdlpEnabled={ytdlpEnabled}
                   ytdlpMessage={ytdlpMessage}

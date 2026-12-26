@@ -474,7 +474,7 @@ def get_upstream_web_readonly() -> bool:
         return True
 
 
-_CORE_CAPABILITIES = ["import", "modify", "remove", "move", "replace_item_file", "quarantine_remove_items", "album_row_merge", "untracked_quarantine", "untracked_attach", "untracked_attach_album", "folder_op", "album_art", "album_art_fetch", "album_row_remove", "import_rollback", "item_path_restore", "album_relocation", "album_relocation_link", "import_duplicate_evidence", "operations", "status", "library_fields"]
+_CORE_CAPABILITIES = ["import", "modify", "remove", "move", "replace_item_file", "quarantine_remove_items", "album_row_merge", "untracked_quarantine", "untracked_attach", "untracked_attach_album", "folder_op", "album_art", "album_art_fetch", "album_row_remove", "import_rollback", "item_path_restore", "album_relocation", "album_relocation_link", "import_duplicate_evidence", "operations", "status", "library_fields", "destination_preview"]
 _PLUGIN_GATED_CAPABILITIES = ["mbsync", "mbsync_library", "fetchart", "embedart", "lastgenre", "mbsubmit"]
 
 
@@ -542,6 +542,8 @@ def get_status():
             "import_roots": list(get_import_roots()),
             "web_include_paths": get_web_include_paths(),
             "fpcalc_available": _binary_available("fpcalc"),
+            # Added in plugin 1.30.0 (additive): which fpcalc is in use.
+            "fpcalc_path": _binary_path("fpcalc"),
             "ffmpeg_available": _binary_available("ffmpeg"),
             # Added in plugin 1.29.1 (additive): where rollbacks quarantine files.
             "quarantine_root": _engine_quarantine_root(),
@@ -559,10 +561,15 @@ def get_web_include_paths() -> Optional[bool]:
 
 def _binary_available(name: str) -> bool:
     """Whether an executable is on PATH inside the Beets container."""
+    return bool(_binary_path(name))
+
+
+def _binary_path(name: str) -> str:
+    """The executable's resolved PATH location, or "" when it is not found."""
     try:
-        return shutil.which(name) is not None
+        return shutil.which(name) or ""
     except Exception:
-        return False
+        return ""
 
 
 @webmanager_bp.route("/operations/<string:op_id>", methods=["GET"])
