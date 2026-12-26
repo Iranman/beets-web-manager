@@ -14,6 +14,10 @@ The project uses Semantic Versioning.
 
 - **Review Queue: listen to the file behind an equivalence entry.** On the missing-track recovery card, each "Fingerprint matched a different MusicBrainz recording" entry whose file is still waiting in a pending download (or a recovery row) now has a play button next to the file name, so you can hear it beside the Wanted/Matched comparison. It streams through `GET /api/import-review/pending-audio?id=…&file=<basename>`; accepted entries (usually imported already) have no button, and a file that is gone says so instead of failing silently.
 
+### Changed
+
+- **Playlists: internal hardening of the playlist rows tabs, plus regression tests (no user-visible change).** `_playlist_state_rows_page` no longer has its raw-`track_states` branch for `group=waiting|failed`, which listed every manifest state, including states for tracks no longer in the playlist. No shipped route called that branch (the four entry tabs were already served only from the one-pass partition), so this removes dead code that could have been reached by a future caller; it now refuses those groups. New regression tests (ported from #959) pin the behavior end to end through the rows endpoint: every playlist entry is in exactly one tab, the tabs add up to the header, the summary in every rows response equals the rows, a live waiting/failed state moves an entry Beets lacks, orphan states add nothing, two states for one entry list it once, and one rows request builds the library index, the state map and the partition once.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
