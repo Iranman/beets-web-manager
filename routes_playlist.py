@@ -768,13 +768,21 @@ def _playlist_rows_page_payload(clean_name: str) -> Dict[str, Any]:
         group = "available"
     offset = _playlist_int_request_arg("offset", 0, low=0, high=100000)
     limit = _playlist_int_request_arg("limit", 100, low=1, high=250)
-    if group in {"waiting", "failed", "removed", "pending_plex"}:
+    if group in {"removed", "pending_plex"}:
         rows, has_more, exact_total = _playlist_state_rows_page(clean_name, group, offset, limit)
         scanned = len(rows)
+        live = None
     else:
-        rows, has_more, scanned = _playlist_matched_rows_page(clean_name, group, offset, limit)
-        exact_total = None
+        rows, has_more, scanned, live = _playlist_matched_rows_page(clean_name, group, offset, limit)
+        exact_total = live[group]
     summary = _playlist_detail_summary_payload(clean_name)
+    if live is not None:
+        # The summary's stored counts can be stale; report the live ones the
+        # pages were cut from. The UI shows Missing as missing_count minus the
+        # waiting and failed counts, so missing_count stays the unmatched total.
+        summary["available"] = live["available"]
+        summary["missing_count"] = live["missing"] + live["waiting"] + live["failed"]
+        summary["counts"] = {**(summary.get("counts") or {}), **live["counts"]}
     known_total = exact_total if exact_total is not None else _playlist_group_known_total(summary, group)
     return {
         "ok": True,
