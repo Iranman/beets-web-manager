@@ -111,6 +111,23 @@ class PlaylistIndexExistenceTests(unittest.TestCase):
         self.assertEqual({i for i in blocked_ids if "missing_file" in flags[i]},
                          {i for i in blocked_ids if not Path(self.items[i].path).exists()})
 
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                     "needs POSIX permissions as a non-root user")
+    def test_readable_but_untraversable_folder_matches_per_item_exists(self):
+        # chmod 644 on a folder: it can be listed, but its files cannot be stat'ed
+        # (or played). Per-item Path.exists() raises -> path_check_failed; the
+        # listing must not turn that into a clean "ok" row (QA #954).
+        folder = self.music / "A" / "Two"
+        os.chmod(folder, 0o644)
+        self.addCleanup(os.chmod, folder, 0o755)
+        expected = {
+            it.id: ps._playlist_quality_for_item(it, it.path)["quality_flags"]
+            for it in self.items
+        }
+        blocked = [it.id for it in self.items if Path(it.path).parent == folder]
+        self.assertTrue(all("path_check_failed" in expected[i] for i in blocked))
+        self.assertEqual(self._index_flags(), expected)
+
     def test_symlinks_use_real_exists(self):
         if not self.symlink_supported:
             self.skipTest("symlinks not permitted on this platform")
