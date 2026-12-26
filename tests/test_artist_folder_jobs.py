@@ -112,7 +112,7 @@ class ArtistFolderJobsTests(unittest.TestCase):
             jobs_source,
         )
         self.assertIn("<ArtistFoldersPanel />", jobs_source)
-        self.assertIn("Same-ID folders merge", panel_source)
+        self.assertIn("Same-ID folders are proposed for merging only when their Beets albums carry that ID", panel_source)
 
 
 if __name__ == "__main__":
