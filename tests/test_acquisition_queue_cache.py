@@ -245,6 +245,65 @@ class SnapshotBuildTests(_CacheCase):
         builds[0]._thread.join(10)
 
 
+class LidarrRetryProgressTests(_CacheCase):  # F6 (v0.19.0 production acceptance)
+    def _paged_fetch(self, pages, total, error):
+        def fetch(progress=None, cancel=None, include_unmonitored=False):
+            for page in range(1, pages + 1):
+                progress(page * 250, total)
+            return [], error
+        return fetch
+
+    def test_wanted_list_fetch_reports_progress_per_page(self):
+        acq._acq_fetch_lidarr_wanted.side_effect = self._paged_fetch(3, 1000, "")
+        states = []
+        acq._build_acquisition_queue_payload(update_state=lambda **kw: states.append(kw))
+        lidarr = [s for s in states if s.get("lidarr_rows")]
+        # done/total and current_task are what the Jobs page renders.
+        self.assertEqual([(s["done"], s["total"]) for s in lidarr], [(250, 1000), (500, 1000), (750, 1000)])
+        self.assertEqual(lidarr[-1]["current_task"],
+                         "Reading the Lidarr wanted list: page 3, 750 of 1,000 wanted albums")
+        # The merge phase clears the page counts so they do not read as merge progress.
+        self.assertEqual((states[-1]["phase"], states[-1]["done"], states[-1]["total"]), ("merge", None, None))
+
+    def test_retry_over_the_budget_is_a_partial_outcome_not_a_plain_success(self):
+        self._build()  # a complete list first: the last good Lidarr fetch
+        good_at = acq._acq_queue["snapshot"]["lidarr_fetched_at"]
+        acq._acq_fetch_lidarr_wanted.side_effect = self._paged_fetch(68, 40000, acq.LIDARR_WANTED_OVER_BUDGET)
+        job_id, _ = acq.retry_lidarr_wanted()
+        job = self.store.get(job_id)
+        job._thread.join(10)
+        self.assertEqual(job.status, "success", job.log)
+        r = job.result
+        self.assertEqual((r["outcome"], r["reason_code"], r["degraded"]), ("partial", "lidarr_over_budget", True))
+        self.assertEqual((r["lidarr_pages"], r["lidarr_rows"], r["lidarr_total"]), (68, 17000, 40000))
+        self.assertEqual((r["lidarr_deadline_seconds"], r["lidarr_last_good_at"]), (600, good_at))
+        self.assertIn("stopped at the 10-minute limit after 68 page(s) (17,000 of 40,000 wanted albums)",
+                      r["partial_summary"])
+        self.assertIn("the last complete Lidarr list is from", r["partial_summary"])
+        self.assertTrue(any(line.startswith("Partial: ") for line in job.log))
+        # The job list (result_summary scalars) keeps what the UI needs.
+        scalars = job.to_dict(include_result=False)["result_summary"]["scalars"]
+        self.assertEqual((scalars["outcome"], scalars["lidarr_pages"]), ("partial", 68))
+        # Find Music truthfulness is unchanged: Lidarr is unavailable, the last good fetch is kept.
+        status, body = self._get("?limit=5")
+        self.assertEqual((status, body["lidarr"]["state"]), (200, "unavailable"))
+        self.assertEqual(body["lidarr"]["error"], acq.LIDARR_WANTED_OVER_BUDGET)
+        self.assertEqual(body["lidarr"]["last_good"]["wanted_count"], 250)
+
+    def test_other_lidarr_failures_are_partial_with_their_reason(self):
+        self.wanted_error = "Lidarr rejected the API key"
+        job = self._build()
+        r = job.result
+        self.assertEqual((r["outcome"], r["reason_code"], r["lidarr_deadline_seconds"]),
+                         ("partial", "lidarr_wanted_failed", None))
+        self.assertIn("could not be read (Lidarr rejected the API key)", r["partial_summary"])
+
+    def test_a_complete_or_unconfigured_fetch_is_not_partial(self):
+        self.assertNotIn("outcome", self._build().result)
+        self.wanted_error = "LIDARR_API_KEY not configured"
+        self.assertNotIn("outcome", self._build(force=True).result)
+
+
 class QueueRouteTests(_CacheCase):
     def setUp(self):
         super().setUp()
