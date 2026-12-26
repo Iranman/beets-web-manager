@@ -244,6 +244,16 @@ def _wanted_track_key(track: Dict[str, Any]) -> tuple:
     return ("title", title) if title else ("unknown", "")
 
 
+class SoulseekTrackNotShared(RuntimeError):
+    """The search worked, but no response holds a requested missing track.
+    ``tracks`` are the requested titles; ``responses`` the responses checked."""
+
+    def __init__(self, tracks: List[str], responses: int, detail: str) -> None:
+        super().__init__(detail)
+        self.tracks = [t for t in tracks if t]
+        self.responses = int(responses or 0)
+
+
 def _wanted_track_label(track: Dict[str, Any]) -> str:
     disc = int(track.get("disc") or 1)
     num = int(track.get("track") or 0)
@@ -776,7 +786,8 @@ def _slskd_search_and_queue(artist: str, album: str, year: str,
                 f"@{row[4]['username'] or '?'}:{row[0]} match(es)"
                 for row in wanted_ranked[:5]
             )
-            raise RuntimeError(
+            raise SoulseekTrackNotShared(
+                [_s(t.get("title", "")).strip() for t in wanted_tracks], resp_count,
                 f"Best Soulseek candidate only matched {best_wanted_count}/{len(wanted_tracks)} "
                 f"requested missing track(s) ({wanted_desc})"
                 + (f": {found}" if found else "")

@@ -1014,6 +1014,19 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(screen.queryByText(/pa55/)).toBeNull();
   });
 
+  it('a missing-track failure shows the backend sentence that names the track', async () => {
+    const sentence = "No Soulseek user shares 'Jr. Gong the Dreadful'. 27 Soulseek responses checked. "
+      + 'Fallback sources (YouTube, SoundCloud) are off for this download, so they were not tried.';
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'no_peer_has_track', error_summary: sentence } })]);
+    expect(await screen.findByText(sentence)).toBeTruthy();
+  });
+
+  it('a missing-track code with free text after the template falls back to the fixed sentence', async () => {
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'no_peer_has_track', error_summary: "No Soulseek user shares 'x'. peer pa55 /music/a" } })]);
+    expect(await screen.findByText('No Soulseek user shares the requested track(s).')).toBeTruthy();
+    expect(screen.queryByText(/pa55/)).toBeNull();
+  });
+
   it('F2: a second failure in a row on the same album refreshes the list again', async () => {
     let n = 0;
     const events: string[] = [];

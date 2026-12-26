@@ -18,6 +18,8 @@ export const REASON: Record<string, string> = {
   items_gone: "The tracks chosen for replacement are no longer on this album, so nothing was downloaded.",
   identity_unproven: "The album's MusicBrainz release group could not be confirmed, so nothing was downloaded.",
   no_results: "No download source had a usable copy of this album.",
+  no_peer_has_track: "No Soulseek user shares the requested track(s).",
+  no_track_results: "No download source had a usable copy of the missing track(s).",
   provider_failed: "The download source failed. Try again later.",
   verification_failed: "The downloaded files did not match this album, so they were not imported.",
   import_failed: "The download finished, but importing it into the library did not.",
@@ -65,10 +67,22 @@ export function reasonSentence(code?: string) {
 /** Every sentence the backend sends as a failure text: the reason sentences and job_engine's restart summary. */
 const KNOWN_SENTENCES = new Set([...Object.values(REASON), 'This job stopped when Web Manager restarted.']);
 
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The missing-track sentences backend download_failure_summary builds from fixed text, counts, requested
+ * titles and source labels: one pattern per template, never free text. */
+const TRACK_DETAIL_SENTENCE = new RegExp('^(?:'
+  + String.raw`No Soulseek user shares '.+'(?: and \d+ more)?\.(?: \d+ Soulseek responses? checked\.)?`
+  + String.raw`|No download source had a usable copy of '.+'(?: and \d+ more)?\.(?: \d+ Soulseek cop(?:y|ies) failed\.)?`
+  + `|${escapeRe(REASON.no_peer_has_track)}|${escapeRe(REASON.no_track_results)})`
+  + String.raw`(?: Fallback sources \([A-Za-z, ]+\) are off for this download, so they were not tried\.`
+  + String.raw`| Fallback sources are off for this download\.| No fallback source is available\.`
+  + String.raw`| [A-Za-z]+(?:, [A-Za-z]+)* (?:was|were) also tried\.)?$`);
+
 /** `text` when it is one of the backend's known sentences, else '' (#890 QA F9: codes and known sentences, not free text). */
 export function knownSentence(text: string) {
   const trimmed = text.trim();
-  return KNOWN_SENTENCES.has(trimmed) ? trimmed : '';
+  return KNOWN_SENTENCES.has(trimmed) || TRACK_DETAIL_SENTENCE.test(trimmed) ? trimmed : '';
 }
 
 /** The download outcomes the backend stamps on a single download's result (#889 round 13). */
