@@ -24,8 +24,11 @@ class _CountingAdapter:
     def __getattr__(self, name):
         def _call(*a, **kw):
             self.calls.append(name)
-            if name == "get_items":
-                return [dict(i) for i in self._items]
+            if name == "get_items":  # the real adapter answers singleton:true with album_id IS NULL
+                single = list(a[0] if a else kw.get("query") or []) == ["singleton:true"]
+                return [dict(i) for i in self._items if not single or i.get("album_id") is None]
+            if name == "get_fields":
+                return [{k: i.get(k) for k in ("id", *a[1])} for i in self._items]
             if name == "get_albums":
                 return [dict(a) for a in self._albums]
             raise AssertionError(f"unexpected adapter call {name}")
@@ -83,7 +86,8 @@ class MissingMbIdsRealCompositeTests(_ClientCase):
     def test_one_items_and_one_albums_read_per_request(self):
         status, body = self.get("?limit=500")
         self.assertEqual(status, 200, body)
-        self.assertEqual(sorted(self.adapter.calls), ["get_albums", "get_items"])
+        # One projected read of every item; only the singletons are read in full.
+        self.assertEqual(sorted(self.adapter.calls), ["get_albums", "get_fields", "get_items"])
 
     def test_pages_cover_every_row_once_newest_first_across_kinds(self):
         seen, ts = [], []
@@ -119,7 +123,7 @@ class MissingMbIdsRealCompositeTests(_ClientCase):
         self.assertEqual(rows["album:1"]["tracks"], 2)
 
     def test_beets_down_is_503(self):
-        self.adapter.get_items = mock.Mock(side_effect=BeetsUnavailableError("down"))
+        self.adapter.get_fields = mock.Mock(side_effect=BeetsUnavailableError("down"))
         status, body = self.get()
         self.assertEqual((status, body["error_code"]), (503, "ENGINE_UNAVAILABLE"))
 
