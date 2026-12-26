@@ -2099,7 +2099,10 @@ class _AlbumDownloadRun:
                         f"[fallback] Not trying other direct sources: import refused "
                         f"for a reason that is not specific to this copy ({reason_code}).")
                     break
-        tried = RuntimeError(f"SLSKD failed: {slskd_reason}{_FALLBACK_SPLIT}" + "; ".join(failures))
+        # The joint is _FALLBACK_SPLIT (download_failure_code splits on it).
+        tried = RuntimeError(
+            f"SLSKD failed: {slskd_reason}; direct-source fallback also failed: "
+            + "; ".join(failures))
         tried.fallback = "tried"  # type: ignore[attr-defined]
         tried.fallback_errors = fallback_errors  # type: ignore[attr-defined]
         tried.fallback_labels = [_download_method_label(m) for m in methods]  # type: ignore[attr-defined]
