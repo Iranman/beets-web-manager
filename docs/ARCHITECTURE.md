@@ -82,7 +82,7 @@ Mounts of the Web Manager container:
 
 Existing lifecycle:
 
-1. Routes start Python callables through `JobStore.start_python()`.
+1. Routes start Python callables through `JobStore.start_python()`. With a persistent store, `start_python` writes the job's first durable `running` record in the caller's thread, before the worker thread exists (one immediate retry). The deploy gate proves idleness from these records, so if that write fails nothing runs: `start_python` raises `JobStartNotRecordedError` (HTTP 503 `job_start_not_recorded`), the job's function is never called, and its record ends `failed` with `state.error_code = "start_not_recorded"`. A caller that reserves anything before `start_python` (a slot, a registry entry, a "running" checkpoint) must release it when `start_python` raises, as for any refused start (#229). A `PythonJob` started directly applies the same check on its own thread and ends `failed` without running its function.
 2. `PythonJob` accepts `(log, cancel_event, update_state)` for jobs that support structured state.
 3. `/api/jobs/*` serializes job status, logs, metadata, and compact results.
 4. Some workflows add their own checkpoint files and resume logic, especially playlist and AI-batch/import flows.

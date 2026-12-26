@@ -145,12 +145,14 @@ class Pipeline:
             real(state)
         return save
 
-    def run(self, payload, *, job_dir, batch=0, max_rounds="8"):
+    def run(self, payload, *, job_dir, batch=0, max_rounds="8", start_error=None):
         """Start the job, run its body inline; (http body, http status, result, error)."""
         real_save = ps._playlist_save_job_state
         captured = {}
 
         def start_python(fn, **kwargs):
+            if start_error is not None:
+                raise start_error
             captured["fn"] = fn
             captured["kwargs"] = kwargs
             return mock.Mock(job_id="job-1")
@@ -311,6 +313,18 @@ class SourceResolution(PipelineCase):
         trace = self.golden("sync_only", self.go(self.payload(tracks=[], all_tracks=[_t("A"), _t("B")])))
         self.assertEqual(self.titles(trace, "slskd"), [])
         self.assertEqual(self.titles(trace, "outputs")[0][1], ["A"])
+
+    def test_a_refused_job_start_leaves_no_running_entry(self):
+        """#939: start_python refusing (no durable start record) must not leave
+        the playlist marked running, or every later start would "resume" it."""
+        from job_engine import JobStartNotRecordedError
+        with self.assertRaises(JobStartNotRecordedError):
+            self.go(self.payload(), start_error=JobStartNotRecordedError("Job not started"))
+        self.assertTrue(ps._pl_dl_jobs)
+        self.assertEqual({st["status"] for st in ps._pl_dl_jobs.values()}, {"error"})
+        body, status, _result, _error = self.go(self.payload())
+        self.assertEqual((status, body.get("resumed")), (200, None))
+        self.assertEqual(body.get("jobs_job_id"), "job-1")
 
     def test_no_tracks_refused_before_a_job_exists(self):
         body, status = ps.start_playlist_download({"name": "Mix"})

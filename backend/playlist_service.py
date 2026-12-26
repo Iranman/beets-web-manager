@@ -5712,13 +5712,14 @@ def start_playlist_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                 "missing_count": len(tracks or []),
             },
         )
-    except BaseException:
+    except BaseException as exc:
         # No job runs: a "running" entry left here would answer every retry
-        # with resumed=True and no job (QA #925).
+        # with resumed=True and no job (QA #925); nothing else ends it (#229, #939).
         with _PL_DL_LOCK:
             if _pl_dl_jobs.get(jid) is state:
                 del _pl_dl_jobs[jid]
         state["status"] = state["phase"] = "error"
+        state["current"] = str(exc)
         _playlist_save_job_state(state)
         raise
     state["jobs_job_id"] = job.job_id
