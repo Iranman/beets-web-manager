@@ -225,6 +225,9 @@ def _load_album_cleanup_helpers() -> Dict[str, Any]:
         "BeetsUnavailableError": _FakeBeetsUnavailableError,
         "BeetsError": _FakeBeetsError,
         "_album_cleanup_item_id_for_path": lambda path: 1,
+        # Release-art cache lookup: only this release group has a cached cover.
+        "_release_art_cache_info": lambda mbid: (
+            {"url": f"/api/release-art-cache/{mbid}?v=1"} if mbid == "511eea39-083a-4741-ae35-5a4d686ca2a6" else {}),
     }
     tree = get_app_ast()
     for node in tree.body:
@@ -390,6 +393,8 @@ class AlbumFolderCleanupPlannerTests(unittest.TestCase):
             str(artist_dir / f"B.O.A.T.S. II #METIME (2013) {{{rgid}}}"),
         )
         self.assertEqual(issue["duplicate_tracks"], 1)
+        # Cached cover reported, so the Jobs issue row never guesses a cache URL.
+        self.assertEqual(issue["cover_art_url"], f"/api/release-art-cache/{rgid}?v=1")
 
     def test_same_title_different_release_groups_is_blocked(self):
         build = self.helpers["_album_cleanup_build_issue"]
@@ -416,6 +421,7 @@ class AlbumFolderCleanupPlannerTests(unittest.TestCase):
         self.assertFalse(issue["safe"])
         self.assertEqual(issue["safety"], "Blocked")
         self.assertIn("different MusicBrainz Release Group IDs", issue["blocking_reasons"])
+        self.assertEqual(issue["cover_art_url"], "")  # no cached art: no URL, no request
 
     def test_source_only_audio_under_same_rgid_is_safe_move(self):
         build = self.helpers["_album_cleanup_build_issue"]

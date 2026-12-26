@@ -62,7 +62,7 @@ import { LeakedPathsPanel } from '../features/leakedPaths/LeakedPathsPanel';
 import { FolderPlaceholdersPanel } from '../features/leakedPaths/FolderPlaceholdersPanel';
 import { PlaylistQualityPanel } from '../features/playlists/PlaylistQualityPanel';
 import { RecoveryStatusPanel } from '../features/recovery/RecoveryStatusPanel';
-import { SleeveArt, albumArtSources } from '../components/SleeveArt';
+import { SleeveArt, albumArtSources, jobArtSources } from '../components/SleeveArt';
 import { RecordRing } from '../components/RecordRing';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -145,6 +145,8 @@ interface AlbumFolderIssue {
   artist?: string;
   album?: string;
   release_group_id?: string;
+  /** Cached cover only; empty when the release-art cache had none at scan time. */
+  cover_art_url?: string;
   current_folders?: string[];
   current_folder_names?: string[];
   canonical_folder?: string;
@@ -1172,7 +1174,7 @@ function AlbumFolderCleanupPanel({
                 const current = issue.current_folder_names?.length ? issue.current_folder_names : issue.current_folders;
                 return (
                   <div key={issue.id ?? `${issue.artist}-${issue.album}-${canonical}`} className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 border-b border-graphite-800 py-3 text-sm last:border-b-0 xl:grid-cols-[2.5rem_1fr_1fr_1.1fr_1.1fr_0.8fr_0.9fr]">
-                    <SleeveArt size={40} sources={albumArtSources({ releaseGroupId: issue.release_group_id })} />
+                    <SleeveArt size={40} sources={albumArtSources({ coverArtUrl: issue.cover_art_url })} />
                     <div className="min-w-0">
                       <div className="truncate text-xs text-muted">{issueKind(issue)}</div>
                       <div className="truncate font-semibold text-zinc-100">{issue.artist || 'Unknown artist'}</div>
@@ -2034,15 +2036,6 @@ function StatusGlyph({ status, className = '' }: { status: JobFeedStatus; classN
 }
 
 /** The album a job works on, when its metadata names one: it drives the sleeve and platter art. */
-function jobArtSources(job: Job | null | undefined) {
-  const meta = job?.metadata;
-  if (!meta) return [];
-  return albumArtSources({
-    albumId: (meta.existing_album_id ?? meta.album_id) as number | string | undefined,
-    releaseGroupId: typeof meta.mb_releasegroupid === 'string' ? meta.mb_releasegroupid : null,
-  });
-}
-
 /**
  * The listening station's platter: a record on the turntable, its centre label the job's album
  * cover when there is one, a brass arc for progress and the tonearm down while the job plays.

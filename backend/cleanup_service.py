@@ -15,7 +15,7 @@ from backend.beets_adapter import BeetsError, BeetsUnavailableError
 from backend.resource_locks import ResourceLockConflictError
 import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import AUDIO_EXTS
-from backend.artwork_service import _ART_EXTS
+from backend.artwork_service import _ART_EXTS, _release_art_cache_info
 from backend.slskd_service import _strip_track_filename_id_suffix
 from backend.auth_service import _INITIAL_BROWSER_PASSWORD_FILE, _PERSISTED_BROWSER_PASSWORD_FILE, _browser_password_is_usable, _first_config_secret
 from backend.matching_service import _invalidate_lib_cache
@@ -2095,6 +2095,10 @@ def _album_cleanup_build_issue(artist_dir: Path, records: List[Dict[str, Any]], 
         "album": _album_cleanup_majority(rec.get("album") for rec in records) or _s(records[0].get("album")),
         "year": _album_cleanup_majority(rec.get("year") for rec in records) or _s(records[0].get("year")),
         "release_group_id": rgid,
+        # Cached cover only (local file check), so the Jobs issue list never
+        # requests uncached art. ponytail: read at scan time; a cover evicted
+        # later 404s once and falls back to the blank sleeve.
+        "cover_art_url": _release_art_cache_info(_s(rgid).lower()).get("url") or "",
         "release_group_inference": inference,
         "current_folders": current_paths,
         "current_folder_names": [_s(rec.get("name")) for rec in records],

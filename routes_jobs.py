@@ -8,6 +8,7 @@ import time
 from flask import g, jsonify, request
 
 import backend.provider_boundary as provider_boundary
+from backend.artwork_service import _release_art_cache_info
 from job_engine import DuplicateJobError, IdempotencyKeyReuseError, enter_start_scope, exit_start_scope
 
 # Imported after app.py has already defined app and jobs (circular-but-OK pattern)
@@ -24,6 +25,12 @@ def _truthy_arg(name: str, default: bool = False) -> bool:
 def _present_job_row(job, *, include_log=False, include_result=True):
     row = job.to_dict(include_log=include_log, include_result=include_result)
     metadata = row.get("metadata") or {}
+    # Cover art the release-art cache already holds (local file check, no
+    # provider call), so Jobs and the Now Working bar never request
+    # /api/release-art-cache/<rgid> for art that was never cached (a 404).
+    cover = _release_art_cache_info(str(metadata.get("mb_releasegroupid") or "").lower()).get("url")
+    if cover:
+        row["cover_art_url"] = cover
     if metadata.get("type") == "ai-batch-import":
         ident = metadata.get("batch_job_id") or row.get("job_id")
         state = _ai_batch_find_state(ident) if ident else None
