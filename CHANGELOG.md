@@ -10,6 +10,7 @@ The project uses Semantic Versioning.
 
 - Workbench › Import Source: the "Retry failed imports" button now shows only when the last batch import has failed folders that can be retried, and says how many (for example "Retry 4 failed imports"). It used to show all the time, with no count, even when there was nothing to retry.
 - Workbench › Import Source: if the check for retryable failed folders fails, the panel now says "Couldn't check the last batch import for failed folders." with a Retry check button, instead of hiding the retry button as if there were nothing to retry. A retry that ends with nothing to retry re-reads the count, so the button no longer shows a stale number, and the button, dialog and notices all say "failed folders" (the button read "Retry N failed imports").
+- Workbench › Import Source: when a later failed-folder check fails, the old "Retry N failed folders" button is removed so only the "Couldn't check" notice shows, and screen readers now announce that notice.
 
 ## v0.19.0 - 2026-12-23
 

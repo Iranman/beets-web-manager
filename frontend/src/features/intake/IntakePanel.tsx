@@ -1065,7 +1065,9 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
       if (result.state.source_path) setPath(result.state.source_path);
       if (result.state.source_mode === 'qbittorrent') setSource('qbittorrent');
     } catch {
-      if (isActive()) setRetryCheckFailed(true);
+      if (!isActive()) return;
+      setRetryCheckFailed(true);
+      setLastBatchRetryable(0); // the old count may be stale: show only the notice
     }
   }, [rememberJobId]);
 
@@ -1141,7 +1143,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
     [newFolders],
   );
 
-  // "Retry failed imports" retries the failed folders of this tab's last batch
+  // "Retry N failed folders" retries the failed folders of this tab's last batch
   // import, after a confirmation that names them; the job is then tracked below.
   const [retryDialogOpen, setRetryDialogOpen] = useState(false);
   const [retryState, setRetryState] = useState<AiBatchState | null>(null);
@@ -1314,14 +1316,17 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                     : `Retry ${lastBatchRetryable} failed folder${lastBatchRetryable !== 1 ? 's' : ''}`}
                 </Button>
               ) : null}
-              {!jobId && retryCheckFailed ? (
-                <span className="flex items-center gap-1 text-xs text-muted" role="status">
-                  Couldn&apos;t check the last batch import for failed folders.
-                  <Button size="small" variant="text" onClick={() => void loadLastBatch()}>
-                    Retry check
-                  </Button>
-                </span>
-              ) : null}
+              {/* Always mounted: screen readers can miss a live region inserted with its text. */}
+              <span className={!jobId && retryCheckFailed ? 'flex items-center gap-1 text-xs text-muted' : 'sr-only'} role="status">
+                {!jobId && retryCheckFailed ? (
+                  <>
+                    Couldn&apos;t check the last batch import for failed folders.
+                    <Button size="small" variant="text" onClick={() => void loadLastBatch()}>
+                      Retry check
+                    </Button>
+                  </>
+                ) : null}
+              </span>
             </div>
           </div>
           )}
