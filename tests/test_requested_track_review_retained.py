@@ -34,10 +34,11 @@ def setUpModule():
 
 def _real_identity(candidates):
     """_playlist_download_match with the real identity decision on fixed hits."""
-    def match(path_value, artist, title, mbid=""):
+    def match(path_value, artist, title, mbid="", expected_duration_ms=None):
         identity = acoustid_service._audio_identity_decision(
             path_value, expected_artist=artist, expected_title=title,
-            expected_mb_trackid=mbid, acoustid_candidates=candidates)
+            expected_mb_trackid=mbid, acoustid_candidates=candidates,
+            expected_duration_ms=expected_duration_ms)
         return {"ok": identity["final_action"] == "accept", "title_score": 1.0,
                 "artist_score": 1.0, "identity": identity}
     return match

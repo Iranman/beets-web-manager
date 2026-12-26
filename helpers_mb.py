@@ -876,9 +876,11 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             rel_year  = (rel.get("date", {}).get("year") if isinstance(rel.get("date"), dict) else "")
             mb_albumids = [r.get("id", "") for r in releases if r.get("id")]
             rg_titles: Dict[str, str] = {}
+            rg_secondary: set = set()
             for rg in (rec.get("releasegroups") or rec.get("release-groups") or []):
                 if isinstance(rg, dict) and rg.get("id"):
                     rg_titles.setdefault(str(rg["id"]).strip().lower(), rg.get("title", ""))
+                    rg_secondary.update(str(t) for t in (rg.get("secondarytypes") or []) if t)
             if not rg_titles:
                 for rel_item in releases:
                     rel_rg = (
@@ -909,6 +911,10 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "release_group_ambiguous": len(rg_ids) > 1,
                 "release_group": rg_title,
                 "sources": _acoustid_sources(rec.get("sources")),
+                # MusicBrainz length of this recording (SECONDS, AcoustID
+                # meta), not the file's measured length -- hence not "duration".
+                "recording_duration": _acoustid_recording_duration(rec.get("duration")),
+                "release_group_secondary_types": sorted(rg_secondary),
             })
     top_sources = max((row["sources"] for row in out if row["sources"] is not None), default=0)
     for row in out:
@@ -921,6 +927,16 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
 #: A recording linked by fewer than this share of the best-sourced
 #: recording's AcoustID submissions is weak (often a mislinked submission).
 ACOUSTID_WEAK_SOURCES_RATIO = 0.25
+
+
+def _acoustid_recording_duration(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
 
 
 def _acoustid_sources(value: Any) -> Optional[int]:
