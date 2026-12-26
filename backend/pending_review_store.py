@@ -860,6 +860,23 @@ def _pending_review_row_overlaps(folder_path: str, wanted, items: Optional[list]
     return False
 
 
+def _pending_review_missing_track_album_id(folder_path: str) -> int:
+    """The existing album a missing-track Review row (``missing_track_review``)
+    at exactly ``folder_path`` adds its track to, else 0. Server-stored state
+    only: an approved import from Review fills that album instead of creating
+    a one-track album."""
+    if not _pending_review_path_key(folder_path):
+        return 0
+    for item in _load_pending_reviews(prune_resolved=False):
+        sug = (item or {}).get("suggestion") if isinstance((item or {}).get("suggestion"), dict) else {}
+        if sug.get("missing_track_review") and _review_paths_equal(_s((item or {}).get("path")), folder_path):
+            try:
+                return int((sug.get("existing_album_ids") or [0])[0] or 0)
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
 def _pending_review_is_quality_upgrade(folder_path: str) -> bool:
     """An informational quality-upgrade Review row (ai_service
     ``upgrade_review``) is at, inside or above ``folder_path``: importing
