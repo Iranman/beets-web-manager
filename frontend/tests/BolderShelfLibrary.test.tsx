@@ -119,7 +119,7 @@ describe('Bolder Shelf Library', () => {
     expect(screen.getByText('0 artists', { exact: true })).toBeTruthy();
     // The browse controls step aside for the empty state.
     expect(screen.queryByRole('textbox', { name: 'Search' })).toBeNull();
-    expect(screen.queryByText(/artists visible/)).toBeNull();
+    expect(screen.queryByText(/entries listed|entry listed/)).toBeNull();
   });
 
   it('lists not-imported artist folders instead of the empty state when the engine counts zero artists', async () => {

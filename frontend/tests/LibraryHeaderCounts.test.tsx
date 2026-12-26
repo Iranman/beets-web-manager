@@ -75,4 +75,25 @@ describe('Library header counts', () => {
     expect(screen.getByText('— albums', { exact: true })).toBeTruthy();
     expect(screen.queryByText(/446/)).toBeNull();
   });
+
+  it('does not present the list count, empty artist folders included, as library artists', async () => {
+    vi.mocked(getStats).mockResolvedValue({ artists: 1, albums: 474, tracks: 2909 });
+    vi.mocked(apiGet).mockResolvedValue({
+      ...tree,
+      artists: ['Radiohead', 'Empty folder A', 'Empty folder B'].map((name) => ({ name, albums: [] })),
+    });
+    await renderLibrary();
+
+    expect(screen.getByText('3 entries listed, including folders and credits', { exact: true })).toBeTruthy();
+    expect(screen.queryByText(/3 artists/)).toBeNull();
+  });
+
+  it('gives the Retry button a 44px touch target', async () => {
+    vi.mocked(getStats).mockRejectedValue(new Error('Beets library unavailable'));
+    await renderLibrary();
+
+    const retry = within(screen.getByTestId('library-counts-approximate')).getByRole('button', { name: 'Retry' });
+    expect(retry.classList.contains('min-h-11')).toBe(true);
+    expect(retry.classList.contains('min-w-11')).toBe(true);
+  });
 });
