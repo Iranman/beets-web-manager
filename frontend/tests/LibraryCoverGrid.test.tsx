@@ -11,6 +11,7 @@ vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
+  getStats: vi.fn(() => new Promise(() => {})),
 }));
 
 const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({

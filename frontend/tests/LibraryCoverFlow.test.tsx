@@ -20,6 +20,7 @@ vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => Promise.resolve({ tracks: [] })),
+  getStats: vi.fn(() => new Promise(() => {})),
 }));
 
 describe('Cover Flow windowing math', () => {

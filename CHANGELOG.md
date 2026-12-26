@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Library header counts now match the Beets library, and say when they can't.** The header showed counts from the Library tree, which counts artist folders on disk (empty ones included) and grouped album cards, so production showed 1,084 artists / 446 albums / 2,884 tracks while Beets held 205 / 474 / 2,909. The header now shows the Beets totals from `GET /api/stats` (re-read when the library changes). If that read fails, it shows the tree counts muted and prefixed with "≈", with the note "Approximate: library engine unavailable" and a Retry button, and it never presents them as exact. While the Beets totals are loading, the counts read as unknown ("— albums"). Frontend only; no API change.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
