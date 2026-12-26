@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Review card: the candidate track comparison no longer spins for minutes.** `GET /api/candidates/<id>/tracks` checks every edition of the selected Release Group, and each local file left unmatched by title was fingerprinted and looked up on AcoustID again for every edition. An unanswered lookup (AcoustID throttled or down, fpcalc slow under load) is never cached, so the same files were re-fingerprinted on every edition and on every card view, and one request could run past two minutes while the card showed "Loading track comparison…" and blocked import. Each file is now looked up at most once per comparison. The Review-card route also has a 20-second budget: after it runs out, no more editions are loaded and no more files are fingerprinted, and the answer carries `partial: true` with `unchecked_release_count` / `unchecked_fingerprint_count`. A skipped fingerprint counts as not checked, never as "no recording". The card stops waiting after 45 seconds, says the comparison is taking too long, and offers Retry. A cut-short answer shows "Time limit reached" with a Check again link. Background revalidation and manual-ID validation still run without a budget.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

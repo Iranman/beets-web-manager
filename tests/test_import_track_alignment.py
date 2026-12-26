@@ -63,7 +63,7 @@ class CandidateTracksAlignmentStructureTests(unittest.TestCase):
         route_start = self._src.index('@app.get("/api/candidates/<mb_albumid>/tracks")')
         route_end = self._src.index('\ndef _target_preview_year(', route_start)
         route = self._src[route_start:route_end]
-        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id)', route)
+        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id,', route)
 
     def test_candidate_route_passes_release_group_scope(self):
         route_start = self._src.index('@app.get("/api/candidates/<mb_albumid>/tracks")')
@@ -114,7 +114,7 @@ class CandidateTracksAlignmentStructureTests(unittest.TestCase):
 
     def test_unmatched_candidates_try_acoustid_fallback(self):
         """Automatic verification must promote fingerprint-confirmed rows into the shared mapping."""
-        self.assertIn("_album_track_fingerprint_check(cand, mb_tracks)", self._fn)
+        self.assertIn("_album_track_fingerprint_check(cand, mb_tracks, lookup=fingerprint_lookup)", self._fn)
         self.assertIn('cand["acoustid_verified"] = True', self._fn)
         self.assertIn('cand["acoustid_mismatch"] = True', self._fn)
         self.assertIn('"status": "conflicting" if cand.get("acoustid_mismatch") else "extra"', self._fn)

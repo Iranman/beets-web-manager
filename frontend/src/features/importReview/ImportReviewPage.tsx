@@ -1911,7 +1911,14 @@ interface TrackData {
   candidate_identity_error?: string;
   release_group_diagnostics?: Record<string, unknown>;
   preflight?: TrackDataPreflight | null;
+  /** The server's time budget ran out: not every edition/fingerprint was checked. */
+  partial?: boolean;
 }
+
+/** The server answers within ~20 s; past this the card stops waiting and offers Retry. */
+export const TRACK_COMPARISON_TIMEOUT_MS = 45_000;
+export const TRACK_COMPARISON_TIMEOUT_MESSAGE =
+  'The track comparison is taking too long (MusicBrainz or AcoustID may be slow). Retry in a moment.';
 
 export function buildCandidateSelectedMatch(
   candidate: ReviewCandidate,
@@ -2683,6 +2690,7 @@ export function CandidateCarousel({
   const [trackData, setTrackData] = useState<TrackData | null>(null);
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackError, setTrackError] = useState('');
+  const [trackAttempt, setTrackAttempt] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const onUseCandidateRef = useRef(onUseCandidate);
   const onSelectMatchRef = useRef(onSelectMatch);
@@ -2735,7 +2743,7 @@ export function CandidateCarousel({
     if (selectedRgid) params.set('release_group_id', selectedRgid);
     const qs = params.size ? `?${params.toString()}` : '';
     apiGet<TrackData & { ok: boolean }>
-      (`/api/candidates/${mbid}/tracks${qs}`)
+      (`/api/candidates/${mbid}/tracks${qs}`, { signal: AbortSignal.timeout(TRACK_COMPARISON_TIMEOUT_MS) })
       .then((data) => {
         if (!active) return;
         if (data.ok) {
@@ -2749,7 +2757,9 @@ export function CandidateCarousel({
       })
       .catch((err) => {
         if (!active) return;
-        const message = plainRequestError(err, 'Loading the candidate tracklist');
+        const message = (err as { category?: string } | null)?.category === 'timeout'
+          ? TRACK_COMPARISON_TIMEOUT_MESSAGE
+          : plainRequestError(err, 'Loading the candidate tracklist');
         setTrackError(message);
         onSelectMatchRef.current?.(buildCandidateSelectedMatch(current, null, 'failed', `Track comparison failed: ${message}`, identityRejectionRef.current));
       })
@@ -2757,7 +2767,7 @@ export function CandidateCarousel({
         if (active) setTrackLoading(false);
       });
     return () => { active = false; };
-  }, [current, current?.mb_albumid, folder]);
+  }, [current, current?.mb_albumid, folder, trackAttempt]);
 
   if (!candidates.length || !current) return null;
 
@@ -2955,9 +2965,18 @@ export function CandidateCarousel({
         {trackLoading ? (
           <div className="mt-3 text-xs text-muted">Loading track comparison…</div>
         ) : trackError ? (
-          <div className="mt-3 text-xs text-rose-400">Track fetch failed: {trackError}</div>
+          <div className="mt-3 flex items-center gap-2 text-xs text-rose-400">
+            <span>Track fetch failed: {trackError}</span>
+            <Button size="small" variant="outlined" onClick={() => setTrackAttempt((n) => n + 1)}>Retry</Button>
+          </div>
         ) : trackData ? (
           <Disclosure>
+            {trackData.partial ? (
+              <div className="mt-3 text-xs text-amber-300">
+                Time limit reached: not every edition or fingerprint was checked.{' '}
+                <button type="button" className="underline" onClick={() => setTrackAttempt((n) => n + 1)}>Check again</button>
+              </div>
+            ) : null}
             <DisclosureButton className="mt-3 text-xs font-medium text-graphite-200 underline decoration-zinc-400 underline-offset-2 hover:text-graphite-50">
               Track matches ({trackData.matched_count}/{trackData.mb_track_count})
             </DisclosureButton>

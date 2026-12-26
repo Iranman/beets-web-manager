@@ -747,7 +747,8 @@ def _album_item_abs_path(raw_path: str) -> str:
 
 
 def _album_track_fingerprint_check(item: Dict[str, Any],
-                                   mb_tracks: List[Dict[str, Any]]) -> Dict[str, Any]:
+                                   mb_tracks: List[Dict[str, Any]],
+                                   lookup: Optional[Any] = None) -> Dict[str, Any]:
     """Fingerprint-check one library item against a candidate MB tracklist.
 
     ARCH-002 Part 7: `status` is a canonical `AcoustIDStatus` value, not an
@@ -765,12 +766,14 @@ def _album_track_fingerprint_check(item: Dict[str, Any],
       "unclear"  (weak/uncertain candidate)        -> AMBIGUOUS
     A lookup with no answer returns acoustid_failure_status() instead
     (not_configured / auth_failed / lookup_failed), never NO_RESULT.
+    ``lookup`` (path -> ProviderResult) replaces the cached AcoustID lookup,
+    so a caller checking one file against several tracklists asks once.
     """
     path = _album_item_abs_path(item.get("path", ""))
     if not path or not Path(path).exists():
         return {"status": AcoustIDStatus.UNAVAILABLE.value, "path": path}
     from backend.acoustid_service import acoustid_failure_status  # self-import: tests AST-extract this function
-    lookup = _acoustid_lookup_cached_outcome(path)
+    lookup = (lookup or _acoustid_lookup_cached_outcome)(path)
     failure = acoustid_failure_status(lookup)
     if failure:
         # Not checked is not "no recording" (D5): never NO_RESULT.
