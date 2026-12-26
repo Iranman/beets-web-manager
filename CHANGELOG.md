@@ -112,6 +112,7 @@ The project uses Semantic Versioning.
 ### Fixed
 
 - **Recently Imported and New arrivals show real covers for older imports.** Entries recorded before `album_id` was stored (all 100 on the maintainer's instance) carry only `mb_albumid`, so every row showed the blank sleeve. `GET /api/recent-imports` now adds `art_album_id` to an entry without `album_id` when exactly one library album holds its `mb_albumid` (one album fields read through `beets_adapter`, only when such an entry exists, cached in process for 5 minutes so the Workbench's 45 s poll does not re-read a large library; a failed read caches nothing; read-only, the file is not rewritten). It is a cover-art hint only: it never sets `album_id` or `mb_releasegroupid`, and no match or an ambiguous match keeps the blank sleeve. Both screens fall back to it for `/api/albums/<id>/art`. Tests: `tests/test_recent_imports_art_album_id.py`, `tests/test_qa945_recent_imports_real_plugin.py`, `frontend/tests/HistoryPanelLedger.test.tsx`, `frontend/tests/Wb01WorkbenchHeader.test.tsx`.
+- Workbench › Import Source: the "Retry failed imports" button now shows only when the last batch import has failed folders that can be retried, and says how many (for example "Retry 4 failed imports"). It used to show all the time, with no count, even when there was nothing to retry.
 
 ## v0.19.0 - 2026-12-23
 
