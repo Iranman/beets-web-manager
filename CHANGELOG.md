@@ -10,6 +10,8 @@ The project uses Semantic Versioning.
 
 - **Review: the pending-audio stream can pick a file by name.** `GET /api/import-review/pending-audio` now also takes `file=<basename>` instead of `track=<n>`, so the missing-track recovery card, which only knows the staged file's name (`identity_equivalence[].file`), can play it beside the equivalence comparison. The name is only compared with the basenames of the files already listed for that Review row's folder, never joined into a path: it streams only when exactly one file has that exact name. An unknown name, the same name in two disc folders, a path-like value (`../x`, `a/b`, a backslash, NUL, an absolute path), both `file` and `track`, or neither is a 404. Every other check and the Range handling are unchanged.
 
+- **Review: the recovery card can play the file of a missing-track recovery waiting in Review.** The Review row of a recovery the automatic re-check could not settle has the id `recovery:<carrier id>`, and the pending-audio stream refused that id, so the card's play control would always fail on exactly those rows. `GET /api/import-review/pending-audio?id=recovery:<carrier id>&file=<basename>` now streams the file from the folders bound to that recovery (newest first, the folder holding the files that still wait for track verification included). It works only while the recovery is waiting in Review, only by file name (never `track=`), and each folder passes the same checks as a Review row's folder: under a download root, never the music library, no symlinks, and the opened file must be the checked one. A file renamed since the evidence was recorded is a 404.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added

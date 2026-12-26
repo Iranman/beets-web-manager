@@ -906,7 +906,8 @@ def candidate_tracks(mb_albumid: str):
 @app.get("/api/import-review/pending-audio")
 def import_review_pending_audio():
     """Stream one downloaded, not-yet-imported file of a Review row, read-only,
-    so an ambiguous match can be checked by ear. Takes the row's review id and
+    so an ambiguous match can be checked by ear. Takes the row's review id
+    (``pending:`` or a ``recovery:`` carrier row, the latter by ``file`` only) and
     either the track comparison's ``source_index`` (``track``) or the exact
     basename of one of the row's files (``file``), never both and never a path
     (see ``_pending_review_audio_file``). Range works like the library stream: 206
