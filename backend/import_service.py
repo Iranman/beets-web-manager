@@ -1778,7 +1778,7 @@ def _reimport_merge_into_existing(ctx: _ReimportContext, aid: int, aldir: str, m
         fp_validation = _validate_wanted_album_items_with_acoustid(
             aid, mb_albumid, wanted_tracks, log, expected_artist=_guess_artist,
             slot_authorized=_recovery_slot_authorized(aldir),
-            human_confirmed=ctx.review_confirmed_fill)
+            **({"human_confirmed": True} if ctx.review_confirmed_fill else {}))
         if not fp_validation.get("ok"):
             # #442/#446 (PR #778 QA): deliberately left UNSTAMPED. An AcoustID
             # fill refusal is recoverable (re-fetch / re-fingerprint), not a
