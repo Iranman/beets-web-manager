@@ -66,7 +66,7 @@ class QualityUpgradeRowRefusedTests(unittest.TestCase):
             (isvc, "_review_row_is_torrent_source", {"return_value": True}),
             (isvc, "_library_album_ids_for_folder", {"return_value": []}),
             (isvc, "_folder_import_reentry_identity", {"side_effect": lambda f, a, w: (a, w)}),
-            (isvc, "_cached_import_target_preview", {"return_value": {"safe": True, "tracks_to_import_count": 2}}),
+            (isvc, "_cached_import_target_preview", {"return_value": {"safe": True, "tracks_to_import_count": 2, "destination_source": "beets"}}),
             (prs, "_record_ai_review_decision", {}),
             # Temp folders sit outside the approved import roots (#617 trust check).
             (routes_import, "_trusted_stored_review_path", {"side_effect": str}),

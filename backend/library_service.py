@@ -16,7 +16,7 @@ from backend.pending_review_store import _apply_review_origin, _is_music_root_pa
 from backend.playlist_service import _artist_folder_merge_key, _safe_artist_folder_name
 from backend.import_reconciliation_service import _apply_artist_folder_reconcile_resilient
 from backend.cleanup_service import _album_cleanup_file_info, _album_cleanup_quality_tuple, _album_cleanup_remove_empty_tree, _album_cleanup_verified_same_file, _artist_alias_key, _unique_dest
-from backend.app_runtime import PLAYLIST_DOWNLOAD_ALLOWED_ROOTS, _path_is_under, _path_under, _redact_security_text, _safe_inventory_error_message, _safe_path_component, _split_beets_multi, _split_collab_credit, _split_mbid_values
+from backend.app_runtime import PLAYLIST_DOWNLOAD_ALLOWED_ROOTS, _path_is_under, _path_under, _redact_security_text, _safe_inventory_error_message, _split_beets_multi, _split_collab_credit, _split_mbid_values
 from backend.import_guard import release_track_matches_missing_target as _guard_release_track_matches_missing_target
 from backend.title_normalize import restore_time_colon_title as _restore_time_colon_title
 from helpers_mb import _mb_recording_search, _mb_release_search, _clean_for_mb, _resolve_release_group_to_release, _resolve_mb_release_id, _fetch_mb_release_candidate, _mb_release_group_candidates
@@ -2848,26 +2848,6 @@ def _album_db_folder_from_item_paths(rows: List[sqlite3.Row]) -> Optional[Path]:
 def _target_preview_year(value: Any) -> str:
     match = re.search(r"\d{4}", _s(value))
     return match.group(0) if match else ""
-
-
-def _target_preview_artist_folder(folder_path: str, artist: str) -> str:
-    source, error = _resolve_import_review_source_path(
-        folder_path,
-        allow_music=True,
-        expected_type=None,
-        require_exists=True,
-    ) if _s(folder_path).strip() else (None, "source path missing")
-    if source is not None and not error:
-        try:
-            music_resolved = MUSIC_ROOT.resolve(strict=False)
-            source.relative_to(music_resolved)
-            if source.parent and source.parent != MUSIC_ROOT:
-                parent_name = _s(source.parent.name).strip()
-                if parent_name:
-                    return _safe_path_component(parent_name, "Unknown Artist")
-        except Exception:
-            pass
-    return _safe_artist_folder_name(_normalize_albumartist(artist) or artist or "Unknown Artist")
 
 
 # ── Library scan ──────────────────────────────────────────────────────────────

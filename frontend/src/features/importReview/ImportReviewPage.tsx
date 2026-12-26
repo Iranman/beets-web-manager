@@ -1433,10 +1433,21 @@ function matchTitle(sm?: SelectedMatch): { title: string; edition: string } {
   return { title: sm ? [sm.artist, sm.album].filter(Boolean).join(' – ') : '', edition: sm?.year || '' };
 }
 
+/** The folder to name in the confirmation: only one Beets itself computed
+ * (destination_source "beets") for exactly this Release Group and edition.
+ * Anything else, including Web Manager's guess, gets the generic wording. */
+function beetsDestination(payload: ImportWithIdPayload, preview?: ImportTargetPreviewResponse): string {
+  if (preview?.destination_source !== 'beets' || !preview.album_path) return DESTINATION_BY_TEMPLATE;
+  const sameEdition = sameMbid(payload.mb_releasegroupid, preview.release_group_id)
+    && sameMbid(payload.mb_albumid, preview.representative_release_id);
+  return sameEdition ? preview.album_path : DESTINATION_BY_TEMPLATE;
+}
+
 function importSubmission(
   payload: ImportWithIdPayload,
   sm: SelectedMatch | undefined,
   entityOf: (id: string) => MbEntity,
+  preview?: ImportTargetPreviewResponse,
 ): Submission {
   const allFiles = selectedImportSourceFiles(sm);
   const files = payload.selected_source_files ?? [];
@@ -1455,9 +1466,7 @@ function importSubmission(
     editionNote: albumIdIsGroup ? BEETS_PICKS_EDITION : '',
     files,
     filesNote: files.length ? '' : `The whole folder will be imported: ${payload.path}`,
-    // preview.album_path is Web Manager's own default layout, not Beets'
-    // `paths:` config, so it is never shown as where Beets writes.
-    destination: DESTINATION_BY_TEMPLATE,
+    destination: beetsDestination(payload, preview),
   };
 }
 
@@ -1564,7 +1573,7 @@ export function applySubmission(item: ReviewItem, snapshot: ApplySnapshot): Subm
     selected_source_files: selectedImportSourceFiles(sm, preview),
     track_mapping: sm?.track_mapping,
     ai_suggestion: suggestionWithOrigin(item, snapshot.suggestion?.suggestion as AiSuggestion | undefined),
-  }, sm, entityOf);
+  }, sm, entityOf, sm ? preview : undefined);
 }
 
 /** #813 Confirm match & import: the controlled import-with-id body. */
@@ -1585,7 +1594,7 @@ export function confirmImportSubmission(
     selected_source_files: selectedImportSourceFiles(sm, preview),
     track_mapping: sm?.track_mapping,
     queue_review: true,
-  }, sm, (id) => applyMbidEntity(item, id, sm));
+  }, sm, (id) => applyMbidEntity(item, id, sm), preview);
 }
 
 /** Sends a confirmation's request exactly as built. */
@@ -2568,9 +2577,14 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
         </DisclosureButton>
         <DisclosurePanel>
           <div className="mt-2 grid gap-1 text-graphite-200 md:grid-cols-2">
-            <div><span className="font-medium">Final album folder:</span> {preview.album_folder}</div>
+            <div>
+              <span className="font-medium">Final album folder:</span>{' '}
+              {preview.destination_source === 'beets'
+                ? preview.album_folder
+                : 'chosen by Beets at import (it could not be computed ahead of time)'}
+            </div>
             <div><span className="font-medium">Release Group ID:</span> <span className="font-mono">{preview.release_group_id || 'missing'}</span></div>
-            <div><span className="font-medium">Target folder exists:</span> {preview.target_folder_exists ? 'yes' : 'no'}</div>
+            <div><span className="font-medium">Target folder exists:</span> {preview.destination_source === 'unavailable' ? 'unknown' : preview.target_folder_exists ? 'yes' : 'no'}</div>
             <div><span className="font-medium">Tracks to import:</span> {importCount}</div>
             <div><span className="font-medium">Unmatched left behind:</span> {unmatchedCount}</div>
             {preview.rejected_cleanup_count ? (
@@ -2587,9 +2601,11 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
             <div><span className="font-medium">Placeholder warnings:</span> {preview.placeholder_warning_count}</div>
             <div><span className="font-medium">Release-ID path warnings:</span> {preview.release_id_path_warning_count}</div>
           </div>
-          <div className="mt-2 truncate font-mono text-xs text-muted" title={preview.album_path}>
-            {preview.album_path}
-          </div>
+          {preview.destination_source === 'beets' && preview.album_path ? (
+            <div className="mt-2 truncate font-mono text-xs text-muted" title={preview.album_path}>
+              {preview.album_path}
+            </div>
+          ) : null}
           {preview.tracks?.length ? (
             <Disclosure>
               <DisclosureButton className="mt-2 text-xs font-medium text-graphite-200 underline decoration-zinc-400 underline-offset-2 hover:text-graphite-50">
@@ -2614,7 +2630,7 @@ function TargetPathPreviewPanel({ state }: { state?: TargetPreviewState }) {
                             {track.source_path ? shortPath(track.source_path) : <span className="text-muted">missing source</span>}
                           </td>
                           <td className="max-w-[18rem] px-2 py-1 font-mono text-graphite-200" title={track.target_path}>
-                            {shortPath(track.target_path)}
+                            {track.target_path ? shortPath(track.target_path) : <span className="text-muted">chosen by Beets</span>}
                           </td>
                           <td className={`px-2 py-1 font-medium ${
                             track.target_conflict || track.unresolved_placeholder || track.uses_release_id_in_path
