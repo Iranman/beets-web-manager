@@ -1056,7 +1056,7 @@ class AdapterPathsUnavailableTests(unittest.TestCase):
     def test_list_distinct_item_paths_raises_instead_of_empty_list(self):
         from backend.beets_adapter import BeetsAdapter, BeetsAdapterPathsUnavailableError
         adapter = BeetsAdapter.__new__(BeetsAdapter)
-        with mock.patch.object(BeetsAdapter, "get_items", return_value=[{"id": 1}], create=True):
+        with mock.patch.object(BeetsAdapter, "get_fields", return_value=[{"id": 1}], create=True):
             with self.assertRaises(BeetsAdapterPathsUnavailableError):
                 adapter.list_distinct_item_paths()
 

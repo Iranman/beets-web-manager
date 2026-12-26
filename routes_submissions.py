@@ -447,13 +447,20 @@ def _find_beets_items_for_folder(folder: Path) -> List[Any]:
     """
     target = str(folder)
     matches = []
-    for item in lib.items():
+    # Paths only, then full rows for the few matches: the stock full read
+    # serialises every field of every item (about 22 s for 19,200 items).
+    # Each folder is resolved once, not once per file.
+    resolved: Dict[str, str] = {}
+    for item in lib.items([], fields=("path",)):
         try:
             item_path = _item_abs_path(item)
             if not item_path:
                 continue
-            if str(Path(item_path).parent.resolve(strict=False)) == target:
-                matches.append(item)
+            parent = str(Path(item_path).parent)
+            if parent not in resolved:
+                resolved[parent] = str(Path(parent).resolve(strict=False))
+            if resolved[parent] == target:
+                matches.append(lib.get_item(int(getattr(item, "id", 0) or 0)) or item)
         except Exception:
             continue
     return matches
