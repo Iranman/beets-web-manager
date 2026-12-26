@@ -31,7 +31,7 @@ class MixedFillTests(unittest.TestCase):
         def lookup(p):
             return types.SimpleNamespace(data=cands[p], path=p)
 
-        def verdict(c, expected_title, expected_artist, expected_recording_id):
+        def verdict(c, expected_title, expected_artist, expected_recording_id, **_kw):
             if c == cands["/m/proven.flac"]:
                 return {"decision": "accept", "recording_id": "rec-2"}
             return {"decision": other_verdict, "recording_id": "rec-x"}

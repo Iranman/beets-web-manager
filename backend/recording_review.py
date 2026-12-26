@@ -256,6 +256,12 @@ def audio_identity_fields(
         "conflicts": list(verdict.get("conflicts") or []),
         "final_action": decision,
     }
+    if verdict.get("equivalence"):
+        # Equivalent-recording rule evidence (accepted or not): both recording
+        # ids, lengths, score, markers and rule version, for logs and Review.
+        fields["equivalence"] = dict(verdict["equivalence"])
+    if verdict.get("reason_code"):
+        fields["reason_code"] = verdict["reason_code"]
     if decision == "accept":
         fields.update({
             "acoustid_status": "confirmed",
