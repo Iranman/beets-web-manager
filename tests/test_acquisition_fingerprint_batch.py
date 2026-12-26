@@ -35,7 +35,7 @@ TRACKS = [
 
 def _fake_match(verified_stems):
     """Accept a file only for the track named by its stem, if verified."""
-    def match(path_value, _artist, title, _mbid=""):
+    def match(path_value, _artist, title, _mbid="", **_kw):
         stem = Path(path_value).stem
         ok = stem in verified_stems and stem == title
         action = "accept" if ok else "review"

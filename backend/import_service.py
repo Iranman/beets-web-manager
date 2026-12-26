@@ -2316,9 +2316,21 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
             expected_title=_s(target.get("title") or ""),
             expected_artist=_s(target.get("artist") or expected_artist),
             expected_recording_id=target_trackid,
+            expected_duration_ms=target.get("duration_ms"),
+            expected_disambiguation=_s(target.get("disambiguation") or ""),
+            embedded_recording_id=item_mbid,
+            file_duration_s=item.get("length"),
         ) if target_trackid else {"decision": "review", "recording_id": ""}
         if verdict.get("decision") == "accept":
             confirmed += 1
+            eq = verdict.get("equivalence") or {}
+            if verdict.get("reason_code") == "equivalent_recording":
+                log.append(
+                    f"  AcoustID equivalent recording accepted for item {int(row['id'])} "
+                    f"'{item.get('title', '')}': matched {eq.get('matched_recording_id')} as wanted "
+                    f"{eq.get('wanted_recording_id')} ({eq.get('rule')}; score {eq.get('score')}, "
+                    f"length {eq.get('wanted_duration_s')}s wanted vs {eq.get('matched_duration_s')}s "
+                    f"matched, file {eq.get('file_duration_s')}s).")
             continue
         if verdict.get("decision") != "reject":
             unverified.append({"item_id": int(row["id"]), "title": item.get("title", ""),

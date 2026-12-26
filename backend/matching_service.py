@@ -2086,6 +2086,7 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
                 "title_norm": _album_track_norm(title),
                 "mb_trackid": _s(rec.get("id", "")).strip().lower(),
                 "duration_ms": int(trk.get("length") or rec.get("length") or 0),
+                "disambiguation": _s(rec.get("disambiguation") or "").strip(),
             })
     release_group = mb_data.get("release-group") or {}
     result = {

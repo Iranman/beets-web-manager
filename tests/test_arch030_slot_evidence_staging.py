@@ -408,7 +408,7 @@ class B2MixedBatchIsolatesDeferredFromBeets(unittest.TestCase):
         ],
     }
 
-    def _matcher(self, path_value, _artist, title, _mbid=""):
+    def _matcher(self, path_value, _artist, title, _mbid="", **_kw):
         stem = Path(path_value).stem
         if "Alpha" in stem and title == "Alpha":
             return {"ok": True, "title_score": 1.0, "artist_score": 1.0,
@@ -566,7 +566,7 @@ class F8MixedBatchFailsClosedEndToEnd(unittest.TestCase):
         ],
     }
 
-    def _matcher(self, path_value, _artist, title, _mbid=""):
+    def _matcher(self, path_value, _artist, title, _mbid="", **_kw):
         stem = Path(path_value).stem
         if "Alpha" in stem and title == "Alpha":
             return {"ok": True, "title_score": 1.0, "artist_score": 1.0,

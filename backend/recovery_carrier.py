@@ -974,4 +974,7 @@ def review_identity(carrier: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "confidence": contract_confidence(matching_decision),
         "review_reason": _s((carrier.get("verification_evidence") or {}).get("rejection_reason")),
         "recovery_stage": workflow_stage(carrier),
+        # Equivalent-recording rule evidence per file (accepted or why not):
+        # wanted vs matched recording, title, artist, lengths, markers.
+        "identity_equivalence": list(carrier.get("identity_equivalence") or []),
     }
