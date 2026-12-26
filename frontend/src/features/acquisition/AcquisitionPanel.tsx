@@ -276,6 +276,7 @@ function AcquisitionRow({
       : notImported || job?.status === 'cancelled' || job?.status === 'killed' || job?.status === 'recovery_required' ? 'warning'
         : job?.status === 'success' ? 'success' : 'error';
   const local = item.local;
+  const absentDiscs = local?.health?.absent_discs ?? [];
   const wanted = item.wanted;
   const mbid = item.mbid || local?.mb_albumid || wanted?.mb_albumid || '';
   const canDownload = Boolean(mbid && item.actions?.can_download);
@@ -369,7 +370,12 @@ function AcquisitionRow({
               <span className={!mbid ? 'font-medium text-rose-300' : undefined}>
                 {!mbid ? 'Download disabled until a MusicBrainz release ID is linked.' : item.issue || 'Needs acquisition'}
               </span>
-              {local ? <span>{local.health?.imported ?? 0}/{local.health?.expected || local.expected_track_count || local.track_count || 0} local</span> : null}
+              {local ? (
+                // An absent disc's tracks are not in `expected`, so its total is unknown (#947).
+                absentDiscs.length
+                  ? <span title={`${absentDiscs.length === 1 ? 'Disc' : 'Discs'} ${absentDiscs.join(', ')} ${absentDiscs.length === 1 ? 'is' : 'are'} missing, so ${absentDiscs.length === 1 ? 'its' : 'their'} track count is unknown`}>{local.health?.imported ?? 0}/? local</span>
+                  : <span>{local.health?.imported ?? 0}/{local.health?.expected || local.expected_track_count || local.track_count || 0} local</span>
+              ) : null}
             </div>
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
