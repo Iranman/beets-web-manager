@@ -68,8 +68,9 @@ describe('Import Source retry button', () => {
   it('says it could not check (not "nothing to retry") when the status request fails, and Retry check recovers', async () => {
     mocked.getAiBatchStatus.mockRejectedValueOnce(new Error('HTTP 503')).mockResolvedValue(batch(2) as never);
     renderPanel();
-    const notice = await screen.findByRole('status');
-    expect(notice.textContent).toMatch(/Couldn.t check the last batch import for failed folders/);
+    const notice = screen.getByRole('status'); // mounted before it has anything to say
+    expect(notice.textContent).toBe('');
+    await waitFor(() => expect(notice.textContent).toMatch(/Couldn.t check the last batch import for failed folders/));
     expect(screen.queryByRole('button', { name: /^Retry [0-9]/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Preview Import All' })).toBeTruthy(); // not blocking
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry check' }));
@@ -92,6 +93,24 @@ describe('Import Source retry button', () => {
     expect(await screen.findByText(/^Nothing was retried/)).toBeTruthy();
     await waitFor(() => expect(mocked.getAiBatchStatus).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Retry [0-9]+ failed/ })).toBeNull());
+  });
+
+  it('drops the old count when a later status check fails, leaving only the notice', async () => {
+    mocked.getAiBatchStatus
+      .mockResolvedValueOnce(batch(1) as never) // mount
+      .mockResolvedValueOnce(batch(1) as never) // dialog opens
+      .mockRejectedValue(new Error('HTTP 503')); // refetch after the retry
+    mocked.recoverAiBatch.mockResolvedValue({
+      ok: true, job_id: 'j1', reconnected: true, state: { ...batch(0).state, status: 'completed' },
+    } as never);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed folder' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Retry 1 folder' }));
+    expect(await screen.findByText(/Couldn.t check the last batch import/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: /^Retry [0-9]+ failed/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry check' })).toBeTruthy();
   });
 
   it('says "folders" in the button, the dialog title and the confirm button', async () => {
