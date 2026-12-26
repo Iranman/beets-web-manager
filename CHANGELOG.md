@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A downloaded missing track whose fingerprint names a different MusicBrainz recording of the same song is kept for review instead of deleted.** Find Music's per-track Get deleted any file the AcoustID check did not accept, including files the canonical verifier sent to review (not rejected): a different recording of the same title and artist with the same version markers, or a top tier shared with another song. Example: the B-side of a single fingerprinted as the album's recording of the same song, so the job ended with "No download source had a usable copy". Such a file now stays staged ("the files wait for track verification"). It is never imported inline, and the slot gate cannot auto-insert it because its AcoustID lookup was not empty. A file AcoustID identifies as a different song or version (remix, edit, live) is still deleted. Regression tests: `tests/test_requested_track_review_retained.py`.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

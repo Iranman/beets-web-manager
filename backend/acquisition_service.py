@@ -2390,9 +2390,14 @@ def _download_identity_deferral(match: Optional[Dict[str, Any]]) -> str:
                    outage, rate limit, timeout, fpcalc missing). Not evidence of
                    anything -- never auto-import, but never delete either; retain
                    staged for manual review.
-      ""           AcoustID returned a candidate that contradicts the requested
-                   recording/RG (mismatch / ambiguous / candidate): wrong audio,
-                   delete as before.
+      review       AcoustID answered, but the canonical verifier returned REVIEW,
+                   not REJECT (``candidate``: a different MusicBrainz recording of
+                   the same song, e.g. the album twin of a single's recording;
+                   ``ambiguous``: the requested song shares the top tier with
+                   another). Not proof of wrong audio, and not NO_RESULT, so the
+                   slot gate can never auto-insert it: retain it for review.
+      ""           AcoustID contradicts the requested recording (``mismatch``,
+                   a REJECT verdict): wrong audio, delete as before.
     """
     identity = match.get("identity") if isinstance(match, dict) else None
     if not isinstance(identity, dict):
@@ -2411,6 +2416,10 @@ def _download_identity_deferral(match: Optional[Dict[str, Any]]) -> str:
     if status in ("failed", "not_attempted",
                   "not_configured", "auth_failed", "lookup_failed"):
         return "unavailable"
+    # recording_review.audio_identity_fields maps a REVIEW verdict to these two
+    # statuses and a REJECT verdict to "mismatch"; only REJECT may delete.
+    if status in ("candidate", "ambiguous"):
+        return "review"
     return ""
 
 
@@ -2503,9 +2512,10 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             # STAGED to decide accept-vs-review downstream. Deleting it here (as
             # for wrong-audio) strands that gate and fails the recovery end to
             # end. So defer such a file: keep it staged, leave its track
-            # undelivered for now. Only a CONFLICT (AcoustID returned a candidate
-            # that contradicts the wanted recording/RG) or a format-rejected file
-            # is still deleted. A format failure is never deferred -- the slot
+            # undelivered for now. A REVIEW verdict (a different MB recording of
+            # the same song, or an ambiguous top tier) is retained the same way.
+            # Only a REJECT (AcoustID names a different song/version) or a
+            # format-rejected file is still deleted. A format failure is never deferred -- the slot
             # gate only resolves identity, not format policy.
             deferral = (_download_identity_deferral(best_any_match)
                         if best_idx < 0 and format_ok else "")
