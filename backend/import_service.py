@@ -32,7 +32,8 @@ from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError, BeetsA
 import backend.composite_workflows as composite_workflows
 import backend.import_reconciliation as _import_reconciliation
 import backend.item_replacement as _item_replacement
-from backend.acoustid_service import (ACOUSTID_FAILURE_MESSAGES, _mb_disambiguation_lookup, _acoustid_fingerprint_ids,
+import helpers_mb
+from backend.acoustid_service import (ACOUSTID_FAILURE_MESSAGES, _acoustid_fingerprint_ids,
                                       _acoustid_hits_or_none,
                                       _acoustid_lookup_cached_outcome, _album_item_abs_path,
                                       acoustid_failure_status)
@@ -2320,7 +2321,7 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
             expected_disambiguation=_s(target.get("disambiguation") or ""),
             embedded_recording_id=item_mbid,
             file_duration_s=item.get("length"),
-            disambiguation_fn=_mb_disambiguation_lookup,
+            disambiguation_fn=lambda rid: helpers_mb.mb_recording_disambiguation(rid),
         ) if target_trackid else {"decision": "review", "recording_id": ""}
         if verdict.get("decision") == "accept":
             confirmed += 1

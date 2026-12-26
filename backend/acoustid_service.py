@@ -374,7 +374,8 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
         except Exception:
             embedded_mbid = ""
     if disambiguation_fn is None:
-        from backend.acoustid_service import _mb_disambiguation_lookup as disambiguation_fn  # self-import: tests AST-extract this function
+        import helpers_mb  # late lookup: tests patch helpers_mb.mb_recording_disambiguation
+        disambiguation_fn = helpers_mb.mb_recording_disambiguation
     verdict = verify_audio_against_request(
         candidates,
         expected_title=_s(expected_title).strip(),
@@ -395,13 +396,6 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
         verdict, chosen, text_match, acoustid_score=_audio_identity_score(chosen),
     ))
     return result
-
-
-def _mb_disambiguation_lookup(recording_id: str) -> Optional[str]:
-    """MusicBrainz disambiguation for the equivalent-recording rule (cached,
-    provider boundary); None when unknown."""
-    from helpers_mb import mb_recording_disambiguation
-    return mb_recording_disambiguation(recording_id)
 
 
 def _acoustid_verify_match(file_path: str, artist: str, title: str) -> str:
