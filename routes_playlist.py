@@ -772,9 +772,14 @@ def _playlist_rows_page_payload(clean_name: str) -> Dict[str, Any]:
         rows, has_more, exact_total = _playlist_state_rows_page(clean_name, group, offset, limit)
         scanned = len(rows)
     else:
-        rows, has_more, scanned = _playlist_matched_rows_page(clean_name, group, offset, limit)
-        exact_total = None
+        rows, has_more, scanned, live = _playlist_matched_rows_page(clean_name, group, offset, limit)
+        exact_total = live[group]
     summary = _playlist_detail_summary_payload(clean_name)
+    if group in {"available", "missing"}:
+        # The summary's stored counts can be stale; report the live ones the
+        # pages were cut from so every tab count matches its rows.
+        summary["available"] = live["available"]
+        summary["missing_count"] = live["missing"]
     known_total = exact_total if exact_total is not None else _playlist_group_known_total(summary, group)
     return {
         "ok": True,

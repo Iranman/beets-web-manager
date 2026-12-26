@@ -8030,6 +8030,10 @@ def _playlist_state_payload(row: Dict[str, Any], default_status: str) -> Dict[st
 
 
 def _playlist_row_group(row: Dict[str, Any], matched: bool) -> str:
+    if matched:
+        # A row backed by a Beets item is owned: stale pipeline state (an old
+        # failure_reason, staged_path or download status) must not hide it.
+        return "available"
     status = _s(row.get("pipeline_status") or row.get("status") or "").strip().lower()
     if status in {"downloaded", "waiting_import", "importing"} or bool(_s(row.get("staged_path") or "").strip()):
         return "waiting"
@@ -8065,47 +8069,49 @@ def _playlist_state_rows_page(clean_name: str, group: str, offset: int, limit: i
     else:
         rows = []
         states = manifest.get("track_states") if isinstance(manifest.get("track_states"), dict) else {}
+        index = _playlist_library_index()
         for row in states.values():
             if not isinstance(row, dict):
                 continue
             payload = _playlist_state_payload(row, "missing")
-            row_group = _playlist_row_group(payload, matched=False)
-            if row_group == group:
-                rows.append(payload)
+            if _playlist_row_group(payload, matched=False) != group:
+                continue
+            if _playlist_match_reference_track(row, index)[1]:
+                continue  # now in Beets: listed under available, not here
+            rows.append(payload)
         rows.sort(key=lambda row: float(row.get("pipeline_updated_at") or 0), reverse=True)
     page, has_more = _playlist_page_slice(rows, offset, limit)
     return page, has_more, len(rows)
 
 
-def _playlist_matched_rows_page(clean_name: str, group: str, offset: int, limit: int) -> Tuple[List[Dict[str, Any]], bool, int]:
+def _playlist_matched_rows_page(clean_name: str, group: str, offset: int,
+                                limit: int) -> Tuple[List[Dict[str, Any]], bool, int, Dict[str, int]]:
+    """One page of ``group`` plus the live available/missing totals.
+
+    Every desired track is classified once, so the page and the totals come
+    from the same pass and can never disagree (the stored manifest counts can
+    go stale when items leave Beets).
+    """
     index = _playlist_library_index()
     tracks, _source = _playlist_desired_reference_tracks(clean_name)
     states = _playlist_manifest_track_states(clean_name)
-    rows: List[Dict[str, Any]] = []
-    seen = 0
-    scanned = 0
+    grouped: List[Dict[str, Any]] = []
+    totals = {"available": 0, "missing": 0}
     for track in tracks:
-        scanned += 1
         track_payload, item = _playlist_match_reference_track(track, index)
         if item:
             item["query_artist"] = track_payload.get("artist") or item.get("artist", "")
             item["query_title"] = track_payload.get("title") or item.get("title", "")
             row = _playlist_track_with_state(clean_name, item, "available", states)
-            row_group = _playlist_row_group(row, matched=True)
         else:
             row = _playlist_track_with_state(clean_name, track_payload, "missing", states)
-            row_group = _playlist_row_group(row, matched=False)
-        if row_group != group:
-            continue
-        if seen < offset:
-            seen += 1
-            continue
-        rows.append(row)
-        seen += 1
-        if len(rows) > limit:
-            break
-    has_more = len(rows) > limit
-    return rows[:limit], has_more, scanned
+        row_group = _playlist_row_group(row, matched=bool(item))
+        if row_group in totals:
+            totals[row_group] += 1
+        if row_group == group:
+            grouped.append(row)
+    page, has_more = _playlist_page_slice(grouped, offset, limit)
+    return page, has_more, len(tracks), totals
 
 
 def _playlist_group_known_total(summary: Dict[str, Any], group: str) -> int:
