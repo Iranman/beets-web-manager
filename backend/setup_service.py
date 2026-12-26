@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from backend.app_runtime import _app_logger, WEB_MANAGER_DATA_DIR, _plugin_install_log
 from flask import request
-from backend.auth_service import _GENERATED_AUTH_TOKEN_FILE, _INITIAL_BROWSER_PASSWORD_FILE, _PERSISTED_BROWSER_PASSWORD_FILE, _auth_secret_is_usable, _browser_password_is_usable, _first_config_secret, _has_explicit_browser_password, _persist_app_config_text, _persist_file_atomically, _persist_generated_auth_token, _security_auth_disabled, _security_auth_password, _security_auth_token, generate_secure_auth_token
+from backend.auth_service import _GENERATED_AUTH_TOKEN_FILE, _MIN_AUTH_SECRET_LENGTH, _INITIAL_BROWSER_PASSWORD_FILE, _PERSISTED_BROWSER_PASSWORD_FILE, _auth_secret_is_usable, _browser_password_is_usable, _first_config_secret, _has_explicit_browser_password, _persist_app_config_text, _persist_file_atomically, _persist_generated_auth_token, _security_auth_disabled, _security_auth_password, _security_auth_token, generate_secure_auth_token
 
 # ── ARCH-001 extracted code ──
 
@@ -253,12 +253,14 @@ def _bootstrap_auth_token_if_missing() -> None:
     os.environ["BEETS_WEB_AUTH_TOKEN"] = generated
     print(
         "\n" + "=" * 72 +
-        "\nNo BEETS_WEB_AUTH_TOKEN was configured."
+        "\nNo usable BEETS_WEB_AUTH_TOKEN was configured (it is unset, shorter"
+        f"\nthan {_MIN_AUTH_SECRET_LENGTH} characters, or a placeholder)."
         "\nGenerated a secure API token automatically so API access is not"
         "\nlocked out on first run, and persisted it to:\n"
         f"\n  {_GENERATED_AUTH_TOKEN_FILE}\n"
         "\nThe token itself is never printed to logs -- read that file to get"
-        "\nit, e.g. `docker exec <container> cat " + str(_GENERATED_AUTH_TOKEN_FILE) + "`."
+        "\nit as the app user, e.g."
+        "\n`docker exec -u <PUID>:<PGID> <container> cat " + str(_GENERATED_AUTH_TOKEN_FILE) + "`."
         "\nUse it as a Bearer token for API clients. It is NOT your browser password."
         "\nRegenerate anytime with POST /api/setup/auth-token/regenerate."
         "\n" + "=" * 72 + "\n",

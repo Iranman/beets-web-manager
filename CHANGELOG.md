@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Documentation
+
+- **Password and API token requirements are now documented in full (community feedback C6).** README, `docs/CONFIGURATION.md` (new "Credential requirements" section) and `.env.example` now list every rule the server enforces and nothing it does not: password at least 16 characters (`BEETS_WEB_PASSWORD_MIN_LENGTH`, 12–256), token at least 32 (`BEETS_WEB_AUTH_MIN_LENGTH`, 24–256), no character classes required, `?` and `${` refused, and the exact placeholder list. They also cover how each credential is generated and stored, which value wins, how to generate values without printing them, rotation, sign-in limits, common errors, and the recommended deployment. Corrected: a password reset through the stack `.env` is not hashed on start (the doc now gives the working procedure through Settings → Account); the session cookie is `Secure` only with `BEETS_WEB_SESSION_COOKIE_SECURE=1`, it is not detected from HTTPS. A test keeps the documented rules and placeholder list in step with the code, and another checks that no parameterless `GET /api` endpoint or log line returns a configured credential.
+- **Reading the generated token works under the shipped Compose hardening (#284).** The README and the startup banner now say `docker exec -u <PUID>:<PGID> <container> cat /web-manager-data/.auth_token`. A plain `docker exec` runs as root, which cannot read `/web-manager-data` once `cap_drop: ALL` is in effect. The banner also says when a configured token was replaced because it was too short or a placeholder, instead of claiming none was configured.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added

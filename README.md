@@ -168,17 +168,22 @@ The app provides separate authentication for human browser operators and API/scr
 On your first visit to `http://<server-ip>:8337`, the setup wizard will guide you to choose your administrator username and password.
 
 ### 2. API / Scripts (`BEETS_WEB_AUTH_TOKEN`)
-For automated scripts or API clients, use `Authorization: Bearer <token>`. An API token is automatically generated on first boot and persisted to `./web-manager/.auth_token`. You never have to invent `BEETS_WEB_AUTH_TOKEN` yourself.
+For automated scripts or API clients, use `Authorization: Bearer <token>`. An API token is generated on first start from the operating system's secure random source and saved to `/web-manager-data/.auth_token` (mode `0600`). You never have to invent `BEETS_WEB_AUTH_TOKEN` yourself. Copy it from **Settings → Security**, or read the file as the app user: `docker exec -u <PUID>:<PGID> beets-web-manager cat /web-manager-data/.auth_token`.
 
-### Password Requirements
+### Password and Token Requirements
 
-Browser passwords must satisfy these rules (enforced server-side when saving, and shown live as a strength meter in System settings):
+The server enforces these rules. There are no others:
 
-- At least 16 characters by default (`BEETS_WEB_PASSWORD_MIN_LENGTH`, minimum configurable floor 12)
-- Long passphrases are supported
-- Uppercase letters, numbers, and symbols are allowed but not mandatory
+| | Browser password | API token (`BEETS_WEB_AUTH_TOKEN`) |
+|---|---|---|
+| Minimum length | 16 characters (`BEETS_WEB_PASSWORD_MIN_LENGTH`, 12–256) | 32 characters (`BEETS_WEB_AUTH_MIN_LENGTH`, 24–256) |
+| Upper case, digits, symbols | Allowed, not required. A long passphrase of plain words is fine. | Allowed, not required |
+| Refused | Any `?` or `${`; placeholder words such as `password`, `changeme`, `admin`, `example`, `placeholder` | Same |
+| Stored as | A one-way scrypt hash, never plaintext | Plaintext in a `0600` file (it must stay usable) |
 
-Set `BEETS_WEB_AUTH_DISABLED=1` only for isolated local development with no network exposure.
+Both are optional in Compose. Leave them blank, choose the password in the setup wizard, and use the generated token. A value set in the stack `.env` wins over the Settings page. A token there that breaks the rules is replaced by a generated one. Change the password in **Settings → Account**, which signs out every other session. See [Credential requirements](docs/CONFIGURATION.md#credential-requirements) for the full rules, how to generate values without printing them, rotation, and common errors.
+
+Do not expose port 8337 to the internet; use a VPN or an HTTPS reverse proxy. Set `BEETS_WEB_AUTH_DISABLED=1` only for isolated local development with no network exposure.
 
 ## How Imports Work
 
@@ -256,13 +261,13 @@ Beets failed a startup check. Each code and its fix is in [docs/TROUBLESHOOTING.
 Another program is writing the same library: the old `beets` container, or a `beet` command run by hand. Library changes are refused until it stops. Remove the old service ([Upgrading from two containers](docs/INSTALLATION.md#upgrading-from-two-containers)).
 
 **The app returns 503 "Authentication is required" and I can't reach the UI at all.**
-This means neither `BEETS_WEB_AUTH_TOKEN` nor `BEETS_WEB_PASSWORD` resolved to a usable value when the process started. On a fresh install, read the auto-generated API token from the file it was persisted to (it is never printed to logs): `docker exec <container> cat /web-manager-data/.auth_token`. The provided Compose files persist that generated token to `/web-manager-data/.auth_token` (via `BEETS_WEB_AUTH_TOKEN_FILE`) so it survives a restart — make sure the mounted `./web-manager` host directory (mounted at `/web-manager-data`) is writable, or startup will fail closed rather than run with an unrecoverable, unpersisted token.
+This means neither `BEETS_WEB_AUTH_TOKEN` nor `BEETS_WEB_PASSWORD` resolved to a usable value when the process started. On a fresh install, read the auto-generated API token from the file it was persisted to (it is never printed to logs). Run the command as the app user: `docker exec -u <PUID>:<PGID> <container> cat /web-manager-data/.auth_token`. A plain `docker exec` runs as root, and the shipped Compose files drop the capabilities root needs to read that folder, so it fails with `Permission denied`. The provided Compose files persist that generated token to `/web-manager-data/.auth_token` (via `BEETS_WEB_AUTH_TOKEN_FILE`) so it survives a restart — make sure the mounted `./web-manager` host directory (mounted at `/web-manager-data`) is writable, or startup will fail closed rather than run with an unrecoverable, unpersisted token.
 
 **"AI authentication failed" / no OpenAI key configured — will my imports still work?**
 Yes. AI is optional everywhere it's used for matching. A missing/invalid AI key, an HTTP 401/403 from the provider, a timeout, or a rate limit never stops MusicBrainz or AcoustID matching — those run unconditionally and are what actually identify releases and recordings.
 
 **I set `BEETS_WEB_PASSWORD` but saving it was rejected.**
-Passwords must be at least 16 characters by default (`BEETS_WEB_PASSWORD_MIN_LENGTH`) and must not be obvious placeholders. Long passphrases are supported; uppercase letters, numbers, and symbols are allowed but not mandatory.
+Passwords must be at least 16 characters by default (`BEETS_WEB_PASSWORD_MIN_LENGTH`), must not contain `?` or `${`, and must not be placeholders such as `changeme`. Long passphrases are supported; uppercase letters, numbers, and symbols are allowed but not mandatory. A password set in the stack `.env` wins at every start, so change it there and recreate the container; a change made in the app is undone at the next restart. See [Common authentication errors](docs/CONFIGURATION.md#common-authentication-errors).
 
 **Where do I check whether MusicBrainz, AcoustID, AI, and Plex are actually reachable right now?**
 `GET /api/setup/status` asks Beets' `webmanager` plugin for readiness. Use `POST /api/setup/test/{ai,musicbrainz,acoustid,plex}` or the System page connection tests for live provider connectivity, and `GET /api/plex/status` for the Plex library. A failed test returns a `reason`: `outbound_not_allowlisted` means Web Manager's outbound network policy refused the address (the message names the `host:port` to set or allow), while `unreachable`, `timeout` and `auth_failed` are real network or credential problems. See [Troubleshooting](docs/TROUBLESHOOTING.md) sections 15 and 16.
