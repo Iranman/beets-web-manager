@@ -198,6 +198,43 @@ def _compact_mb_recording_release(release: Dict[str, Any], mb_trackid: str) -> D
     }
 
 
+#: recording id -> MusicBrainz disambiguation (answers only; never failures).
+_MB_DISAMBIGUATION_CACHE: Dict[str, str] = {}
+_MB_DISAMBIGUATION_LOCK = threading.Lock()
+
+
+def mb_recording_disambiguation(recording_id: str) -> Optional[str]:
+    """MusicBrainz disambiguation of one recording, through the provider
+    boundary: "" when it has none, None when MusicBrainz could not be asked
+    or did not answer for that exact id (outage, throttle, merged or unknown
+    id). Answers are cached for the process; failures are not.
+
+    AcoustID's lookup meta returns no disambiguation, and the
+    equivalent-recording rule needs it to tell a clean, live or re-recorded
+    twin from the requested recording (callers fail closed on None)."""
+    rid = str(recording_id or "").strip().lower()
+    if not _MB_UUID_RE.match(rid):
+        return None
+    with _MB_DISAMBIGUATION_LOCK:
+        if rid in _MB_DISAMBIGUATION_CACHE:
+            return _MB_DISAMBIGUATION_CACHE[rid]
+    req = _ur.Request(f"https://musicbrainz.org/ws/2/recording/{rid}?fmt=json",
+                      headers={"User-Agent": "BeetsWebControl/1.0"})
+    try:
+        with provider_boundary.opened("musicbrainz", req, timeout=10) as r:
+            data = json.loads(r.read())
+    except Exception:
+        return None
+    if not isinstance(data, dict) or str(data.get("id") or "").strip().lower() != rid:
+        return None
+    value = str(data.get("disambiguation") or "").strip()
+    with _MB_DISAMBIGUATION_LOCK:
+        if len(_MB_DISAMBIGUATION_CACHE) >= 10000:  # ponytail: wholesale reset, LRU if it ever matters
+            _MB_DISAMBIGUATION_CACHE.clear()
+        _MB_DISAMBIGUATION_CACHE[rid] = value
+    return value
+
+
 def _fetch_mb_recording_details(mb_trackid: str, preferred_albumid: str = "") -> dict:
     """Fetch full recording details from MusicBrainz.
 
@@ -915,6 +952,7 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                 # meta), not the file's measured length -- hence not "duration".
                 "recording_duration": _acoustid_recording_duration(rec.get("duration")),
                 "release_group_secondary_types": sorted(rg_secondary),
+                "release_group_titles": [t for t in rg_titles.values() if t],
             })
     top_sources = max((row["sources"] for row in out if row["sources"] is not None), default=0)
     for row in out:

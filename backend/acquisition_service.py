@@ -1701,7 +1701,10 @@ class _AlbumDownloadRun:
         # reimport-disk child job carries the recovery identity, and record
         # that the files landed in it (DOWNLOADED = folder bound).
         self._recovery_bind_folder(import_dir)
-        self._recovery_advance("downloaded", "DOWNLOADED", source_folder=import_dir)
+        # Each attempt starts with no equivalence evidence: a retry must never
+        # show the previous attempt's files on the Review card.
+        self._recovery_advance("downloaded", "DOWNLOADED", source_folder=import_dir,
+                               extra={"identity_equivalence": []})
         self.report("validating", wait_reason="")
         active_wanted_tracks = (
             _normalise_wanted_tracks(import_wanted_tracks)
@@ -1733,7 +1736,7 @@ class _AlbumDownloadRun:
         equivalences = [t["identity_equivalence"] for t in [*(active_wanted_tracks or []), *undelivered]
                         if isinstance(t.get("identity_equivalence"), dict)]
         self._recovery_advance("downloaded", "STAGED",
-                               extra={"identity_equivalence": equivalences} if equivalences else None)
+                               extra={"identity_equivalence": equivalences})
         if had_wanted_tracks and not active_wanted_tracks:
             # ARCH-030 C1: every requested-track file returned a genuine
             # AcoustID NO_RESULT / UNAVAILABLE and was LEFT staged (not

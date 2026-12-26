@@ -248,7 +248,15 @@ EQUIVALENT_RECORDING_MIN_SCORE = 90.0
 #: Release-group secondary types that mark a different version of a song.
 _EQUIVALENT_BLOCKED_RG_TYPES = frozenset({"live", "remix", "dj-mix", "demo"})
 _EXTRA_VERSION_RE = re.compile(
-    r"\b(?:acc?app?ell?a|a\s+capp?ell?a|censored|dirty|unplugged|rmx|karaoke|session|take)\b",
+    r"\b(?:acc?app?ell?a|a\s+capp?ell?a|censored|dirty|unplugged|rmx|karaoke|session|take|"
+    r"re-?record(?:ed|ing)?)\b",
+    re.IGNORECASE)
+#: Version words in a release-group title's qualifier ("Album (clean)").
+#: Narrower than for recordings: "Deluxe", "Bonus" or "Remastered" on an album
+#: say nothing about which recording a track is.
+_RG_VERSION_RE = re.compile(
+    r"\b(?:clean|explicit|censored|edited|live|unplugged|instrumentals?|acc?app?ell?as?|"
+    r"a\s+capp?ell?as?|karaoke|remix(?:es)?|re-?record(?:ed|ing)?)\b",
     re.IGNORECASE)
 _QUALIFIER_RE = re.compile(r"[(\[{]([^)\]}]*)[)\]}]|\s-\s(.*)$")
 
@@ -269,6 +277,16 @@ def recording_version_markers(title: str = "", disambiguation: str = "",
         found |= {m.group(0).casefold() for m in _EXTRA_VERSION_RE.finditer(text)}
     found |= {f"release_group:{t}" for t in (str(x).casefold() for x in secondary_types or ())
               if t in _EQUIVALENT_BLOCKED_RG_TYPES}
+    return sorted(found)
+
+
+def release_group_title_markers(titles: Iterable[str]) -> List[str]:
+    """Version words in release-group title qualifiers ("Album (clean)")."""
+    found = set()
+    for title in titles or ():
+        for m in _QUALIFIER_RE.finditer(str(title or "")):
+            text = " ".join(g for g in m.groups() if g)
+            found |= {f"release_group:{w.group(0).casefold()}" for w in _RG_VERSION_RE.finditer(text)}
     return sorted(found)
 
 
@@ -647,23 +665,34 @@ def verify_audio_against_request(
     expected_disambiguation: str = "",
     embedded_recording_id: str = "",
     file_duration_s: Any = None,
+    disambiguation_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Dict[str, Any]:
     """See ``_verify_audio_against_hits``. A weakly sourced AcoustID
     recording can neither accept nor reject on its own: a decision that
-    holds only because of it becomes review (``strong_only_agrees``)."""
+    holds only because of it becomes review (``strong_only_agrees``).
+
+    ``disambiguation_fn(recording_id)`` returns a recording's MusicBrainz
+    disambiguation ("" for none, None when unknown); the equivalent-recording
+    rule cannot accept without it."""
     def run(rows):
         return _verify_audio_against_hits(rows, expected_title=expected_title, expected_artist=expected_artist,
                                           expected_recording_id=expected_recording_id, similarity_fn=similarity_fn,
                                           expected_duration_ms=expected_duration_ms,
                                           expected_disambiguation=expected_disambiguation,
                                           embedded_recording_id=embedded_recording_id,
-                                          file_duration_s=file_duration_s)
+                                          file_duration_s=file_duration_s,
+                                          disambiguation_fn=disambiguation_fn)
     if hits is None:
         return run(None)
     rows = [h for h in hits if isinstance(h, Mapping)]
     full = run(rows)
     default = {**full, "decision": "review", "status": AcoustIDStatus.AMBIGUOUS.value, "conflicts": [],
                "reason": "Only a weakly sourced AcoustID link supports this result; review."}
+    default.pop("reason_code", None)
+    if isinstance(full.get("equivalence"), dict):
+        eq = full["equivalence"]
+        default["equivalence"] = {**eq, "accepted": False,
+                                  "failed": list(dict.fromkeys([*eq.get("failed", []), "weak_sources_only"]))}
     return strong_only_agrees(run, rows, default, key=lambda verdict: verdict["decision"],
                               blocks=lambda verdict: verdict["decision"] == "reject" or bool(verdict["conflicts"]))
 
@@ -679,6 +708,7 @@ def _verify_audio_against_hits(
     expected_disambiguation: str = "",
     embedded_recording_id: str = "",
     file_duration_s: Any = None,
+    disambiguation_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Dict[str, Any]:
     """Canonical check that fingerprinted audio is the track that was
     requested (a downloaded file about to be imported).
@@ -774,7 +804,8 @@ def _verify_audio_against_hits(
             evidence = _equivalence(
                 tier, expected=expected, expected_title=expected_title, expected_artist=expected_artist,
                 expected_duration_ms=expected_duration_ms, expected_disambiguation=expected_disambiguation,
-                embedded_recording_id=embedded_recording_id, file_duration_s=file_duration_s)
+                embedded_recording_id=embedded_recording_id, file_duration_s=file_duration_s,
+                disambiguation_fn=disambiguation_fn)
             if evidence["accepted"]:
                 out = _out("accept", AcoustIDStatus.CONFIRMED, high[0],
                            "AcoustID names an equivalent MusicBrainz recording of the requested track "
@@ -812,48 +843,113 @@ def _verify_audio_against_hits(
 
 def _equivalence(tier: Sequence[Mapping[str, Any]], *, expected: str, expected_title: str,
                  expected_artist: str, expected_duration_ms: Any, expected_disambiguation: str,
-                 embedded_recording_id: str, file_duration_s: Any) -> Dict[str, Any]:
+                 embedded_recording_id: str, file_duration_s: Any,
+                 disambiguation_fn: Optional[Callable[[str], Optional[str]]] = None) -> Dict[str, Any]:
     """Evidence for EQUIVALENT_RECORDING_RULE over the whole top tier. Every
-    condition must hold for every top-tier recording; ``failed`` names the
-    ones that did not (an unknown value fails its condition). Deterministic
-    only: no AI input exists here."""
+    condition must hold for every top-tier recording; an unknown value fails
+    its condition. Deterministic only: no AI input exists here.
+
+    ``members`` has one entry per top-tier recording with its own values and
+    its own ``failed`` codes; ``wanted_failed`` holds the codes that belong to
+    the wanted recording or the file (unknown wanted length or artist, the
+    file's length, a wanted-side marker, a conflicting embedded id); top-level
+    ``failed`` is the union. The top-level matched_* fields describe the top
+    member only."""
     top = tier[0]
     wanted_ms = _num(expected_duration_ms)
     wanted_s = _seconds(wanted_ms / 1000.0) if wanted_ms else None
     file_s = _seconds(file_duration_s)
-    failed: List[str] = []
-    markers = set(recording_version_markers(expected_title, expected_disambiguation))
-    deltas: List[float] = []
     wanted_title = normalize_title(expected_title)
-    for row in tier:
-        if not wanted_title or normalize_title(row.get("title")) != wanted_title:
-            _add(failed, "title_differs")
-        if not expected_artist:
-            _add(failed, "artist_unknown")
-        elif normalize_artist(row.get("artist")) != normalize_artist(expected_artist):
-            _add(failed, "artist_differs")
-        if _hit_score(row) < EQUIVALENT_RECORDING_MIN_SCORE:
-            _add(failed, "score_below_equivalence_threshold")
-        markers |= set(recording_version_markers(str(row.get("title") or ""), str(row.get("disambiguation") or ""),
-                                                 row.get("release_group_secondary_types") or ()))
-        matched_s = _seconds(row.get("recording_duration"))
-        if wanted_s is None or matched_s is None:
-            _add(failed, "duration_unknown")
-        else:
-            deltas.append(abs(wanted_s - matched_s))
-    if wanted_s is not None and file_s is not None:
-        deltas.append(abs(wanted_s - file_s))
-    if any(d > DURATION_MATCH_SECONDS for d in deltas):
-        _add(failed, "duration_differs")
-    if markers:
-        _add(failed, "version_marker")
+    wanted_failed: List[str] = []
+    wanted_markers = set(recording_version_markers(expected_title, expected_disambiguation))
+    if not wanted_title:
+        _add(wanted_failed, "title_differs")
+    if not expected_artist:
+        _add(wanted_failed, "artist_unknown")
+    if wanted_s is None:
+        _add(wanted_failed, "duration_unknown")
+    elif file_s is not None and abs(wanted_s - file_s) > DURATION_MATCH_SECONDS:
+        _add(wanted_failed, "duration_differs")
     embedded = _norm_id(embedded_recording_id)
     if embedded and embedded != expected and embedded not in {_hit_recording_id(dict(r)) for r in tier}:
-        _add(failed, "embedded_recording_id_conflicts")
+        _add(wanted_failed, "embedded_recording_id_conflicts")
+
+    members: List[Dict[str, Any]] = []
+    for row in tier:
+        m_failed: List[str] = []
+        if wanted_title and normalize_title(row.get("title")) != wanted_title:
+            _add(m_failed, "title_differs")
+        if expected_artist and normalize_artist(row.get("artist")) != normalize_artist(expected_artist):
+            _add(m_failed, "artist_differs")
+        if _hit_score(row) < EQUIVALENT_RECORDING_MIN_SCORE:
+            _add(m_failed, "score_below_equivalence_threshold")
+        m_markers = set(recording_version_markers(str(row.get("title") or ""), str(row.get("disambiguation") or ""),
+                                                  row.get("release_group_secondary_types") or ()))
+        m_markers |= set(release_group_title_markers(row.get("release_group_titles") or ()))
+        matched_s = _seconds(row.get("recording_duration"))
+        delta = abs(wanted_s - matched_s) if wanted_s is not None and matched_s is not None else None
+        if matched_s is None:
+            _add(m_failed, "duration_unknown")
+        elif delta is not None and delta > DURATION_MATCH_SECONDS:
+            _add(m_failed, "duration_differs")
+        members.append({
+            "recording_id": _hit_recording_id(dict(row)),
+            "title": str(row.get("title") or ""),
+            "artist": str(row.get("artist") or ""),
+            "duration_s": matched_s,
+            "duration_delta_s": round(delta, 3) if delta is not None else None,
+            "score": round(_hit_score(dict(row)) / 100.0, 3),
+            "version_markers": m_markers,
+            "disambiguation": None,
+            "failed": m_failed,
+        })
+
+    def _all_failed() -> List[str]:
+        out: List[str] = []
+        for code in [*wanted_failed, *(c for m in members for c in m["failed"])]:
+            _add(out, code)
+        return out
+
+    def _mark_versions() -> None:
+        if wanted_markers:
+            _add(wanted_failed, "version_marker")
+        for m in members:
+            if m["version_markers"]:
+                _add(m["failed"], "version_marker")
+
+    _mark_versions()
+    # MusicBrainz disambiguation (AcoustID does not return it): asked last, and
+    # only when everything else holds, so a review case costs no lookup.
+    # Unknown fails closed, like an unknown length.
+    wanted_disambiguation: Optional[str] = None
+    if not _all_failed():
+        def _lookup(rid: str) -> Optional[str]:
+            return disambiguation_fn(rid) if disambiguation_fn is not None else None
+        wanted_disambiguation = _lookup(expected)
+        if wanted_disambiguation is None:
+            _add(wanted_failed, "disambiguation_unknown")
+        else:
+            wanted_markers |= set(recording_version_markers("", wanted_disambiguation))
+        for m in members:
+            m["disambiguation"] = _lookup(m["recording_id"])
+            if m["disambiguation"] is None:
+                _add(m["failed"], "disambiguation_unknown")
+            else:
+                m["version_markers"] |= set(recording_version_markers("", m["disambiguation"]))
+        _mark_versions()
+    for m in members:
+        m["version_markers"] = sorted(m["version_markers"])
+    failed = _all_failed()
+    deltas = [m["duration_delta_s"] for m in members if m["duration_delta_s"] is not None]
+    if wanted_s is not None and file_s is not None:
+        deltas.append(round(abs(wanted_s - file_s), 3))
+    markers = sorted(wanted_markers.union(*(m["version_markers"] for m in members)))
     return {
         "rule": EQUIVALENT_RECORDING_RULE,
         "accepted": not failed,
         "failed": failed,
+        "wanted_failed": wanted_failed,
+        "members": members,
         "wanted_recording_id": expected,
         "matched_recording_id": _hit_recording_id(dict(top)),
         "wanted_title": expected_title,
@@ -867,7 +963,9 @@ def _equivalence(tier: Sequence[Mapping[str, Any]], *, expected: str, expected_t
         "duration_tolerance_s": DURATION_MATCH_SECONDS,
         "score": round(_hit_score(dict(top)) / 100.0, 3),
         "min_score": EQUIVALENT_RECORDING_MIN_SCORE / 100.0,
-        "version_markers": sorted(markers),
+        "version_markers": markers,
+        "wanted_version_markers": sorted(wanted_markers),
+        "wanted_disambiguation": wanted_disambiguation,
         "embedded_recording_id": embedded,
     }
 

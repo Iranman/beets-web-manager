@@ -256,7 +256,8 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
                              text_match: Optional[Dict[str, Any]] = None,
                              acoustid_candidates: Optional[List[Dict[str, Any]]] = None,
                              expected_duration_ms: Any = None,
-                             expected_disambiguation: str = "") -> Dict[str, Any]:
+                             expected_disambiguation: str = "",
+                             disambiguation_fn: Any = None) -> Dict[str, Any]:
     """Shared AcoustID-first identity decision for file-level workflow gates.
 
     ``expected_duration_ms`` / ``expected_disambiguation`` (the wanted MB
@@ -372,6 +373,8 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
             embedded_mbid = _s(_read_file_media_tags(path).get("mb_trackid") or "").strip().lower()
         except Exception:
             embedded_mbid = ""
+    if disambiguation_fn is None:
+        from backend.acoustid_service import _mb_disambiguation_lookup as disambiguation_fn  # self-import: tests AST-extract this function
     verdict = verify_audio_against_request(
         candidates,
         expected_title=_s(expected_title).strip(),
@@ -382,6 +385,7 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
         expected_disambiguation=_s(expected_disambiguation).strip(),
         embedded_recording_id=embedded_mbid,
         file_duration_s=file_duration,
+        disambiguation_fn=disambiguation_fn,
     )
     chosen = next(
         (c for c in candidates if _s(c.get("mb_trackid") or "").strip().lower() == verdict.get("recording_id")),
@@ -391,6 +395,13 @@ def _audio_identity_decision(file_path: str, *, expected_artist: str = "",
         verdict, chosen, text_match, acoustid_score=_audio_identity_score(chosen),
     ))
     return result
+
+
+def _mb_disambiguation_lookup(recording_id: str) -> Optional[str]:
+    """MusicBrainz disambiguation for the equivalent-recording rule (cached,
+    provider boundary); None when unknown."""
+    from helpers_mb import mb_recording_disambiguation
+    return mb_recording_disambiguation(recording_id)
 
 
 def _acoustid_verify_match(file_path: str, artist: str, title: str) -> str:
