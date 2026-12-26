@@ -15,6 +15,7 @@ The project uses Semantic Versioning.
 ### Tests
 
 - Library Changes: a regression test now calls `GET /api/transactions?limit=30` on a store of 10,500 transactions. It checks that the request parses only the 30 returned records, that each row still carries its rollback verdict, and that a warm request finishes in under 2 seconds. The slow list (about 2 minutes on production) was fixed in v0.18.0 by the persisted list index. With that index disabled, the same test parses 10,530 records and takes about 120 seconds.
+- **Workbench › Submissions no longer makes a failing cover request per row.** Each queue row with a release-group ID asked `/api/release-art-cache/<rgid>` for its sleeve, but nothing on the review path ever caches art, so every view got about 22 404s (one more for the selected release). `GET /api/import/review-queue` now adds `cover_art_url` to a row only when the release-art cache already holds that release group's cover (a local file check, no provider call), and Submissions shows that URL, or the library album's own art when the row has an album, and otherwise the blank sleeve without a request.
 
 ## v0.19.0 - 2026-12-23
 

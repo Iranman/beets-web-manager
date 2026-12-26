@@ -147,6 +147,24 @@ class ReviewQueueRowTests(unittest.TestCase):
         self.assertEqual(body["counts"]["pending_ai"], 1)
         self.assertEqual(body["ai_status"]["code"], "not_configured")
 
+    def test_cover_art_url_only_when_the_release_art_cache_holds_it(self):
+        # Submissions asked /api/release-art-cache/<rgid> for every row and got
+        # ~22 404s per view; the row now carries a URL only for cached art.
+        cached_rg = "47cb4a72-9766-4f32-96a9-33086b552356"
+        items = [{"path": f"/downloads/{rg}", "folder_name": rg, "added_at": n,
+                  "suggestion": {"album": rg, "mb_releasegroupid": rg}, "evidence": {}}
+                 for n, rg in enumerate((RG, cached_rg))]
+        cache = {cached_rg: {"url": f"/api/release-art-cache/{cached_rg}?v=1"}}
+        client = APP.app.test_client()
+        with mock.patch("routes_import._load_pending_reviews", return_value=items), \
+                mock.patch("routes_import._import_skipped_items", return_value=[]), \
+                mock.patch("routes_import._review_rows_for_stuck_recovery_carriers", return_value=([], False)), \
+                mock.patch("routes_import._release_art_cache_info", side_effect=lambda m: cache.get(m, {})), \
+                mock.patch.object(irs, "_ai_api_key", return_value=""):
+            rows = {r["mb_releasegroupid"]: r for r in client.get("/api/import/review-queue").get_json()["items"]}
+        self.assertEqual(rows[cached_rg]["cover_art_url"], f"/api/release-art-cache/{cached_rg}?v=1")
+        self.assertNotIn("cover_art_url", rows[RG])
+
 
     def test_row_shows_the_files_tags_and_the_candidate_separately(self):
         # #894 review item 4: tags, folder name and candidate all disagree; the

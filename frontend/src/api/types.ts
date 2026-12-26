@@ -462,6 +462,8 @@ export interface ReviewItem {
   mb_releasegroupurl?: string;
   mb_url?: string;
   mb_valid?: boolean;
+  /** Review queue: set only when the release-art cache already holds this release group's cover. */
+  cover_art_url?: string;
   /** Deterministic auto-import verdict (backend decide_auto_import); ARCH-005
    * single authority for the Review "ready" bucket. eligible=false is an
    * explicit refusal (reasons e.g. release_lookup_failed, no_release_group_verified). */
