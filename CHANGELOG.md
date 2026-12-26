@@ -50,6 +50,10 @@ The project uses Semantic Versioning.
   - *Find Music list:* a build whose Lidarr fetch timed out, failed or returned bad data used to publish the library side only, so every Lidarr-only album vanished from the list. It now merges the last good Lidarr rows with the fresh library read. Those rows are stored as `lidarr_rows` on the snapshot; snapshots from before this change fall back to their list's Lidarr rows. The Lidarr status stays `unavailable` with `last_good` and its time, and the new `rows_from_last_good: true` flag lets the UI say the rows come from the last good fetch. A cancelled fetch and a Lidarr without an API key never use the cached rows. Lidarr-only rows kept this way are marked `lidarr_cached`. Lidarr may have unmonitored or deleted them since its last good list, so Download All never takes them. Its response gives `skipped_lidarr_cached` and the notice "Lidarr is unavailable; N Lidarr album(s) from its last list were not included." Library-side rows are still taken, and a single Get on one row still works. Find Music says when its Lidarr albums come from the last good list ("Wanted (last known)", alert, list total), and the Workbench no longer reads an unknown Lidarr count as 0.
   - *Tests:* `tests/test_lidarr_wanted_request_hold.py`.
 
+### Fixed
+
+- **Review: a match whose tracklist passed but whose identity was refused now says so.** The match reason (suggestion, candidate and auto-import reason text) read "Preflight failed for X: 8/9 release track(s) matched; needs at least 5." That presented an already-met track count as the blocker. It now reads "Preflight failed for X: the tracklist matched (8/9 release track(s) matched), but the identity was refused: identity not verified (...)", with the same refusal reason the review queue and logs use.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
