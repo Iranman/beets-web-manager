@@ -30,11 +30,22 @@ from backend.app_runtime import _norm, _path_is_under, DOWNLOADS_ALLOWED_ROOTS, 
 _PLAYLIST_UNRESOLVED_PATH = Path("/nonexistent/beets-web-manager-unresolved-playlist-path")
 
 
-def _playlist_resolve_item_path(path_value: Any) -> Path:
-    raw = _s(path_value).strip()
-    if not raw:
-        return _PLAYLIST_UNRESOLVED_PATH
-    path = Path(raw)
+_PLAYLIST_ROOTS_TTL_SECONDS = 5.0
+_playlist_roots_cache: List[Any] = [None]  # one (key, at, roots) tuple, swapped whole
+
+
+def _playlist_allowed_roots() -> List[Path]:
+    """The resolved roots a playlist item path may live under, MUSIC_ROOT
+    first. Resolving them costs several filesystem calls each, and callers
+    run this once per library item, so the result is kept for a few seconds,
+    keyed on the configured (unresolved) roots."""
+    # ponytail: a root symlink retargeted within the TTL is seen up to 5 s late.
+    key = (str(MUSIC_ROOT), tuple(map(str, PLAYLIST_DOWNLOAD_ALLOWED_ROOTS)),
+           tuple(map(str, DOWNLOADS_ALLOWED_ROOTS)), tuple(map(str, PLAYLIST_PATH_ROOT_ALIASES)))
+    now = time.monotonic()
+    cached = _playlist_roots_cache[0]
+    if cached and cached[0] == key and now - cached[1] < _PLAYLIST_ROOTS_TTL_SECONDS:
+        return list(cached[2])
     # Validated download roots only: an unsafe DOWNLOADS_ROOT or
     # PLAYLIST_DOWNLOAD_ROOT ("/" or overlapping the library) adds nothing (#268 S-4).
     allowed_roots = [MUSIC_ROOT.resolve(strict=False)] + [
@@ -46,6 +57,16 @@ def _playlist_resolve_item_path(path_value: Any) -> Path:
             allowed_roots.append(Path(alias).resolve(strict=False))
         except Exception:
             pass
+    _playlist_roots_cache[0] = (key, now, tuple(allowed_roots))
+    return allowed_roots
+
+
+def _playlist_resolve_item_path(path_value: Any) -> Path:
+    raw = _s(path_value).strip()
+    if not raw:
+        return _PLAYLIST_UNRESOLVED_PATH
+    path = Path(raw)
+    allowed_roots = _playlist_allowed_roots()
     if path.is_absolute():
         try:
             resolved = path.resolve(strict=False)
@@ -71,7 +92,7 @@ def _playlist_resolve_item_path(path_value: Any) -> Path:
     # .resolve()/.exists() on the returned path.
     candidate = MUSIC_ROOT / raw
     try:
-        candidate.resolve(strict=False).relative_to(MUSIC_ROOT.resolve(strict=False))
+        candidate.resolve(strict=False).relative_to(allowed_roots[0])
     except Exception:
         return _PLAYLIST_UNRESOLVED_PATH
     return candidate
