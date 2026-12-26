@@ -288,6 +288,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -371,7 +372,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -1476,6 +1479,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "source": {
      "per_file": [
       {
@@ -1636,6 +1640,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "per_file": [
         {
@@ -1697,7 +1702,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -1850,6 +1857,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "source": {
      "per_file": [
       {
@@ -2086,6 +2094,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "per_file": [
         {
@@ -2147,7 +2156,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -2856,6 +2867,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - spotiflac missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -3131,6 +3143,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -3214,7 +3227,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -5157,6 +5172,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -5427,6 +5443,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -5510,7 +5527,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -9899,6 +9918,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -10163,7 +10183,9 @@
     ],
     {
      "checkpoint": "DOWNLOADED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -10210,7 +10232,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -10359,6 +10383,7 @@
     "active_import_job_id": "import-1",
     "carrier_id": "ffffffffffffffffffffffffffffffff",
     "checkpoint": "STAGED",
+    "identity_equivalence": [],
     "state": "downloaded"
    }
   },
@@ -10580,7 +10605,9 @@
     ],
     {
      "checkpoint": "DOWNLOADED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -10627,7 +10654,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -10800,6 +10829,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-f5b6b5bdbadb5b40"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -11032,6 +11062,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -11103,7 +11134,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -11258,6 +11291,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-0b14b99906380948"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -11494,6 +11528,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -11565,7 +11600,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -11720,6 +11757,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-86674028666151e4"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -11952,6 +11990,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -12023,7 +12062,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -12185,6 +12226,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -12462,6 +12504,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -12545,7 +12588,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -12708,6 +12753,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-0b14b99906380948"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -12944,6 +12990,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -13015,7 +13062,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -13171,6 +13220,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -13410,6 +13460,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -13481,7 +13532,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -14776,6 +14829,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "source": {
      "per_file": [
@@ -14931,6 +14985,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "per_file": [
         {
@@ -14992,7 +15047,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -15162,6 +15219,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -15439,6 +15497,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -15522,7 +15581,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -15709,6 +15770,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -15986,6 +16048,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -16069,7 +16132,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -16238,6 +16303,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "source": {
      "per_file": [
@@ -16393,6 +16459,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "per_file": [
         {
@@ -16454,7 +16521,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -16624,6 +16693,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -16901,6 +16971,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -16984,7 +17055,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -17346,6 +17419,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -17630,6 +17704,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -17713,7 +17788,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -17907,6 +17984,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -18191,6 +18269,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -18274,7 +18353,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -18468,6 +18549,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -18752,6 +18834,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -18835,7 +18918,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -19022,6 +19107,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -19306,6 +19392,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -19389,7 +19476,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -19559,6 +19648,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -19843,6 +19933,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -19926,7 +20017,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -20095,6 +20188,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "source": {
      "per_file": [
@@ -20250,6 +20344,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "per_file": [
         {
@@ -20311,7 +20406,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -32105,6 +32202,7 @@
     "folders": [
      "<TMP>/staged-1"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -32469,6 +32567,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -32552,7 +32651,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -32726,6 +32827,7 @@
     "folders": [
      "<TMP>/staged-1"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -33073,6 +33175,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -33149,7 +33252,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -33386,6 +33491,7 @@
      "<TMP>/staged-1",
      "<TMP>/downloads/Artist/Album (2024) - soundcloud missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -33733,6 +33839,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -33809,7 +33916,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -33939,6 +34048,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -34015,7 +34125,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -34209,6 +34321,7 @@
     "folders": [
      "<TMP>/staged-1"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -34556,6 +34669,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -34632,7 +34746,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -34793,6 +34909,7 @@
     "folders": [
      "<TMP>/staged-1"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -35140,6 +35257,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -35216,7 +35334,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -35407,6 +35527,7 @@
     "folders": [
      "<TMP>/staged-1"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -35771,6 +35892,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -35854,33 +35976,10 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
-   ],
-   [
-    "not_in_album",
-    [
-     42,
-     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     [
-      {
-       "disc": 1,
-       "duration_ms": 1000,
-       "mb_trackid": "rec-1",
-       "title": "Song One",
-       "track": 1
-      },
-      {
-       "disc": 1,
-       "duration_ms": 2000,
-       "mb_trackid": "rec-2",
-       "title": "Song Two",
-       "track": 2
-      }
-     ],
-     "<log>"
-    ],
-    {}
    ]
   ],
   "guard": {
@@ -35930,17 +36029,41 @@
    "[import] SLSKD batch mode: 2 requested missing track(s) will be queued together",
    "  [slskd] OK 2 file(s) in <TMP>/slskd/peer",
    "  [slskd] Download phase complete for this candidate; no additional Soulseek sources will be queued unless import validation fails.",
-   "[import] No downloaded file fingerprint-accepted; 2 requested track(s) left staged in <TMP>/staged-1 for the metadata-slot recovery gate to verify.",
-   "[download] Stopped: import_failed"
+   "[import] No downloaded file fingerprint-accepted; 2 requested track(s) left staged in <TMP>/staged-1 for track verification.",
+   "[import] The unverified file(s) wait for the recovery re-check."
   ],
   "outcomes": [
    {
-    "error": [
-     [
-      "RuntimeError",
-      "SLSKD imported 0/2 requested missing track(s), but these remain: 1.01 Song One, 1.02 Song Two"
-     ]
-    ]
+    "result": {
+     "aldir": "<TMP>/staged-1",
+     "existing_album_id": 42,
+     "files": 2,
+     "imported": false,
+     "mb_albumid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+     "method": "slskd",
+     "missing_track_count": 2,
+     "outcome": "staged",
+     "reason_code": "staged_for_slot_gate",
+     "remote_dir": "share/Album",
+     "staged_for_slot_gate": true,
+     "undelivered_tracks": [
+      {
+       "disc": 1,
+       "duration_ms": 1000,
+       "mb_trackid": "rec-1",
+       "title": "Song One",
+       "track": 1
+      },
+      {
+       "disc": 1,
+       "duration_ms": 2000,
+       "mb_trackid": "rec-2",
+       "title": "Song Two",
+       "track": 2
+      }
+     ],
+     "username": "peer"
+    }
    }
   ]
  },
@@ -35972,6 +36095,7 @@
      "<TMP>/staged-1",
      "<TMP>/downloads/Artist/Album (2024) - soundcloud missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -36336,6 +36460,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -36419,7 +36544,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -36549,6 +36676,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -36625,7 +36753,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -36820,6 +36950,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - soundcloud missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -37111,6 +37242,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -37194,7 +37326,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -40330,6 +40464,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -40614,6 +40749,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -40697,7 +40833,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -40884,6 +41022,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-ec9469f5259740d6"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -41119,6 +41258,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -41189,7 +41329,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -41478,6 +41620,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-ec9469f5259740d6"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "source": {
      "per_file": [
@@ -41617,6 +41760,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "per_file": [
         {
@@ -41670,7 +41814,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -41849,6 +41995,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-253de0fa6434733b"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -42084,6 +42231,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -42154,7 +42302,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -42333,6 +42483,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-6fc1ce32b41624d9"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -42568,6 +42719,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -42638,7 +42790,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -42799,6 +42953,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -43076,6 +43231,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -43159,7 +43315,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ]
   ],
@@ -43208,7 +43366,8 @@
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
-   "[import] No downloaded file fingerprint-accepted; 2 requested track(s) left staged in <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616 for the metadata-slot recovery gate to verify."
+   "[import] No downloaded file fingerprint-accepted; 2 requested track(s) left staged in <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616 for track verification.",
+   "[import] The unverified file(s) wait for the recovery re-check."
   ],
   "outcomes": [
    {
@@ -43269,6 +43428,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -43546,6 +43706,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -43679,7 +43840,8 @@
    "  MusicBrainz track count: 2",
    "[import] Missing-track mode: 2 track(s) will be downloaded for existing album_id 42",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
-   "[import] ARCH-030 F8: deferred-file separation incomplete; leaving the whole carrier staged in <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616 for the metadata-slot recovery gate (no inline import, retained audio not deleted)."
+   "[import] ARCH-030 F8: deferred-file separation incomplete; leaving the whole carrier staged in <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616 for the metadata-slot recovery gate (no inline import, retained audio not deleted).",
+   "[import] The unverified file(s) wait for the recovery re-check."
   ],
   "outcomes": [
    {
@@ -43734,6 +43896,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -44011,6 +44174,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -44105,7 +44269,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -44278,6 +44444,7 @@
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
      "<TMP>/slot"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -44555,6 +44722,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -44657,7 +44825,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -44829,6 +44999,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -45106,6 +45277,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",
@@ -45189,7 +45361,9 @@
     ],
     {
      "checkpoint": "STAGED",
-     "payload_extra": null
+     "payload_extra": {
+      "identity_equivalence": []
+     }
     }
    ],
    [
@@ -45360,6 +45534,7 @@
     "folders": [
      "<TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616"
     ],
+    "identity_equivalence": [],
     "mb_releasegroupid": "17a64abf-6d31-473f-a740-38ffa548f225",
     "origin_job_id": "job-1",
     "release_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -45637,6 +45812,7 @@
     {
      "checkpoint": "DOWNLOADED",
      "payload_extra": {
+      "identity_equivalence": [],
       "source": {
        "discovery_query": {
         "album": "Album",

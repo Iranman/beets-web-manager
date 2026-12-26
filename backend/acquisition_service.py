@@ -665,7 +665,8 @@ def _with_failure_contract(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 # Results that end a download without a success (#890 QA F6).
-_OK_FALSE_CODES = {"review_handoff_failed": "review_unavailable", "recovery_carrier_unreadable": "recovery_unreadable"}
+_OK_FALSE_CODES = {"review_handoff_failed": "review_unavailable", "recovery_carrier_unreadable": "recovery_unreadable",
+                   "review_handoff_failed_kept": "review_unavailable_kept"}
 
 
 def _stamp_download_outcome(result: Any) -> Any:
@@ -1366,7 +1367,8 @@ class _AlbumDownloadRun:
                     "Wait for it to finish in Jobs, then retry the download.")
 
     def _recovery_advance(self, state: str, checkpoint: str, *,
-                          source_folder: str = "") -> None:
+                          source_folder: str = "",
+                          extra: Optional[Dict[str, Any]] = None) -> None:
         """Advance the recovery carrier as the download progresses
         (CREATED->DOWNLOADED->STAGED) so the single guarded recovery
         workflow can resume from the last checkpoint. When ``source_folder``
@@ -1377,6 +1379,8 @@ class _AlbumDownloadRun:
             return
         payload_extra = (self._recovery_provenance_payload(source_folder)
                          if source_folder else None)
+        if extra:
+            payload_extra = {**(payload_extra or {}), **extra}
         try:
             recovery_carrier.advance_state(
                 self.req.recovery_carrier_id, state, checkpoint=checkpoint,
@@ -1697,7 +1701,10 @@ class _AlbumDownloadRun:
         # reimport-disk child job carries the recovery identity, and record
         # that the files landed in it (DOWNLOADED = folder bound).
         self._recovery_bind_folder(import_dir)
-        self._recovery_advance("downloaded", "DOWNLOADED", source_folder=import_dir)
+        # Each attempt starts with no equivalence evidence: a retry must never
+        # show the previous attempt's files on the Review card.
+        self._recovery_advance("downloaded", "DOWNLOADED", source_folder=import_dir,
+                               extra={"identity_equivalence": []})
         self.report("validating", wait_reason="")
         active_wanted_tracks = (
             _normalise_wanted_tracks(import_wanted_tracks)
@@ -1726,7 +1733,10 @@ class _AlbumDownloadRun:
         # Verified audio is staged and ready for Beets (STAGED). Later
         # checkpoints (VERIFIED/IMPORTED/PLEX_SYNCED) are advanced by the
         # downstream import/verify/Plex owners.
-        self._recovery_advance("downloaded", "STAGED")
+        equivalences = [t["identity_equivalence"] for t in [*(active_wanted_tracks or []), *undelivered]
+                        if isinstance(t.get("identity_equivalence"), dict)]
+        self._recovery_advance("downloaded", "STAGED",
+                               extra={"identity_equivalence": equivalences})
         if had_wanted_tracks and not active_wanted_tracks:
             # ARCH-030 C1: every requested-track file returned a genuine
             # AcoustID NO_RESULT / UNAVAILABLE and was LEFT staged (not
@@ -1740,15 +1750,9 @@ class _AlbumDownloadRun:
             log.append(
                 f"[import] No downloaded file fingerprint-accepted; "
                 f"{len(undelivered)} requested track(s) left staged in "
-                f"{import_dir} for the metadata-slot recovery gate to verify."
+                f"{import_dir} for track verification."
             )
-            return {
-                "imported": False,
-                "staged_for_slot_gate": True,
-                "existing_album_id": req.existing_album_id,
-                "missing_track_count": len(undelivered),
-                "undelivered_tracks": undelivered,
-            }
+            return self._deferred_result(import_dir, undelivered)
         return self._run_import_job(import_dir, active_wanted_tracks, undelivered)
 
     def _separate_deferred_files(self, import_dir: str, deferred_slot_paths: List[str],
@@ -1782,16 +1786,57 @@ class _AlbumDownloadRun:
                 f"leaving the whole carrier staged in {import_dir} for the "
                 "metadata-slot recovery gate (no inline import, retained "
                 "audio not deleted).")
-            return {
-                "imported": False,
-                "staged_for_slot_gate": True,
-                "existing_album_id": self.req.existing_album_id,
-                "missing_track_count": len(undelivered),
-                "undelivered_tracks": undelivered,
-            }
+            return self._deferred_result(import_dir, undelivered)
         if slot_dir:
             self._recovery_bind_folder(slot_dir)
+            if not self.req.recovery_carrier_id and not self._queue_deferred_for_review(slot_dir):
+                self.log.append("[import] WARN the unverified file(s) could not be queued for Review; "
+                                f"they stay in {slot_dir} and are still missing from the album.")
         return None
+
+    def _deferred_result(self, folder: str, undelivered: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Result for a download whose files all stayed staged unverified.
+
+        With a recovery carrier the advancer re-verifies the folder and moves
+        the carrier to review (ARCH-030). Without one nothing ever looks at the
+        folder again and the orphan sweep deletes it, so queue it for Review
+        (the sweep keeps folders that have a Review row). Nothing imports."""
+        base = {"imported": False, "existing_album_id": self.req.existing_album_id,
+                "missing_track_count": len(undelivered), "undelivered_tracks": undelivered}
+        if self.req.recovery_carrier_id:
+            self.log.append("[import] The unverified file(s) wait for the recovery re-check.")
+            return {**base, "staged_for_slot_gate": True}
+        if self._queue_deferred_for_review(folder):
+            return {**base, "queued_for_review": True, "reason_code": "queued_for_review"}
+        # The file was downloaded and is still staged: say so (not "nothing
+        # was downloaded"), and keep the staging sweep off it for a retry.
+        if not recovery_service.mark_staging_folder_kept(folder):
+            self.log.append(f"[import] WARN could not mark {folder} as kept; the staging cleanup may remove it.")
+        return {**base, "ok": False, "error": "review_handoff_failed_kept"}
+
+    def _queue_deferred_for_review(self, folder: str) -> bool:
+        """Queue unverified requested-track files (no recovery carrier) for a
+        Review decision. True when the Review row was written."""
+        req = self.req
+        reason = ("The downloaded file could not be fingerprint-verified as the requested "
+                  "MusicBrainz recording; listen and confirm it in Review before importing.")
+        # Identity hints only: the store moves mb_albumid to rejected_mb_albumid
+        # and sets mb_valid False, so nothing here can be auto-accepted. The
+        # album id makes an approved import add the track to that album.
+        suggestion = {"albumartist": req.artist, "album": req.album, "year": req.year,
+                      "mb_albumid": self.resolved_mbid,
+                      "hint_mb_releasegroupid": _s(self.locked_release_group or req.requested_rgid),
+                      "missing_track_review": True}
+        try:
+            queued = bool(_queue_folder_for_manual_review(
+                folder, suggestion, reason, self.log, allow_existing=bool(req.existing_album_id),
+                existing_album_id=int(req.existing_album_id or 0)))
+        except Exception as ex:
+            self.log.append(f"  [import] WARN review hand-off raised: {type(ex).__name__}")
+            return False
+        if queued:
+            self.log.append(f"[import] Unverified requested-track file(s) are waiting in Review: {folder}")
+        return queued
 
     def _run_import_job(self, import_dir: str, active_wanted_tracks: List[Dict[str, Any]],
                         undelivered: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -2248,6 +2293,12 @@ class _AlbumDownloadRun:
         """The job's result after a candidate imported: direct sources fetch any
         requested track the candidate did not deliver."""
         req, log = self.req, self.log
+        if download_result.get("queued_for_review") or download_result.get("staged_for_slot_gate") \
+                or download_result.get("ok") is False:
+            # The candidate's file is kept for a decision (Review / slot gate)
+            # or its hand-off failed: the track is not missing for want of a
+            # copy, so fetching a second one would only race the first.
+            return download_result
         job_wanted_tracks = self.job_wanted_tracks
         if job_wanted_tracks and dl_wanted_tracks and (
                 len(dl_wanted_tracks) < len(job_wanted_tracks)
@@ -2390,9 +2441,14 @@ def _download_identity_deferral(match: Optional[Dict[str, Any]]) -> str:
                    outage, rate limit, timeout, fpcalc missing). Not evidence of
                    anything -- never auto-import, but never delete either; retain
                    staged for manual review.
-      ""           AcoustID returned a candidate that contradicts the requested
-                   recording/RG (mismatch / ambiguous / candidate): wrong audio,
-                   delete as before.
+      review       AcoustID answered, but the canonical verifier returned REVIEW,
+                   not REJECT (``candidate``: a different MusicBrainz recording of
+                   the same song, e.g. the album twin of a single's recording;
+                   ``ambiguous``: the requested song shares the top tier with
+                   another). Not proof of wrong audio, and not NO_RESULT, so the
+                   slot gate can never auto-insert it: retain it for review.
+      ""           AcoustID contradicts the requested recording (``mismatch``,
+                   a REJECT verdict): wrong audio, delete as before.
     """
     identity = match.get("identity") if isinstance(match, dict) else None
     if not isinstance(identity, dict):
@@ -2411,6 +2467,10 @@ def _download_identity_deferral(match: Optional[Dict[str, Any]]) -> str:
     if status in ("failed", "not_attempted",
                   "not_configured", "auth_failed", "lookup_failed"):
         return "unavailable"
+    # recording_review.audio_identity_fields maps a REVIEW verdict to these two
+    # statuses and a REJECT verdict to "mismatch"; only REJECT may delete.
+    if status in ("candidate", "ambiguous"):
+        return "review"
     return ""
 
 
@@ -2460,6 +2520,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
         best_idx = -1
         best_ok_score = -1.0
         best_any_match: Optional[Dict[str, Any]] = None
+        best_any_idx = -1
         best_any_score = -1.0
         for idx, track in enumerate(remaining):
             title = _s(track.get("title") or "").strip()
@@ -2471,6 +2532,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
                 track_artist,
                 title,
                 _s(track.get("mb_trackid") or ""),
+                expected_duration_ms=track.get("duration_ms"),
             )
             identity = match.get("identity") if isinstance(match.get("identity"), dict) else {}
             score = (
@@ -2481,6 +2543,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             if score > best_any_score:
                 best_any_score = score
                 best_any_match = match
+                best_any_idx = idx
             if match.get("ok") and score > best_ok_score:
                 best_ok_score = score
                 best_idx = idx
@@ -2503,17 +2566,24 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             # STAGED to decide accept-vs-review downstream. Deleting it here (as
             # for wrong-audio) strands that gate and fails the recovery end to
             # end. So defer such a file: keep it staged, leave its track
-            # undelivered for now. Only a CONFLICT (AcoustID returned a candidate
-            # that contradicts the wanted recording/RG) or a format-rejected file
-            # is still deleted. A format failure is never deferred -- the slot
+            # undelivered for now. A REVIEW verdict (a different MB recording of
+            # the same song, or an ambiguous top tier) is retained the same way.
+            # Only a REJECT (AcoustID names a different song/version) or a
+            # format-rejected file is still deleted. A format failure is never deferred -- the slot
             # gate only resolves identity, not format policy.
             deferral = (_download_identity_deferral(best_any_match)
                         if best_idx < 0 and format_ok else "")
             if deferral:
+                any_identity = (best_any_match or {}).get("identity") or {}
+                if deferral == "review" and isinstance(any_identity.get("equivalence"), dict) and best_any_idx >= 0:
+                    # Why the equivalent-recording rule did not accept it, for
+                    # a quick decision in Review (lengths, titles, markers).
+                    remaining[best_any_idx] = {**remaining[best_any_idx], "identity_equivalence": {
+                        **any_identity["equivalence"], "file": Path(path_value).name}}
                 deferred.append(Path(path_value).name)
                 deferred_paths.append(path_value)
                 _identity_log(
-                    "deferred requested-track download to the metadata-slot gate "
+                    "kept unverified requested-track download for a decision, not imported "
                     f"(acoustid {deferral}): {Path(path_value).name}"
                 )
                 continue
@@ -2552,7 +2622,14 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             track_artist,
             title,
             _s(track.get("mb_trackid") or ""),
+            expected_duration_ms=track.get("duration_ms"),
         )
+        identity = match.get("identity") if isinstance(match.get("identity"), dict) else {}
+        if identity.get("reason_code") == "equivalent_recording":
+            # Accepted by the equivalent-recording rule: keep the evidence with
+            # the track so the stage can record it on the recovery carrier.
+            track = {**track, "identity_equivalence": {**identity["equivalence"],
+                                                       "file": Path(path_value).name}}
         verified.append(track)
         _identity_log(
             "accepted fingerprint-verified requested-track download "

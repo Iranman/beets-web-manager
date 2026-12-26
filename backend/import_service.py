@@ -32,6 +32,7 @@ from backend.beets_adapter import lib, beets_adapter, BeetsError, BeetsUnavailab
 import backend.composite_workflows as composite_workflows
 import backend.import_reconciliation as _import_reconciliation
 import backend.item_replacement as _item_replacement
+import helpers_mb
 from backend.acoustid_service import (ACOUSTID_FAILURE_MESSAGES, _acoustid_fingerprint_ids,
                                       _acoustid_hits_or_none,
                                       _acoustid_lookup_cached_outcome, _album_item_abs_path,
@@ -2316,9 +2317,22 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
             expected_title=_s(target.get("title") or ""),
             expected_artist=_s(target.get("artist") or expected_artist),
             expected_recording_id=target_trackid,
+            expected_duration_ms=target.get("duration_ms"),
+            expected_disambiguation=_s(target.get("disambiguation") or ""),
+            embedded_recording_id=item_mbid,
+            file_duration_s=item.get("length"),
+            disambiguation_fn=lambda rid: helpers_mb.mb_recording_disambiguation(rid),
         ) if target_trackid else {"decision": "review", "recording_id": ""}
         if verdict.get("decision") == "accept":
             confirmed += 1
+            eq = verdict.get("equivalence") or {}
+            if verdict.get("reason_code") == "equivalent_recording":
+                log.append(
+                    f"  AcoustID equivalent recording accepted for item {int(row['id'])} "
+                    f"'{item.get('title', '')}': matched {eq.get('matched_recording_id')} as wanted "
+                    f"{eq.get('wanted_recording_id')} ({eq.get('rule')}; score {eq.get('score')}, "
+                    f"length {eq.get('wanted_duration_s')}s wanted vs {eq.get('matched_duration_s')}s "
+                    f"matched, file {eq.get('file_duration_s')}s).")
             continue
         if verdict.get("decision") != "reject":
             unverified.append({"item_id": int(row["id"]), "title": item.get("title", ""),

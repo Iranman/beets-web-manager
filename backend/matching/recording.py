@@ -36,6 +36,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from .models import AcoustIDStatus, ConfidenceState
+from .normalize import _ALBUM_TRACK_VERSION_MARKER_RE, normalize_artist, normalize_title
 from .normalize import similarity as _default_similarity
 from .track_alignment import _acoustid_status_for_target, _hit_recording_id, _hit_score, strong_only_agrees
 
@@ -232,6 +233,66 @@ def version_markers(title: str) -> frozenset:
     normally keeps those on the same recording."""
     words = _WORD_RE.findall((title or "").casefold())
     return frozenset(_VERSION_MARKERS[w] for w in words if w in _VERSION_MARKERS)
+
+
+#: Equivalent-recording rule (owner decision 2026-12-26: "be flexible" when no
+#: certain method exists). AcoustID's top recording differs from the wanted
+#: one, but the evidence says it is the same song and the same version: equal
+#: normalized artist and title, MusicBrainz lengths within
+#: DURATION_MATCH_SECONDS, a strong score, and no version qualifier on either
+#: recording or its release groups. Bump the version when a condition changes.
+EQUIVALENT_RECORDING_RULE = "equivalent_recording/v1"
+#: Well above the 80 identity floor: a 90+ AcoustID score is a near-certain
+#: fingerprint match, so the only open question is which MB duplicate it names.
+EQUIVALENT_RECORDING_MIN_SCORE = 90.0
+#: Release-group secondary types that mark a different version of a song.
+_EQUIVALENT_BLOCKED_RG_TYPES = frozenset({"live", "remix", "dj-mix", "demo"})
+_EXTRA_VERSION_RE = re.compile(
+    r"\b(?:acc?app?ell?a|a\s+capp?ell?a|censored|dirty|unplugged|rmx|karaoke|session|take|"
+    r"re-?record(?:ed|ing)?)\b",
+    re.IGNORECASE)
+#: Version words in a release-group title's qualifier ("Album (clean)").
+#: Narrower than for recordings: "Deluxe", "Bonus" or "Remastered" on an album
+#: say nothing about which recording a track is.
+_RG_VERSION_RE = re.compile(
+    r"\b(?:clean|explicit|censored|edited|live|unplugged|instrumentals?|acc?app?ell?as?|"
+    r"a\s+capp?ell?as?|karaoke|remix(?:es)?|re-?record(?:ed|ing)?)\b",
+    re.IGNORECASE)
+_QUALIFIER_RE = re.compile(r"[(\[{]([^)\]}]*)[)\]}]|\s-\s(.*)$")
+
+
+def recording_version_markers(title: str = "", disambiguation: str = "",
+                              secondary_types: Iterable[str] = ()) -> List[str]:
+    """Version qualifiers of one MusicBrainz recording, strict form, for the
+    equivalent-recording rule: words in the title's bracketed or " - "
+    qualifier (MB style puts versions there, so a core title such as "Live
+    Forever" is not a marker), the whole disambiguation, and blocked
+    release-group secondary types."""
+    texts = [" ".join(g for g in m.groups() if g) for m in _QUALIFIER_RE.finditer(title or "")]
+    texts.append(disambiguation or "")
+    found = set()
+    for text in texts:
+        found |= set(version_markers(text))
+        found |= {m.group(0).casefold() for m in _ALBUM_TRACK_VERSION_MARKER_RE.finditer(text)}
+        found |= {m.group(0).casefold() for m in _EXTRA_VERSION_RE.finditer(text)}
+    found |= {f"release_group:{t}" for t in (str(x).casefold() for x in secondary_types or ())
+              if t in _EQUIVALENT_BLOCKED_RG_TYPES}
+    return sorted(found)
+
+
+def release_group_title_markers(titles: Iterable[str]) -> List[str]:
+    """Version words in release-group title qualifiers ("Album (clean)")."""
+    found = set()
+    for title in titles or ():
+        for m in _QUALIFIER_RE.finditer(str(title or "")):
+            text = " ".join(g for g in m.groups() if g)
+            found |= {f"release_group:{w.group(0).casefold()}" for w in _RG_VERSION_RE.finditer(text)}
+    return sorted(found)
+
+
+def _seconds(value: Any) -> Optional[float]:
+    number = _num(value)
+    return number if number is not None and number > 0 else None
 
 
 _FILENAME_PREFIX_RE = re.compile(r"^\s*\d{1,3}\s*[-_.)\s]\s*")
@@ -600,19 +661,47 @@ def verify_audio_against_request(
     expected_artist: str = "",
     expected_recording_id: str = "",
     similarity_fn: Optional[SimilarityFn] = None,
+    expected_duration_ms: Any = None,
+    expected_disambiguation: str = "",
+    embedded_recording_id: str = "",
+    file_duration_s: Any = None,
+    disambiguation_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Dict[str, Any]:
     """See ``_verify_audio_against_hits``. A weakly sourced AcoustID
     recording can neither accept nor reject on its own: a decision that
-    holds only because of it becomes review (``strong_only_agrees``)."""
+    holds only because of it becomes review (``strong_only_agrees``).
+
+    ``disambiguation_fn(recording_id)`` returns a recording's MusicBrainz
+    disambiguation ("" for none, None when unknown); the equivalent-recording
+    rule cannot accept without it."""
+    if disambiguation_fn is not None:
+        # strong_only_agrees evaluates twice: ask MusicBrainz once per id.
+        lookup, memo = disambiguation_fn, {}
+
+        def disambiguation_fn(rid):  # noqa: F811
+            if rid not in memo:
+                memo[rid] = lookup(rid)
+            return memo[rid]
+
     def run(rows):
         return _verify_audio_against_hits(rows, expected_title=expected_title, expected_artist=expected_artist,
-                                          expected_recording_id=expected_recording_id, similarity_fn=similarity_fn)
+                                          expected_recording_id=expected_recording_id, similarity_fn=similarity_fn,
+                                          expected_duration_ms=expected_duration_ms,
+                                          expected_disambiguation=expected_disambiguation,
+                                          embedded_recording_id=embedded_recording_id,
+                                          file_duration_s=file_duration_s,
+                                          disambiguation_fn=disambiguation_fn)
     if hits is None:
         return run(None)
     rows = [h for h in hits if isinstance(h, Mapping)]
     full = run(rows)
     default = {**full, "decision": "review", "status": AcoustIDStatus.AMBIGUOUS.value, "conflicts": [],
                "reason": "Only a weakly sourced AcoustID link supports this result; review."}
+    default.pop("reason_code", None)
+    if isinstance(full.get("equivalence"), dict):
+        eq = full["equivalence"]
+        default["equivalence"] = {**eq, "accepted": False,
+                                  "failed": list(dict.fromkeys([*eq.get("failed", []), "weak_sources_only"]))}
     return strong_only_agrees(run, rows, default, key=lambda verdict: verdict["decision"],
                               blocks=lambda verdict: verdict["decision"] == "reject" or bool(verdict["conflicts"]))
 
@@ -624,6 +713,11 @@ def _verify_audio_against_hits(
     expected_artist: str = "",
     expected_recording_id: str = "",
     similarity_fn: Optional[SimilarityFn] = None,
+    expected_duration_ms: Any = None,
+    expected_disambiguation: str = "",
+    embedded_recording_id: str = "",
+    file_duration_s: Any = None,
+    disambiguation_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Dict[str, Any]:
     """Canonical check that fingerprinted audio is the track that was
     requested (a downloaded file about to be imported).
@@ -642,8 +736,10 @@ def _verify_audio_against_hits(
       higher score -> review (not accepted).
     * expected Recording ID only below the top tier -> review (ambiguous).
     * expected Recording ID absent, top tier is the same song by text ->
-      review (a different MusicBrainz recording of that song; never auto
-      accepted, never deleted).
+      accept (``reason_code`` ``equivalent_recording``) when every top-tier
+      recording passes the equivalent-recording rule (``_equivalence``),
+      else review (a different MusicBrainz recording of that song; never
+      deleted). The verdict's ``equivalence`` block records the evidence.
     * top tier is a different song -> reject (hard conflict).
     * no expected ID: the whole top tier agrees with the requested
       title/artist -> accept; only part of it -> review; none -> reject.
@@ -714,9 +810,24 @@ def _verify_audio_against_hits(
                         "Requested recording is not AcoustID's strongest match.")
         agreeing = [r for r in tier if _agrees(r)]
         if agreeing and len(agreeing) == len(tier):
-            return _out("review", AcoustIDStatus.CONFLICT, high[0],
-                        "AcoustID identifies a different MusicBrainz recording of the same song.",
-                        ["acoustid_recording_id_differs"])
+            evidence = _equivalence(
+                tier, expected=expected, expected_title=expected_title, expected_artist=expected_artist,
+                expected_duration_ms=expected_duration_ms, expected_disambiguation=expected_disambiguation,
+                embedded_recording_id=embedded_recording_id, file_duration_s=file_duration_s,
+                disambiguation_fn=disambiguation_fn)
+            if evidence["accepted"]:
+                out = _out("accept", AcoustIDStatus.CONFIRMED, high[0],
+                           "AcoustID names an equivalent MusicBrainz recording of the requested track "
+                           f"(same artist, title and version; lengths within {evidence['duration_delta_s']}s); "
+                           "accepted as the requested recording.")
+                out["reason_code"] = "equivalent_recording"
+            else:
+                out = _out("review", AcoustIDStatus.CONFLICT, high[0],
+                           "AcoustID identifies a different MusicBrainz recording of the same song "
+                           f"(not auto-accepted: {', '.join(evidence['failed'])}).",
+                           ["acoustid_recording_id_differs"])
+            out["equivalence"] = evidence
+            return out
         if agreeing:
             # #244 F2: a top tier that mixes the requested song with a
             # different one is ambiguous, never grounds to reject the audio.
@@ -737,6 +848,139 @@ def _verify_audio_against_hits(
     return _out("reject", AcoustIDStatus.CONFLICT, high[0],
                 "AcoustID identified a different recording than the requested track.",
                 ["acoustid_metadata_conflict"])
+
+
+def _equivalence(tier: Sequence[Mapping[str, Any]], *, expected: str, expected_title: str,
+                 expected_artist: str, expected_duration_ms: Any, expected_disambiguation: str,
+                 embedded_recording_id: str, file_duration_s: Any,
+                 disambiguation_fn: Optional[Callable[[str], Optional[str]]] = None) -> Dict[str, Any]:
+    """Evidence for EQUIVALENT_RECORDING_RULE over the whole top tier. Every
+    condition must hold for every top-tier recording; an unknown value fails
+    its condition. Deterministic only: no AI input exists here.
+
+    ``members`` has one entry per top-tier recording with its own values and
+    its own ``failed`` codes; ``wanted_failed`` holds the codes that belong to
+    the wanted recording or the file (unknown wanted length or artist, the
+    file's length, a wanted-side marker, a conflicting embedded id); top-level
+    ``failed`` is the union. The top-level matched_* fields describe the top
+    member only."""
+    top = tier[0]
+    wanted_ms = _num(expected_duration_ms)
+    wanted_s = _seconds(wanted_ms / 1000.0) if wanted_ms else None
+    file_s = _seconds(file_duration_s)
+    wanted_title = normalize_title(expected_title)
+    wanted_failed: List[str] = []
+    wanted_markers = set(recording_version_markers(expected_title, expected_disambiguation))
+    if not wanted_title:
+        _add(wanted_failed, "title_differs")
+    if not expected_artist:
+        _add(wanted_failed, "artist_unknown")
+    if wanted_s is None:
+        _add(wanted_failed, "duration_unknown")
+    elif file_s is not None and abs(wanted_s - file_s) > DURATION_MATCH_SECONDS:
+        _add(wanted_failed, "duration_differs")
+    embedded = _norm_id(embedded_recording_id)
+    if embedded and embedded != expected and embedded not in {_hit_recording_id(dict(r)) for r in tier}:
+        _add(wanted_failed, "embedded_recording_id_conflicts")
+
+    members: List[Dict[str, Any]] = []
+    for row in tier:
+        m_failed: List[str] = []
+        if wanted_title and normalize_title(row.get("title")) != wanted_title:
+            _add(m_failed, "title_differs")
+        if expected_artist and normalize_artist(row.get("artist")) != normalize_artist(expected_artist):
+            _add(m_failed, "artist_differs")
+        if _hit_score(row) < EQUIVALENT_RECORDING_MIN_SCORE:
+            _add(m_failed, "score_below_equivalence_threshold")
+        m_markers = set(recording_version_markers(str(row.get("title") or ""), str(row.get("disambiguation") or ""),
+                                                  row.get("release_group_secondary_types") or ()))
+        m_markers |= set(release_group_title_markers(row.get("release_group_titles") or ()))
+        matched_s = _seconds(row.get("recording_duration"))
+        delta = abs(wanted_s - matched_s) if wanted_s is not None and matched_s is not None else None
+        if matched_s is None:
+            _add(m_failed, "duration_unknown")
+        elif delta is not None and delta > DURATION_MATCH_SECONDS:
+            _add(m_failed, "duration_differs")
+        members.append({
+            "recording_id": _hit_recording_id(dict(row)),
+            "title": str(row.get("title") or ""),
+            "artist": str(row.get("artist") or ""),
+            "duration_s": matched_s,
+            "duration_delta_s": round(delta, 3) if delta is not None else None,
+            "score": round(_hit_score(dict(row)) / 100.0, 3),
+            "version_markers": m_markers,
+            "disambiguation": None,
+            "failed": m_failed,
+        })
+
+    def _all_failed() -> List[str]:
+        out: List[str] = []
+        for code in [*wanted_failed, *(c for m in members for c in m["failed"])]:
+            _add(out, code)
+        return out
+
+    def _mark_versions() -> None:
+        if wanted_markers:
+            _add(wanted_failed, "version_marker")
+        for m in members:
+            if m["version_markers"]:
+                _add(m["failed"], "version_marker")
+
+    _mark_versions()
+    # MusicBrainz disambiguation (AcoustID does not return it): asked last, and
+    # only when everything else holds, so a review case costs no lookup.
+    # Unknown fails closed, like an unknown length.
+    wanted_disambiguation: Optional[str] = None
+    if not _all_failed():
+        def _lookup(rid: str) -> Optional[str]:
+            return disambiguation_fn(rid) if disambiguation_fn is not None else None
+        wanted_disambiguation = _lookup(expected)
+        if wanted_disambiguation is None:
+            _add(wanted_failed, "disambiguation_unknown")
+        else:
+            wanted_markers |= set(recording_version_markers("", wanted_disambiguation))
+        unknown = wanted_disambiguation is None
+        for m in members:
+            if unknown:
+                break  # already disambiguation_unknown: no more MusicBrainz calls (outage cost)
+            m["disambiguation"] = _lookup(m["recording_id"])
+            if m["disambiguation"] is None:
+                _add(m["failed"], "disambiguation_unknown")
+                unknown = True
+            else:
+                m["version_markers"] |= set(recording_version_markers("", m["disambiguation"]))
+        _mark_versions()
+    for m in members:
+        m["version_markers"] = sorted(m["version_markers"])
+    failed = _all_failed()
+    deltas = [m["duration_delta_s"] for m in members if m["duration_delta_s"] is not None]
+    if wanted_s is not None and file_s is not None:
+        deltas.append(round(abs(wanted_s - file_s), 3))
+    markers = sorted(wanted_markers.union(*(m["version_markers"] for m in members)))
+    return {
+        "rule": EQUIVALENT_RECORDING_RULE,
+        "accepted": not failed,
+        "failed": failed,
+        "wanted_failed": wanted_failed,
+        "members": members,
+        "wanted_recording_id": expected,
+        "matched_recording_id": _hit_recording_id(dict(top)),
+        "wanted_title": expected_title,
+        "matched_title": str(top.get("title") or ""),
+        "wanted_artist": expected_artist,
+        "matched_artist": str(top.get("artist") or ""),
+        "wanted_duration_s": round(wanted_s, 3) if wanted_s is not None else None,
+        "matched_duration_s": _seconds(top.get("recording_duration")),
+        "file_duration_s": file_s,
+        "duration_delta_s": round(max(deltas), 3) if deltas else None,
+        "duration_tolerance_s": DURATION_MATCH_SECONDS,
+        "score": round(_hit_score(dict(top)) / 100.0, 3),
+        "min_score": EQUIVALENT_RECORDING_MIN_SCORE / 100.0,
+        "version_markers": markers,
+        "wanted_version_markers": sorted(wanted_markers),
+        "wanted_disambiguation": wanted_disambiguation,
+        "embedded_recording_id": embedded,
+    }
 
 
 def best_recording_candidates(results: Iterable[RecordingMatchResult]) -> List[RecordingMatchResult]:

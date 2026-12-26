@@ -91,7 +91,17 @@ def _playlist_identity_log(match: Dict[str, Any]) -> str:
         score_text = "no score"
     status = _s(evidence.get("acoustid_status") or evidence.get("fingerprint_status") or "unknown")
     mbid = _s(evidence.get("mb_recording_id_candidate") or "")
-    return f"AcoustID {status}, {score_text}" + (f", MB recording {mbid}" if mbid else "")
+    text = f"AcoustID {status}, {score_text}" + (f", MB recording {mbid}" if mbid else "")
+    eq = evidence.get("equivalence") if isinstance(evidence.get("equivalence"), dict) else None
+    if eq:
+        text += (f"; {'equivalent' if eq.get('accepted') else 'not equivalent'} to wanted recording "
+                 f"{_s(eq.get('wanted_recording_id'))} ({_s(eq.get('rule'))}: length "
+                 f"{eq.get('wanted_duration_s')}s wanted vs {eq.get('matched_duration_s')}s matched"
+                 + (f", file {eq.get('file_duration_s')}s" if eq.get("file_duration_s") else "")
+                 + (f", markers {', '.join(eq.get('version_markers') or [])}" if eq.get("version_markers") else "")
+                 + (f", failed {', '.join(eq.get('failed') or [])}" if eq.get("failed") else "")
+                 + ")")
+    return text
 
 
 def _playlist_artist_score(query_artist, item):
@@ -393,7 +403,8 @@ def _playlist_score_download_candidates(candidates: Dict[str, List[str]], artist
 
 
 def _playlist_download_match(path_value: str, artist: str, title: str,
-                             expected_mb_trackid: str = "") -> Dict[str, Any]:
+                             expected_mb_trackid: str = "", *,
+                             expected_duration_ms: Any = None) -> Dict[str, Any]:
     candidates = _playlist_download_text_candidates(path_value)
     match = _playlist_score_download_candidates(candidates, artist, title)
     identity = _audio_identity_decision(
@@ -402,6 +413,7 @@ def _playlist_download_match(path_value: str, artist: str, title: str,
         expected_title=title,
         expected_mb_trackid=expected_mb_trackid,
         text_match=match,
+        expected_duration_ms=expected_duration_ms,
     )
     match["identity"] = identity
     match["identity_status"] = identity.get("identity_status", "review_required")

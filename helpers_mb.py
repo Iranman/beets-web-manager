@@ -198,6 +198,53 @@ def _compact_mb_recording_release(release: Dict[str, Any], mb_trackid: str) -> D
     }
 
 
+#: recording id -> MusicBrainz disambiguation (answers only; never failures).
+_MB_DISAMBIGUATION_CACHE: Dict[str, str] = {}
+_MB_DISAMBIGUATION_LOCK = threading.Lock()
+#: After a failed MusicBrainz request, skip disambiguation lookups until this
+#: monotonic time, so a batch during an outage does not wait on MB per file.
+_MB_DISAMBIGUATION_DOWN_SECONDS = 60.0
+_MB_DISAMBIGUATION_DOWN_UNTIL = 0.0
+
+
+def mb_recording_disambiguation(recording_id: str) -> Optional[str]:
+    """MusicBrainz disambiguation of one recording, through the provider
+    boundary: "" when it has none, None when MusicBrainz could not be asked
+    or did not answer for that exact id (outage, throttle, merged or unknown
+    id). Answers are cached for the process; after a failed request every
+    lookup returns None for _MB_DISAMBIGUATION_DOWN_SECONDS (outage only).
+
+    AcoustID's lookup meta returns no disambiguation, and the
+    equivalent-recording rule needs it to tell a clean, live or re-recorded
+    twin from the requested recording (callers fail closed on None)."""
+    rid = str(recording_id or "").strip().lower()
+    if not _MB_UUID_RE.match(rid):
+        return None
+    global _MB_DISAMBIGUATION_DOWN_UNTIL
+    with _MB_DISAMBIGUATION_LOCK:
+        if rid in _MB_DISAMBIGUATION_CACHE:
+            return _MB_DISAMBIGUATION_CACHE[rid]
+        if time.monotonic() < _MB_DISAMBIGUATION_DOWN_UNTIL:
+            return None
+    req = _ur.Request(f"https://musicbrainz.org/ws/2/recording/{rid}?fmt=json",
+                      headers={"User-Agent": "BeetsWebControl/1.0"})
+    try:
+        with provider_boundary.opened("musicbrainz", req, timeout=10) as r:
+            data = json.loads(r.read())
+    except Exception:
+        with _MB_DISAMBIGUATION_LOCK:
+            _MB_DISAMBIGUATION_DOWN_UNTIL = time.monotonic() + _MB_DISAMBIGUATION_DOWN_SECONDS
+        return None
+    if not isinstance(data, dict) or str(data.get("id") or "").strip().lower() != rid:
+        return None
+    value = str(data.get("disambiguation") or "").strip()
+    with _MB_DISAMBIGUATION_LOCK:
+        if len(_MB_DISAMBIGUATION_CACHE) >= 10000:  # ponytail: wholesale reset, LRU if it ever matters
+            _MB_DISAMBIGUATION_CACHE.clear()
+        _MB_DISAMBIGUATION_CACHE[rid] = value
+    return value
+
+
 def _fetch_mb_recording_details(mb_trackid: str, preferred_albumid: str = "") -> dict:
     """Fetch full recording details from MusicBrainz.
 
@@ -876,9 +923,11 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             rel_year  = (rel.get("date", {}).get("year") if isinstance(rel.get("date"), dict) else "")
             mb_albumids = [r.get("id", "") for r in releases if r.get("id")]
             rg_titles: Dict[str, str] = {}
+            rg_secondary: set = set()
             for rg in (rec.get("releasegroups") or rec.get("release-groups") or []):
                 if isinstance(rg, dict) and rg.get("id"):
                     rg_titles.setdefault(str(rg["id"]).strip().lower(), rg.get("title", ""))
+                    rg_secondary.update(str(t) for t in (rg.get("secondarytypes") or []) if t)
             if not rg_titles:
                 for rel_item in releases:
                     rel_rg = (
@@ -909,6 +958,11 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "release_group_ambiguous": len(rg_ids) > 1,
                 "release_group": rg_title,
                 "sources": _acoustid_sources(rec.get("sources")),
+                # MusicBrainz length of this recording (SECONDS, AcoustID
+                # meta), not the file's measured length -- hence not "duration".
+                "recording_duration": _acoustid_recording_duration(rec.get("duration")),
+                "release_group_secondary_types": sorted(rg_secondary),
+                "release_group_titles": [t for t in rg_titles.values() if t],
             })
     top_sources = max((row["sources"] for row in out if row["sources"] is not None), default=0)
     for row in out:
@@ -921,6 +975,16 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
 #: A recording linked by fewer than this share of the best-sourced
 #: recording's AcoustID submissions is weak (often a mislinked submission).
 ACOUSTID_WEAK_SOURCES_RATIO = 0.25
+
+
+def _acoustid_recording_duration(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
 
 
 def _acoustid_sources(value: Any) -> Optional[int]:
