@@ -107,6 +107,11 @@ The project uses Semantic Versioning.
 ### Tests
 
 - Library Changes: a regression test now calls `GET /api/transactions?limit=30` on a store of 10,500 transactions. It checks that the request parses only the 30 returned records, that each row still carries its rollback verdict, and that a warm request finishes in under 2 seconds. The slow list (about 2 minutes on production) was fixed in v0.18.0 by the persisted list index. With that index disabled, the same test parses 10,530 records and takes about 120 seconds.
+## Unreleased
+
+### Added
+
+- Review Queue: the missing-track recovery card shows the equivalent-recording evidence when a download's fingerprint matched a different MusicBrainz recording than the wanted one. A Wanted/Matched table compares title, artist and length, with the file's own length, the largest length gap, the AcoustID score against its threshold, any version markers, both recording links, and either "Accepted as the same song" or the reasons in plain words. The section stays hidden until the backend sends `identity_equivalence`.
 
 ## v0.19.0 - 2026-12-23
 
