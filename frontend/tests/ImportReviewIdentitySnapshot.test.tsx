@@ -293,8 +293,15 @@ describe('G2: a running mutation survives its item leaving the loaded page', () 
     } as never);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText('2 total');
-    // Only the active item's card renders; step back to the first item.
-    fireEvent.keyDown(window, { key: '[' });
+    // Only the active item's card renders; step back to the first item. The
+    // button's onClick is the committed render's handler, so it cannot act on
+    // the list as it was before the reload. The window '[' shortcut is
+    // re-attached by an effect after the commit, so a key press the moment
+    // "2 total" appears could still reach the 1-item list's handler and do
+    // nothing (that was this test's flake under full-suite load).
+    const prev = screen.getByRole('button', { name: 'Previous item' });
+    await waitFor(() => expect((prev as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(prev);
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /First Album/ })).toBeTruthy());
     await settle();
     expect((screen.getByTestId('review-dismiss-button') as HTMLButtonElement).disabled).toBe(true);
