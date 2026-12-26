@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Playlists list: the "in Beets" counts now match the opened playlist.** The list row ("60/60 in Beets · Next step: All good") and the page totals ("813 of 813 tracks in Beets", "100% of playlist tracks in Beets") came from the playlist's stored `matched_count` and its `imported`/`plex_synced` states, so a track that had been synced to Plex but is not in Beets still counted as in Beets, while the opened playlist (correctly) showed it as missing. The list now counts each playlist with the same library-presence partition as the opened playlist, from the shared cached library index (one build serves the whole list), so the list row, the page totals and the playlist's tabs always agree. States for tracks no longer in the playlist are not counted. When Beets cannot be read, the list falls back to the stored counts as before. Nothing in the library or the playlists changes.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
