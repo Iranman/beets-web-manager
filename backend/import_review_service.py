@@ -20,6 +20,7 @@ from backend.app_runtime import _path_has_symlink_component_under, _path_is_unde
 from helpers_mb import _fetch_mb_recording_details, _resolve_release_group_to_release, _mb_release_group_candidates
 from backend.beets_adapter import lib
 from backend.acoustid_service import ACOUSTID_FAILURE_MESSAGES, _album_track_fingerprint_check, _album_track_norm
+import backend.acoustid_service as _acoustid_service
 from backend.slskd_service import _slskd_title_guess_from_name
 import backend.provider_boundary as provider_boundary
 from backend.matching_service import _ai_api_key, _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_match_ratio
@@ -544,6 +545,36 @@ def _candidate_track_local_candidates(folder: str) -> List[Dict[str, Any]]:
     return candidates
 
 
+#: Wall-clock budget for the interactive Review-card comparison (GET
+#: /api/candidates/<id>/tracks). Past it no further edition is loaded and no
+#: further file is fingerprinted, and the answer says so (``partial``).
+CANDIDATE_TRACKS_INTERACTIVE_BUDGET_SECONDS = 20.0
+
+
+def _candidate_track_fingerprint_lookup(deadline: Optional[float] = None):
+    """AcoustID lookup asked at most once per file per comparison.
+
+    The comparison checks every edition of a Release Group, and an unanswered
+    lookup (outage, throttle, fpcalc timeout) is never disk-cached, so without
+    this the same file was fingerprinted and looked up again for each edition.
+    Past ``deadline`` (time.monotonic()) a file not yet asked is reported as
+    not checked -- never as "no recording" (D5)."""
+    memo: Dict[str, Any] = {}
+
+    def lookup(path: str):
+        if path not in memo:
+            if deadline is not None and time.monotonic() >= deadline:
+                lookup.skipped += 1
+                return provider_boundary.ProviderResult(
+                    "acoustid", provider_boundary.ProviderOutcome.TRANSIENT_ERROR,
+                    data=[], message="comparison time budget reached")
+            memo[path] = _acoustid_service._acoustid_lookup_cached_outcome(path)
+        return memo[path]
+
+    lookup.skipped = 0
+    return lookup
+
+
 def _candidate_track_build_comparison(
     mb_albumid: str,
     tracklist: Dict[str, Any],
@@ -551,6 +582,7 @@ def _candidate_track_build_comparison(
     *,
     selected_release_group_id: str = "",
     diagnostics: Optional[Dict[str, Any]] = None,
+    fingerprint_lookup: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Build a track comparison for one MusicBrainz release using shared matching."""
     mb_tracks = tracklist.get("tracks") or []
@@ -570,7 +602,7 @@ def _candidate_track_build_comparison(
         for cand_idx, cand in enumerate(work_candidates):
             if cand_idx in matched_candidate_indices:
                 continue
-            fp = _album_track_fingerprint_check(cand, mb_tracks)
+            fp = _album_track_fingerprint_check(cand, mb_tracks, lookup=fingerprint_lookup)
             fp_status = _s(fp.get("status") or "unknown")
             fingerprint_status_counts[fp_status] = fingerprint_status_counts.get(fp_status, 0) + 1
             cand["fingerprint_status"] = fp_status
@@ -716,9 +748,15 @@ def _candidate_track_comparison_payload(
     mb_albumid: str,
     folder: str = "",
     release_group_id: str = "",
+    budget_seconds: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Build Import Review track mapping with Release Group-scoped validation."""
+    """Build Import Review track mapping with Release Group-scoped validation.
+
+    ``budget_seconds`` (interactive callers only) bounds the edition loop and
+    the fingerprinting; a cut-short answer carries ``partial: True``."""
     log: list = []
+    deadline = time.monotonic() + budget_seconds if budget_seconds else None
+    fingerprint_lookup = _candidate_track_fingerprint_lookup(deadline)
     trusted_folder = _review_path_text(folder)
     if trusted_folder:
         resolved_folder, folder_error = _resolve_import_review_source_path(
@@ -786,7 +824,12 @@ def _candidate_track_comparison_payload(
         best_payload: Optional[Dict[str, Any]] = None
         valid_release_count = 0
         invalid_release_count = 0
-        for rel_id in release_ids[:25]:
+        unchecked_release_count = 0
+        checked_ids = release_ids[:25]
+        for pos, rel_id in enumerate(checked_ids):
+            if deadline is not None and best_payload is not None and time.monotonic() >= deadline:
+                unchecked_release_count = len(checked_ids) - pos
+                break
             tracklist = _fetch_mb_release_tracklist(rel_id, log)
             if not tracklist.get("ok"):
                 continue
@@ -801,11 +844,14 @@ def _candidate_track_comparison_payload(
                 candidates,
                 selected_release_group_id=selected_rgid,
                 diagnostics=diagnostics,
+                fingerprint_lookup=fingerprint_lookup,
             )
             if best_payload is None or _candidate_track_release_rank(payload) > _candidate_track_release_rank(best_payload):
                 best_payload = payload
         diagnostics["valid_release_count"] = valid_release_count
         diagnostics["invalid_release_count"] = invalid_release_count
+        diagnostics["unchecked_release_count"] = unchecked_release_count
+        diagnostics["unchecked_fingerprint_count"] = fingerprint_lookup.skipped
         if best_payload is None:
             error = "No representative release under the selected Release Group could be loaded."
             return {
@@ -829,6 +875,7 @@ def _candidate_track_comparison_payload(
         best_payload["mb_releasegroupid"] = selected_rgid
         best_payload["identity_validated"] = True
         best_payload["candidate_identity_error"] = ""
+        best_payload["partial"] = bool(unchecked_release_count or fingerprint_lookup.skipped)
         if rejected_rep:
             best_payload["rejected_representative_release_id"] = rejected_rep
             best_payload["representative_rejection_reason"] = diagnostics.get("representative_rejected_reason", "")
@@ -840,12 +887,15 @@ def _candidate_track_comparison_payload(
             "ok": False,
             "error": "MusicBrainz lookup failed.",
         }
-    return _candidate_track_build_comparison(
+    payload = _candidate_track_build_comparison(
         mb_albumid,
         tracklist,
         candidates,
         selected_release_group_id=tracklist.get("release_group", ""),
+        fingerprint_lookup=fingerprint_lookup,
     )
+    payload["partial"] = bool(fingerprint_lookup.skipped)
+    return payload
 
 
 def _manual_review_album_folder(payload: Dict[str, Any]) -> str:

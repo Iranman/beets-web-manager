@@ -242,7 +242,7 @@ class ImportAutoEnqueueTests(unittest.TestCase):
         route_end = APP.index('\ndef _target_preview_year(', route_start)
         route = APP[route_start:route_end]
         revalidator = section(APP, 'def _run_import_review_revalidation(', 'Revalidated {reviewed}')
-        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id)', route)
+        self.assertIn('_candidate_track_comparison_payload(mb_albumid, folder, release_group_id=release_group_id,', route)
         self.assertIn('release_group_id=release_group_id', revalidator)
 
     def test_revalidate_client_types_and_wrapper_are_registered(self):

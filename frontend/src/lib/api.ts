@@ -124,8 +124,8 @@ async function apiFetch<T>(url: string, opts: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export function apiGet<T>(url: string): Promise<T> {
-  return apiFetch<T>(url);
+export function apiGet<T>(url: string, init?: RequestInit): Promise<T> {
+  return apiFetch<T>(url, init);
 }
 
 export function apiPost<T>(url: string, body?: unknown): Promise<T> {

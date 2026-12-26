@@ -466,7 +466,7 @@ describe('H1: a held carousel refinement is applied after the dialog is cancelle
     } as never);
     renderPage();
     await screen.findAllByText(/Cand One/);
-    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/')));
+    await waitFor(() => expect(vi.mocked(apiGet)).toHaveBeenCalledWith(expect.stringContaining('/api/candidates/'), expect.anything()));
 
     // Open a confirmation for this item, then let the tracklist arrive.
     fireEvent.click(screen.getByTestId('review-dismiss-button'));
