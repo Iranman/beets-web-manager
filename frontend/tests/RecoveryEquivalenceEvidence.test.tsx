@@ -67,7 +67,7 @@ describe('EquivalenceEvidence', () => {
     expect(screen.getByText('97%')).toBeTruthy();
     expect(screen.getByText(/needs 90%/)).toBeTruthy();
     expect(screen.getByTestId('equivalence-accepted').textContent).toBe(
-      'Accepted as the same song: equivalent_recording/v1',
+      'Accepted as the same song: same artist and title, lengths within 4 s, fingerprint ≥ 90%, no version markers.',
     );
     expect(screen.queryByTestId('equivalence-failed')).toBeNull();
     const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href'));
@@ -91,6 +91,11 @@ describe('EquivalenceEvidence', () => {
     expect(screen.getByText('remix')).toBeTruthy();
     const lengthRow = screen.getByRole('rowheader', { name: 'Length' }).closest('tr')!;
     expect(lengthRow.textContent).toContain('—');
+  });
+
+  it('an unknown rule falls back to the raw rule name', () => {
+    render(<EquivalenceEvidence entries={[entry({ rule: 'other_rule/v2' })]} />);
+    expect(screen.getByTestId('equivalence-accepted').textContent).toBe('Accepted as the same song: other_rule/v2');
   });
 
   it('falls back to the code text for an unknown failure code', () => {

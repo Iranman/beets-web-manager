@@ -247,6 +247,17 @@ export function equivalenceFailureText(code: string, e: RecoveryIdentityEquivale
   }
 }
 
+/** Plain-language summary of the rule that accepted an entry; unknown rules
+ * fall back to the raw rule name. */
+export function equivalenceRuleText(e: RecoveryIdentityEquivalence): string {
+  if (e.rule === 'equivalent_recording/v1') {
+    const n = fmtSeconds(e.duration_tolerance_s);
+    const m = pct(e.min_score ?? e.score_threshold);
+    return `same artist and title, lengths within ${n || 'tolerance'}, fingerprint ≥ ${m || 'threshold'}, no version markers.`;
+  }
+  return e.rule || 'equivalent recording rule';
+}
+
 function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
   const failed = (e.failed || []).filter(Boolean);
   const markers = (e.version_markers || []).filter(Boolean);
@@ -312,7 +323,7 @@ function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
       </dl>
       {accepted ? (
         <p className="text-xs font-semibold text-emerald-200" data-testid="equivalence-accepted">
-          Accepted as the same song: {e.rule || 'equivalent recording rule'}
+          Accepted as the same song: {equivalenceRuleText(e)}
         </p>
       ) : (
         <div className="text-xs">
