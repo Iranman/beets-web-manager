@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Playlists: Waiting Import and Failed/Review rows can no longer come from pipeline states for tracks that are not in the playlist.** The old raw-state path for those tabs (`_playlist_state_rows_page` with `group=waiting|failed`), which listed every manifest state including leftovers for removed tracks, is gone; it now refuses those groups, and the four entry tabs are served only from the one-pass partition. New regression tests (ported from #959) pin the behavior end to end through the rows endpoint: every playlist entry is in exactly one tab, the tabs add up to the header, the summary in every rows response equals the rows, a live waiting/failed state moves an entry Beets lacks, orphan states add nothing, two states for one entry list it once, and one rows request builds the library index, the state map and the partition once.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
