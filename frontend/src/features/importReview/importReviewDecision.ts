@@ -35,6 +35,8 @@ export interface TrackRow {
     | 'unmatched_extra'
     | 'ignored_for_this_import';
   source_path?: string;
+  /** Index of the local file; GET /api/import-review/pending-audio streams it by this, never by path. */
+  source_index?: number | null;
 }
 
 export type TargetPreviewState = {

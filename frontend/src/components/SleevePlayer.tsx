@@ -2,11 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LibraryTrack } from '../types/api';
 
 // Listening on the back cover: one native <audio> element per open sleeve, one track at a time,
-// streamed from GET /api/items/<id>/audio (Range-capable, so the browser can seek).
+// streamed from GET /api/items/<id>/audio (Range-capable, so the browser can seek). The Review
+// track comparison reuses it with its own keys and stream URLs (pending, not-imported files).
 
 export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
+/** Anything with a stable key; a Library track (its Beets item id) or a Review file. */
+export interface PlayableTrack {
+  id: number | string;
+}
 export interface Playback {
-  trackId: number | null;
+  trackId: number | string | null;
   title: string;
   status: PlaybackStatus;
   error: string;
@@ -14,7 +19,7 @@ export interface Playback {
 
 const IDLE: Playback = { trackId: null, title: '', status: 'idle', error: '' };
 
-export function trackAudioUrl(id: number) {
+export function trackAudioUrl(id: number | string) {
   return `/api/items/${encodeURIComponent(String(id))}/audio`;
 }
 
@@ -37,7 +42,8 @@ export function useSleevePlayer() {
 
   const update = useCallback((patch: Partial<Playback>) => setPlayback((prev) => ({ ...prev, ...patch })), []);
 
-  const toggle = useCallback((track: LibraryTrack, title: string) => {
+  /** ``src`` defaults to the Library item stream for ``track.id``. */
+  const toggle = useCallback((track: PlayableTrack, title: string, src?: string) => {
     const audio = audioRef.current;
     if (!audio) return;
     const same = current.current.trackId === track.id;
@@ -46,7 +52,7 @@ export function useSleevePlayer() {
       return;
     }
     if (!same) {
-      audio.src = trackAudioUrl(track.id);
+      audio.src = src ?? trackAudioUrl(track.id);
       setPlayback({ trackId: track.id, title, status: 'loading', error: '' });
     } else {
       update({ status: 'loading', error: '' });
@@ -73,7 +79,11 @@ export function useSleevePlayer() {
       preload="none"
       hidden
       onWaiting={() => update({ status: 'loading' })}
-      onPlaying={() => update({ status: 'playing', error: '' })}
+      onPlaying={() => {
+        // One track at a time on the page, even with several players open (Review cards).
+        document.querySelectorAll('audio').forEach((other) => { if (other !== audioRef.current) other.pause(); });
+        update({ status: 'playing', error: '' });
+      }}
       onPause={() => {
         if (current.current.status !== 'error') update({ status: 'paused' });
       }}
@@ -111,20 +121,27 @@ function PlayGlyph({ status }: { status: PlaybackStatus }) {
 }
 
 /** The per-track play/pause control, printed in the sleeve ink. */
-export function SleevePlayButton({
+export function SleevePlayButton<T extends PlayableTrack>({
   track,
   title,
   missing,
   playback,
   onToggle,
+  playable,
+  src,
 }: {
-  track: LibraryTrack;
+  track: T;
   title: string;
   missing: boolean;
   playback: Playback;
-  onToggle: (track: LibraryTrack, title: string) => void;
+  onToggle: (track: T, title: string, src?: string) => void;
+  /** Default: trackIsPlayable, for a Library track. */
+  playable?: boolean;
+  src?: string;
 }) {
-  if (!trackIsPlayable(track)) return <span aria-hidden="true" className="sleeve-play-spacer" />;
+  if (!(playable ?? trackIsPlayable(track as unknown as LibraryTrack))) {
+    return <span aria-hidden="true" className="sleeve-play-spacer" />;
+  }
   const mine = playback.trackId === track.id;
   const status: PlaybackStatus = mine ? playback.status : 'idle';
   const label = missing
@@ -139,7 +156,7 @@ export function SleevePlayButton({
       data-status={status}
       disabled={missing}
       type="button"
-      onClick={() => onToggle(track, title)}
+      onClick={() => onToggle(track, title, src)}
     >
       <span aria-hidden="true" className="sleeve-play-disc"><PlayGlyph status={status} /></span>
     </button>
