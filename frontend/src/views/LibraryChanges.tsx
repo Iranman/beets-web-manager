@@ -543,11 +543,14 @@ export default function LibraryChanges() {
                   </Alert>
                 )}
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Button size="small" variant="contained" disabled={approving || detail.status !== 'Preview'} onClick={() => (deletesAlbumFiles(detail) ? setConfirmOpen(true) : void doApprove())}>Approve</Button>
+                  <Button size="small" variant="contained" disabled={approving || detail.status !== 'Preview'} aria-describedby={detail.status === 'Preview' ? undefined : 'approve-blocked-reason'} onClick={() => (deletesAlbumFiles(detail) ? setConfirmOpen(true) : void doApprove())}>Approve</Button>
                   <Button size="small" color="success" variant="contained" disabled={detail.status !== 'Approved'} onClick={() => void doApply()}>Apply</Button>
                   <Button size="small" color="warning" variant="outlined" disabled={detail.cancel?.allowed !== true} aria-describedby={detail.cancel?.allowed === true ? undefined : 'cancel-blocked-reason'} onClick={() => void doCancel()}>{detail.cancel?.mode === 'engine' ? 'Cancel Sync' : 'Cancel'}</Button>
                   <Button size="small" color="error" variant="outlined" disabled={detail.rollback?.allowed !== true} aria-describedby={detail.rollback?.allowed === true ? undefined : 'rollback-blocked-reason'} onClick={doRollback}>{detail.status === 'Partially Rolled Back' ? 'Retry Rollback' : 'Rollback'}</Button>
                 </div>
+                {detail.status !== 'Preview' && (
+                  <p id="approve-blocked-reason" className="mt-2 text-xs text-pretty text-zinc-400">Only a Preview transaction can be approved. This one is {detail.status}.</p>
+                )}
                 {detail.cancel?.allowed !== true && (
                   <p id="cancel-blocked-reason" className="mt-2 text-xs text-zinc-400">{cancelBlockedReason(detail)}</p>
                 )}

@@ -368,6 +368,8 @@ function AcquisitionRow({
           </div>
         </div>
 
+        {/* Row hierarchy without a second lamp: SLSKD is the row's one bordered (secondary) action;
+            direct sources and Lidarr are tertiary text buttons. Brass stays on "Download next N". */}
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button
             disabled={busy || action !== null || !canDownload}
@@ -384,14 +386,14 @@ function AcquisitionRow({
               disabled={busy || action !== null || !canDownload || !directDownloadMethodEnabled(source.method, ytdlpStatus)}
               size="small"
               title={directDownloadMethodTitle(source.method, ytdlpStatus, ytdlpMessage)}
-              variant="outlined"
+              variant="text"
               onClick={() => void runDownload(source.method)}
             >
               {action === source.method ? 'Starting…' : source.label}
             </Button>
           ))}
           {canSearchLidarr ? (
-            <Button disabled={busy || action !== null} size="small" variant="outlined" onClick={() => void runLidarrSearch()}>
+            <Button disabled={busy || action !== null} size="small" variant="text" onClick={() => void runLidarrSearch()}>
               {action === 'lidarr' ? 'Queuing…' : 'Search Lidarr'}
             </Button>
           ) : null}
@@ -1043,13 +1045,13 @@ export function AcquisitionPanel({
               sx={{ minWidth: '18rem' }}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <div aria-label="Show rows from" className="flex overflow-hidden rounded border border-graphite-700" role="group">
+            <div aria-label="Show rows from" className="flex max-w-full flex-wrap overflow-hidden rounded border border-graphite-700" role="group">
               {SOURCE_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   aria-pressed={sourceFilter === option.value}
                   className={[
-                    'px-3 py-2 text-sm transition-colors',
+                    'flex-auto px-3 py-2 text-sm whitespace-nowrap transition-colors',
                     sourceFilter === option.value
                       ? 'bg-brass-500 text-graphite-950'
                       : 'bg-graphite-950 text-zinc-300 hover:bg-graphite-900',

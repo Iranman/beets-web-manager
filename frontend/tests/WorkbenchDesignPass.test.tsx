@@ -54,6 +54,14 @@ describe('Workbench design pass', () => {
     render(<LibraryChanges />);
     const approve = await screen.findByRole('button', { name: 'Approve' }) as HTMLButtonElement;
     expect(approve.disabled).toBe(disabled);
+    // A disabled Approve says why, like Cancel and Rollback do; an enabled one has no reason attached.
+    const describedBy = approve.getAttribute('aria-describedby');
+    if (disabled) {
+      expect(document.getElementById(describedBy ?? '')?.textContent).toBe(`Only a Preview transaction can be approved. This one is ${status}.`);
+    } else {
+      expect(describedBy).toBeNull();
+      expect(document.getElementById('approve-blocked-reason')).toBeNull();
+    }
   });
 
   it('rollback message carries the composite-family counts', () => {
@@ -74,5 +82,21 @@ describe('Workbench design pass', () => {
     const panel = src('features/acquisition/AcquisitionPanel.tsx');
     expect(panel).toMatch(/'Starting…' : source\.label/);
     expect(panel).not.toMatch(/shortLabel/);
+  });
+
+  it('Find Music source filter wraps at phone widths instead of clipping "Unmonitored"', () => {
+    const panel = src('features/acquisition/AcquisitionPanel.tsx');
+    const group = panel.match(/aria-label="Show rows from" className="([^"]+)"/)?.[1] ?? '';
+    expect(group.split(' ')).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'max-w-full']));
+    // Each option keeps its label on one line and shares the row, so a wrapped row is filled, not ragged.
+    expect(panel).toMatch(/'flex-auto px-3 py-2 text-sm whitespace-nowrap transition-colors'/);
+  });
+
+  it('Find Music rows have one bordered main action; other row actions are text buttons', () => {
+    const panel = src('features/acquisition/AcquisitionPanel.tsx');
+    const row = panel.slice(panel.indexOf("onClick={() => void runDownload('slskd')}") - 400, panel.indexOf("'Search Lidarr'"));
+    expect(row.match(/variant="outlined"/g)).toHaveLength(1);
+    expect(row.match(/variant="text"/g)).toHaveLength(2);
+    expect(row).not.toMatch(/variant="contained"/);
   });
 });
