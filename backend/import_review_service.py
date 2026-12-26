@@ -22,6 +22,7 @@ from backend.beets_adapter import lib
 from backend.acoustid_service import ACOUSTID_FAILURE_MESSAGES, _album_track_fingerprint_check, _album_track_norm
 from backend.slskd_service import _slskd_title_guess_from_name
 import backend.provider_boundary as provider_boundary
+import backend.recovery_carrier as recovery_carrier
 from backend.matching_service import _ai_api_key, _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_match_ratio
 from backend.app_runtime import jobs
 from backend.serializers import _review_path_text, _import_review_cleanup_roots, _import_review_path_text_error, _json_from_flask_response, _normalize_review_origin_type, _resolve_import_review_source_path
@@ -548,7 +549,7 @@ def _candidate_track_local_candidates(folder: str) -> List[Dict[str, Any]]:
 # added in a disc subfolder can shift an index for up to the TTL; the file
 # served is still a checked file of that same row.
 _PENDING_AUDIO_CACHE_TTL = 5.0
-_pending_audio_cache: Dict[Tuple[str, int, str], Tuple[float, tuple, str, str, Any]] = {}
+_pending_audio_cache: Dict[Tuple[str, int, str], Tuple[float, Any, str, str, Any]] = {}
 
 
 def _pending_audio_dir_sig(folder: str) -> Any:
@@ -571,53 +572,90 @@ def _pending_review_audio_file(review_id: Any, track: int = -1,
     match or several (the same name on two discs) is None.
 
     The client never names a path: ``review_id`` only selects a row already in
-    the Pending Review store (exact id match), and the folder is that row's
-    stored path. It must still be a real folder under a configured download root (never the music library, no
+    the Pending Review store (``pending:``, exact id match; the folder is that
+    row's stored path) or a recovery carrier in ``review_required``
+    (``recovery:<carrier id>``, by ``file`` only; the folders are the ones
+    bound to it, newest first). Each folder must still be a real folder under a configured download root (never the music library, no
     symlink component), and the file a regular, non-symlink audio file whose
     realpath stays inside that folder and that root. Anything else is None
     (the route answers 404)."""
     rid = _s(review_id)
-    if not rid.startswith("pending:") or (track < 0) == (not file):
+    if (track < 0) == (not file):
         return None
     # A seek is a fresh Range request, so the queue parse and the folder walk
     # (the expensive part) are reused for a few seconds; every check below
     # still runs on every request. The entry is dropped when the store file
-    # or the folder changes, so a removed row or a renumbered folder is
-    # looked up again.
-    try:
-        q = _AI_PENDING_FILE.stat()
-        queue_sig = (q.st_mtime_ns, q.st_size)
-    except OSError:
+    # (or the carrier's revision) or the folder changes, so a removed row or a
+    # renumbered folder is looked up again.
+    folders: Optional[List[str]] = None
+    if rid.startswith("pending:"):
+        try:
+            q = _AI_PENDING_FILE.stat()
+        except OSError:
+            return None
+        row_sig: Any = (q.st_mtime_ns, q.st_size)
+    elif rid.startswith("recovery:") and file:
+        # A carrier-only Review row (``recovery:<carrier id>``, listed for a
+        # carrier the advancer keeps in review_required): only that carrier,
+        # only in that state, and only folders bound to it, newest first (the
+        # slot-gate folder included). Each folder passes the same checks as a
+        # stored Review path. By name only: an index belongs to one folder's
+        # comparison.
+        try:
+            carrier = recovery_carrier.get_carrier(rid[len("recovery:"):])
+            if not carrier or _s(carrier.get("state")) != "review_required":
+                return None
+            folders = [_s(carrier.get("staged_folder_path")),
+                       *recovery_carrier.staged_folders_for(_s(carrier.get("carrier_id")))]
+        except Exception:
+            return None
+        row_sig = ("recovery", carrier.get("revision"), carrier.get("updated_at"))
+    else:
         return None
     now = time.monotonic()
     key = (rid, track, file)
     hit = _pending_audio_cache.get(key)
     stored, path = "", ""
-    if hit and hit[0] > now and hit[1] == queue_sig and hit[4] == _pending_audio_dir_sig(hit[2]):
+    if hit and hit[0] > now and hit[1] == row_sig and hit[4] == _pending_audio_dir_sig(hit[2]):
         stored, path = hit[2], hit[3]
     else:
-        stored = next((_s(row.get("path")) for row in _read_pending_snapshot()
-                       if isinstance(row, dict) and "pending:" + _s(row.get("path")) == rid), "")
+        if folders is None:
+            folders = [next((_s(row.get("path")) for row in _read_pending_snapshot()
+                             if isinstance(row, dict) and "pending:" + _s(row.get("path")) == rid), "")]
+        # ponytail: the newest bound folder holding the name wins; an older
+        # binding with the same name is not compared (a restage renames files,
+        # so equal names in two bindings are copies of one download).
+        for folder in dict.fromkeys(f for f in folders if f):
+            if _trusted_stored_review_path(folder) is None:
+                continue
+            found_source, err = _resolve_import_review_source_path(folder, allow_music=False)
+            if err or found_source is None:
+                continue
+            dir_sig = _pending_audio_dir_sig(folder)
+            candidates = _candidate_track_local_candidates(str(found_source))
+            if file:
+                named = [c["path"] for c in candidates if os.path.basename(c["path"]) == file]
+                if not named:
+                    continue
+                if len(named) != 1:
+                    return None
+                path = named[0]
+            elif track >= len(candidates):
+                return None
+            else:
+                path = candidates[track]["path"]
+            stored = folder
+            break
+        if not path:
+            return None
+        if len(_pending_audio_cache) >= 64:
+            _pending_audio_cache.clear()
+        _pending_audio_cache[key] = (now + _PENDING_AUDIO_CACHE_TTL, row_sig, stored, path, dir_sig)
     if not stored or _trusted_stored_review_path(stored) is None:
         return None
     source, err = _resolve_import_review_source_path(stored, allow_music=False)
     if err or source is None:
         return None
-    if not path:
-        dir_sig = _pending_audio_dir_sig(stored)
-        candidates = _candidate_track_local_candidates(str(source))
-        if file:
-            named = [c["path"] for c in candidates if os.path.basename(c["path"]) == file]
-            if len(named) != 1:
-                return None
-            path = named[0]
-        elif track >= len(candidates):
-            return None
-        else:
-            path = candidates[track]["path"]
-        if len(_pending_audio_cache) >= 64:
-            _pending_audio_cache.clear()
-        _pending_audio_cache[key] = (now + _PENDING_AUDIO_CACHE_TTL, queue_sig, stored, path, dir_sig)
     base = os.path.realpath(str(source))
     real = os.path.realpath(path)
     roots = [os.path.realpath(str(r)) for r in _import_review_cleanup_roots(allow_music=False)]
