@@ -1902,8 +1902,11 @@ export interface PlaylistParseResponse extends ApiOkResponse {
   total: number;
 }
 
+/** Exact per-tab totals from the rows endpoint; these four tabs partition the playlist. */
+export type PlaylistGroupTotals = Partial<Record<'available' | 'missing' | 'waiting' | 'failed', number>>;
 export interface PlaylistDetailResponse extends PlaylistParseResponse {
   name: string;
+  group_totals?: PlaylistGroupTotals;
   m3u?: string;
   manifest?: string;
   manifest_tracks?: number;
@@ -2106,8 +2109,8 @@ export interface PlaylistRowsResponse extends ApiOkResponse {
   limit: number;
   row_count: number;
   known_total?: number;
+  group_totals?: PlaylistGroupTotals;
   has_more?: boolean;
-  scanned?: number;
   duration_ms?: number;
   summary?: PlaylistDetailResponse;
 }

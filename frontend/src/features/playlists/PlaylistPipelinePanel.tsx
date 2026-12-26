@@ -552,12 +552,15 @@ export function PlaylistPipelinePanel({
   const pipelineFailed = pipelineStatus === 'failed' || pipelineStatus === 'error';
   const matchedCount = detail?.available ?? activePlaylist?.available ?? 0;
   const missingCount = detail?.missing_count ?? activePlaylist?.missing ?? 0;
-  const waitingCount = ((counts.downloaded ?? 0) + (counts.waiting_import ?? 0))
+  // group_totals is the same partition the Playlists tabs show (library presence wins).
+  const waitingCount = detail?.group_totals?.waiting
+    ?? (((counts.downloaded ?? 0) + (counts.waiting_import ?? 0))
     || detail?.checkpoint_waiting_for_import
     || activePlaylist?.checkpoint_waiting_for_import
     || activePlaylist?.downloaded
-    || 0;
-  const failedCount = (counts.failed ?? activePlaylist?.failed ?? 0) + (counts.review_required ?? activePlaylist?.review_required ?? 0);
+    || 0);
+  const failedCount = detail?.group_totals?.failed
+    ?? ((counts.failed ?? activePlaylist?.failed ?? 0) + (counts.review_required ?? activePlaylist?.review_required ?? 0));
   const lastCheckpointAt = detail?.checkpoint_updated_at || activePlaylist?.checkpoint_updated_at;
   const stateLabel = pipelineIsActive ? 'running' : hasResumablePipeline ? 'interrupted' : pipelineFailed ? 'failed' : 'idle';
   const nowLine = pipelineIsActive

@@ -16,7 +16,7 @@ from backend.playlist_service import playlist_sync_status_payload, start_playlis
 from backend.plex_service import _plex_settings, _plex_status_payload, _trigger_plex_refresh
 from backend.serializers import json_route_result
 from app import app  # noqa: E402  (route modules load after app.py defines app)
-from backend.playlist_service import _playlist_group_known_total, _playlist_matched_rows_page, _playlist_state_rows_page
+from backend.playlist_service import _playlist_page_slice, _playlist_partition_rows, _playlist_state_rows_page
 
 # ── ARCH-001 extracted code ──
 
@@ -768,14 +768,15 @@ def _playlist_rows_page_payload(clean_name: str) -> Dict[str, Any]:
         group = "available"
     offset = _playlist_int_request_arg("offset", 0, low=0, high=100000)
     limit = _playlist_int_request_arg("limit", 100, low=1, high=250)
-    if group in {"waiting", "failed", "removed", "pending_plex"}:
-        rows, has_more, exact_total = _playlist_state_rows_page(clean_name, group, offset, limit)
-        scanned = len(rows)
+    # available/missing/waiting/failed partition the playlist; the summary reuses the same pass.
+    groups = _playlist_partition_rows(clean_name)
+    group_totals = {name: len(group_rows) for name, group_rows in groups.items()}
+    if group in {"removed", "pending_plex"}:
+        rows, has_more, known_total = _playlist_state_rows_page(clean_name, group, offset, limit)
     else:
-        rows, has_more, scanned = _playlist_matched_rows_page(clean_name, group, offset, limit)
-        exact_total = None
-    summary = _playlist_detail_summary_payload(clean_name)
-    known_total = exact_total if exact_total is not None else _playlist_group_known_total(summary, group)
+        rows, has_more = _playlist_page_slice(groups[group], offset, limit)
+        known_total = group_totals[group]
+    summary = _playlist_detail_summary_payload(clean_name, groups)
     return {
         "ok": True,
         "name": clean_name,
@@ -788,7 +789,7 @@ def _playlist_rows_page_payload(clean_name: str) -> Dict[str, Any]:
         "limit": limit,
         "row_count": len(rows),
         "known_total": known_total,
+        "group_totals": group_totals,
         "has_more": has_more,
-        "scanned": scanned,
         "summary": summary,
     }

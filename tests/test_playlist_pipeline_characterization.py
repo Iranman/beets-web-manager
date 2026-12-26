@@ -558,9 +558,10 @@ class SummaryPayloads(unittest.TestCase):
     MANIFEST = {
         "desired_tracks": [_t("A"), _t("B"), _t("C"), _t("D")],
         "track_states": {
-            "a": {"status": "available"}, "b": {"status": "waiting_import"},
-            "c": {"status": "review_required"}, "d": {"status": "plex_synced"},
-            "e": {"status": "downloaded"}, "f": {"status": "failed"}, "g": {"status": "imported"},
+            # Each state names its track; states for tracks not in the playlist (E/F/G) are not counted.
+            "a": _t("A", status="available"), "b": _t("B", status="waiting_import"),
+            "c": _t("C", status="review_required"), "d": _t("D", status="plex_synced"),
+            "e": _t("E", status="downloaded"), "f": _t("F", status="failed"), "g": _t("G", status="imported"),
             "h": "not a row",
         },
         "removed_tracks": [_t("X")],
@@ -579,14 +580,16 @@ class SummaryPayloads(unittest.TestCase):
             _playlist_manifest_path=lambda *_a, **_k: Path("/state/mix.playlist.json"),
             _playlist_manifest_exists_no_create=lambda *_a, **_k: True,
             _playlist_latest_job_state_summary=lambda *_a, **_k: {},
+            # No library here: an empty partition falls back to the manifest's counts.
+            _playlist_partition_rows=lambda *_a, **_k: {"available": [], "missing": [], "waiting": [], "failed": []},
         )
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def test_manifest_list_summary(self):
         self.assertEqual(ps._playlist_manifest_list_summary("Mix", self.MANIFEST), {
-            **self.ZERO, "tracks": 4, "available": 3, "missing": 1, "quality_review": 1, "m3u_tracks": 4,
-            "desired_source": "url", "downloaded": 2, "imported": 2, "failed": 1, "review_required": 1,
+            **self.ZERO, "tracks": 4, "available": 2, "missing": 2, "quality_review": 1, "m3u_tracks": 4,
+            "desired_source": "url", "downloaded": 1, "imported": 1, "failed": 0, "review_required": 1,
             "removed": 1, "excluded": 2, "plex_synced_count": 1,
         })
 
@@ -642,7 +645,8 @@ class SummaryPayloads(unittest.TestCase):
         self.assertEqual((counts["waiting_import"], counts["removed"], counts["excluded"]), (1, 1, 2))
         self.assertEqual(payload, self.common(
             m3u_tracks=4, desired_source="url", tracks=[], matched=[], missing=[], removed_excluded=[],
-            available=3, missing_count=1, total=4, detail_mode="summary", tracks_loaded=False))
+            available=2, missing_count=2, total=4, detail_mode="summary", tracks_loaded=False,
+            group_totals={"available": 0, "missing": 0, "waiting": 0, "failed": 0}))
 
     def test_detail_full_payload(self):
         rows = {"tracks": [_t("A"), _t("B")], "m3u_tracks": 2, "desired_source": "manifest",
