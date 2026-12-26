@@ -54,7 +54,7 @@ function HistoryRow({ entry }: { entry: RecentImport }) {
 
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-      <SleeveArt size={48} sources={albumArtSources({ albumId: entry.album_id, releaseGroupId: entry.mb_releasegroupid })} />
+      <SleeveArt size={48} sources={albumArtSources({ albumId: entry.album_id || entry.art_album_id, releaseGroupId: entry.mb_releasegroupid })} />
       <div className="min-w-0 space-y-0.5">
         <div className="font-display text-base font-semibold leading-snug text-zinc-50">{entry.album || 'Unknown album'}</div>
         <div className="text-zinc-300">

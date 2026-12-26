@@ -51,6 +51,17 @@ describe('Recently Imported ledger', () => {
     expect(container.querySelector('img.ops-sleeve-img')?.getAttribute('src')).toBe('/api/albums/1/art');
   });
 
+  it('an older entry without album_id uses art_album_id, and with neither keeps the blank sleeve', async () => {
+    const old = { album: 'Old', artist: 'A', year: 2000, mb_albumid: 'x', imported_at: now, art_album_id: 5 };
+    const bare = { album: 'Bare', artist: 'B', year: 2000, mb_albumid: 'y', imported_at: now - 1 };
+    mocked.getRecentImports.mockResolvedValue({ imports: [old, bare] } as never);
+    const { container } = renderPanel();
+    await screen.findByText('Old');
+    const imgs = container.querySelectorAll('img.ops-sleeve-img');
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].getAttribute('src')).toBe('/api/albums/5/art');
+  });
+
   it('shows the first page only, then reveals more on request', async () => {
     const many = Array.from({ length: 60 }, (_, i) => entry(i, now - i));
     mocked.getRecentImports.mockResolvedValue({ imports: many } as never);
