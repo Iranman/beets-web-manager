@@ -43,6 +43,14 @@ const textOnlyTrackData = {
   preflight: { ok: true, matches: 3, expected: 5, audio_count: 4, match_ratio: 0.6, source_match_ratio: 0.75, is_partial_import: true, extra_count: 1 },
 };
 
+// Release train v0.20.0 (with #922/#927 D04): eligibility comes from the backend album
+// preflight, never the track probe's preflight.ok, so the "passed" scenarios carry one.
+const albumPreflightPassed = {
+  mb_releasegroupid: RG,
+  identity_validated: true,
+  preflight: { ok: true, matching_decision: { action_allowed: true } },
+} as never;
+
 describe('review card confidence follows fingerprint evidence', () => {
   it('an MB score of 100 with no fingerprint hit is not high confidence, before the comparison', () => {
     const match = buildCandidateSelectedMatch(mbCandidate, null, 'not_run');
@@ -51,7 +59,7 @@ describe('review card confidence follows fingerprint evidence', () => {
   });
 
   it('stays unverified after a text-only track comparison passes', () => {
-    const match = buildCandidateSelectedMatch(mbCandidate, textOnlyTrackData as never);
+    const match = buildCandidateSelectedMatch(mbCandidate, textOnlyTrackData as never, undefined, '', albumPreflightPassed);
     expect(match.confidence_level).toBe('unverified');
   });
 
@@ -75,7 +83,13 @@ describe('review card confidence follows fingerprint evidence', () => {
     expect(match.confidence_level).not.toBe('high');
     expect(match.auto_fix_eligible).toBe(false);
     const noPreflight = buildAiSelectedMatch({ ...suggestion, preflight: undefined, confidence: 'high' } as unknown as AiSuggestion);
-    expect(noPreflight.confidence_level).toBe('unverified');
+    expect(noPreflight.confidence_level).not.toBe('high');
+    const passedNoFingerprint = buildAiSelectedMatch({
+      ...suggestion,
+      preflight: { ...suggestion.preflight, ok: true, matching_decision: { action_allowed: true } },
+      confidence: 'high',
+    } as unknown as AiSuggestion);
+    expect(passedNoFingerprint.confidence_level).toBe('unverified');
   });
 
   it('an eligible text-only match never claims a percent confidence in its reason (QA #962)', () => {
@@ -85,12 +99,12 @@ describe('review card confidence follows fingerprint evidence', () => {
       matched_count: 5, extra_count: 0, local_track_count: 5,
       preflight: { ok: true, matches: 5, expected: 5, audio_count: 5 },
     };
-    const match = buildCandidateSelectedMatch(mbCandidate, fullTrackData as never, undefined, '', { mb_releasegroupid: RG, identity_validated: true } as never);
+    const match = buildCandidateSelectedMatch(mbCandidate, fullTrackData as never, undefined, '', albumPreflightPassed);
     expect(match.confidence_level).toBe('unverified');
     expect(match.auto_fix_eligible).toBe(true); // gate unchanged
     expect(match.auto_fix_reason).not.toMatch(/\d+% confidence/);
     expect(match.auto_fix_reason).toContain('no fingerprint confirmation');
-    const confirmed = buildCandidateSelectedMatch({ ...mbCandidate, acoustid_hits: 5 } as ReviewCandidate, fullTrackData as never, undefined, '', { mb_releasegroupid: RG, identity_validated: true } as never);
+    const confirmed = buildCandidateSelectedMatch({ ...mbCandidate, acoustid_hits: 5 } as ReviewCandidate, fullTrackData as never, undefined, '', albumPreflightPassed);
     expect(confirmed.auto_fix_reason).toBe('Auto-import eligible — 100% confidence.');
   });
 });
