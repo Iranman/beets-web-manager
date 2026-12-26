@@ -44,7 +44,7 @@ from backend.job_service import _wait_for_child_job
 from backend.musicbrainz_service import _mb_release_track_count
 from backend.serializers import _review_path_text, _client_review_origin, _client_review_suggestion, _import_review_path_text_error, _json_from_flask_response, _resolve_import_review_source_path, _contained_real_dir
 from backend.pending_review_store import _finalize_pending_review_format_policy_rejection, _load_pending_reviews, _mark_pending_review_status, _pending_review_matches, _pending_review_path_key, _terminal_failure_code_for_kept_album
-from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, _pending_review_is_quality_upgrade
+from backend.pending_review_store import QUALITY_UPGRADE_INFORMATIONAL, _pending_review_is_quality_upgrade, _pending_review_missing_track_album_id
 from backend.app_runtime import PLEX_SYNC_AUTO_REFRESH
 from backend.library_service import _review_torrent_files_protected
 from backend.plex_service import _plex_configured, _trigger_plex_refresh
@@ -887,7 +887,8 @@ def _start_reimport_disk_job_internal(aldir: str, mb_albumid: str,
                                       wanted_tracks: Optional[List[Dict[str, Any]]] = None,
                                       strict_edition_guard: bool = False,
                                       replace_existing_item_ids: Optional[List[int]] = None,
-                                      skip_import_lock: bool = False) -> str:
+                                      skip_import_lock: bool = False,
+                                      review_confirmed_fill: bool = False) -> str:
     """Start the existing reimport-disk job without making an HTTP request."""
     payload = {"aldir": aldir, "mb_albumid": mb_albumid}
     if albumartist:
@@ -903,7 +904,7 @@ def _start_reimport_disk_job_internal(aldir: str, mb_albumid: str,
         payload["strict_edition_guard"] = True
     if skip_import_lock:
         payload["skip_import_lock"] = True
-    resp = start_reimport_disk(payload)
+    resp = start_reimport_disk(payload, review_confirmed_fill=review_confirmed_fill)
     data = _json_from_flask_response(resp)
     if not data.get("ok") or not data.get("job_id"):
         raise RuntimeError(data.get("error") or "failed to start import job")
@@ -979,6 +980,9 @@ class _ReimportContext:
     manual_mbid_override: bool
     replace_existing_item_ids: List[int]
     forced_albumartist: str
+    # A person approved a missing-track Review row: the track fills the
+    # existing album, and their confirm stands in for AcoustID's REVIEW verdict.
+    review_confirmed_fill: bool = False
 
 
 def _import_positive_item_ids(raw_ids: Any) -> List[int]:
@@ -1343,7 +1347,9 @@ def _reimport_preflight_failed(ctx: _ReimportContext, aldir: str, mb_albumid: st
             "Automatic tracklist preflight failed, but the user-provided "
             "release ID will be used."
         )
-        if existing_album_id:
+        # An approved missing-track fill imports the folder's track; repairing
+        # the album in place would ignore the file and strand it.
+        if existing_album_id and not ctx.review_confirmed_fill:
             _reimport_repair_in_place(
                 ctx, aldir, mb_albumid,
                 existing_album_id,
@@ -1771,7 +1777,8 @@ def _reimport_merge_into_existing(ctx: _ReimportContext, aid: int, aldir: str, m
     if wanted_tracks:
         fp_validation = _validate_wanted_album_items_with_acoustid(
             aid, mb_albumid, wanted_tracks, log, expected_artist=_guess_artist,
-            slot_authorized=_recovery_slot_authorized(aldir))
+            slot_authorized=_recovery_slot_authorized(aldir),
+            **({"human_confirmed": True} if ctx.review_confirmed_fill else {}))
         if not fp_validation.get("ok"):
             # #442/#446 (PR #778 QA): deliberately left UNSTAMPED. An AcoustID
             # fill refusal is recoverable (re-fetch / re-fingerprint), not a
@@ -1912,7 +1919,8 @@ def _reimport_plex_sync_leg(log: list, aldir: str) -> None:
 
 # Service behind POST /api/albums/reimport-disk (ARCH-001): request-free,
 # returns (json_body, http_status); the route and in-process callers share it.
-def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
+def start_reimport_disk(payload_in: Dict[str, Any], *, human_review: bool = False,
+                        review_confirmed_fill: bool = False) -> Tuple[Any, int]:
     """Tag & import audio files that are already in the music folder but not in the beets DB.
     Body: {aldir, mb_albumid}
     Uses a temp config with copy/move disabled + zero threshold so beets matches in-place.
@@ -1991,6 +1999,14 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                 existing_album_id = int(existing_ids[0])
         except Exception:
             existing_album_id = 0
+    # A person approving a missing-track Review row (``human_review``, the
+    # HTTP route only): the stored row names the album the track belongs to.
+    if human_review and not review_confirmed_fill:
+        review_album_id = _pending_review_missing_track_album_id(aldir)
+        if review_album_id and existing_album_id in (0, review_album_id):
+            existing_album_id = review_album_id
+            review_confirmed_fill = True
+    review_source = aldir  # the Review row's folder; a fill restages a copy
 
     def _do(log, cancel_event=None):
         nonlocal aldir, mb_albumid, existing_album_id, wanted_tracks
@@ -2008,7 +2024,7 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             log=log, cancel_event=cancel_event, guess_artist=_guess_artist, guess_album=_guess_album,
             queue_review_on_uncertain=queue_review_on_uncertain, light_confirm=light_confirm,
             manual_mbid_override=manual_mbid_override, replace_existing_item_ids=replace_existing_item_ids,
-            forced_albumartist=forced_albumartist)
+            forced_albumartist=forced_albumartist, review_confirmed_fill=review_confirmed_fill)
         # SEC-002 Wave 8 final mutation binding: torrent-staged sources are no
         # longer preserved here as a separate up-front step. reimport_source_atomic()
         # (called at the actual import mutation below) detects a torrent-staged
@@ -2037,6 +2053,14 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         if _resolved_mbid != mb_albumid:
             log.append(f"  Using MusicBrainz release ID: {_resolved_mbid}")
             mb_albumid = _resolved_mbid
+        if review_confirmed_fill and existing_album_id and not wanted_tracks:
+            # The Review row stores no track list: the album's missing tracks
+            # are the targets, and the source scan narrows them to the file.
+            wanted_tracks = _normalise_wanted_tracks(
+                _album_mb_completeness(existing_album_id, mb_albumid, log).get("missing") or [])
+            requested_tracks = list(wanted_tracks)
+            log.append(f"  [import] Approved missing-track Review row: filling album_id {existing_album_id} "
+                       f"({len(wanted_tracks)} missing track(s) targeted).")
 
         if existing_album_id or source_is_music_library:
             # #574: the same wanted_tracks evidence Import All discovery used.
@@ -2140,6 +2164,13 @@ def start_reimport_disk(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         if not composite_workflows.while_import_stands(_s(atomic_res.get("operation_id")),
                                                        lambda: _remove_pending_review_for_path(aldir, log)):
             log.append("  [bookkeeping] The import was rolled back meanwhile; History and Review were left as the rollback set them.")
+        elif ctx.review_confirmed_fill and review_source != aldir:
+            # The fill imported a restaged copy: the Review row's own folder is
+            # deleted only on fingerprint/byte proof, and its row goes with it.
+            if _delete_source_if_proven_in_library(review_source, existing_album_id, planned_rg, log).get("deleted"):
+                _remove_pending_review_for_path(review_source, log)
+            else:
+                log.append(f"  [import] The Review row's folder was kept: {review_source}")
         _invalidate_lib_cache()
         _reimport_plex_sync_leg(log, aldir)
         _trigger_plex_refresh(log)
@@ -2195,7 +2226,8 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
                                                wanted_tracks: List[Dict[str, Any]],
                                                log: list,
                                                expected_artist: str = "",
-                                               slot_authorized: bool = False) -> Dict[str, Any]:
+                                               slot_authorized: bool = False,
+                                               human_confirmed: bool = False) -> Dict[str, Any]:
     """Gate merging downloaded missing-track files into an existing album.
 
     Merging reassigns audio to the album, so it needs deterministic proof
@@ -2217,7 +2249,12 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
     wanted subset. Everything stronger still refuses even when authorized: a
     different-song ``mismatch``, an infra ``not_checked`` failure, and a file
     that maps to no requested track (``unverified``, i.e. outside the authorized
-    subset) all keep the strict behavior."""
+    subset) all keep the strict behavior.
+
+    ``human_confirmed``: a person approved this file in Review. A REVIEW
+    verdict or no AcoustID result for a file in a requested slot then stands
+    on that decision; a REJECT (a different song), an unchecked fingerprint
+    and a file in no requested slot still refuse."""
     wanted = _normalise_wanted_tracks(wanted_tracks)
     if not album_id or not mb_albumid or not wanted:
         return {"ok": True, "checked": 0, "mismatches": []}
@@ -2298,7 +2335,8 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
                 # file, and the slot authorization covers requested slots
                 # only, so it must not ride along with the proven tracks.
                 unverified.append({"item_id": int(row["id"]), "title": item.get("title", ""),
-                                   "reason": "only a title/length match, no AcoustID result"})
+                                   "reason": "only a title/length match, no AcoustID result",
+                                   "requested_slot": True})
                 continue
             no_result += 1
             continue
@@ -2322,7 +2360,8 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
             continue
         if verdict.get("decision") != "reject":
             unverified.append({"item_id": int(row["id"]), "title": item.get("title", ""),
-                               "reason": _s(verdict.get("reason") or "no target recording ID")})
+                               "reason": _s(verdict.get("reason") or "no target recording ID"),
+                               "requested_slot": True})
             continue
         rejected_id = _s(verdict.get("recording_id") or "")
         top = next((c for c in cands if _s(c.get("mb_trackid", "")).strip().lower() == rejected_id), cands[0])
@@ -2356,7 +2395,11 @@ def _validate_wanted_album_items_with_acoustid(album_id: int, mb_albumid: str,
         # album. ``unverified`` is never relaxed -- those files map to no
         # requested track (outside the authorized subset) -- and mismatches /
         # not_checked were already refused above.
-        if slot_authorized and not unverified:
+        if human_confirmed and all(u.get("requested_slot") for u in unverified):
+            log.append(
+                "  AcoustID missing-track validation: not confirmed by AcoustID; merged on the "
+                "person's approval in Review.")
+        elif slot_authorized and not unverified:
             log.append(
                 "  AcoustID missing-track validation: no AcoustID result for "
                 f"{no_result} authorized track(s); merge honored under the carrier's "
@@ -3380,6 +3423,7 @@ class _FolderImportContext:
     wanted_tracks: List[Dict[str, Any]]
     source_is_library: bool
     selected_subset_import: bool
+    review_confirmed_fill: bool = False  # see _ReimportContext
 
 
 def _folder_import_parse_ids(raw_mb_albumid: str, raw_mb_releasegroupid: str) -> Tuple[str, str, str, bool]:
@@ -3692,6 +3736,16 @@ def _folder_import_recovery_handoff(ctx: _FolderImportContext, mb_albumid: str, 
     # onto that album under carrier ownership/audit, instead of importing a
     # second album row via the generic confirmed-import path below.
     folder_path, existing_album_id = ctx.folder_path, ctx.existing_album_id
+    if ctx.review_confirmed_fill:
+        # An approved missing-track Review row: the same existing-album fill as
+        # Repair with ID, never a second, one-track album.
+        child_job_id = _start_reimport_disk_job_internal(
+            folder_path, mb_albumid, existing_album_id=int(existing_album_id),
+            skip_import_lock=True, review_confirmed_fill=True)
+        ctx.log.append(f"[import] Adding the approved track to album_id {existing_album_id} "
+                       f"(job {child_job_id})…")
+        _wait_for_child_job(child_job_id, ctx.log, ctx.cancel_event, prefix="import", timeout=1200)
+        return True
     try:
         _reentry = recovery_carrier.load_for_folder(folder_path)
     except Exception:
@@ -4185,6 +4239,12 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         except Exception:
             existing_album_id = 0
     existing_album_id, wanted_tracks = _folder_import_reentry_identity(folder_path, existing_album_id, wanted_tracks)
+    # Confirming a missing-track Review row: the track fills the stored album.
+    review_confirmed_fill = False
+    if human_confirmed_import:
+        review_album_id = _pending_review_missing_track_album_id(folder_path)
+        if review_album_id and existing_album_id in (0, review_album_id):
+            existing_album_id, review_confirmed_fill = review_album_id, True
 
     def _do(log, cancel_event=None):
         nonlocal mb_albumid, selected_releasegroupid
@@ -4204,7 +4264,8 @@ def start_folder_import_with_id(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             raw_mb_input=raw_mb_input, input_looks_like_release_group=input_looks_like_release_group,
             queue_review_on_uncertain=queue_review_on_uncertain, light_confirm=light_confirm,
             existing_album_id=existing_album_id, wanted_tracks=wanted_tracks,
-            source_is_library=source_is_library, selected_subset_import=selected_subset_import)
+            source_is_library=source_is_library, selected_subset_import=selected_subset_import,
+            review_confirmed_fill=review_confirmed_fill)
 
         def _review_and_raise(reason: str) -> None:
             _folder_import_review_and_raise(ctx, mb_albumid, selected_releasegroupid, reason)

@@ -2656,7 +2656,7 @@ def library_mbid_status():
 @app.post("/api/albums/reimport-disk")
 def reimport_disk():
     """Tag & import audio files that are already in the music folder but not in the beets DB."""
-    body, status = start_reimport_disk(request.get_json(silent=True) or {})
+    body, status = start_reimport_disk(request.get_json(silent=True) or {}, human_review=True)
     return json_route_result(body, status)
 
 
