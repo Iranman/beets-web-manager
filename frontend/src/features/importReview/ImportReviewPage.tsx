@@ -603,6 +603,18 @@ function confidenceLevelForScore(score: number | null): MatchConfidenceLevel {
   return 'low';
 }
 
+/** High / auto-import-eligible confidence needs fingerprint (AcoustID) proof
+ * for THIS candidate. A MusicBrainz search score or title similarity alone
+ * (e.g. MB score 100 with fingerprint status no_result) reads "unverified",
+ * never "High confidence (100%)". Display only: no import gate reads this. */
+function capUnverifiedConfidence(level: MatchConfidenceLevel, fingerprintConfirmed: boolean): MatchConfidenceLevel {
+  return !fingerprintConfirmed && (level === 'high' || level === 'medium') ? 'unverified' : level;
+}
+
+function hasFingerprintRow(rows: TrackRow[]): boolean {
+  return rows.some((row) => row.status === 'acoustid_verified');
+}
+
 function confidenceLevelFromAi(confidence?: string): MatchConfidenceLevel {
   if (confidence === 'high') return 'high';
   if (confidence === 'medium') return 'medium';
@@ -612,6 +624,7 @@ function confidenceLevelFromAi(confidence?: string): MatchConfidenceLevel {
 function confidenceLabel(level: MatchConfidenceLevel): string {
   if (level === 'high') return 'High confidence';
   if (level === 'medium') return 'Auto-import eligible';
+  if (level === 'unverified') return 'Unverified: no fingerprint match';
   if (level === 'blocked') return 'Blocked';
   if (level === 'not_importable') return 'Not importable';
   return 'Low confidence';
@@ -619,14 +632,14 @@ function confidenceLabel(level: MatchConfidenceLevel): string {
 
 function confidenceClassForLevel(level: MatchConfidenceLevel): string {
   if (level === 'high') return 'text-emerald-300';
-  if (level === 'medium') return 'text-amber-300';
+  if (level === 'medium' || level === 'unverified') return 'text-amber-300';
   if (level === 'blocked' || level === 'not_importable') return 'text-rose-300';
   return 'text-muted';
 }
 
 function confidenceChipColor(level: MatchConfidenceLevel): 'success' | 'warning' | 'error' | 'default' {
   if (level === 'high') return 'success';
-  if (level === 'medium') return 'warning';
+  if (level === 'medium' || level === 'unverified') return 'warning';
   if (level === 'blocked' || level === 'not_importable') return 'error';
   return 'default';
 }
@@ -1971,7 +1984,10 @@ export function buildCandidateSelectedMatch(
     preflightStatus === 'passed'
   );
   const confidenceScore = normalizedScoreValue(scoreValue(candidate));
-  let confidenceLevel = confidenceLevelForScore(confidenceScore);
+  const fingerprintConfirmed = Number(candidate.acoustid_hits || candidate.acoustid_release_hits || 0) > 0
+    || Number(trackData?.release_group_diagnostics?.fingerprint_matches || 0) > 0
+    || hasFingerprintRow(mapping);
+  let confidenceLevel = capUnverifiedConfidence(confidenceLevelForScore(confidenceScore), fingerprintConfirmed);
   if (!identityOk || !isReleaseGroupUsable) {
     confidenceLevel = 'blocked';
   } else if (preflightStatus === 'failed') {
@@ -2052,7 +2068,12 @@ export function buildAiSelectedMatch(suggestion: AiSuggestion): SelectedMatch {
   const canonicalVeto = preflight?.matching_decision?.action_allowed === false;
   const isImportable = identityValidated && isReleaseGroupUsable && hasRepresentativeRelease && importableTrackCount > 0 && status === 'passed' && !canonicalVeto;
   const confidenceScore = normalizedScoreValue(suggestion.confidence_score ?? undefined);
-  let confidenceLevel = confidenceScore !== null ? confidenceLevelForScore(confidenceScore) : confidenceLevelFromAi(suggestion.confidence);
+  const fingerprintConfirmed = (Number(preflight?.acoustid_target_hits || 0) > 0 && preflight?.acoustid_mismatch !== true)
+    || hasFingerprintRow(mapping);
+  let confidenceLevel = capUnverifiedConfidence(
+    confidenceScore !== null ? confidenceLevelForScore(confidenceScore) : confidenceLevelFromAi(suggestion.confidence),
+    fingerprintConfirmed,
+  );
   if (!identityValidated || !isReleaseGroupUsable) {
     confidenceLevel = 'blocked';
   } else if (status === 'failed') {
@@ -2745,6 +2766,14 @@ export function CandidateCarousel({
             onUseCandidateRef.current(selected.release_group_id);
           }
           onSelectMatchRef.current?.(selected);
+        } else {
+          // An ok:false answer used to leave the card on "preflight not run" /
+          // "Import blocked until the visible candidate track comparison
+          // finishes" forever, with no visible way out. Surface it as a failed
+          // comparison so the card says why and what to do next.
+          const message = (data as { error?: string }).error || 'The candidate track comparison returned no result.';
+          setTrackError(message);
+          onSelectMatchRef.current?.(buildCandidateSelectedMatch(current, null, 'failed', `Track comparison failed: ${message}`, identityRejectionRef.current));
         }
       })
       .catch((err) => {
@@ -2818,7 +2847,7 @@ export function CandidateCarousel({
               <Chip
                 size="small"
                 color={confidenceChipColor(visibleConfidence)}
-                label={normalizedScore !== null
+                label={normalizedScore !== null && visibleConfidence !== 'unverified'
                   ? `${confidenceLabel(visibleConfidence)} (${formatPercent(normalizedScore)})`
                   : confidenceLabel(visibleConfidence)}
               />
@@ -3336,7 +3365,7 @@ export function ReviewCard({
   const selectedConfidence = selectedMatch ? selectedMatch.confidence_level : null;
   const selectedConfidenceScore = selectedMatch?.confidence_score ?? null;
   const selectedConfidenceText = selectedConfidence
-    ? `${confidenceLabel(selectedConfidence)}${selectedConfidenceScore !== null ? ` (${formatPercent(selectedConfidenceScore)})` : ''}`
+    ? `${confidenceLabel(selectedConfidence)}${selectedConfidenceScore !== null && selectedConfidence !== 'unverified' ? ` (${formatPercent(selectedConfidenceScore)})` : ''}`
     : '';
   // Year is NOT folded into this meta line: it is shown as a distinct,
   // explicitly labelled source/edition field below so the folder's original

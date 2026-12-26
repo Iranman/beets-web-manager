@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- Review Queue cards no longer contradict themselves about a match. A candidate whose only support is the MusicBrainz search score or title similarity (no AcoustID fingerprint hit for that release) now reads "Unverified: no fingerprint match" instead of "High confidence (100%)" or "Auto-import eligible". This changes only the label; import gates and thresholds are unchanged.
+- The "Incomplete download — N of M tracks present" banner no longer counts local files whose fingerprint contradicts the release slot they were placed on. Those files are now listed separately ("2 local files contradict this release"). A folder with conflicts but no missing tracks is no longer called incomplete.
+- A candidate track comparison that answers `ok: false` now shows as a failed comparison with its reason. Before, the card stayed on "preflight not run" with no way forward.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

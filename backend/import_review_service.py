@@ -398,17 +398,30 @@ def _alt_completeness(per_track: List[Dict[str, Any]]) -> Dict[str, Any]:
     owner complaint is an incomplete download (e.g. 1 of 14 tracks present), so
     the Review card can state that plainly instead of the generic no-match text.
     """
-    rows = per_track if isinstance(per_track, list) else []
-    missing = sum(1 for r in rows if isinstance(r, dict) and r.get("status") == "missing")
-    extra = sum(1 for r in rows if isinstance(r, dict) and r.get("status") == "unmatched_local")
-    present = max(0, len(rows) - missing - extra)
-    total = present + missing
+    rows = [r for r in (per_track if isinstance(per_track, list) else []) if isinstance(r, dict)]
+    missing = sum(1 for r in rows if r.get("status") == "missing")
+    extra = sum(1 for r in rows if r.get("status") == "unmatched_local")
+    # A "conflict" row is a local file the alignment placed on a release slot
+    # but whose evidence (e.g. AcoustID) contradicts that recording. It holds a
+    # release slot, so it counts toward the total, but it is NOT a present
+    # track: counting it as present overstated "4 of 5" for a folder where
+    # only 2 files actually match the release.
+    conflict = sum(1 for r in rows if r.get("status") == "conflict")
+    present = len(rows) - missing - extra - conflict
+    total = present + missing + conflict
     incomplete = bool(total) and missing > 0
     extra_phrase = f"{extra} extra local file{'' if extra == 1 else 's'}"
+    notes = []
+    if conflict:
+        notes.append(f"{conflict} local file{'' if conflict == 1 else 's'} "
+                     f"contradict{'s' if conflict == 1 else ''} this release")
+    if extra:
+        notes.append(f"{extra_phrase} not on this release")
+    note = f" ({'; '.join(notes)})" if notes else ""
     if incomplete:
-        summary = f"Incomplete download — {present} of {total} tracks present"
-        if extra:
-            summary += f" ({extra_phrase} not on this release)"
+        summary = f"Incomplete download — {present} of {total} tracks present{note}"
+    elif conflict:
+        summary = f"{present} of {total} tracks match this release{note}"
     elif extra and total:
         # No missing release tracks, but local files that are not on this
         # release -- a tracklist mismatch worth stating, though not "incomplete".
@@ -419,6 +432,7 @@ def _alt_completeness(per_track: List[Dict[str, Any]]) -> Dict[str, Any]:
         "tracks_present": present,
         "tracks_total": total,
         "extra_files": extra,
+        "conflict_files": conflict,
         "incomplete": incomplete,
         "summary": summary,
     }
