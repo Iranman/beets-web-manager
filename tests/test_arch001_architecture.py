@@ -302,6 +302,8 @@ class ApiContractTests(unittest.TestCase):
             ("/api/transactions/<transaction_id>/rollback-preview", "api_transaction_rollback_preview"),
             ("/api/acquisition/download-all/<batch_id>/retry", "acquisition_download_all_retry"),
             ("/api/acquisition/queue/retry-lidarr", "acquisition_queue_retry_lidarr"),
+            ("/api/system/admission", "api_system_admission"),
+            ("/api/system/admission", "api_system_admission_set"),
         }
         self.assertEqual(base - live, set())
         self.assertEqual({(rule, endpoint) for rule, endpoint, _m in live - base}, added_since)

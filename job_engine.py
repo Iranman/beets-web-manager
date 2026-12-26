@@ -41,10 +41,18 @@ Recurring work: ``JobStore.every`` runs a tick on a store-owned schedule
 (stopped by ``close()``); the tick starts tracked jobs with ``start_python``.
 ``PythonJob.add_done_callback`` replaces "poll until finished" watcher threads.
 
+Admission drain (deploys): ``JobStore.set_admission(False, ...)`` refuses
+every new job start (``start_python``) and every scheduled tick with
+``AdmissionDrainingError`` until it is ended or its TTL passes. Running jobs
+keep running, and a running job may still start the child jobs it needs.
+``admission()`` reports the drain and what is still running. The state is in
+memory only: a restart starts accepting again.
+
 Persisted ``log_tail`` and ``result`` are redacted centrally (#272).
 """
 import contextlib
 import contextvars
+import datetime
 import json
 import logging
 import os
@@ -100,6 +108,37 @@ READ_ONLY_JOB_TYPES = frozenset({
 })
 
 _log = logging.getLogger("app.job_engine")
+
+ADMISSION_DRAINING_CODE = "ADMISSION_DRAINING"
+ADMISSION_DRAINING_MESSAGE = "Web Manager is updating; try again in a minute"
+ADMISSION_TTL_MIN_SECONDS = 60
+ADMISSION_TTL_MAX_SECONDS = 3600
+
+
+class AdmissionDrainingError(RuntimeError):
+    """A new job start or scheduled tick was refused: admission is draining
+    for a deploy (see ``JobStore.set_admission``). Nothing was started."""
+
+    code = ADMISSION_DRAINING_CODE
+
+    def __init__(self):
+        super().__init__(ADMISSION_DRAINING_MESSAGE)
+
+    @staticmethod
+    def payload() -> Dict[str, Any]:
+        """The HTTP 503 body routes answer with."""
+        return {"ok": False, "error": ADMISSION_DRAINING_MESSAGE, "code": ADMISSION_DRAINING_CODE}
+
+
+#: ``job`` is set while a PythonJob's own thread runs it (and its done
+#: callbacks): starts from there are a running job's children, never refused.
+_job_thread = threading.local()
+
+
+def _iso(ts: Optional[float]) -> Optional[str]:
+    if ts is None:
+        return None
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).isoformat()
 
 
 def redact_for_persistence(value: Any) -> Any:
@@ -350,6 +389,7 @@ class PythonJob:
         return state
 
     def _run(self):
+        _job_thread.job = self
         self.started_at = time.time()
         self.heartbeat_at = self.started_at
         self.save(force=True)
@@ -388,6 +428,7 @@ class PythonJob:
             self.finished_at = time.time()
             self.save(force=True)
             self._run_done_callbacks()
+            _job_thread.job = None
 
     def add_done_callback(self, fn) -> None:
         """Call ``fn(job)`` once the job is terminal (at once if it already is).
@@ -563,6 +604,11 @@ class JobStore:
         # close() must join a thread whose final write is still in flight.
         self._threads: List[threading.Thread] = []
         self._schedules: Dict[str, threading.Thread] = {}
+        #: The admission drain (set_admission), or None while accepting.
+        self._drain: Optional[Dict[str, Any]] = None
+        #: Work that is not a job but must finish before a deploy: a running
+        #: scheduled tick, an in-flight mutating request (begin_activity).
+        self._activities: Dict[str, Dict[str, Any]] = {}
         if self.root is not None:
             try:
                 self.root.mkdir(parents=True, exist_ok=True)
@@ -807,11 +853,90 @@ class JobStore:
         guarded = self._running_key(metadata) or (scope is not None and scope.idempotency_key)
         return self._lock if guarded else contextlib.nullcontext()
 
+    # -- admission drain ----------------------------------------------------
+    def _draining_locked(self) -> bool:
+        drain = self._drain
+        if drain is not None and time.monotonic() >= drain["deadline"]:
+            self._drain = drain = None  # TTL passed: a failed deploy never leaves it refusing
+        return drain is not None or self._closed.is_set()
+
+    def check_admission(self) -> None:
+        """Raise AdmissionDrainingError when a new start would be refused.
+        For callers that record state (a transaction) before ``start_python``.
+        A running job's own thread is never refused."""
+        if getattr(_job_thread, "job", None) is not None:
+            return
+        with self._lock:
+            if self._draining_locked():
+                raise AdmissionDrainingError()
+
+    def set_admission(self, accepting: bool, *, reason: Optional[str] = None,
+                      ttl_seconds: Optional[float] = None) -> Dict[str, Any]:
+        """Start (``accepting=False``, for ``ttl_seconds``) or end a drain.
+        Starting it again while draining extends it and keeps its start time."""
+        with self._lock:
+            if accepting:
+                self._drain = None
+            else:
+                ttl = float(ttl_seconds if ttl_seconds is not None else ADMISSION_TTL_MAX_SECONDS)
+                now = time.time()
+                since = self._drain["since"] if self._draining_locked() and self._drain else now
+                self._drain = {"since": since, "expires_at": now + ttl,
+                               "deadline": time.monotonic() + ttl, "reason": reason or None}
+        return self.admission()
+
+    def admission(self) -> Dict[str, Any]:
+        """Whether new jobs are admitted, and everything still running: jobs,
+        scheduled ticks and in-flight mutating requests."""
+        with self._lock:
+            draining = self._draining_locked()
+            drain = self._drain if draining else None
+            running = [{"id": job.job_id, "type": str((job.metadata or {}).get("type") or "job"),
+                        "label": job.label, "started_at": _iso(job.started_at or job.created_at)}
+                       for job in self._jobs.values()
+                       # until its thread ends: done callbacks (transaction settle) and the final write
+                       if job.status == "running" or (job._thread is not None and job._thread.is_alive())]
+            running += [{"id": aid, "type": a["type"], "label": a["label"], "started_at": _iso(a["started_at"])}
+                        for aid, a in self._activities.items()]
+        return {
+            "accepting": not draining,
+            "draining_since": _iso(drain["since"]) if drain else None,
+            "drain_expires_at": _iso(drain["expires_at"]) if drain else None,
+            "reason": drain["reason"] if drain else ("shutting down" if draining else None),
+            "running": running,
+            "running_count": len(running),
+        }
+
+    def begin_activity(self, kind: str, label: str, *, admit: bool = False) -> str:
+        """Record non-job work in ``admission()["running"]`` until
+        ``end_activity``. ``admit`` refuses it while draining (a scheduled
+        tick); the check and the record are atomic with ``set_admission``."""
+        with self._lock:
+            if admit and self._draining_locked():
+                raise AdmissionDrainingError()
+            aid = f"{kind}:{uuid.uuid4().hex[:12]}"
+            self._activities[aid] = {"type": kind, "label": label, "started_at": time.time()}
+        return aid
+
+    def end_activity(self, aid: str) -> None:
+        with self._lock:
+            self._activities.pop(aid, None)
+
+    def shutdown(self, timeout: float = 8.0) -> bool:
+        """SIGTERM: stop admitting work, then ``close()`` (which cancels
+        nothing and waits up to ``timeout`` for job threads). A job still
+        running after that dies with the process, so a deploy must wait for
+        ``admission()["running_count"] == 0`` before it stops the container."""
+        self.set_admission(False, reason="shutting down", ttl_seconds=ADMISSION_TTL_MAX_SECONDS)
+        return self.close(timeout)
+
     def start_python(self, fn, label="", metadata=None) -> PythonJob:
         """Start ``fn`` as a job. Raises DuplicateJobError when a job with the
         same explicit ``metadata["dedupe_key"]``, or started by an identical
         request, is still running, or when this request's Idempotency-Key
-        already started a job (see the module docstring)."""
+        already started a job (see the module docstring). Raises
+        AdmissionDrainingError while admission is draining, unless called
+        from a running job's own thread (its child jobs)."""
         scope = _active_scope()
         if scope is not None:
             _ = scope.fingerprint  # computed (it may hash a large upload) before the store lock, not under it
@@ -819,6 +944,8 @@ class JobStore:
             existing = self.find_duplicate(metadata)
             if existing is not None:
                 raise DuplicateJobError(existing)
+            if getattr(_job_thread, "job", None) is None and self._draining_locked():
+                raise AdmissionDrainingError()
             jid  = uuid.uuid4().hex
             job  = PythonJob(jid, fn, label, persist=self._write if self.root else None, start=False)
             if metadata:
@@ -852,8 +979,10 @@ class JobStore:
         is due and starts it as a tracked job with ``start_python`` (it may
         return that job). While the job a tick returned is still running,
         later ticks are skipped, so a slow run is never overlapped. A tick
-        that raises is logged and the schedule continues. One schedule per
-        ``name``; a second ``every`` with the same name raises ValueError."""
+        that raises is logged and the schedule continues. While admission is
+        draining, ticks are skipped; a tick in progress shows in
+        ``admission()["running"]``. One schedule per ``name``; a second
+        ``every`` with the same name raises ValueError."""
         def loop():
             last: Optional[PythonJob] = None
             if self._closed.wait(max(0.0, initial_delay)):
@@ -861,8 +990,14 @@ class JobStore:
             while True:
                 if last is None or last.status != "running":
                     try:
-                        returned = tick()
+                        aid = self.begin_activity("schedule", name, admit=True)
+                        try:
+                            returned = tick()
+                        finally:
+                            self.end_activity(aid)
                         last = returned if isinstance(returned, PythonJob) else None
+                    except AdmissionDrainingError:
+                        pass  # draining for a deploy: the next tick after it runs
                     except Exception:
                         _log.exception("scheduled job tick %r failed", name)
                 if self._closed.wait(max(0.01, interval_seconds)):

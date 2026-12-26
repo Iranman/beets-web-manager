@@ -59,6 +59,10 @@ The project uses Semantic Versioning.
 ### Fixed
 
 - **Review: a match whose tracklist passed but whose identity was refused now says so.** The match reason (suggestion, candidate and auto-import reason text) read "Preflight failed for X: 8/9 release track(s) matched; needs at least 5." That presented an already-met track count as the blocker. It now reads "Preflight failed for X: the tracklist matched (8/9 release track(s) matched), but the identity was refused: identity not verified (...)", with the same refusal reason the review queue and logs use.
+### Added
+
+- **Deploys can no longer interrupt a job that starts between the pre-deploy idle check and container shutdown (job-admission drain).** New `GET /api/system/admission` (read-only) and `POST /api/system/admission`, behind the normal `/api` auth and CSRF checks. `{"accepting": false, "reason": "...", "ttl_seconds": 60..3600}` starts a drain: every new job start (`JobStore.start_python`, which every route, service and scheduler uses) and every scheduled tick (transaction reconcile, missing-track recovery advancer, legacy auto-scan, playlist auto-sync) is refused, and job-start routes answer `503 {"error": "Web Manager is updating; try again in a minute", "code": "ADMISSION_DRAINING"}`. Running jobs keep running (and may still start their own child jobs), and in-flight library transactions are unaffected. The drain ends with `{"accepting": true}` or at its TTL, and lives in memory only, so a failed deploy or a restart never leaves Web Manager refusing work. The GET lists what is still running (jobs, scheduled ticks in progress, in-flight mutating requests) as `running` / `running_count`; a deploy drains, waits for `running_count == 0`, then recreates the container. An unreachable or failing admission API must be treated as "not idle". The web UI shows the updating message instead of "Beets engine is unavailable."
+- **Graceful SIGTERM.** On container stop Web Manager now drains admission and calls `jobs.close()` (cancels nothing, waits up to 8 s for job threads' final writes) before exiting. This does not protect a long job; the drain-and-wait above does.
 
 ## v0.19.0 - 2026-12-23
 
