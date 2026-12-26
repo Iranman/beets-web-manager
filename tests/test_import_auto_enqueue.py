@@ -235,7 +235,8 @@ class ImportAutoEnqueueTests(unittest.TestCase):
         body = section(APP, 'def _update_pending_review_revalidation', '@app.post("/api/import-review/revalidate")')
         self.assertIn('suggestion["track_mapping"] = selected_match.get("track_mapping") or []', body)
         self.assertIn('evidence["preflight"] = preflight', body)
-        self.assertIn('item["status"] = "ready_to_import" if selected_match.get("is_importable") else "no_verified_tracks"', body)
+        self.assertIn('item["status"] = ("ready_to_import" if selected_match.get("is_importable")', body)
+        self.assertIn('else "not_importable" if verified else "no_verified_tracks")', body)
 
     def test_candidate_route_and_revalidator_share_mapping_source(self):
         route_start = APP.index('@app.get("/api/candidates/<mb_albumid>/tracks")')

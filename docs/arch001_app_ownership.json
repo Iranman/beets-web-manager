@@ -549,7 +549,7 @@
     "_acq_resolve_release_rgid",
     "_acq_row_album_type"
    ],
-   "caller_count": 749,
+   "caller_count": 751,
    "dependencies": []
   },
   {
@@ -8326,21 +8326,69 @@
    "module": "backend/matching_service.py",
    "lines": [
     1391,
-    1414
+    1405
    ],
-   "size": 24,
-   "body_lines": 18,
+   "size": 15,
+   "body_lines": 9,
    "route": null,
    "mutation_capable": false,
    "domain": "MATCHING",
    "desired_owner": "backend/matching_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
+    "_import_review_build_revalidated_match",
     "_preflight_review_reason",
     "_record_carrier_preflight_evidence",
     "_resolve_album_release_for_import"
    ],
-   "caller_count": 3,
+   "caller_count": 4,
+   "dependencies": [
+    "_preflight_identity_refusal",
+    "_s"
+   ]
+  },
+  {
+   "name": "_preflight_identity_refused_text",
+   "module": "backend/matching_service.py",
+   "lines": [
+    1408,
+    1413
+   ],
+   "size": 6,
+   "body_lines": 3,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "MATCHING",
+   "desired_owner": "backend/matching_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_ai_preflight_note",
+    "_preflight_review_reason"
+   ],
+   "caller_count": 2,
+   "dependencies": [
+    "_preflight_identity_refusal"
+   ]
+  },
+  {
+   "name": "_preflight_identity_refusal",
+   "module": "backend/matching_service.py",
+   "lines": [
+    1416,
+    1429
+   ],
+   "size": 14,
+   "body_lines": 11,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "MATCHING",
+   "desired_owner": "backend/matching_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_preflight_identity_refused_text",
+    "_preflight_rejection_reason"
+   ],
+   "caller_count": 2,
    "dependencies": [
     "_s"
    ]
@@ -8349,11 +8397,11 @@
    "name": "_preflight_review_reason",
    "module": "backend/matching_service.py",
    "lines": [
-    1417,
-    1490
+    1432,
+    1504
    ],
-   "size": 74,
-   "body_lines": 72,
+   "size": 73,
+   "body_lines": 71,
    "route": null,
    "mutation_capable": false,
    "domain": "MATCHING",
@@ -8364,6 +8412,7 @@
    ],
    "caller_count": 1,
    "dependencies": [
+    "_preflight_identity_refused_text",
     "_preflight_oversized_subset_summary",
     "_preflight_rejection_reason",
     "_s"
@@ -8373,8 +8422,8 @@
    "name": "_invalidate_lib_cache",
    "module": "backend/matching_service.py",
    "lines": [
-    1505,
-    1519
+    1519,
+    1533
    ],
    "size": 15,
    "body_lines": 14,
@@ -8417,8 +8466,8 @@
    "name": "_fast_album_mb_health_fields",
    "module": "backend/matching_service.py",
    "lines": [
-    1522,
-    1557
+    1536,
+    1571
    ],
    "size": 36,
    "body_lines": 28,
@@ -8440,8 +8489,8 @@
    "name": "_ai_provider",
    "module": "backend/matching_service.py",
    "lines": [
-    1564,
-    1602
+    1578,
+    1616
    ],
    "size": 39,
    "body_lines": 25,
@@ -8461,8 +8510,8 @@
    "name": "_ai_api_key",
    "module": "backend/matching_service.py",
    "lines": [
-    1612,
-    1618
+    1626,
+    1632
    ],
    "size": 7,
    "body_lines": 4,
@@ -8491,8 +8540,8 @@
    "name": "_ai_model_and_endpoint",
    "module": "backend/matching_service.py",
    "lines": [
-    1621,
-    1640
+    1635,
+    1654
    ],
    "size": 20,
    "body_lines": 3,
@@ -8517,11 +8566,11 @@
    "name": "_compact_preflight",
    "module": "backend/matching_service.py",
    "lines": [
-    1643,
-    1673
+    1657,
+    1689
    ],
-   "size": 31,
-   "body_lines": 30,
+   "size": 33,
+   "body_lines": 32,
    "route": null,
    "mutation_capable": false,
    "domain": "MATCHING",
@@ -8541,8 +8590,8 @@
    "name": "_album_preflight_folder",
    "module": "backend/matching_service.py",
    "lines": [
-    1676,
-    1697
+    1692,
+    1713
    ],
    "size": 22,
    "body_lines": 21,
@@ -8564,8 +8613,8 @@
    "name": "_match_tracks_from_mb",
    "module": "backend/matching_service.py",
    "lines": [
-    1700,
-    1715
+    1716,
+    1731
    ],
    "size": 16,
    "body_lines": 7,
@@ -8588,8 +8637,8 @@
    "name": "_match_tracks_from_mb_shared",
    "module": "backend/matching_service.py",
    "lines": [
-    1718,
-    1800
+    1734,
+    1816
    ],
    "size": 83,
    "body_lines": 56,
@@ -8608,8 +8657,8 @@
    "name": "_album_track_feature_variants",
    "module": "backend/matching_service.py",
    "lines": [
-    1826,
-    1832
+    1842,
+    1848
    ],
    "size": 7,
    "body_lines": 5,
@@ -8628,8 +8677,8 @@
    "name": "_album_track_parenthetical_alias_variants",
    "module": "backend/matching_service.py",
    "lines": [
-    1835,
-    1841
+    1851,
+    1857
    ],
    "size": 7,
    "body_lines": 5,
@@ -8648,8 +8697,8 @@
    "name": "_album_track_path_prefixes",
    "module": "backend/matching_service.py",
    "lines": [
-    1844,
-    1909
+    1860,
+    1925
    ],
    "size": 66,
    "body_lines": 64,
@@ -8672,8 +8721,8 @@
    "name": "_album_track_title_variants",
    "module": "backend/matching_service.py",
    "lines": [
-    1912,
-    1972
+    1928,
+    1988
    ],
    "size": 61,
    "body_lines": 60,
@@ -8700,8 +8749,8 @@
    "name": "_mb_release_tracklist_cache_path",
    "module": "backend/matching_service.py",
    "lines": [
-    1975,
-    1992
+    1991,
+    2008
    ],
    "size": 18,
    "body_lines": 4,
@@ -8724,8 +8773,8 @@
    "name": "_mb_release_tracklist_read_disk",
    "module": "backend/matching_service.py",
    "lines": [
-    1995,
-    2014
+    2011,
+    2030
    ],
    "size": 20,
    "body_lines": 19,
@@ -8747,8 +8796,8 @@
    "name": "_mb_release_tracklist_write_disk",
    "module": "backend/matching_service.py",
    "lines": [
-    2017,
-    2032
+    2033,
+    2048
    ],
    "size": 16,
    "body_lines": 15,
@@ -8769,8 +8818,8 @@
    "name": "_beets_release_artist",
    "module": "backend/matching_service.py",
    "lines": [
-    2035,
-    2050
+    2051,
+    2066
    ],
    "size": 16,
    "body_lines": 10,
@@ -8791,8 +8840,8 @@
    "name": "_beets_release_media",
    "module": "backend/matching_service.py",
    "lines": [
-    2053,
-    2070
+    2069,
+    2086
    ],
    "size": 18,
    "body_lines": 13,
@@ -8813,8 +8862,8 @@
    "name": "_cached_mb_release_tracklist",
    "module": "backend/matching_service.py",
    "lines": [
-    2073,
-    2086
+    2089,
+    2102
    ],
    "size": 14,
    "body_lines": 11,
@@ -8835,8 +8884,8 @@
    "name": "_fetch_mb_release_tracklist",
    "module": "backend/matching_service.py",
    "lines": [
-    2089,
-    2175
+    2105,
+    2191
    ],
    "size": 87,
    "body_lines": 86,
@@ -8883,8 +8932,8 @@
    "name": "_album_track_score",
    "module": "backend/matching_service.py",
    "lines": [
-    2178,
-    2183
+    2194,
+    2199
    ],
    "size": 6,
    "body_lines": 5,
@@ -8903,8 +8952,8 @@
    "name": "_best_album_track_match",
    "module": "backend/matching_service.py",
    "lines": [
-    2186,
-    2191
+    2202,
+    2207
    ],
    "size": 6,
    "body_lines": 5,
@@ -8932,8 +8981,8 @@
    "name": "_ai_review_album_track_candidates",
    "module": "backend/matching_service.py",
    "lines": [
-    2194,
-    2296
+    2210,
+    2312
    ],
    "size": 103,
    "body_lines": 99,
@@ -8957,8 +9006,8 @@
    "name": "_scan_album_track_integrity",
    "module": "backend/matching_service.py",
    "lines": [
-    2304,
-    2510
+    2320,
+    2526
    ],
    "size": 207,
    "body_lines": 202,
@@ -8985,8 +9034,8 @@
    "name": "_album_mb_match_plan",
    "module": "backend/matching_service.py",
    "lines": [
-    2513,
-    2588
+    2529,
+    2604
    ],
    "size": 76,
    "body_lines": 74,
@@ -9012,8 +9061,8 @@
    "name": "_album_mb_completeness",
    "module": "backend/matching_service.py",
    "lines": [
-    2591,
-    2696
+    2607,
+    2712
    ],
    "size": 106,
    "body_lines": 104,
@@ -9044,8 +9093,8 @@
    "name": "_remove_album_track_items",
    "module": "backend/matching_service.py",
    "lines": [
-    2699,
-    2744
+    2715,
+    2760
    ],
    "size": 46,
    "body_lines": 32,
@@ -9070,8 +9119,8 @@
    "name": "_artist_folder_name_without_mbid",
    "module": "backend/matching_service.py",
    "lines": [
-    2753,
-    2754
+    2769,
+    2770
    ],
    "size": 2,
    "body_lines": 1,
@@ -9101,8 +9150,8 @@
    "name": "_stamp_folder_for_item_path",
    "module": "backend/matching_service.py",
    "lines": [
-    2757,
-    2784
+    2773,
+    2800
    ],
    "size": 28,
    "body_lines": 22,
@@ -9123,8 +9172,8 @@
    "name": "_artist_folder_album_rows",
    "module": "backend/matching_service.py",
    "lines": [
-    2787,
-    2795
+    2803,
+    2811
    ],
    "size": 9,
    "body_lines": 4,
@@ -9145,8 +9194,8 @@
    "name": "_stamp_artist_folder_album_mbid_counts",
    "module": "backend/matching_service.py",
    "lines": [
-    2798,
-    2839
+    2814,
+    2855
    ],
    "size": 42,
    "body_lines": 37,
@@ -9170,8 +9219,8 @@
    "name": "_playlist_artist_credit_info",
    "module": "backend/matching_service.py",
    "lines": [
-    2845,
-    2871
+    2861,
+    2887
    ],
    "size": 27,
    "body_lines": 26,
@@ -25965,10 +26014,10 @@
    "module": "backend/ai_service.py",
    "lines": [
     1058,
-    1085
+    1092
    ],
-   "size": 28,
-   "body_lines": 27,
+   "size": 35,
+   "body_lines": 34,
    "route": null,
    "mutation_capable": false,
    "domain": "AI",
@@ -25979,6 +26028,7 @@
    ],
    "caller_count": 1,
    "dependencies": [
+    "_preflight_identity_refused_text",
     "_s"
    ]
   },
@@ -25986,8 +26036,8 @@
    "name": "_run_ai_release_preflight",
    "module": "backend/ai_service.py",
    "lines": [
-    1088,
-    1137
+    1095,
+    1144
    ],
    "size": 50,
    "body_lines": 38,
@@ -26012,8 +26062,8 @@
    "name": "_apply_ai_preflight_to_suggestion",
    "module": "backend/ai_service.py",
    "lines": [
-    1140,
-    1169
+    1147,
+    1176
    ],
    "size": 30,
    "body_lines": 28,
@@ -26037,8 +26087,8 @@
    "name": "find_match_slot",
    "module": "backend/ai_service.py",
    "lines": [
-    1187,
-    1198
+    1194,
+    1205
    ],
    "size": 12,
    "body_lines": 8,
@@ -26059,8 +26109,8 @@
    "name": "_ai_suggest_folder_internal",
    "module": "backend/ai_service.py",
    "lines": [
-    1201,
-    1743
+    1208,
+    1750
    ],
    "size": 543,
    "body_lines": 526,
@@ -26101,8 +26151,8 @@
    "name": "_run_ai_matching_regressions",
    "module": "backend/ai_service.py",
    "lines": [
-    1746,
-    1851
+    1753,
+    1858
    ],
    "size": 106,
    "body_lines": 104,
@@ -26131,8 +26181,8 @@
    "name": "_ai_batch_reserve_worker",
    "module": "backend/ai_service.py",
    "lines": [
-    1881,
-    1895
+    1888,
+    1902
    ],
    "size": 15,
    "body_lines": 5,
@@ -26151,8 +26201,8 @@
    "name": "_ai_batch_promote_worker",
    "module": "backend/ai_service.py",
    "lines": [
-    1898,
-    1909
+    1905,
+    1916
    ],
    "size": 12,
    "body_lines": 5,
@@ -26171,8 +26221,8 @@
    "name": "_ai_batch_claim_qbit_slot",
    "module": "backend/ai_service.py",
    "lines": [
-    1917,
-    1928
+    1924,
+    1935
    ],
    "size": 12,
    "body_lines": 6,
@@ -26191,8 +26241,8 @@
    "name": "_ai_batch_release_worker",
    "module": "backend/ai_service.py",
    "lines": [
-    1931,
-    1940
+    1938,
+    1947
    ],
    "size": 10,
    "body_lines": 3,
@@ -26212,8 +26262,8 @@
    "name": "_ai_batch_active_worker_job_id",
    "module": "backend/ai_service.py",
    "lines": [
-    1943,
-    1950
+    1950,
+    1957
    ],
    "size": 8,
    "body_lines": 4,
@@ -26234,8 +26284,8 @@
    "name": "_ai_batch_release_worker_any",
    "module": "backend/ai_service.py",
    "lines": [
-    1953,
-    1967
+    1960,
+    1974
    ],
    "size": 15,
    "body_lines": 3,
@@ -26256,8 +26306,8 @@
    "name": "_ai_batch_validate_worker_handoff",
    "module": "backend/ai_service.py",
    "lines": [
-    1985,
-    2015
+    1992,
+    2022
    ],
    "size": 31,
    "body_lines": 11,
@@ -26278,8 +26328,8 @@
    "name": "_ai_batch_folder_id",
    "module": "backend/ai_service.py",
    "lines": [
-    2021,
-    2023
+    2028,
+    2030
    ],
    "size": 3,
    "body_lines": 2,
@@ -26302,8 +26352,8 @@
    "name": "_ai_batch_state_file",
    "module": "backend/ai_service.py",
    "lines": [
-    2026,
-    2028
+    2033,
+    2035
    ],
    "size": 3,
    "body_lines": 2,
@@ -26322,8 +26372,8 @@
    "name": "_ai_batch_json_safe",
    "module": "backend/ai_service.py",
    "lines": [
-    2031,
-    2040
+    2038,
+    2047
    ],
    "size": 10,
    "body_lines": 9,
@@ -26342,8 +26392,8 @@
    "name": "_ai_batch_persist_job_association",
    "module": "backend/ai_service.py",
    "lines": [
-    2043,
-    2048
+    2050,
+    2055
    ],
    "size": 6,
    "body_lines": 5,
@@ -26366,8 +26416,8 @@
    "name": "_ai_batch_load_state",
    "module": "backend/ai_service.py",
    "lines": [
-    2051,
-    2056
+    2058,
+    2063
    ],
    "size": 6,
    "body_lines": 5,
@@ -26391,8 +26441,8 @@
    "name": "_ai_batch_latest_state",
    "module": "backend/ai_service.py",
    "lines": [
-    2059,
-    2061
+    2066,
+    2068
    ],
    "size": 3,
    "body_lines": 2,
@@ -26418,8 +26468,8 @@
    "name": "_ai_batch_find_state",
    "module": "backend/ai_service.py",
    "lines": [
-    2064,
-    2068
+    2071,
+    2075
    ],
    "size": 5,
    "body_lines": 4,
@@ -26448,8 +26498,8 @@
    "name": "_ai_batch_control",
    "module": "backend/ai_service.py",
    "lines": [
-    2071,
-    2077
+    2078,
+    2084
    ],
    "size": 7,
    "body_lines": 6,
@@ -26472,8 +26522,8 @@
    "name": "_ai_batch_initial_state",
    "module": "backend/ai_service.py",
    "lines": [
-    2080,
-    2108
+    2087,
+    2115
    ],
    "size": 29,
    "body_lines": 28,
@@ -26494,8 +26544,8 @@
    "name": "_ai_batch_discover_units",
    "module": "backend/ai_service.py",
    "lines": [
-    2111,
-    2144
+    2118,
+    2151
    ],
    "size": 34,
    "body_lines": 6,
@@ -26517,8 +26567,8 @@
    "name": "_ai_batch_walk_units",
    "module": "backend/ai_service.py",
    "lines": [
-    2147,
-    2190
+    2154,
+    2197
    ],
    "size": 44,
    "body_lines": 33,
@@ -26542,8 +26592,8 @@
    "name": "_ai_batch_units_from_tree",
    "module": "backend/ai_service.py",
    "lines": [
-    2204,
-    2275
+    2211,
+    2282
    ],
    "size": 72,
    "body_lines": 50,
@@ -26566,8 +26616,8 @@
    "name": "_ai_batch_find_audio_dirs",
    "module": "backend/ai_service.py",
    "lines": [
-    2278,
-    2285
+    2285,
+    2292
    ],
    "size": 8,
    "body_lines": 2,
@@ -26589,8 +26639,8 @@
    "name": "_ai_batch_unit_refusal",
    "module": "backend/ai_service.py",
    "lines": [
-    2288,
-    2323
+    2295,
+    2330
    ],
    "size": 36,
    "body_lines": 32,
@@ -26615,8 +26665,8 @@
    "name": "_qbit_rel_name_unsafe",
    "module": "backend/ai_service.py",
    "lines": [
-    2334,
-    2339
+    2341,
+    2346
    ],
    "size": 6,
    "body_lines": 3,
@@ -26639,8 +26689,8 @@
    "name": "_qbit_source_roots",
    "module": "backend/ai_service.py",
    "lines": [
-    2342,
-    2349
+    2349,
+    2356
    ],
    "size": 8,
    "body_lines": 6,
@@ -26660,8 +26710,8 @@
    "name": "_qbit_source_dir_reason",
    "module": "backend/ai_service.py",
    "lines": [
-    2352,
-    2373
+    2359,
+    2380
    ],
    "size": 22,
    "body_lines": 17,
@@ -26685,8 +26735,8 @@
    "name": "_ai_batch_qbit_units",
    "module": "backend/ai_service.py",
    "lines": [
-    2376,
-    2531
+    2383,
+    2538
    ],
    "size": 156,
    "body_lines": 140,
@@ -26712,8 +26762,8 @@
    "name": "_ai_batch_source_summary_line",
    "module": "backend/ai_service.py",
    "lines": [
-    2534,
-    2548
+    2541,
+    2555
    ],
    "size": 15,
    "body_lines": 14,
@@ -26732,8 +26782,8 @@
    "name": "_ai_batch_already_in_library",
    "module": "backend/ai_service.py",
    "lines": [
-    2551,
-    2559
+    2558,
+    2566
    ],
    "size": 9,
    "body_lines": 6,
@@ -26752,8 +26802,8 @@
    "name": "_ai_batch_albums_present",
    "module": "backend/ai_service.py",
    "lines": [
-    2562,
-    2576
+    2569,
+    2583
    ],
    "size": 15,
    "body_lines": 9,
@@ -26772,8 +26822,8 @@
    "name": "_qbit_source_file_record",
    "module": "backend/ai_service.py",
    "lines": [
-    2596,
-    2638
+    2603,
+    2645
    ],
    "size": 43,
    "body_lines": 35,
@@ -26793,8 +26843,8 @@
    "name": "_qbit_source_changes",
    "module": "backend/ai_service.py",
    "lines": [
-    2641,
-    2654
+    2648,
+    2661
    ],
    "size": 14,
    "body_lines": 11,
@@ -26815,8 +26865,8 @@
    "name": "_sha256_file",
    "module": "backend/ai_service.py",
    "lines": [
-    2657,
-    2662
+    2664,
+    2669
    ],
    "size": 6,
    "body_lines": 5,
@@ -26835,8 +26885,8 @@
    "name": "_ai_batch_tree_entries",
    "module": "backend/ai_service.py",
    "lines": [
-    2665,
-    2679
+    2672,
+    2686
    ],
    "size": 15,
    "body_lines": 11,
@@ -26855,8 +26905,8 @@
    "name": "_ai_batch_qbit_stage_prefix",
    "module": "backend/ai_service.py",
    "lines": [
-    2682,
-    2685
+    2689,
+    2692
    ],
    "size": 4,
    "body_lines": 1,
@@ -26876,8 +26926,8 @@
    "name": "_ai_batch_qbit_stage_dirs",
    "module": "backend/ai_service.py",
    "lines": [
-    2688,
-    2702
+    2695,
+    2709
    ],
    "size": 15,
    "body_lines": 12,
@@ -26900,8 +26950,8 @@
    "name": "_ai_batch_qbit_stage_in_review",
    "module": "backend/ai_service.py",
    "lines": [
-    2705,
-    2706
+    2712,
+    2713
    ],
    "size": 2,
    "body_lines": 1,
@@ -26924,8 +26974,8 @@
    "name": "_ai_batch_qbit_stage_cleanup",
    "module": "backend/ai_service.py",
    "lines": [
-    2709,
-    2717
+    2716,
+    2724
    ],
    "size": 9,
    "body_lines": 4,
@@ -26947,8 +26997,8 @@
    "name": "_ai_batch_qbit_unit_folder",
    "module": "backend/ai_service.py",
    "lines": [
-    2720,
-    2791
+    2727,
+    2798
    ],
    "size": 72,
    "body_lines": 60,
@@ -26979,8 +27029,8 @@
    "name": "_ai_batch_folder_state",
    "module": "backend/ai_service.py",
    "lines": [
-    2794,
-    2811
+    2801,
+    2818
    ],
    "size": 18,
    "body_lines": 17,
@@ -27001,8 +27051,8 @@
    "name": "_ai_batch_queue_pending_review",
    "module": "backend/ai_service.py",
    "lines": [
-    2814,
-    2826
+    2821,
+    2833
    ],
    "size": 13,
    "body_lines": 12,
@@ -27026,8 +27076,8 @@
    "name": "beets_metadata_source_loaded",
    "module": "backend/ai_service.py",
    "lines": [
-    2844,
-    2855
+    2851,
+    2862
    ],
    "size": 12,
    "body_lines": 9,
@@ -27049,8 +27099,8 @@
    "name": "_ai_batch_evidence_capabilities",
    "module": "backend/ai_service.py",
    "lines": [
-    2858,
-    2870
+    2865,
+    2877
    ],
    "size": 13,
    "body_lines": 7,
@@ -27072,8 +27122,8 @@
    "name": "_ai_batch_capability_warnings",
    "module": "backend/ai_service.py",
    "lines": [
-    2873,
-    2884
+    2880,
+    2891
    ],
    "size": 12,
    "body_lines": 11,
@@ -27092,8 +27142,8 @@
    "name": "_ai_batch_skip_reason",
    "module": "backend/ai_service.py",
    "lines": [
-    2887,
-    2889
+    2894,
+    2896
    ],
    "size": 3,
    "body_lines": 2,
@@ -27114,8 +27164,8 @@
    "name": "_ai_batch_duplicate_verdict",
    "module": "backend/ai_service.py",
    "lines": [
-    2892,
-    2918
+    2899,
+    2925
    ],
    "size": 27,
    "body_lines": 21,
@@ -27136,8 +27186,8 @@
    "name": "_ai_batch_quality_upgrade",
    "module": "backend/ai_service.py",
    "lines": [
-    2921,
-    2940
+    2928,
+    2947
    ],
    "size": 20,
    "body_lines": 14,
@@ -27161,8 +27211,8 @@
    "name": "_ai_batch_albums_missing_release_group",
    "module": "backend/ai_service.py",
    "lines": [
-    2943,
-    2954
+    2950,
+    2961
    ],
    "size": 12,
    "body_lines": 9,
@@ -27183,8 +27233,8 @@
    "name": "_stage2b_failure_message",
    "module": "backend/ai_service.py",
    "lines": [
-    2957,
-    2964
+    2964,
+    2971
    ],
    "size": 8,
    "body_lines": 6,
@@ -27203,8 +27253,8 @@
    "name": "_ai_batch_review_suggestion",
    "module": "backend/ai_service.py",
    "lines": [
-    2967,
-    3024
+    2974,
+    3031
    ],
    "size": 58,
    "body_lines": 47,
@@ -27226,8 +27276,8 @@
    "name": "_ai_batch_preimport_check",
    "module": "backend/ai_service.py",
    "lines": [
-    3027,
-    3085
+    3034,
+    3092
    ],
    "size": 59,
    "body_lines": 43,
@@ -27248,8 +27298,8 @@
    "name": "_has_hardlinked_file",
    "module": "backend/ai_service.py",
    "lines": [
-    3088,
-    3102
+    3095,
+    3109
    ],
    "size": 15,
    "body_lines": 10,
@@ -27271,8 +27321,8 @@
    "name": "_ai_batch_process_folder",
    "module": "backend/ai_service.py",
    "lines": [
-    3105,
-    3514
+    3112,
+    3521
    ],
    "size": 410,
    "body_lines": 403,
@@ -27320,8 +27370,8 @@
    "name": "_ai_batch_run_folders",
    "module": "backend/ai_service.py",
    "lines": [
-    3517,
-    3566
+    3524,
+    3573
    ],
    "size": 50,
    "body_lines": 45,
@@ -27347,8 +27397,8 @@
    "name": "_ai_batch_import_failure_outcome",
    "module": "backend/ai_service.py",
    "lines": [
-    3574,
-    3595
+    3581,
+    3602
    ],
    "size": 22,
    "body_lines": 21,
@@ -27371,8 +27421,8 @@
    "name": "_ai_batch_process_decisions",
    "module": "backend/ai_service.py",
    "lines": [
-    3598,
-    3697
+    3605,
+    3704
    ],
    "size": 100,
    "body_lines": 95,
@@ -27400,8 +27450,8 @@
    "name": "_ai_batch_source_unverified",
    "module": "backend/ai_service.py",
    "lines": [
-    3700,
-    3716
+    3707,
+    3723
    ],
    "size": 17,
    "body_lines": 13,
@@ -27424,8 +27474,8 @@
    "name": "_run_ai_batch_import",
    "module": "backend/ai_service.py",
    "lines": [
-    3719,
-    3897
+    3726,
+    3904
    ],
    "size": 179,
    "body_lines": 159,
@@ -27468,8 +27518,8 @@
    "name": "_record_recent_import",
    "module": "backend/ai_service.py",
    "lines": [
-    3911,
-    3937
+    3918,
+    3944
    ],
    "size": 27,
    "body_lines": 21,
@@ -27491,8 +27541,8 @@
    "name": "_load_recent_imports_strict",
    "module": "backend/ai_service.py",
    "lines": [
-    3944,
-    3956
+    3951,
+    3963
    ],
    "size": 13,
    "body_lines": 9,
@@ -27513,8 +27563,8 @@
    "name": "_set_aside_corrupt_recent_imports",
    "module": "backend/ai_service.py",
    "lines": [
-    3959,
-    3978
+    3966,
+    3985
    ],
    "size": 20,
    "body_lines": 11,
@@ -27533,8 +27583,8 @@
    "name": "_recent_import_fingerprint",
    "module": "backend/ai_service.py",
    "lines": [
-    3981,
-    3982
+    3988,
+    3989
    ],
    "size": 2,
    "body_lines": 1,
@@ -27554,8 +27604,8 @@
    "name": "_recent_import_target",
    "module": "backend/ai_service.py",
    "lines": [
-    3985,
-    4005
+    3992,
+    4012
    ],
    "size": 21,
    "body_lines": 13,
@@ -27578,8 +27628,8 @@
    "name": "_forget_recent_import_target",
    "module": "backend/ai_service.py",
    "lines": [
-    4008,
-    4026
+    4015,
+    4033
    ],
    "size": 19,
    "body_lines": 13,
@@ -27602,8 +27652,8 @@
    "name": "_forget_recent_import",
    "module": "backend/ai_service.py",
    "lines": [
-    4029,
-    4033
+    4036,
+    4040
    ],
    "size": 5,
    "body_lines": 2,
@@ -27623,8 +27673,8 @@
    "name": "_record_recent_import_for_album",
    "module": "backend/ai_service.py",
    "lines": [
-    4036,
-    4074
+    4043,
+    4081
    ],
    "size": 39,
    "body_lines": 29,
@@ -27651,8 +27701,8 @@
    "name": "_ai_import_folder",
    "module": "backend/ai_service.py",
    "lines": [
-    4077,
-    4186
+    4084,
+    4193
    ],
    "size": 110,
    "body_lines": 102,
@@ -27679,8 +27729,8 @@
    "name": "_ai_import_folder_after_apply",
    "module": "backend/ai_service.py",
    "lines": [
-    4189,
-    4236
+    4196,
+    4243
    ],
    "size": 48,
    "body_lines": 44,
@@ -27708,8 +27758,8 @@
    "name": "_auto_merge_case_duplicate_artist_folder",
    "module": "backend/ai_service.py",
    "lines": [
-    4239,
-    4277
+    4246,
+    4284
    ],
    "size": 39,
    "body_lines": 29,
@@ -34543,10 +34593,10 @@
    "module": "backend/import_review_service.py",
    "lines": [
     1394,
-    1418
+    1421
    ],
-   "size": 25,
-   "body_lines": 21,
+   "size": 28,
+   "body_lines": 24,
    "route": null,
    "mutation_capable": false,
    "domain": "IMPORT_REVIEW",
@@ -34558,15 +34608,16 @@
    ],
    "caller_count": 2,
    "dependencies": [
-    "_compact_preflight"
+    "_compact_preflight",
+    "_s"
    ]
   },
   {
    "name": "_revalidated_artist_rejection",
    "module": "backend/import_review_service.py",
    "lines": [
-    1424,
-    1441
+    1427,
+    1444
    ],
    "size": 18,
    "body_lines": 10,
@@ -34588,8 +34639,8 @@
    "name": "_revalidation_has_fresh_acoustid_proof",
    "module": "backend/import_review_service.py",
    "lines": [
-    1444,
-    1464
+    1447,
+    1467
    ],
    "size": 21,
    "body_lines": 9,
@@ -34610,11 +34661,11 @@
    "name": "_import_review_build_revalidated_match",
    "module": "backend/import_review_service.py",
    "lines": [
-    1467,
-    1598
+    1470,
+    1613
    ],
-   "size": 132,
-   "body_lines": 127,
+   "size": 144,
+   "body_lines": 139,
    "route": null,
    "mutation_capable": false,
    "domain": "IMPORT_REVIEW",
@@ -34629,6 +34680,7 @@
     "_extract_mb_uuid",
     "_import_review_confidence_level",
     "_import_review_revalidation_confidence_score",
+    "_preflight_rejection_reason",
     "_revalidated_artist_rejection",
     "_revalidation_has_fresh_acoustid_proof",
     "_s",
@@ -34639,8 +34691,8 @@
    "name": "_update_pending_review_revalidation",
    "module": "backend/import_review_service.py",
    "lines": [
-    1601,
-    1666
+    1616,
+    1681
    ],
    "size": 66,
    "body_lines": 60,
@@ -34665,8 +34717,8 @@
    "name": "_redact_unmatched_draft_tracks",
    "module": "backend/import_review_service.py",
    "lines": [
-    1672,
-    1693
+    1687,
+    1708
    ],
    "size": 22,
    "body_lines": 11,
@@ -34687,8 +34739,8 @@
    "name": "_run_import_review_revalidation",
    "module": "backend/import_review_service.py",
    "lines": [
-    1702,
-    1842
+    1717,
+    1857
    ],
    "size": 141,
    "body_lines": 134,
@@ -34720,8 +34772,8 @@
    "name": "_compact_revalidation_summary",
    "module": "backend/import_review_service.py",
    "lines": [
-    1848,
-    1868
+    1863,
+    1883
    ],
    "size": 21,
    "body_lines": 17,

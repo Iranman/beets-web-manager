@@ -190,7 +190,9 @@ def apply_block_reason(item: Dict[str, Any], mbid: Any, match: Optional[Dict[str
         if match and match.get("identity_validated") is False:
             return match.get("candidate_identity_error") or IDENTITY_REJECTED_REASON
         if match and match.get("preflight_status") == "failed":
-            return "Import blocked because this candidate failed tracklist preflight."
+            # The backend reason, never a guess: a failed status can be an
+            # identity refusal whose tracklist passed.
+            return match.get("preflight_reason") or "Import blocked because this candidate failed preflight."
         return ""
     if not match:
         return "Select the visible MusicBrainz match first so its track comparison controls the import."
@@ -208,7 +210,7 @@ def apply_block_reason(item: Dict[str, Any], mbid: Any, match: Optional[Dict[str
     if match.get("preflight_status") in ("not_run", "stale"):
         return "Import blocked until preflight is refreshed for the selected visible candidate."
     if match.get("preflight_status") == "failed":
-        return match.get("preflight_reason") or "Import blocked because this candidate failed tracklist preflight."
+        return match.get("preflight_reason") or "Import blocked because this candidate failed preflight."
     if not match.get("is_importable"):
         return match.get("preflight_reason") or "Import blocked because the selected match is not importable."
     return target_preview_block_reason(item, match, preview_state)
@@ -277,6 +279,9 @@ def blocked_action_hint(reason: Any) -> str:
         return "Select the visible candidate again so the ID field and comparison agree."
     if "release group id" in value or "valid musicbrainz" in value:
         return "Use Find Match or enter a valid MusicBrainz Release or Release Group ID."
+    if "identity was not verified" in value or "identity not verified" in value:
+        # The tracklist matched; never suggest deleting a correct album's audio.
+        return "Review the identity evidence, then confirm the match by hand or choose another candidate."
     if "preflight" in value or "tracklist" in value or "not importable" in value:
         return "Choose a release that matches the files, or delete the source folder if the audio is wrong."
     if "no verified tracks" in value or "selected file count" in value:

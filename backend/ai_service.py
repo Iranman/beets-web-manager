@@ -33,7 +33,7 @@ import backend.composite_workflows as composite_workflows
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _acoustid_multi_file, acoustid_failure_status, _album_track_norm, _audio_identity_score, _playlist_artist_name_score
 from backend.artwork_service import _fetch_artwork_after_retag
 from backend.slskd_service import _normalise_wanted_tracks, _slskd_file_wanted_match_score
-from backend.matching_service import _ai_api_key, _ai_model_and_endpoint, _album_preflight_folder, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _preflight_match_ratio, _preflight_oversized_subset_complete, _preflight_rejection_reason, _preflight_tracklist_gate_ok
+from backend.matching_service import _ai_api_key, _ai_model_and_endpoint, _album_preflight_folder, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _preflight_match_ratio, _preflight_oversized_subset_complete, _preflight_identity_refused_text, _preflight_tracklist_gate_ok
 from backend.app_runtime import jobs
 from backend.musicbrainz_service import _artist_folder_key, _discogs_release_fallback_candidate, _mb_release_search_by_folder_tracks
 from backend.serializers import _compact_mb_candidate, _import_review_cleanup_roots, _resolve_import_review_source_path, _resolve_import_scan_root, import_root_guard
@@ -1073,8 +1073,9 @@ def _ai_preflight_note(preflight: Optional[Dict[str, Any]]) -> str:
             and not _s(preflight.get("error")).strip():
         # The tracklist passed; the identity decision refused it. Say so, and
         # never present "needs at least N" (already met) as the blocker.
-        return (f"Preflight failed{target}: the tracklist matched ({counts}), but "
-                f"the identity was refused: {_preflight_rejection_reason(preflight)}.")
+        # Same sentence as the review queue (_preflight_review_reason).
+        label = f"selected MusicBrainz release ({release_name})" if release_name else "selected MusicBrainz release"
+        return f"Preflight failed. {_preflight_identity_refused_text(preflight, label)}"
 
     parts = [f"Preflight {status}{target}: {counts}"]
     if audio_count:

@@ -32,7 +32,8 @@ class AutoEnqueueIgnoresClientIdentityTests(unittest.TestCase):
             "path": str(self.folder), "status": "review_required",
             "suggestion": {"mb_releasegroupid": RG, "mb_albumid": REL, "mb_valid": True,
                            "confidence_score": 0.95, "identity_validated": None},
-            "evidence": {}}]))
+            # Only the canonical decision authorizes auto-enqueue (NB5).
+            "evidence": {"preflight": {"ok": True, "matching_decision": {"action_allowed": True}}}}]))
         for target, name, kw in (
             (prs, "_AI_PENDING_FILE", {"new": self.store}),
             (isvc, "_pending_review_matches", {"return_value": True}),

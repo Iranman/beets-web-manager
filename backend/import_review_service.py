@@ -22,7 +22,7 @@ from backend.beets_adapter import lib
 from backend.acoustid_service import ACOUSTID_FAILURE_MESSAGES, _album_track_fingerprint_check, _album_track_norm
 from backend.slskd_service import _slskd_title_guess_from_name
 import backend.provider_boundary as provider_boundary
-from backend.matching_service import _ai_api_key, _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_match_ratio
+from backend.matching_service import _ai_api_key, _audio_position_from_path, _best_album_track_match, _compact_preflight, _fetch_mb_release_tracklist, _preflight_identity_refused_text, _preflight_match_ratio, _preflight_rejection_reason
 from backend.app_runtime import jobs
 from backend.serializers import _review_path_text, _import_review_cleanup_roots, _import_review_path_text_error, _json_from_flask_response, _normalize_review_origin_type, _resolve_import_review_source_path
 from backend.pending_review_store import _import_review_folder_signature
@@ -161,6 +161,9 @@ def _review_blocked_metadata(status: Any,
     lower = block_reason.casefold()
     if "music format preferences" in lower or "format policy" in lower:
         next_action = "Choose another source or update Music Format Preferences before retrying."
+    elif "identity was not verified" in lower or "identity not verified" in lower:
+        # The tracklist matched; never suggest deleting a correct album's audio.
+        next_action = "Review the identity evidence, then confirm the match by hand or choose another candidate."
     elif "acoustid" in lower or "fingerprint" in lower or "audio" in lower:
         next_action = "Verify the audio evidence; delete the source folder if the audio is wrong."
     elif "release group" in lower or "musicbrainz" in lower or "mbid" in lower:
@@ -1253,6 +1256,12 @@ def _pending_item_is_ready_for_backend_auto_import(item: Dict[str, Any]) -> bool
     preflight = evidence.get("preflight") if isinstance(evidence.get("preflight"), dict) else {}
     if preflight.get("ok") is False:
         return False
+    # Auto-enqueue replays the stored evidence without re-running preflight, so
+    # only the canonical MatchingDecision may authorize it. A row stored before
+    # that decision was kept (or by a path that never ran it) stays in review.
+    decision = preflight.get("matching_decision")
+    if not isinstance(decision, dict) or decision.get("action_allowed") is not True:
+        return False
     return bool((item or {}).get("path"))
 
 
@@ -1405,16 +1414,19 @@ def _import_review_revalidation_preflight(
             # SEC-002 Wave 14: the shared MatchingDecision authority must
             # survive this compaction step to reach the real Import Review
             # auto-import gate in _import_review_build_revalidated_match().
-            "release_group_id", "matching_decision",
+            "release_group_id", "matching_decision", "tracklist_ok",
         ):
             if key in compact:
                 base[key] = compact.get(key)
+        # D04: ``ok`` is the album preflight's automatic-action verdict
+        # (tracklist gate AND MatchingDecision.action_allowed), never "the
+        # comparison found a track". A refused album preflight stays refused.
         if compact.get("acoustid_mismatch"):
             base["ok"] = False
             base["error"] = "AcoustID points to a different release."
-        elif int(base.get("matches") or 0) > 0:
-            base["ok"] = True
-            base["error"] = ""
+        else:
+            base["ok"] = bool(compact.get("ok")) and int(base.get("matches") or 0) > 0
+            base["error"] = "" if base["ok"] else (_s(base.get("error")) or _s(compact.get("error")))
     return base
 
 
@@ -1506,7 +1518,16 @@ def _import_review_build_revalidated_match(
     local_tracks = int(comparison.get("local_track_count") or 0)
     matched = int(comparison.get("matched_count") or 0)
     missing = max(0, total_tracks - importable_count)
-    preflight_status = "passed" if identity_ok and importable_count > 0 and not preflight.get("acoustid_mismatch") else "failed"
+    # D04: mirror the album preflight, never re-derive "passed" from track
+    # counts. An explicit refusal (ok False, or action_allowed False) fails;
+    # an absent album preflight keeps the SEC-002 legacy heuristic.
+    matching_decision = preflight.get("matching_decision") if isinstance(preflight.get("matching_decision"), dict) else {}
+    preflight_status = "passed" if (
+        identity_ok and importable_count > 0
+        and not preflight.get("acoustid_mismatch")
+        and preflight.get("ok") is not False
+        and matching_decision.get("action_allowed", True) is not False
+    ) else "failed"
     is_release_group_usable = bool(release_group_id and _MB_UUID_RE.match(release_group_id))
     has_representative = bool(representative_release_id and _MB_UUID_RE.match(representative_release_id))
     # SEC-002 Wave 14: the shared MatchingDecision (build_album_matching_decision,
@@ -1518,8 +1539,10 @@ def _import_review_build_revalidated_match(
     # concludes. An absent/empty matching_decision (no album preflight ran)
     # does not itself block import -- the pre-existing heuristic below still
     # applies in that case -- but an explicit action_allowed=False always does.
-    matching_decision = preflight.get("matching_decision") if isinstance(preflight.get("matching_decision"), dict) else {}
     matching_decision_blocks = bool(matching_decision) and not matching_decision.get("action_allowed", True)
+    # Tracklist passed, identity refused: say that, in the review queue's words.
+    identity_refused = bool(preflight.get("tracklist_ok") and preflight.get("ok") is False
+                            and not _s(preflight.get("error")).strip())
     is_importable = bool(
         identity_ok
         and is_release_group_usable
@@ -1552,7 +1575,17 @@ def _import_review_build_revalidated_match(
     if not identity_ok:
         reason = candidate_identity_error or "Representative Release ID rejected: it does not belong to selected Release Group."
     elif matching_decision_blocks:
-        reason = _s(matching_decision.get("explanation") or matching_decision.get("reason")) or "Candidate requires review before import (deterministic identity not verified)."
+        explanation = _s(matching_decision.get("explanation") or matching_decision.get("reason")).strip()
+        if identity_refused:
+            reason = f"{_preflight_identity_refused_text(preflight, 'selected MusicBrainz release')} {explanation}".strip()
+        else:
+            reason = explanation or "Candidate requires review before import (deterministic identity not verified)."
+    elif importable_count and preflight_status != "passed":
+        detail = (_preflight_identity_refused_text(preflight, "selected MusicBrainz release") if identity_refused
+                  else f"Not automatically importable: "
+                       f"{(_preflight_rejection_reason(preflight) or 'the album preflight did not run').rstrip('.')}.")
+        reason = detail + (f" Confirm the match by hand to import the {importable_count} verified track(s)."
+                           if manual_import_allowed else "")
     elif importable_count:
         reason = (
             f"Revalidated: {importable_count} verified track(s) can import."
@@ -1654,7 +1687,14 @@ def _update_pending_review_revalidation(
                     "confidence_score": selected_match.get("confidence_score"),
                 }
                 item["evidence"] = evidence
-                item["status"] = "ready_to_import" if selected_match.get("is_importable") else "no_verified_tracks"
+                verified = sum(
+                    1 for row in (selected_match.get("track_mapping") or [])
+                    if _s((row if isinstance(row, dict) else {}).get("status")).strip().lower()
+                    in _IMPORT_REVIEW_IMPORTABLE_STATUSES
+                )
+                # Refused with verified tracks is "not importable", not "no verified tracks".
+                item["status"] = ("ready_to_import" if selected_match.get("is_importable")
+                                  else "not_importable" if verified else "no_verified_tracks")
                 item["status_note"] = note
                 item["updated_at"] = int(time.time())
                 changed = True
