@@ -106,7 +106,16 @@ class NoCarrierGetEndsInReview(unittest.TestCase):
         folder = str(survivors[0].parent)
         rows = pending_review_store._load_pending_reviews(prune_resolved=False)
         row = next(r for r in rows if os.path.realpath(r.get("path", "")) == os.path.realpath(folder))
-        self.assertFalse((row.get("suggestion") or row).get("mb_valid"), "the Review row must not be importable as-is")
+        sug = row.get("suggestion") or {}
+        self.assertFalse(sug.get("mb_valid"), "the Review row must not be importable as-is")
+        self.assertEqual(sug.get("mb_albumid"), "", "the release is a hint only, never an accepted match")
+        # N1: an approved import must add the track to album 1810, not make a new album.
+        self.assertEqual(sug.get("existing_album_ids"), [1810])
+        from backend.import_review_service import _import_review_payload_from_pending_item
+        self.assertEqual(_import_review_payload_from_pending_item(row)["existing_album_id"], 1810)
+        # Album 1810 being healthy must not prune the row: the folder holds the track it lacks.
+        with mock.patch.object(pending_review_store, "_review_album_is_resolved", return_value=True):
+            self.assertFalse(pending_review_store._pending_review_item_is_resolved(row))
 
         root = os.path.realpath(str(survivors[0].parent.parent))
         old = time.time() - recovery_service.ORPHAN_MIN_AGE_S - 3600
@@ -122,7 +131,8 @@ class NoCarrierGetEndsInReview(unittest.TestCase):
     def test_review_queue_failure_is_reported_not_staged(self):
         result, survivors, _log = self._run_job(queue_ok=False)
         self.assertEqual(result.get("outcome"), "failed", result)
-        self.assertEqual(result.get("reason_code"), "review_unavailable")
+        self.assertEqual(result.get("reason_code"), "review_unavailable_kept")
+        self.assertNotIn("nothing was downloaded", acq.acquisition_batch.failure_reason("review_unavailable_kept"))
         self.assertEqual(len(survivors), 1, "the file is still never deleted by the download gate")
 
 
