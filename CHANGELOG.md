@@ -12,6 +12,8 @@ The project uses Semantic Versioning.
 
 - **Review: the recovery card can play the file of a missing-track recovery waiting in Review.** The Review row of a recovery the automatic re-check could not settle has the id `recovery:<carrier id>`, and the pending-audio stream refused that id, so the card's play control would always fail on exactly those rows. `GET /api/import-review/pending-audio?id=recovery:<carrier id>&file=<basename>` now streams the file from the folders bound to that recovery (newest first, the folder holding the files that still wait for track verification included). It works only while the recovery is waiting in Review, only by file name (never `track=`), and each folder passes the same checks as a Review row's folder: under a download root, never the music library, no symlinks, and the opened file must be the checked one. A file renamed since the evidence was recorded is a 404.
 
+- **Review Queue: listen to the file behind an equivalence entry.** On the missing-track recovery card, each "Fingerprint matched a different MusicBrainz recording" entry whose file is still waiting in a pending download (or a recovery row) now has a play button next to the file name, so you can hear it beside the Wanted/Matched comparison. It streams through `GET /api/import-review/pending-audio?id=…&file=<basename>`; accepted entries (usually imported already) have no button, and a file that is gone says so instead of failing silently.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
