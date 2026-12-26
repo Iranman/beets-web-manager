@@ -16,7 +16,9 @@ import type { ImportTargetPreviewResponse, ReviewEvidence, ReviewItem } from '..
 
 export type MatchBucket = 'ready' | 'blocked' | 'audio_mismatch' | 'failed' | 'no_candidate' | 'needs_id';
 
-export type MatchConfidenceLevel = 'high' | 'medium' | 'low' | 'blocked' | 'not_importable';
+// 'unverified': a text/MusicBrainz-score match with no fingerprint proof for
+// this candidate. It is never shown as high confidence or auto-import eligible.
+export type MatchConfidenceLevel = 'high' | 'medium' | 'low' | 'unverified' | 'blocked' | 'not_importable';
 
 export interface TrackRow {
   num: number;
