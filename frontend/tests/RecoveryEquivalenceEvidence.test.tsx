@@ -170,6 +170,46 @@ describe('EquivalenceEvidence per-member shape', () => {
     expect(markerLabel('remix')).toBe('remix');
   });
 
+  it('weak-only refusal lists the unplaced reason below the table', () => {
+    const weak = entry({
+      accepted: false,
+      failed: ['weak_sources_only'],
+      wanted_failed: [],
+      wanted_disambiguation: 'none',
+      members: [{ recording_id: MATCHED, title: 'Peaches & Cream', artist: '112', duration_s: 194, score: 0.97, version_markers: [], disambiguation: '', failed: [] }],
+    });
+    render(<EquivalenceEvidence entries={[weak]} />);
+    expect(screen.getByText('only a weakly sourced AcoustID link supports it')).toBeTruthy();
+    expect(screen.getByText('Not accepted automatically because:')).toBeTruthy();
+    expect(screen.queryByText(/listed under each column/)).toBeNull();
+  });
+
+  it('a member whose version note was not checked never reads "no problems"', () => {
+    const e = entry({
+      accepted: false,
+      failed: ['title_differs'],
+      wanted_failed: ['title_differs'],
+      wanted_disambiguation: null,
+      members: [{ recording_id: MATCHED, title: 'X', artist: '112', duration_s: 194, score: 0.97, disambiguation: null, failed: [] }],
+    });
+    render(<EquivalenceEvidence entries={[e]} />);
+    const problems = screen.getByRole('rowheader', { name: 'Problems' }).closest('tr')!;
+    const cells = within(problems).getAllByRole('cell');
+    expect(cells[1].textContent).toBe('version not checked');
+    expect(screen.queryByText('no problems')).toBeNull();
+  });
+
+  it('a length failure under Wanted names the file length, and the table region is focusable', () => {
+    render(
+      <EquivalenceEvidence
+        entries={[entry({ accepted: false, failed: ['duration_differs'], wanted_failed: ['duration_differs'], members: [{ recording_id: MATCHED, disambiguation: '', failed: [] }] })]}
+      />,
+    );
+    expect(screen.getByText('the file length differs by more than 4 s')).toBeTruthy();
+    const region = screen.getByRole('region', { name: /Recording comparison/ });
+    expect(region.getAttribute('tabindex')).toBe('0');
+  });
+
   it('old shape without members lists the whole-tier reasons once, below the table', () => {
     render(<EquivalenceEvidence entries={[entry({ accepted: false, failed: ['title_differs'] })]} />);
     expect(screen.queryByRole('rowheader', { name: 'Problems' })).toBeNull();

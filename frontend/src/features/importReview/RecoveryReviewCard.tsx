@@ -283,13 +283,32 @@ function Markers({ list }: { list?: string[] }) {
   );
 }
 
-function Reasons({ codes, e }: { codes?: string[]; e: RecoveryIdentityEquivalence }) {
+function Reasons({
+  codes,
+  e,
+  wantedSide,
+  unchecked,
+}: {
+  codes?: string[];
+  e: RecoveryIdentityEquivalence;
+  /** Wanted column: a length failure there is the FILE's length. */
+  wantedSide?: boolean;
+  /** Version note not checked: never claim "no problems". */
+  unchecked?: boolean;
+}) {
   const list = (codes || []).filter(Boolean);
-  if (!list.length) return <span className="text-muted">no problems</span>;
+  if (!list.length) return <span className="text-muted">{unchecked ? 'version not checked' : 'no problems'}</span>;
+  const text = (code: string) => {
+    if (wantedSide && code === 'duration_differs') {
+      const n = fmtSeconds(e.duration_tolerance_s);
+      return n ? `the file length differs by more than ${n}` : 'the file length differs too much';
+    }
+    return equivalenceFailureText(code, e);
+  };
   return (
     <ul className="list-disc pl-4 text-amber-200" data-testid="equivalence-failed">
       {list.map((code) => (
-        <li key={code} data-failed-code={code}>{equivalenceFailureText(code, e)}</li>
+        <li key={code} data-failed-code={code}>{text(code)}</li>
       ))}
     </ul>
   );
@@ -317,6 +336,10 @@ function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
         score: e.score,
         version_markers: e.version_markers,
       }];
+  // Whole-entry codes no column carries (e.g. weak_sources_only) must still
+  // be shown, or every column would read "no problems" on a refused match.
+  const placed = new Set([...(e.wanted_failed || []), ...members.flatMap((m) => m.failed || [])]);
+  const unplaced = perMember ? failed.filter((c) => !placed.has(c)) : failed;
   const threshold = pct(e.min_score ?? e.score_threshold);
   const gap = fmtSeconds(e.duration_delta_s);
   const cell = 'px-2 py-1 align-top text-graphite-100 break-words';
@@ -334,7 +357,7 @@ function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
   return (
     <li className="space-y-2" data-testid="equivalence-entry" data-equivalence-accepted={accepted ? 'true' : 'false'}>
       {e.file ? <p className="break-all font-mono text-xs text-muted">{e.file}</p> : null}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Recording comparison (scrolls sideways)">
         <table className="w-full min-w-[18rem] border-collapse text-xs">
           <caption className="sr-only">Wanted recording compared with each recording the fingerprint matched</caption>
           <thead>
@@ -361,7 +384,11 @@ function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
               : null}
             {row('Version markers', <Markers list={e.wanted_version_markers} />, (m) => <Markers list={m.version_markers} />)}
             {perMember
-              ? row('Problems', <Reasons codes={e.wanted_failed} e={e} />, (m) => <Reasons codes={m.failed} e={e} />)
+              ? row(
+                  'Problems',
+                  <Reasons codes={e.wanted_failed} e={e} wantedSide unchecked={e.wanted_disambiguation == null} />,
+                  (m) => <Reasons codes={m.failed} e={e} unchecked={m.disambiguation == null} />,
+                )
               : null}
           </tbody>
         </table>
@@ -377,13 +404,13 @@ function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
         <p className="text-xs font-semibold text-emerald-200" data-testid="equivalence-accepted">
           Accepted as the same song: {equivalenceRuleText(e)}
         </p>
-      ) : perMember ? (
+      ) : perMember && !unplaced.length ? (
         <p className="text-xs font-semibold text-amber-200">Not accepted automatically. The problems are listed under each column.</p>
       ) : (
         <div className="text-xs">
           <p className="font-semibold text-amber-200">Not accepted automatically because:</p>
           <div className="mt-0.5 text-graphite-100">
-            <Reasons codes={failed} e={e} />
+            <Reasons codes={unplaced} e={e} />
           </div>
         </div>
       )}
