@@ -1105,6 +1105,9 @@ def _playlist_folder_exists_checker() -> Callable[[Path], bool]:
                     listings[parent] = frozenset(e.name for e in entries if not e.is_symlink())
             except OSError:
                 listings[parent] = None
+            # Readable but not traversable (chmod 644): names list but stat fails.
+            if listings[parent] is not None and not os.access(parent, os.X_OK):
+                listings[parent] = None
         names = listings[parent]
         return (names is not None and path.name in names) or path.exists()
 
