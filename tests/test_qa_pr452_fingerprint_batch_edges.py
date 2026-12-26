@@ -24,7 +24,7 @@ TRACKS = [
 
 
 def _match(verified):
-    def match(path_value, _artist, title, _mbid=""):
+    def match(path_value, _artist, title, _mbid="", **_kw):
         stem = Path(path_value).stem
         ok = stem in verified and stem == title
         return {"ok": ok, "title_score": 1.0 if stem == title else 0.0, "artist_score": 1.0,
@@ -66,7 +66,7 @@ class FormatRejectedFile(_Base):
 
 class DuplicateFileForOneTrack(_Base):
     def test_second_copy_of_verified_track_is_dropped_not_double_counted(self):
-        def match(path_value, _artist, title, _mbid=""):
+        def match(path_value, _artist, title, _mbid="", **_kw):
             ok = title == "Alpha"
             return {"ok": ok, "title_score": 1.0 if ok else 0.0, "artist_score": 1.0,
                     "identity": {"final_action": "accept" if ok else "review"}}

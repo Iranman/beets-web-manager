@@ -513,6 +513,10 @@
       "CANONICAL_FINAL_DECISION",
       "Body of verify_audio_against_request (canonical download verification) over one hit list; the public wrapper runs it on all hits and on strong-sourced hits only (strong_only_agrees)."
     ],
+    "backend/matching/recording.py::_equivalence": [
+      "CANONICAL_FINAL_DECISION",
+      "Equivalent-recording rule (equivalent_recording/v1) inside the canonical download verification: deterministic conditions for accepting a different MB recording of the same song and version; no AI input."
+    ],
     "backend/matching/track_alignment.py::<module>": [
       "CANONICAL_FINAL_DECISION",
       "Canonical alignment."

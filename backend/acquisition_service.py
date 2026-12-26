@@ -1366,7 +1366,8 @@ class _AlbumDownloadRun:
                     "Wait for it to finish in Jobs, then retry the download.")
 
     def _recovery_advance(self, state: str, checkpoint: str, *,
-                          source_folder: str = "") -> None:
+                          source_folder: str = "",
+                          extra: Optional[Dict[str, Any]] = None) -> None:
         """Advance the recovery carrier as the download progresses
         (CREATED->DOWNLOADED->STAGED) so the single guarded recovery
         workflow can resume from the last checkpoint. When ``source_folder``
@@ -1377,6 +1378,8 @@ class _AlbumDownloadRun:
             return
         payload_extra = (self._recovery_provenance_payload(source_folder)
                          if source_folder else None)
+        if extra:
+            payload_extra = {**(payload_extra or {}), **extra}
         try:
             recovery_carrier.advance_state(
                 self.req.recovery_carrier_id, state, checkpoint=checkpoint,
@@ -1726,7 +1729,10 @@ class _AlbumDownloadRun:
         # Verified audio is staged and ready for Beets (STAGED). Later
         # checkpoints (VERIFIED/IMPORTED/PLEX_SYNCED) are advanced by the
         # downstream import/verify/Plex owners.
-        self._recovery_advance("downloaded", "STAGED")
+        equivalences = [t["identity_equivalence"] for t in [*(active_wanted_tracks or []), *undelivered]
+                        if isinstance(t.get("identity_equivalence"), dict)]
+        self._recovery_advance("downloaded", "STAGED",
+                               extra={"identity_equivalence": equivalences} if equivalences else None)
         if had_wanted_tracks and not active_wanted_tracks:
             # ARCH-030 C1: every requested-track file returned a genuine
             # AcoustID NO_RESULT / UNAVAILABLE and was LEFT staged (not
@@ -2493,6 +2499,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
         best_idx = -1
         best_ok_score = -1.0
         best_any_match: Optional[Dict[str, Any]] = None
+        best_any_idx = -1
         best_any_score = -1.0
         for idx, track in enumerate(remaining):
             title = _s(track.get("title") or "").strip()
@@ -2504,6 +2511,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
                 track_artist,
                 title,
                 _s(track.get("mb_trackid") or ""),
+                expected_duration_ms=track.get("duration_ms"),
             )
             identity = match.get("identity") if isinstance(match.get("identity"), dict) else {}
             score = (
@@ -2514,6 +2522,7 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             if score > best_any_score:
                 best_any_score = score
                 best_any_match = match
+                best_any_idx = idx
             if match.get("ok") and score > best_ok_score:
                 best_ok_score = score
                 best_idx = idx
@@ -2544,6 +2553,12 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             deferral = (_download_identity_deferral(best_any_match)
                         if best_idx < 0 and format_ok else "")
             if deferral:
+                any_identity = (best_any_match or {}).get("identity") or {}
+                if deferral == "review" and isinstance(any_identity.get("equivalence"), dict) and best_any_idx >= 0:
+                    # Why the equivalent-recording rule did not accept it, for
+                    # a quick decision in Review (lengths, titles, markers).
+                    remaining[best_any_idx] = {**remaining[best_any_idx], "identity_equivalence": {
+                        **any_identity["equivalence"], "file": Path(path_value).name}}
                 deferred.append(Path(path_value).name)
                 deferred_paths.append(path_value)
                 _identity_log(
@@ -2586,7 +2601,14 @@ def _validate_wanted_download_identity_before_import(import_dir: str,
             track_artist,
             title,
             _s(track.get("mb_trackid") or ""),
+            expected_duration_ms=track.get("duration_ms"),
         )
+        identity = match.get("identity") if isinstance(match.get("identity"), dict) else {}
+        if identity.get("reason_code") == "equivalent_recording":
+            # Accepted by the equivalent-recording rule: keep the evidence with
+            # the track so the stage can record it on the recovery carrier.
+            track = {**track, "identity_equivalence": {**identity["equivalence"],
+                                                       "file": Path(path_value).name}}
         verified.append(track)
         _identity_log(
             "accepted fingerprint-verified requested-track download "

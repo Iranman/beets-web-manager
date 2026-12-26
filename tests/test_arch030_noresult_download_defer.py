@@ -39,7 +39,7 @@ def setUpModule():
 def _identity_match(acoustid_status, *, ok=False, final_action="review", score=0.0,
                     title_ok=True):
     """A _playlist_download_match result carrying a specific acoustid_status."""
-    def match(path_value, _artist, title, _mbid=""):
+    def match(path_value, _artist, title, _mbid="", **_kw):
         return {
             "ok": ok,
             "title_score": 1.0 if title_ok else 0.0,
@@ -115,7 +115,7 @@ class ValidatorClassification(unittest.TestCase):
     def test_mixed_batch_imports_accepted_and_defers_no_result(self):
         deleted = []
 
-        def matcher(path_value, _artist, title, _mbid=""):
+        def matcher(path_value, _artist, title, _mbid="", **_kw):
             stem = Path(path_value).stem
             if stem == "Alpha" and title == "Alpha":
                 return {"ok": True, "title_score": 1.0, "artist_score": 1.0,
