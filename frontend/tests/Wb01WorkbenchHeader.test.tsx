@@ -93,6 +93,24 @@ describe('Workbench header (WB-01)', () => {
     expect(within(list).queryByText(/Running Album/)).toBeNull();
   });
 
+  it('a new arrival leads with its album, so a long artist name cannot hide which album arrived', async () => {
+    const artist = 'The Extraordinarily Long-Named Philharmonic Orchestra and Chorus of Somewhere';
+    const album = 'Complete Symphonies (Remastered 25th Anniversary Deluxe Edition)';
+    mocked.getRecentImports.mockResolvedValue({ imports: [{ artist, album, year: 2020, mb_albumid: '', imported_at: 9 }] } as never);
+    renderImport();
+    const list = await screen.findByRole('list', { name: 'Latest imports' });
+    const item = within(list).getByRole('listitem');
+    // Full name for hover and screen readers; album first, artist second, each in its own line.
+    expect(item.getAttribute('title')).toBe(`${artist} – ${album}`);
+    const label = item.querySelector('.ops-arrival-label');
+    expect(label?.firstElementChild?.className).toBe('ops-arrival-album');
+    expect(label?.firstElementChild?.textContent).toBe(album);
+    expect(label?.lastElementChild?.className).toBe('ops-arrival-artist');
+    expect(label?.lastElementChild?.textContent).toBe(artist);
+    // Read as one phrase, not "…Edition)The Extraordinarily…".
+    expect(label?.textContent).toBe(`${album} by ${artist}`);
+  });
+
   it('a new arrival shows its album art from the library album, then its release group', async () => {
     const { container } = renderImport();
     await screen.findByRole('list', { name: 'Latest imports' });
