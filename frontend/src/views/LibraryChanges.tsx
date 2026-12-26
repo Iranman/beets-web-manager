@@ -74,10 +74,16 @@ function cancelBlockedReason(tx: TransactionDetail) {
   return tx.cancel.reason || 'Cancel unavailable: the server does not allow cancelling this transaction.';
 }
 
-export function rollbackSuccessMessage(r: { job_id?: string; restored?: unknown; adopted?: unknown }) {
+export function rollbackSuccessMessage(r: { job_id?: string; restored?: unknown; adopted?: unknown; rollback_ok?: unknown; rollback_failed?: unknown }) {
   if (r.job_id) return `Rollback job started: ${r.job_id}`;
   const restored = typeof r.restored === 'number' ? r.restored : Array.isArray(r.restored) ? r.restored.length : null;
   const adopted = typeof r.adopted === 'number' ? r.adopted : 0;
+  // Composite families report rollback_ok / rollback_failed instead of restored.
+  if (restored === null && typeof r.rollback_ok === 'number') {
+    const failed = typeof r.rollback_failed === 'number' ? r.rollback_failed : 0;
+    return `Rollback finished: ${r.rollback_ok} change${r.rollback_ok === 1 ? '' : 's'} undone`
+      + (failed > 0 ? `, ${failed} not undone.` : '.') + ' The transaction log below lists what moved and where.';
+  }
   if (restored === null) return 'Rollback finished.';
   return `Rollback finished: ${restored} item${restored === 1 ? '' : 's'} restored`
     + (adopted > 0 ? ` (${adopted} were already back after an interrupted rollback, so they were not moved again).` : '.');
@@ -400,7 +406,7 @@ export default function LibraryChanges() {
   const runAction = async (
     verb: 'Cancel' | 'Apply' | 'Rollback',
     request: (id: string) => Promise<{ transaction?: TransactionDetail; job_id?: string }>,
-    success: (response: { job_id?: string; restored?: unknown; adopted?: unknown; code?: string }) => string,
+    success: (response: { job_id?: string; restored?: unknown; adopted?: unknown; rollback_ok?: unknown; rollback_failed?: unknown; code?: string }) => string,
   ) => {
     if (!detail) return;
     setError('');
@@ -537,7 +543,7 @@ export default function LibraryChanges() {
                   </Alert>
                 )}
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Button size="small" variant="contained" disabled={approving || detail.status === 'Approved' || detail.status === 'Completed' || detail.status === 'Running'} onClick={() => (deletesAlbumFiles(detail) ? setConfirmOpen(true) : void doApprove())}>Approve</Button>
+                  <Button size="small" variant="contained" disabled={approving || detail.status !== 'Preview'} onClick={() => (deletesAlbumFiles(detail) ? setConfirmOpen(true) : void doApprove())}>Approve</Button>
                   <Button size="small" color="success" variant="contained" disabled={detail.status !== 'Approved'} onClick={() => void doApply()}>Apply</Button>
                   <Button size="small" color="warning" variant="outlined" disabled={detail.cancel?.allowed !== true} aria-describedby={detail.cancel?.allowed === true ? undefined : 'cancel-blocked-reason'} onClick={() => void doCancel()}>{detail.cancel?.mode === 'engine' ? 'Cancel Sync' : 'Cancel'}</Button>
                   <Button size="small" color="error" variant="outlined" disabled={detail.rollback?.allowed !== true} aria-describedby={detail.rollback?.allowed === true ? undefined : 'rollback-blocked-reason'} onClick={doRollback}>{detail.status === 'Partially Rolled Back' ? 'Retry Rollback' : 'Rollback'}</Button>

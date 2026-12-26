@@ -80,6 +80,15 @@ function integrationBadge(
 
 const TONE_TEXT = { ok: 'text-success', warn: 'text-warning', neutral: 'text-zinc-300' } as const;
 
+/** The fpcalc row reads only what the server reports: an available fpcalc
+ * with no reported path is "available", never "not found on PATH", and an
+ * unknown state (Beets unavailable) is not shown as missing. */
+export function fpcalcRow(fpcalc: SetupStatusResponse['fpcalc']): { tone: keyof typeof TONE_TEXT; state: string; detail: string } {
+  if (fpcalc.available) return { tone: 'ok', state: 'ok', detail: fpcalc.path || 'available (path not reported)' };
+  if (fpcalc.state === 'unknown') return { tone: 'neutral', state: 'unknown', detail: 'not checked: Beets is unavailable' };
+  return { tone: 'warn', state: 'missing', detail: 'not found on PATH' };
+}
+
 /** Reflects the backend-reported plugin-loader probe state only (never
  * recomputed client-side from configured_plugins/plugin_failures) --
  * `beets.available`/`plugin_loader_timed_out`/`plugin_loader_ok` are the
@@ -262,6 +271,7 @@ export default function System() {
         { label: 'Beets config', path: status.paths.beets_config.path, ok: status.paths.beets_config.exists, bad: 'missing' },
       ]
     : [];
+  const fpcalc = status ? fpcalcRow(status.fpcalc) : null;
 
   return (
     <div className="system-bolder touch-controls min-w-0 space-y-6 overflow-x-clip">
@@ -343,9 +353,11 @@ export default function System() {
                   <code className="block truncate text-zinc-300" title={row.path}>{row.path || 'not configured'}</code>
                 </Row>
               ))}
-              <Row name="fpcalc" tone={status.fpcalc.available ? 'ok' : 'warn'} state={status.fpcalc.available ? 'ok' : 'missing'}>
-                <code className="block truncate text-zinc-300" title={status.fpcalc.path}>{status.fpcalc.path || 'not found on PATH'}</code>
-              </Row>
+              {fpcalc && (
+                <Row name="fpcalc" tone={fpcalc.tone} state={fpcalc.state}>
+                  <code className="block truncate text-zinc-300" title={status.fpcalc.path}>{fpcalc.detail}</code>
+                </Row>
+              )}
             </ul>
           </section>
         </div>
