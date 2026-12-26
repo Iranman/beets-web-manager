@@ -123,6 +123,8 @@ def _normalise_wanted_tracks(raw) -> List[Dict[str, Any]]:
             duration_ms = 0
         if duration_ms > 0:  # MusicBrainz length, for the SoundCloud length filter (ACQ-6)
             row["duration_ms"] = duration_ms
+        if item.get("release_live") is True:  # stamped server-side from MB release-group data
+            row["release_live"] = True
         tracks.append(row)
     tracks.sort(key=lambda t: (int(t.get("disc") or 1), int(t.get("track") or 0), t.get("title", "")))
     return tracks
@@ -290,10 +292,19 @@ def _slskd_file_wanted_match_score(remote_name: str,
     # A different version (instrumental, live, a cappella, remix, clean, edit) is
     # a different recording: it never fills the wanted track's slot, and the
     # original never fills a version's slot. The normalized titles drop these
-    # qualifiers, so they are compared separately here.
+    # qualifiers, so they are compared separately here. On a live release
+    # (``release_live``, set only from the MusicBrainz release group's secondary
+    # type "Live") the track titles carry no "(live)", so only that marker is
+    # ignored, as in matching_service._version_match_fn_for_release.
+    def _same_version(track: Dict[str, Any]) -> bool:
+        title = _s(track.get("title")).strip()
+        if not title:
+            return True
+        ignore = frozenset({"live"}) if track.get("release_live") is True else frozenset()
+        return version_markers(title) - ignore == file_versions - ignore
+
     if file_title:
-        wanted_tracks = [t for t in wanted_tracks
-                         if not _s(t.get("title")).strip() or version_markers(_s(t.get("title"))) == file_versions]
+        wanted_tracks = [t for t in wanted_tracks if _same_version(t)]
 
     def _title_score(want_title: str) -> tuple:
         want_title = _slskd_title_norm(want_title)
