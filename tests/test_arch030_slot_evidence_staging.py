@@ -377,11 +377,17 @@ class B3RealUnavailableStatusesDefer(unittest.TestCase):
         self.assertEqual(d["acoustid_status"], "lookup_failed")
         self.assertEqual(self._defer(d["acoustid_status"]), "unavailable")
 
-    def test_no_result_defers_and_candidate_deletes(self):
-        # NO_RESULT -> defer; a returned (contradicting) candidate -> delete.
+    def test_no_result_defers_and_mismatch_deletes(self):
+        # NO_RESULT -> defer; a REJECT verdict ("mismatch": wrong audio) -> delete.
         self.assertEqual(self._defer("no_result"), "no_result")
-        self.assertEqual(self._defer("candidate"), "",
-                         "a wrong-audio candidate is still deleted, not deferred")
+        self.assertEqual(self._defer("mismatch"), "",
+                         "wrong audio (REJECT verdict) is still deleted, not deferred")
+
+    def test_review_verdict_statuses_are_retained(self):
+        # audio_identity_fields maps a REVIEW verdict to candidate/ambiguous:
+        # not proof of wrong audio, so retain for review, never delete.
+        self.assertEqual(self._defer("candidate"), "review")
+        self.assertEqual(self._defer("ambiguous"), "review")
 
 
 @unittest.skipUnless(_fd_staging_supported(),
