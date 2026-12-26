@@ -8,6 +8,8 @@ The project uses Semantic Versioning.
 
 ### Added
 
+- **Review Queue: listen to the file behind an equivalence entry.** On the missing-track recovery card, each "Fingerprint matched a different MusicBrainz recording" entry whose file is still waiting in a pending download (or a recovery row) now has a play button next to the file name, so you can hear it beside the Wanted/Matched comparison. It streams through `GET /api/import-review/pending-audio?id=…&file=<basename>`; accepted entries (usually imported already) have no button, and a file that is gone says so instead of failing silently.
+
 - Review Queue: the missing-track recovery card shows the equivalent-recording evidence when a download's fingerprint matched a different MusicBrainz recording than the wanted one. A Wanted/Matched table compares title, artist and length, with the file's own length, the largest length gap, the AcoustID score against its threshold, any version markers, both recording links, and either "Accepted as the same song" or the reasons in plain words. The section stays hidden until the backend sends `identity_equivalence`.
 ### Fixed
 
