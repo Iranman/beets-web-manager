@@ -73,10 +73,25 @@ export function jobInReview(job: Pick<Job, 'status' | 'result' | 'result_summary
 export function jobOutcome(job: Pick<Job, 'status' | 'result' | 'result_summary'>) {
   if (job.status !== 'success') return '';
   for (const r of [job.result, job.result_summary?.scalars]) {
+    if (r?.outcome === 'partial') return 'partial';  // a Find Music build whose Lidarr side failed (F6)
     const outcome = explicitOutcome(r);
     if (outcome) return outcome;
   }
   return jobInReview(job) ? 'review' : '';
+}
+
+/** F6: a partial Find Music build, in words, from the result's numbers (never its free text). */
+function partialTitle(job: Pick<Job, 'result' | 'result_summary'>) {
+  const r = (job.result ?? job.result_summary?.scalars ?? {}) as Record<string, unknown>;
+  const n = (key: string) => (typeof r[key] === 'number' ? (r[key] as number) : null);
+  const pages = n('lidarr_pages') ?? 0;
+  const limit = n('lidarr_deadline_seconds');
+  const lastGood = n('lidarr_last_good_at');
+  const head = limit !== null
+    ? `Partial: the Lidarr wanted list stopped at the ${Math.round(limit / 60)}-minute limit after ${numberFmt.format(pages)} page${pages === 1 ? '' : 's'} (${numberFmt.format(n('lidarr_rows') ?? 0)} of ${numberFmt.format(n('lidarr_total') ?? 0)} wanted albums)`
+    : 'Partial: the Lidarr wanted list could not be read';
+  const tail = lastGood ? `; the last complete Lidarr list is from ${new Date(lastGood * 1000).toLocaleString()}` : '';
+  return `${head}. Find Music lists library albums only${tail}.`;
 }
 
 function jobReasonCode(job: Pick<Job, 'result' | 'result_summary'>) {
@@ -92,16 +107,18 @@ const OUTCOME_VIEW: Record<string, { status: JobFeedStatus; label: string }> = {
   not_imported: { status: 'warning', label: 'Downloaded, not imported' },
   already_complete: { status: 'success', label: 'Already in your library' },
   review: { status: 'warning', label: IN_REVIEW_LABEL },
+  partial: { status: 'warning', label: 'Partial' },
 };
 
 /** How a download that ended "success" without importing reads: its status tone, label and plain result
- * sentence (#890 QA B1). null for an imported download and for every other job. */
+ * sentence (#890 QA B1), or a partial Find Music build (F6). null for an imported download and every other job. */
 export function outcomeView(job: Job): { status: JobFeedStatus; label: string; title: string; review: boolean } | null {
   const outcome = jobOutcome(job);
   const view = OUTCOME_VIEW[outcome];
   if (!view) return null;
   const code = jobReasonCode(job);
-  const title = outcome === 'review' ? `${friendlyDoneSubject(job)} is waiting in Review for a decision.`
+  const title = outcome === 'partial' ? partialTitle(job)
+    : outcome === 'review' ? `${friendlyDoneSubject(job)} is waiting in Review for a decision.`
     : outcome === 'failed' ? reasonSentence(code)
       : outcome === 'already_complete' ? knownReason(code) || REASON.already_complete
         : knownReason(code) || reasonSentence(outcome === 'staged' ? 'staged_for_slot_gate' : 'not_imported');

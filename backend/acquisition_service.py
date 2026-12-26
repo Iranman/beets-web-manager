@@ -2873,6 +2873,8 @@ _LIDARR_WANTED_PAGE_SIZE = 250
 _LIDARR_WANTED_MAX_PAGES = 400  # 100,000 wanted albums; a paging bug must not loop forever
 _LIDARR_WANTED_PAGE_TIMEOUT = 60.0  # seconds per page; the lidarr policy retries once
 LIDARR_WANTED_CANCELLED = "Lidarr wanted-list fetch was cancelled"
+#: F6: the overall budget ran out with Lidarr still answering; not a read timeout.
+LIDARR_WANTED_OVER_BUDGET = "Lidarr did not send the whole wanted list within the time limit"
 
 
 def _lidarr_wanted_error(exc: BaseException) -> str:
@@ -2955,7 +2957,7 @@ def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None
     provider_boundary with a 60 s timeout (the lidarr policy retries a
     timeout or 5xx once), under an overall wall-clock budget
     (``LIDARR_WANTED_DEADLINE_SECONDS``) so a slow Lidarr cannot page for
-    tens of minutes; exceeding it returns the read-timeout reason. Rows are
+    tens of minutes; exceeding it returns ``LIDARR_WANTED_OVER_BUDGET``. Rows are
     de-duplicated by Lidarr album id.
     Fewer distinct records than the last page's ``totalRecords`` is an
     error, also when the list changed during the fetch.
@@ -2965,7 +2967,7 @@ def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None
     ``([], LIDARR_WANTED_CANCELLED)``. ``include_unmonitored`` adds Lidarr's
     ``monitored=false`` list (a second paging pass). ``reason`` is one of
     ``_lidarr_wanted_error``'s fixed texts, "LIDARR_API_KEY not configured"
-    or ``LIDARR_WANTED_CANCELLED``."""
+    ``LIDARR_WANTED_CANCELLED`` or ``LIDARR_WANTED_OVER_BUDGET``."""
     if not LIDARR_KEY:
         return [], "LIDARR_API_KEY not configured"
     results: List[Dict[str, Any]] = []
@@ -2993,7 +2995,7 @@ def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None
                 if time.monotonic() >= deadline_at:
                     _app_logger.warning("Lidarr wanted-list fetch exceeded its %.0fs budget at page %d; "
                                         "degrading to the library side", LIDARR_WANTED_DEADLINE_SECONDS, page)
-                    return [], "Lidarr did not respond in time (wanted list)"
+                    return [], LIDARR_WANTED_OVER_BUDGET
                 try:
                     records, total = _lidarr_wanted_page(page, monitored)
                     pages = -(-total // _LIDARR_WANTED_PAGE_SIZE)
@@ -3126,7 +3128,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
     phase = update_state or (lambda **_kw: None)
     timings: Dict[str, float] = {}
     started = time.monotonic()
-    phase(phase="library")
+    phase(phase="library", current_task="Reading the library")
     # Acquisition needs the full disk-reconciled tree (disk-only folders
     # included) and already runs inside its own background job, so the default
     # block=True synchronous build here is off the page-load path.
@@ -3138,18 +3140,25 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
     library_error = "" if library_payload.get("ok") else _s(library_payload.get("error") or "")
     timings["library"] = round(time.monotonic() - started, 2)
     started = time.monotonic()
-    phase(phase="lidarr")
+    phase(phase="lidarr", current_task="Reading the Lidarr wanted list")
     try:  # bounded (round 14, T1), after the UI shows the Lidarr phase
         settle_lidarr_search_claims()
     except Exception as exc:  # never blocks the list
         _app_logger.warning("Lidarr search claims not checked: %s", type(exc).__name__)
+    fetched = {"pages": 0, "rows": 0, "total": 0}
+
+    def _lidarr_progress(done: int, total: int) -> None:
+        # F6: done/total/current_task are the keys the Jobs page renders.
+        fetched.update(pages=fetched["pages"] + 1, rows=done, total=total)
+        phase(phase="lidarr", lidarr_rows=done, lidarr_total=total, done=done, total=total,
+              current_task=f"Reading the Lidarr wanted list: page {fetched['pages']}, "
+                           f"{done:,} of {total:,} wanted albums")
     wanted_rows, wanted_error = _acq_fetch_lidarr_wanted(
-        progress=lambda done, total: phase(phase="lidarr", lidarr_rows=done, lidarr_total=total),
-        cancel=cancel, include_unmonitored=include_unmonitored)
+        progress=_lidarr_progress, cancel=cancel, include_unmonitored=include_unmonitored)
     timings["lidarr"] = round(time.monotonic() - started, 2)
     lidarr_fetched_at = time.time()
     started = time.monotonic()
-    phase(phase="merge")
+    phase(phase="merge", done=None, total=None, current_task="Merging the wanted list with the library")
     by_identity: Dict[str, Dict[str, Any]] = {}
     by_text: Dict[str, Dict[str, Any]] = {}
     complete_local_by_identity: Dict[str, Dict[str, Any]] = {}
@@ -3260,6 +3269,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         # WB-01 T1.2: an exact count only for a successful fetch; None is "unknown".
         "wanted_count": None if wanted_error else len(wanted_rows),
         "lidarr_fetched_at": lidarr_fetched_at,
+        "lidarr_progress": dict(fetched),
         "library_version": library_payload.get("library_version"),
         "include_unmonitored": bool(include_unmonitored),
         "timings": timings,
@@ -3453,9 +3463,32 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
         suffix = " (Lidarr wanted list unavailable)" if degraded else ""
         log.append(f"Find Music list ready: {len(snapshot['items'])} row(s) in "
                    f"{snapshot['build_seconds']} s{suffix}")
-        return {"ok": True, "total": len(snapshot["items"]), "build_seconds": snapshot["build_seconds"],
-                "wanted_error": wanted_error, "degraded": degraded}
+        result = {"ok": True, "total": len(snapshot["items"]), "build_seconds": snapshot["build_seconds"],
+                  "wanted_error": wanted_error, "degraded": degraded}
+        if degraded:  # F6: the Jobs page shows "Partial", never a plain success
+            result.update(_acq_partial_outcome(payload, snapshot, wanted_error))
+            log.append(f"Partial: {result['partial_summary']}")
+        return result
     return _do
+
+
+def _acq_partial_outcome(payload: Dict[str, Any], snapshot: Dict[str, Any], wanted_error: str) -> Dict[str, Any]:
+    """The result fields of a build whose Lidarr side failed (F6): scalars
+    the job list keeps (result_summary), and a plain summary for the log."""
+    got = payload.get("lidarr_progress") or {}
+    pages, rows, total = int(got.get("pages") or 0), int(got.get("rows") or 0), int(got.get("total") or 0)
+    good_at = (snapshot.get("lidarr_last_good") or {}).get("fetched_at")
+    over_budget = wanted_error == LIDARR_WANTED_OVER_BUDGET
+    text = (f"the Lidarr wanted list stopped at the {LIDARR_WANTED_DEADLINE_SECONDS // 60}-minute limit after "
+            f"{pages} page(s) ({rows:,} of {total:,} wanted albums)" if over_budget
+            else f"the Lidarr wanted list could not be read ({wanted_error})")
+    text += "; Find Music lists library albums only"
+    if good_at:
+        text += "; the last complete Lidarr list is from " + time.strftime("%Y-%m-%d %H:%M", time.localtime(good_at))
+    return {"outcome": "partial", "reason_code": "lidarr_over_budget" if over_budget else "lidarr_wanted_failed",
+            "lidarr_pages": pages, "lidarr_rows": rows, "lidarr_total": total,
+            "lidarr_deadline_seconds": LIDARR_WANTED_DEADLINE_SECONDS if over_budget else None,
+            "lidarr_last_good_at": good_at, "partial_summary": text}
 
 
 def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[str, bool], wanted_error: str,

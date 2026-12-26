@@ -2251,7 +2251,7 @@ class LidarrSearchUnderTheLibraryLockTests(unittest.TestCase):
         build = src[src.index("def _build_acquisition_queue_payload("):]
         build = build[:build.index("\ndef ")]
         # Round 14, T1: after the UI shows the Lidarr phase, not before.
-        self.assertLess(build.index('phase(phase="lidarr")'), build.index("settle_lidarr_search_claims()"))
+        self.assertLess(build.index('phase(phase="lidarr", current_task='), build.index("settle_lidarr_search_claims()"))
 
     def test_a_failed_album_lookup_logs_no_provider_text(self):
         """Round 13 C5: the warning names the error type and status only."""

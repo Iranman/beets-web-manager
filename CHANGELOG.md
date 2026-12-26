@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Find Music: Retry Lidarr and list builds now show their progress and say when the Lidarr list was cut short (F6).** The build job published its Lidarr page counts under keys the Jobs page does not read, so a long wanted-list fetch showed no progress for up to 10 minutes. It now publishes `done`/`total` and a `current_task` ("Reading the Lidarr wanted list: page 12, 3,000 of 40,000 wanted albums") after each page, and clears them for the merge step. A build whose Lidarr side failed still publishes the library side (unchanged), but its job result now carries `outcome: partial` with `reason_code`, the pages and rows read, the limit and the time of the last complete Lidarr list, and Jobs and the activity bar show it as "Partial" with a sentence such as "Partial: the Lidarr wanted list stopped at the 10-minute limit after 68 pages (17,000 of 40,000 wanted albums). Find Music lists library albums only; the last complete Lidarr list is from ...", instead of "completed successfully". Running out of the overall `LIDARR_WANTED_DEADLINE_SECONDS` budget now has its own reason ("Lidarr did not send the whole wanted list within the time limit") instead of the read-timeout one.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed
