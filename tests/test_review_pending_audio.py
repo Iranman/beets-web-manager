@@ -248,6 +248,60 @@ class PendingAudioRouteTests(unittest.TestCase):
         self.assertIn(resp.status_code, (401, 503))
         self.assertNotIn(b"FIRST", resp.get_data())
 
+    # Seeking: each seek is a new Range request; the queue parse and folder
+    # walk must not repeat for each one, but nothing may be served stale.
+    def _counted(self):
+        reads = mock.patch.object(irs, "_read_pending_snapshot", wraps=irs._read_pending_snapshot)
+        walks = mock.patch.object(irs, "_candidate_track_local_candidates",
+                                  wraps=irs._candidate_track_local_candidates)
+        return reads, walks
+
+    def test_seeks_parse_the_queue_and_walk_the_folder_once(self):
+        _folder, rid = self._album()
+        reads, walks = self._counted()
+        with reads as r, walks as w:
+            for start in range(8):
+                resp = self._get(rid, 0, {"Range": f"bytes={start}-{start + 1}"})
+                self.assertEqual(resp.status_code, 206)
+                self.assertEqual(resp.get_data(), b"FIRST-0123456789"[start:start + 2])
+        self.assertEqual(r.call_count, 1)
+        self.assertEqual(w.call_count, 1)
+
+    def test_row_removed_from_queue_is_refused_at_once(self):
+        _folder, rid = self._album()
+        self.assertEqual(self._get(rid, 0).status_code, 200)
+        self.pending_file.write_text("[]", encoding="utf-8")
+        self.assertEqual(self._get(rid, 0).status_code, 404)
+
+    def test_file_removed_or_changed_is_never_served_from_cache(self):
+        folder, rid = self._album()
+        self.assertEqual(self._get(rid, 1).status_code, 200)
+        (folder / "02 Second.flac").write_bytes(b"CHANGED")
+        resp = self._get(rid, 1)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_data(), b"CHANGED")
+        (folder / "02 Second.flac").unlink()
+        self.assertEqual(self._get(rid, 1).status_code, 404)
+
+    def test_folder_change_renumbers_instead_of_serving_the_old_index(self):
+        folder, rid = self._album()
+        self.assertEqual(self._get(rid, 0).get_data(), b"FIRST-0123456789")
+        (folder / "00 Intro.flac").write_bytes(b"INTRO")
+        # Some filesystems keep the folder mtime coarse; force a change.
+        st = os.stat(folder)
+        os.utime(folder, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        self.assertEqual(self._get(rid, 0).get_data(), b"INTRO")
+
+    def test_cache_expires(self):
+        _folder, rid = self._album()
+        reads, walks = self._counted()
+        with reads as r, walks as w:
+            self._get(rid, 0)
+            with mock.patch.object(irs.time, "monotonic",
+                                   return_value=irs.time.monotonic() + irs._PENDING_AUDIO_CACHE_TTL + 1):
+                self.assertEqual(self._get(rid, 0).status_code, 200)
+        self.assertEqual(w.call_count, 2)
+
 
 class SingleFileRevalidationTests(unittest.TestCase):
     """#928 B2: start_folder_import_with_id refuses a file source, so a
