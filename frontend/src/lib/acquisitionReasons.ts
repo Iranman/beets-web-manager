@@ -20,6 +20,7 @@ export const REASON: Record<string, string> = {
   no_results: "No download source had a usable copy of this album.",
   no_peer_has_track: "No Soulseek result for this album had the requested track(s).",
   no_track_results: "No download source had a usable copy of the missing track(s).",
+  tracks_partly_imported: "Some requested tracks were imported, but the others are still missing.",
   provider_failed: "The download source failed. Try again later.",
   verification_failed: "The downloaded files did not match this album, so they were not imported.",
   import_failed: "The download finished, but importing it into the library did not.",
@@ -75,6 +76,8 @@ const TRACK_DETAIL_SENTENCE = new RegExp('^(?:'
   + String.raw`(?:None of the \d+ Soulseek results|No Soulseek result) for this album had '.+'(?: and \d+ more)?\.`
   + String.raw`|The downloaded files did not match '.+'(?: and \d+ more)?, so they were not imported\.`
   + String.raw`|No download source had a usable copy of '.+'(?: and \d+ more)?\.(?: \d+ Soulseek cop(?:y|ies) failed\.)?`
+  + String.raw`|\d+ of \d+ requested tracks (?:was|were) imported; (?:'.+'(?: and \d+ more)? (?:is|are)|the rest are) still missing\.`
+  + String.raw`(?: The downloaded copy did not match, so it was not imported\.)?`
   + `|${escapeRe(REASON.no_peer_has_track)}|${escapeRe(REASON.no_track_results)})`
   + String.raw`(?: Fallback sources \([A-Za-z, ]+\) are off for this download, so they were not tried\.`
   + String.raw`| Fallback sources are off for this download\.| No fallback source is available\.`

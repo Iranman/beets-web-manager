@@ -1021,6 +1021,13 @@ describe('Find Music single-row job status (WB-01 review round 3)', () => {
     expect(await screen.findByText(sentence)).toBeTruthy();
   });
 
+  it('a partly imported missing-track download says what was imported and what is missing', async () => {
+    const sentence = "1 of 2 requested tracks was imported; 'Second Song' is still missing. "
+      + 'The downloaded copy did not match, so it was not imported. YouTube was also tried.';
+    await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'tracks_partly_imported', error_summary: sentence } })]);
+    expect(await screen.findByText(sentence)).toBeTruthy();
+  });
+
   it('a missing-track verification failure names the track, not the album', async () => {
     const sentence = "The downloaded files did not match 'The Big Blue', so they were not imported.";
     await startRow([() => json({ ...rowJob('failed'), state: { error_code: 'verification_failed', error_summary: sentence } })]);

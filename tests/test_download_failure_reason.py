@@ -115,7 +115,7 @@ class FailureCodeTests(unittest.TestCase):
             RuntimeError("SLSKD failed: HTTP 500; no direct-source fallback is available"),
             RuntimeError("SLSKD failed: HTTP Error 401: Unauthorized"),
             RuntimeError("SLSKD failed: <urlopen error [Errno 111] Connection refused>"),
-            RuntimeError("yt-dlp: read timed out"),
+            RuntimeError("slskd GET /searches/x timed out"),
             _chain("SLSKD search failed", urllib.error.URLError("x")),
             _chain("SLSKD search failed", socket.timeout()),
         ]:
@@ -159,11 +159,11 @@ class ProviderErrorThenEmptyFallbackTests(unittest.TestCase):
 
     def test_a_refusing_fallback_after_an_empty_search_is_a_source_failure(self):
         refused = RuntimeError("yt-dlp: no missing tracks downloaded; the source refused requests (rate limit or block)")
-        refused.provider_refused = True
+        refused.provider_error = True
         exc = _run_fallback(_not_shared(), refused)
         self.assertEqual(acq.download_failure_code(exc, track_mode=True), "provider_failed")
         marked_only = RuntimeError("opaque")
-        marked_only.provider_refused = True
+        marked_only.provider_error = True
         exc = _run_fallback(_not_shared(), marked_only)
         self.assertEqual(acq.download_failure_code(exc, track_mode=True), "provider_failed")
 
@@ -172,7 +172,8 @@ class ProviderErrorThenEmptyFallbackTests(unittest.TestCase):
                      "slskd is blocked by the outbound network policy.",
                      "slskd GET /searches/x returned an unexpected response",
                      "ERROR: [youtube] x: Unable to download API page: HTTP Error 429: Too Many Requests",
-                     "yt-dlp YouTube auth failed: Sign in to confirm you're not a bot"]:
+                     "yt-dlp YouTube auth failed: Sign in to confirm you're not a bot",
+                     "ERROR: [youtube] abc123: Sign in to confirm you're not a bot"]:
             with self.subTest(text=text):
                 self.assertEqual(acq.download_failure_code(RuntimeError(text), track_mode=True), "provider_failed")
         # Chosen: a 404 and a missing binary are not "try again later".
@@ -242,14 +243,89 @@ class YtdlpRefusalTests(unittest.TestCase):
 
     def test_rate_limited(self):
         exc = self._download("ERROR: [soundcloud] 1: HTTP Error 429: Too Many Requests")
-        self.assertTrue(getattr(exc, "provider_refused", False))
+        self.assertTrue(getattr(exc, "provider_error", False))
         self.assertEqual(acq.download_failure_code(_run_fallback(_not_shared(), exc), track_mode=True),
                          "provider_failed")
 
     def test_nothing_found_is_still_no_copy(self):
         exc = self._download("ERROR: [soundcloud] 1: Unable to extract")
-        self.assertFalse(getattr(exc, "provider_refused", False))
+        self.assertFalse(getattr(exc, "provider_error", False))
         self.assertEqual(str(exc), "yt-dlp: no missing tracks downloaded")
+
+
+class MusicNamesNeverTriggerProviderFailedTests(unittest.TestCase):
+    """QA C1: search text, titles and file names are music, not errors."""
+
+    WORDS = ["Forbidden", "Unauthorized", "Unreachable", "Timed Out", "Rate Limit", "Not Configured",
+             "Too Many Requests", "Connection Refused", "HTTP 500", "Sign in to confirm you're not a bot"]
+
+    def test_names_in_every_message_form(self):
+        for word in self.WORDS:
+            for exc, code in [
+                (RuntimeError(f"No Soulseek results for '{word} Twisted into Form'"), "no_track_results"),
+                (RuntimeError(f"SLSKD failed: No Soulseek results for '{word}'{FB_EMPTY}"), "no_track_results"),
+                (_partial("YouTube: yt-dlp: no missing tracks downloaded",
+                          RuntimeError("yt-dlp: no missing tracks downloaded"), remaining=f"1.02 {word}"),
+                 "tracks_partly_imported"),
+                (RuntimeError(f"Best Soulseek candidate only matched 0/1 requested missing track(s) (1.02): {word}.flac"),
+                 "download_failed"),
+            ]:
+                with self.subTest(word=word, text=str(exc)[:60]):
+                    self.assertEqual(acq.download_failure_code(exc, track_mode=True), code)
+
+    def test_the_marker_is_set_where_slskd_raises(self):
+        self.assertTrue(slskd_service.SlskdProviderError("x").provider_error)
+        self.assertEqual(acq.download_failure_code(_chain("SLSKD failed: opaque", slskd_service.SlskdProviderError("x"))),
+                         "provider_failed")
+
+
+def _partial(fallback_text, fallback_err, remaining="1.02 Second Song"):
+    """slskd imported 1 of 2 tracks, then the fallback for the rest failed (as
+    _slskd_fill_remaining_tracks raises it)."""
+    inner = RuntimeError(f"SLSKD failed: partial SLSKD candidate left unresolved track(s): {remaining}"
+                         f"; direct-source fallback also failed: {fallback_text}")
+    inner.fallback, inner.fallback_labels, inner.fallback_errors = "tried", ["YouTube"], [fallback_err]
+    return _chain("SLSKD imported 1/2 requested missing track(s), but direct-source fallback for the remaining "
+                  f"track(s) failed: {inner}", inner,
+                  partial_import={"imported": 1, "total": 2, "remaining": [remaining.split(" ", 1)[1]]})
+
+
+class PartialImportTests(unittest.TestCase):
+    """QA C2: one track was imported; only the rest are missing."""
+
+    def test_fallback_found_nothing(self):
+        exc = _partial("YouTube: yt-dlp: no missing tracks downloaded", RuntimeError("yt-dlp: no missing tracks downloaded"))
+        code = acq.download_failure_code(exc, track_mode=True)
+        self.assertEqual(code, "tracks_partly_imported")
+        self.assertEqual(acq.download_failure_summary(exc, code, ["First Song", "Second Song"]),
+                         "1 of 2 requested tracks was imported; 'Second Song' is still missing. "
+                         "YouTube was also tried.")
+
+    def test_fallback_copy_did_not_match(self):
+        exc = _partial("YouTube: Downloaded audio did not fingerprint-verify as requested",
+                       RuntimeError("did not fingerprint-verify"))
+        code = acq.download_failure_code(exc, track_mode=True)
+        self.assertEqual(code, "tracks_partly_imported")
+        self.assertEqual(acq.download_failure_summary(exc, code, ["First Song", "Second Song"]),
+                         "1 of 2 requested tracks was imported; 'Second Song' is still missing. "
+                         "The downloaded copy did not match, so it was not imported. YouTube was also tried.")
+
+    def test_fallback_off(self):
+        exc = RuntimeError("SLSKD imported 1/2 requested missing track(s), but these remain: 1.02 Second Song")
+        exc.partial_import = {"imported": 1, "total": 2, "remaining": ["Second Song"]}
+        exc.fallback, exc.fallback_labels = "off", ["YouTube"]
+        self.assertEqual(acq.download_failure_summary(exc, acq.download_failure_code(exc, track_mode=True)),
+                         "1 of 2 requested tracks was imported; 'Second Song' is still missing. "
+                         "Fallback sources (YouTube) are off for this download, so they were not tried.")
+
+    def test_the_partial_text_without_the_marker(self):
+        exc = RuntimeError("SLSKD imported 1/2 requested missing track(s), but these remain: 1.02 Second Song")
+        self.assertEqual(acq.download_failure_code(exc), "tracks_partly_imported")
+        self.assertEqual(acq.download_failure_summary(exc, "tracks_partly_imported", ["First Song", "Second Song"]),
+                         batch_model.failure_reason("tracks_partly_imported"))
+        # Nothing imported is not partial.
+        self.assertEqual(acq.download_failure_code(RuntimeError(
+            "SLSKD imported 0/2 requested missing track(s), but these remain: 1.01 A, 1.02 B")), "import_failed")
 
 
 def _run_fallback(slskd_err, direct_err):
@@ -299,6 +375,11 @@ class FailureContractTests(unittest.TestCase):
         child = types.SimpleNamespace(state={"error_code": "no_peer_has_track", "error_summary": sentence})
         with mock.patch.object(acq.jobs, "get", return_value=child):
             self.assertEqual(acq._acq_child_failure("c1", RuntimeError("x"), False), ("no_peer_has_track", sentence))
+        # QA C3: a missing-track mismatch keeps the child's track sentence.
+        track = "The downloaded files did not match 'X', so they were not imported."
+        child.state = {"error_code": "verification_failed", "error_summary": track}
+        with mock.patch.object(acq.jobs, "get", return_value=child):
+            self.assertEqual(acq._acq_child_failure("c1", RuntimeError("x"), False), ("verification_failed", track))
         child.state = {"error_code": "no_results", "error_summary": "raw @peer text"}
         with mock.patch.object(acq.jobs, "get", return_value=child):
             self.assertEqual(acq._acq_child_failure("c1", RuntimeError("x"), False),

@@ -618,16 +618,25 @@ _NO_RESULTS_RE = re.compile(r"could not find a usable candidate|no (?:search |so
 # not fail (#889 round 12, N2).
 _REVIEW_RE = re.compile(r"queued for review", re.I)
 _VERIFY_FAILED_RE = re.compile(r"fingerprint-verify|refusing incomplete import|no downloaded audio files", re.I)
+# _slskd_fill_remaining_tracks after at least one track was imported.
+_PARTIAL_IMPORT_RE = re.compile(r"SLSKD imported [1-9]\d*/\d+ requested missing track\(s\), but ")
 _IMPORT_FAILED_RE = re.compile(r"import stopped|import job failed|requested missing track\(s\), but|"
                                r"could not merge", re.I)
-# A source that itself failed: unreachable, refused, timed out, auth or a 5xx.
-# Never a mere mention of a source's name (a search that worked but holds
-# nothing is no_results / no_peer_has_track).
-_PROVIDER_FAILED_RE = re.compile(r"slskd is unavailable|not configured|\bHTTP (?:Error )?(?:401|403|429|5\d\d)\b|"
-                                 r"unauthori[sz]ed|forbidden|connection (?:refused|reset|error|failed|aborted)|"
-                                 r"timed out|could not connect|unreachable|name or service not known|"
-                                 r"stayed busy|blocked by the outbound network policy|unexpected response|"
-                                 r"too many requests|rate limit|auth failed|sign in to confirm", re.I)
+# A source that itself failed. Sources mark these errors where they raise
+# them (provider_error: SlskdProviderError, a refused yt-dlp run); this text
+# check is the fallback for a message that lost its exception, and matches
+# only the exact forms the sources write, after quoted search text is
+# removed, so an artist, album or track name can never trigger it.
+_PROVIDER_FAILED_RE = re.compile(
+    r"\bslskd [A-Z]+ /\S* (?:\S+ HTTP (?:401|403|429|5\d\d)\b|returned an unexpected response|timed out|is unreachable)"
+    r"|\bslskd is (?:unavailable;|not configured \(SLSKD_API_KEY\))"
+    r"|\bslskd stayed busy and would not start a new search"
+    r"|\bis blocked by the outbound network policy\."
+    r"|^SLSKD failed: HTTP (?:Error )?(?:401|403|429|5\d\d)\b|<urlopen error "
+    r"|\bHTTP Error (?:403|429): |\[youtube\] \S+: Sign in to confirm|^yt-dlp YouTube auth failed: "
+    r"|the source refused requests \(rate limit or block\)")
+# Quoted text ('{artist} {album}', a title); an apostrophe inside a word is not a quote.
+_QUOTED_RE = re.compile(r"(?<!\w)'[^']*'(?!\w)|(?<!\w)\"[^\"]*\"(?!\w)")
 _PROVIDER_FAILED_TYPES = (urllib.error.URLError, ConnectionError, TimeoutError, socket.timeout)
 # _try_direct_sources_after_slskd joins the Soulseek reason and the fallbacks' with this.
 _FALLBACK_SPLIT = "; direct-source fallback also failed: "
@@ -636,8 +645,8 @@ _FALLBACK_SPLIT = "; direct-source fallback also failed: "
 def _is_provider_error(text: str, excs: List[BaseException]) -> bool:
     """A source that itself failed: by its fixed text, its exception type, or
     a source that marked the error (a rate-limited or blocked yt-dlp)."""
-    return bool(_PROVIDER_FAILED_RE.search(text)) or any(
-        isinstance(e, _PROVIDER_FAILED_TYPES) or getattr(e, "provider_refused", False) for e in excs)
+    return bool(_PROVIDER_FAILED_RE.search(_QUOTED_RE.sub("''", text))) or any(
+        isinstance(e, _PROVIDER_FAILED_TYPES) or getattr(e, "provider_error", False) for e in excs)
 
 
 def _failure_chain(exc: BaseException) -> List[BaseException]:
@@ -668,6 +677,10 @@ def download_failure_code(exc: BaseException, cancelled: bool = False, track_mod
     slskd_text, _, fallback_text = text.partition(_FALLBACK_SPLIT)
     if _REVIEW_RE.search(text):
         return "queued_for_review"
+    # Some requested tracks were imported; the rest are still missing.
+    partial = _chain_attr(chain, "partial_import")
+    if (partial and partial.get("imported")) or _PARTIAL_IMPORT_RE.match(text):
+        return "tracks_partly_imported"
     # What a fallback copy reached (downloaded, then refused or not imported)
     # is the job's last outcome.
     for pattern, code in ((_VERIFY_FAILED_RE, "verification_failed"), (_IMPORT_FAILED_RE, "import_failed")):
@@ -692,7 +705,9 @@ def download_failure_code(exc: BaseException, cancelled: bool = False, track_mod
 
 
 #: Codes whose sentence names the requested tracks (download_failure_summary).
-TRACK_DETAIL_CODES = ("no_peer_has_track", "no_track_results")
+TRACK_DETAIL_CODES = ("no_peer_has_track", "no_track_results", "tracks_partly_imported")
+#: Codes whose child-job sentence a Download All row shows as is.
+CHILD_SENTENCE_CODES = TRACK_DETAIL_CODES + ("verification_failed",)
 
 
 def _quoted_titles(titles: List[str]) -> str:
@@ -719,7 +734,18 @@ def download_failure_summary(exc: BaseException, code: str, wanted_titles: Optio
     chain = _failure_chain(exc)
     not_shared = next((e for e in chain if isinstance(e, SoulseekTrackNotShared)), None)
     titles = _quoted_titles((not_shared.tracks if not_shared else None) or wanted_titles or [])
-    if code == "no_peer_has_track":
+    partial = _chain_attr(chain, "partial_import")
+    if code == "tracks_partly_imported":
+        if not partial:
+            return base
+        n, total, remaining = int(partial["imported"]), int(partial["total"]), partial["remaining"]
+        left = _quoted_titles(remaining)
+        text = (f"{n} of {total} requested tracks {'was' if n == 1 else 'were'} imported; "
+                + (f"{left} {'is' if len(remaining) == 1 else 'are'} still missing." if left
+                   else "the rest are still missing."))
+        if _VERIFY_FAILED_RE.search(_s(exc)):
+            text += " The downloaded copy did not match, so it was not imported."
+    elif code == "no_peer_has_track":
         # slskd searches "{artist} {album}", so this is about that search's results.
         n = not_shared.responses if not_shared else 0
         text = (base if not titles
@@ -2376,13 +2402,20 @@ class _AlbumDownloadRun:
                 remaining_desc = ", ".join(
                     _wanted_track_label(t) for t in remaining_after_slskd[:8]
                 )
+                partial = {"imported": slskd_imported_n, "total": len(job_wanted_tracks),
+                           "remaining": [_s(t.get("title", "")) for t in remaining_after_slskd]}
                 if not req.try_source_fallback:
-                    raise RuntimeError(
+                    remain = RuntimeError(
                         "SLSKD imported "
                         f"{slskd_imported_n}/{len(job_wanted_tracks)} "
                         "requested missing track(s), but these remain: "
                         f"{remaining_desc}"
                     )
+                    remain.partial_import = partial  # type: ignore[attr-defined]  # download_failure_code
+                    remain.fallback = "off"  # type: ignore[attr-defined]
+                    remain.fallback_labels = [  # type: ignore[attr-defined]
+                        _download_method_label(m) for m in req.source_fallback_methods]
+                    raise remain
                 log.append(
                     "[fallback] SLSKD satisfied "
                     f"{slskd_imported_n}/{len(job_wanted_tracks)} "
@@ -2399,12 +2432,14 @@ class _AlbumDownloadRun:
                         fallback_from="partial_slskd",
                     )
                 except Exception as direct_ex:
-                    raise RuntimeError(
+                    remain = RuntimeError(
                         "SLSKD imported "
                         f"{slskd_imported_n}/{len(job_wanted_tracks)} "
                         "requested missing track(s), but direct-source fallback for the "
                         f"remaining track(s) failed: {direct_ex}"
-                    ) from direct_ex
+                    )
+                    remain.partial_import = partial  # type: ignore[attr-defined]
+                    raise remain from direct_ex
                 combined = dict(download_result)
                 combined["method"] = f"slskd+{fallback_result.get('method') or 'fallback'}"
                 combined["files"] = int(download_result.get("files") or 0) + int(fallback_result.get("files") or 0)
@@ -4144,7 +4179,7 @@ def _acq_child_failure(child_id: str, exc: BaseException, cancelled: bool) -> Tu
     child = jobs.get(child_id) if child_id else None
     state = (getattr(child, "state", None) or {}) if child is not None else {}
     code = _s(state.get("error_code"))
-    if code in TRACK_DETAIL_CODES:
+    if code in CHILD_SENTENCE_CODES:
         # The child's own sentence names the missing track(s).
         return code, _s(state.get("error_summary")) or acquisition_batch.failure_reason(code)
     if code in acquisition_batch.ACQUISITION_REASON_CODES:

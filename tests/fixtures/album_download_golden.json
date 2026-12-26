@@ -33337,7 +33337,7 @@
    "[fallback] Trying YouTube for 1 missing track(s).",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
    "[fallback] YouTube failed: ytdlp failed",
-   "[download] Stopped: import_failed"
+   "[download] Stopped: tracks_partly_imported"
   ],
   "outcomes": [
    {
@@ -34753,7 +34753,7 @@
    "[import] Starting Beets import/tag/move for <TMP>/staged-1",
    "[import] Job import-1 started; waiting for completion...",
    "[import] Complete — files imported, tagged, and moved into the music folder",
-   "[download] Stopped: import_failed"
+   "[download] Stopped: tracks_partly_imported"
   ],
   "outcomes": [
    {

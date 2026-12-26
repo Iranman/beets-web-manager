@@ -1336,12 +1336,12 @@ def _ytdlp_missing_tracks_download(artist: str, album: str, year: str,
         return downloaded
     if last_auth_error:
         auth_exc = RuntimeError(last_auth_error)
-        auth_exc.provider_refused = True  # type: ignore[attr-defined]  # acquisition_service._is_provider_error
+        auth_exc.provider_error = True  # type: ignore[attr-defined]  # acquisition_service._is_provider_error
         raise auth_exc
     if refused:
         refused_exc = RuntimeError(
             "yt-dlp: no missing tracks downloaded; the source refused requests (rate limit or block)")
-        refused_exc.provider_refused = True  # type: ignore[attr-defined]
+        refused_exc.provider_error = True  # type: ignore[attr-defined]
         raise refused_exc
     raise RuntimeError("yt-dlp: no missing tracks downloaded")
 
