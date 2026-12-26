@@ -140,7 +140,11 @@ class PageLoadNeverBlocksTests(unittest.TestCase):
     def setUp(self):
         ls.library_cache.invalidate()
         self.addCleanup(ls.library_cache.invalidate)
+        # Header totals come from the engine (test_library_header_totals); pin it to
+        # the fake library so the result doesn't depend on the host's real Beets.
         for p in (mock.patch.object(ls, "lib", _fake_lib()),
+                  mock.patch.object(ls.beets_adapter, "get_stats", return_value={"albums": 1, "items": len(_ITEMS)}),
+                  mock.patch.object(ls.beets_adapter, "get_artists", return_value=["Artist A", "Artist B"]),
                   mock.patch.object(ls, "_attach_artist_image_cache_urls", lambda artists: None)):
             p.start()
             self.addCleanup(p.stop)
