@@ -1087,7 +1087,31 @@ def _playlist_provider_album_label(value: Any) -> str:
     return _PLAYLIST_PROVIDER_ALBUM_LABELS.get(key, "")
 
 
-def _playlist_quality_for_item(item, path_text: str) -> Dict[str, Any]:
+def _playlist_folder_exists_checker() -> Callable[[Path], bool]:
+    """Path.exists() with one directory listing per folder.
+
+    A name listed as a plain (non-symlink) entry exists; anything else --
+    not listed (including a case mismatch), a symlink, or a folder that
+    cannot be listed -- falls back to the real ``Path.exists()``, so the
+    answer is the same as calling it per item.
+    """
+    listings: Dict[str, Optional[frozenset]] = {}
+
+    def exists(path: Path) -> bool:
+        parent = os.fspath(path.parent)
+        if parent not in listings:
+            try:
+                with os.scandir(parent) as entries:
+                    listings[parent] = frozenset(e.name for e in entries if not e.is_symlink())
+            except OSError:
+                listings[parent] = None
+        names = listings[parent]
+        return (names is not None and path.name in names) or path.exists()
+
+    return exists
+
+
+def _playlist_quality_for_item(item, path_text: str, exists: Optional[Callable[[Path], bool]] = None) -> Dict[str, Any]:
     album = _s(getattr(item, "album", "") or "").strip()
     albumartist = _s(getattr(item, "albumartist", "") or "").strip()
     length = float(getattr(item, "length", 0) or 0)
@@ -1113,7 +1137,7 @@ def _playlist_quality_for_item(item, path_text: str) -> Dict[str, Any]:
     ):
         flags.append("bad_playlist_path")
     try:
-        if path_text and not abs_path.exists():
+        if path_text and not (exists or Path.exists)(abs_path):
             flags.append("missing_file")
     except Exception:
         flags.append("path_check_failed")
@@ -1134,7 +1158,7 @@ def _playlist_quality_for_item(item, path_text: str) -> Dict[str, Any]:
     }
 
 
-def _playlist_item_payload(item, query_artist="", query_title="", score=None):
+def _playlist_item_payload(item, query_artist="", query_title="", score=None, exists=None):
     path_text = _s(item.path)
     payload = {
         "query_artist": query_artist,
@@ -1153,7 +1177,7 @@ def _playlist_item_payload(item, query_artist="", query_title="", score=None):
             payload[field] = _s(getattr(item, field, "") or "")
         except Exception:
             payload[field] = ""
-    payload.update(_playlist_quality_for_item(item, path_text))
+    payload.update(_playlist_quality_for_item(item, path_text, exists))
     if score is not None:
         payload["score"] = score
     return payload
@@ -3046,8 +3070,9 @@ def _playlist_library_index() -> Dict[str, Any]:
         by_title: Dict[str, List[Dict[str, Any]]] = {}
         match_all: List[Dict[str, Any]] = []
         match_by_title: Dict[str, List[Dict[str, Any]]] = {}
+        exists = _playlist_folder_exists_checker()
         for item in lib.items([]):
-            payload = _playlist_item_payload(item, "", "", None)
+            payload = _playlist_item_payload(item, "", "", None, exists)
             for key in _playlist_path_keys(payload.get("path", "")):
                 by_path.setdefault(key, payload)
             seen_match_keys: set = set()
