@@ -2378,7 +2378,7 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
-   "[download] Stopped: provider_failed"
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -3878,7 +3878,7 @@
    "[fallback] Trying YouTube for the full album.",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
    "[fallback] YouTube failed: ytdlp failed",
-   "[download] Stopped: provider_failed"
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -4001,7 +4001,7 @@
    "[slskd] Failed: no peers",
    "[fallback] Skipped SoundCloud: no binary",
    "[fallback] Skipped YouTube: no cookies",
-   "[download] Stopped: provider_failed"
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -5113,7 +5113,7 @@
    "[fallback] Trying YouTube for the full album.",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024)",
    "[fallback] YouTube failed: ytdlp failed",
-   "[download] Stopped: provider_failed"
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -23462,7 +23462,7 @@
   "log": [
    "[import] Resolving MusicBrainz release before download…",
    "[import] SLSKD batch mode: album tracks will be queued together",
-   "[download] Stopped: provider_failed"
+   "[download] Stopped: download_failed"
   ],
   "outcomes": [
    {
@@ -33337,7 +33337,7 @@
    "[fallback] Trying YouTube for 1 missing track(s).",
    "  Downloading via YouTube → <TMP>/downloads/Artist/Album (2024) - ytdlp missing rec-5a8e51619f6ac616",
    "[fallback] YouTube failed: ytdlp failed",
-   "[download] Stopped: import_failed"
+   "[download] Stopped: tracks_partly_imported"
   ],
   "outcomes": [
    {
@@ -34753,7 +34753,7 @@
    "[import] Starting Beets import/tag/move for <TMP>/staged-1",
    "[import] Job import-1 started; waiting for completion...",
    "[import] Complete — files imported, tagged, and moved into the music folder",
-   "[download] Stopped: import_failed"
+   "[download] Stopped: tracks_partly_imported"
   ],
   "outcomes": [
    {

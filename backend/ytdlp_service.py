@@ -1160,6 +1160,10 @@ def _ytdlp_album_download(artist: str, album: str, year: str,
     raise RuntimeError("yt-dlp: no audio files downloaded")
 
 
+#: A source refusing yt-dlp (not "no such track"): HTTP 403/429 or YouTube's bot check.
+_YTDLP_REFUSED_RE = re.compile(r"HTTP Error (?:403|429)|too many requests|sign in to confirm", re.I)
+
+
 def _ytdlp_missing_tracks_download(artist: str, album: str, year: str,
                                    dest_dir: str, log: list,
                                    wanted_tracks: List[Dict[str, Any]],
@@ -1231,6 +1235,7 @@ def _ytdlp_missing_tracks_download(artist: str, album: str, year: str,
     downloaded = 0
     failed: List[str] = []
     last_auth_error = ""
+    refused = False  # a source refused a request: rate limited, blocked or bot check
     for idx, track in enumerate(wanted_tracks, start=1):
         title = _s(track.get("title", "")).strip()
         if not title:
@@ -1296,6 +1301,9 @@ def _ytdlp_missing_tracks_download(artist: str, album: str, year: str,
                                 break
                             if "drm" in str(ex).lower():
                                 log.append(f"  [yt-dlp] Skipping {target}: DRM protected")
+                            elif _YTDLP_REFUSED_RE.search(str(ex)):
+                                refused = True
+                                log.append(f"  [yt-dlp] Error: {ex}")
                             else:
                                 log.append(f"  [yt-dlp] Error: {ex}")
                             continue
@@ -1327,7 +1335,14 @@ def _ytdlp_missing_tracks_download(artist: str, album: str, year: str,
         )
         return downloaded
     if last_auth_error:
-        raise RuntimeError(last_auth_error)
+        auth_exc = RuntimeError(last_auth_error)
+        auth_exc.provider_error = True  # type: ignore[attr-defined]  # acquisition_service._is_provider_error
+        raise auth_exc
+    if refused:
+        refused_exc = RuntimeError(
+            "yt-dlp: no missing tracks downloaded; the source refused requests (rate limit or block)")
+        refused_exc.provider_error = True  # type: ignore[attr-defined]
+        raise refused_exc
     raise RuntimeError("yt-dlp: no missing tracks downloaded")
 
 
