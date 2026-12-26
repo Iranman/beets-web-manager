@@ -5,6 +5,7 @@ import {
   RecoveryReviewCard,
   equivalenceFailureText,
   formatLength,
+  markerLabel,
 } from '../src/features/importReview/RecoveryReviewCard';
 import type { RecoveryIdentityEquivalence, ReviewItem } from '../src/api/types';
 
@@ -45,7 +46,11 @@ const CASES: Array<[string, string]> = [
   ['title_differs', 'the title differs'],
   ['score_below_equivalence_threshold', 'fingerprint score below 90%'],
   ['embedded_recording_id_conflicts', "the file's embedded recording ID points elsewhere"],
+  ['disambiguation_unknown', 'MusicBrainz could not be checked for a version note'],
+  ['weak_sources_only', 'only a weakly sourced AcoustID link supports it'],
 ];
+
+const MATCHED_2 = '55555555-5555-4555-8555-555555555555';
 
 describe('EquivalenceEvidence', () => {
   it('renders nothing when the field is absent or empty', () => {
@@ -102,6 +107,74 @@ describe('EquivalenceEvidence', () => {
     expect(equivalenceFailureText('something_new', entry())).toBe('something new');
     expect(formatLength(undefined)).toBe('—');
     expect(formatLength(59.6)).toBe('1:00');
+  });
+});
+
+describe('EquivalenceEvidence per-member shape', () => {
+  const multi = () =>
+    entry({
+      accepted: false,
+      failed: ['disambiguation_unknown', 'version_marker', 'duration_differs'],
+      wanted_failed: ['disambiguation_unknown'],
+      wanted_version_markers: [],
+      wanted_disambiguation: null,
+      members: [
+        {
+          recording_id: MATCHED,
+          title: 'Peaches & Cream',
+          artist: '112',
+          duration_s: 194,
+          duration_delta_s: 0.6,
+          score: 0.97,
+          version_markers: ['release_group:clean'],
+          disambiguation: 'clean',
+          failed: ['version_marker'],
+        },
+        {
+          recording_id: MATCHED_2,
+          title: 'Peaches & Cream',
+          artist: '112',
+          duration_s: 260,
+          duration_delta_s: 66.6,
+          score: 0.95,
+          version_markers: [],
+          disambiguation: '',
+          failed: ['duration_differs'],
+        },
+      ],
+    });
+
+  it('shows Wanted once and one Matched column per member, each with its own reasons', () => {
+    render(<EquivalenceEvidence entries={[multi()]} />);
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('columnheader', { name: 'Wanted' })).toHaveLength(1);
+    expect(within(table).getByRole('columnheader', { name: 'Matched 1' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: 'Matched 2' })).toBeTruthy();
+    const problems = within(table).getByRole('rowheader', { name: 'Problems' }).closest('tr')!;
+    const cells = within(problems).getAllByRole('cell');
+    expect(cells).toHaveLength(3);
+    expect(cells[0].textContent).toBe('MusicBrainz could not be checked for a version note');
+    expect(cells[1].textContent).toBe('a version marker was found');
+    expect(cells[2].textContent).toBe('lengths differ by more than 4 s');
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href'));
+    expect(hrefs).toContain(`https://musicbrainz.org/recording/${MATCHED_2}`);
+  });
+
+  it('shows disambiguation text and renders release_group markers as album words', () => {
+    render(<EquivalenceEvidence entries={[multi()]} />);
+    const note = screen.getByRole('rowheader', { name: 'Version note' }).closest('tr')!;
+    const cells = within(note).getAllByRole('cell');
+    expect(cells.map((c) => c.textContent)).toEqual(['not checked', 'clean', 'none']);
+    expect(screen.getByText('album: clean')).toBeTruthy();
+    expect(screen.queryByText('release_group:clean')).toBeNull();
+    expect(markerLabel('remix')).toBe('remix');
+  });
+
+  it('old shape without members lists the whole-tier reasons once, below the table', () => {
+    render(<EquivalenceEvidence entries={[entry({ accepted: false, failed: ['title_differs'] })]} />);
+    expect(screen.queryByRole('rowheader', { name: 'Problems' })).toBeNull();
+    expect(screen.getAllByTestId('equivalence-failed')).toHaveLength(1);
+    expect(screen.getByText('Not accepted automatically because:')).toBeTruthy();
   });
 });
 

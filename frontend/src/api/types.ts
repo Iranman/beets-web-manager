@@ -2775,6 +2775,27 @@ export interface RecoveryIdentityEquivalence {
   score_threshold?: number | null;
   version_markers?: string[];
   embedded_recording_id?: string;
+  /** Failures on the wanted recording or the file itself. */
+  wanted_failed?: string[];
+  wanted_version_markers?: string[];
+  /** MusicBrainz disambiguation of the wanted recording; null = not checked. */
+  wanted_disambiguation?: string | null;
+  /** One per top-tier matched recording, each with its own `failed`. Absent
+   * on the first evidence shape, where only the top match is described. */
+  members?: RecoveryEquivalenceMember[];
+}
+
+export interface RecoveryEquivalenceMember {
+  recording_id?: string;
+  title?: string;
+  artist?: string;
+  duration_s?: number | null;
+  duration_delta_s?: number | null;
+  score?: number | null;
+  /** May include `release_group:<word>` from the album title. */
+  version_markers?: string[];
+  disambiguation?: string | null;
+  failed?: string[];
 }
 
 export interface AiSuggestion {

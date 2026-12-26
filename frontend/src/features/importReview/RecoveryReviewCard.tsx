@@ -26,12 +26,14 @@ import type {
   ProviderHealthRow,
   RecoveryCarrierIdentity,
   RecoveryExpectedTrack,
+  RecoveryEquivalenceMember,
   RecoveryIdentityEquivalence,
   RecoveryTrackStatus,
   ReviewItem,
   ReviewRecordingCandidate,
 } from '../../api/types';
 import { MbidLink, RecoveryStageIndicator, getRecoveryIdentity, isValidMbid } from './MbidLink';
+import type { ReactNode } from 'react';
 
 // ───────────────────────── provider-status classification ─────────────────────────
 
@@ -242,6 +244,10 @@ export function equivalenceFailureText(code: string, e: RecoveryIdentityEquivale
     }
     case 'embedded_recording_id_conflicts':
       return "the file's embedded recording ID points elsewhere";
+    case 'disambiguation_unknown':
+      return 'MusicBrainz could not be checked for a version note';
+    case 'weak_sources_only':
+      return 'only a weakly sourced AcoustID link supports it';
     default:
       return code.replace(/_/g, ' ');
   }
@@ -258,90 +264,138 @@ export function equivalenceRuleText(e: RecoveryIdentityEquivalence): string {
   return e.rule || 'equivalent recording rule';
 }
 
+/** A version marker in plain words: `release_group:clean` reads "album: clean". */
+export function markerLabel(m: string): string {
+  return m.startsWith('release_group:') ? `album: ${m.slice('release_group:'.length)}` : m;
+}
+
+function Markers({ list }: { list?: string[] }) {
+  const items = (list || []).filter(Boolean);
+  if (!items.length) return <span className="text-muted">none</span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {items.map((m) => (
+        <span key={m} className="rounded border border-graphite-700 bg-graphite-800 px-1.5 py-0.5 text-graphite-100">
+          {markerLabel(m)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Reasons({ codes, e }: { codes?: string[]; e: RecoveryIdentityEquivalence }) {
+  const list = (codes || []).filter(Boolean);
+  if (!list.length) return <span className="text-muted">no problems</span>;
+  return (
+    <ul className="list-disc pl-4 text-amber-200" data-testid="equivalence-failed">
+      {list.map((code) => (
+        <li key={code} data-failed-code={code}>{equivalenceFailureText(code, e)}</li>
+      ))}
+    </ul>
+  );
+}
+
+function disambiguationText(d: string | null | undefined): string {
+  if (d === null || d === undefined) return 'not checked';
+  return d.trim() || 'none';
+}
+
 function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
   const failed = (e.failed || []).filter(Boolean);
-  const markers = (e.version_markers || []).filter(Boolean);
   const accepted = failed.length === 0;
-  const score = pct(e.score);
+  // Current shape: one column per top-tier match, each with its own reasons.
+  // First shape (no members): only the top match is known, so the reasons stay
+  // whole-tier and are listed once below the table, never under one column.
+  const perMember = Array.isArray(e.members) && e.members.length > 0;
+  const members = perMember
+    ? e.members!
+    : [{
+        recording_id: e.matched_recording_id,
+        title: e.matched_title,
+        artist: e.matched_artist,
+        duration_s: e.matched_duration_s,
+        score: e.score,
+        version_markers: e.version_markers,
+      }];
   const threshold = pct(e.min_score ?? e.score_threshold);
   const gap = fmtSeconds(e.duration_delta_s);
-  const cell = 'px-2 py-1 align-top text-graphite-100';
+  const cell = 'px-2 py-1 align-top text-graphite-100 break-words';
   const rowHead = 'px-2 py-1 text-left align-top font-semibold text-muted';
+  const matchedLabel = (i: number) => (members.length > 1 ? `Matched ${i + 1}` : 'Matched');
+  const row = (label: string, wanted: ReactNode, each: (m: RecoveryEquivalenceMember) => ReactNode) => (
+    <tr>
+      <th scope="row" className={rowHead}>{label}</th>
+      <td className={cell}>{wanted}</td>
+      {members.map((m, i) => (
+        <td key={i} className={cell}>{each(m)}</td>
+      ))}
+    </tr>
+  );
   return (
     <li className="space-y-2" data-testid="equivalence-entry" data-equivalence-accepted={accepted ? 'true' : 'false'}>
       {e.file ? <p className="break-all font-mono text-xs text-muted">{e.file}</p> : null}
-      <table className="w-full table-fixed border-collapse text-xs">
-        <caption className="sr-only">Wanted recording compared with the recording the fingerprint matched</caption>
-        <thead>
-          <tr className="border-b border-graphite-700">
-            <td className="w-16" />
-            <th scope="col" className={rowHead}>Wanted</th>
-            <th scope="col" className={rowHead}>Matched</th>
-          </tr>
-        </thead>
-        <tbody className="tabular-nums">
-          <tr>
-            <th scope="row" className={rowHead}>Title</th>
-            <td className={`${cell} break-words`}>{e.wanted_title || '—'}</td>
-            <td className={`${cell} break-words`}>{e.matched_title || '—'}</td>
-          </tr>
-          <tr>
-            <th scope="row" className={rowHead}>Artist</th>
-            <td className={`${cell} break-words`}>{e.wanted_artist || '—'}</td>
-            <td className={`${cell} break-words`}>{e.matched_artist || '—'}</td>
-          </tr>
-          <tr>
-            <th scope="row" className={rowHead}>Length</th>
-            <td className={cell}>{formatLength(e.wanted_duration_s)}</td>
-            <td className={cell}>{formatLength(e.matched_duration_s)}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[18rem] border-collapse text-xs">
+          <caption className="sr-only">Wanted recording compared with each recording the fingerprint matched</caption>
+          <thead>
+            <tr className="border-b border-graphite-700">
+              <td />
+              <th scope="col" className={rowHead}>Wanted</th>
+              {members.map((_, i) => (
+                <th key={i} scope="col" className={rowHead}>{matchedLabel(i)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {row('Title', e.wanted_title || '—', (m) => m.title || '—')}
+            {row('Artist', e.wanted_artist || '—', (m) => m.artist || '—')}
+            {row('Length', formatLength(e.wanted_duration_s), (m) => (
+              <>
+                {formatLength(m.duration_s)}
+                {fmtSeconds(m.duration_delta_s) ? <span className="text-muted"> · gap {fmtSeconds(m.duration_delta_s)}</span> : null}
+              </>
+            ))}
+            {row('AcoustID score', threshold ? <span className="text-muted">needs {threshold}</span> : '—', (m) => pct(m.score) || '—')}
+            {perMember || e.wanted_disambiguation !== undefined
+              ? row('Version note', disambiguationText(e.wanted_disambiguation), (m) => disambiguationText(m.disambiguation))
+              : null}
+            {row('Version markers', <Markers list={e.wanted_version_markers} />, (m) => <Markers list={m.version_markers} />)}
+            {perMember
+              ? row('Problems', <Reasons codes={e.wanted_failed} e={e} />, (m) => <Reasons codes={m.failed} e={e} />)
+              : null}
+          </tbody>
+        </table>
+      </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs tabular-nums">
         <dt className="font-semibold text-muted">File length</dt>
         <dd className="text-graphite-100">
           {formatLength(e.file_duration_s)}
           {gap ? <span className="text-muted"> · largest gap {gap}</span> : null}
         </dd>
-        <dt className="font-semibold text-muted">AcoustID score</dt>
-        <dd className="text-graphite-100">
-          {score || '—'}
-          {threshold ? <span className="text-muted"> (needs {threshold})</span> : null}
-        </dd>
-        {markers.length ? (
-          <>
-            <dt className="font-semibold text-muted">Version markers</dt>
-            <dd className="flex flex-wrap gap-1">
-              {markers.map((m) => (
-                <span key={m} className="rounded border border-graphite-700 bg-graphite-800 px-1.5 py-0.5 text-graphite-100">
-                  {m}
-                </span>
-              ))}
-            </dd>
-          </>
-        ) : null}
       </dl>
       {accepted ? (
         <p className="text-xs font-semibold text-emerald-200" data-testid="equivalence-accepted">
           Accepted as the same song: {equivalenceRuleText(e)}
         </p>
+      ) : perMember ? (
+        <p className="text-xs font-semibold text-amber-200">Not accepted automatically. The problems are listed under each column.</p>
       ) : (
         <div className="text-xs">
           <p className="font-semibold text-amber-200">Not accepted automatically because:</p>
-          <ul className="mt-0.5 list-disc pl-5 text-graphite-100" data-testid="equivalence-failed">
-            {failed.map((code) => (
-              <li key={code} data-failed-code={code}>{equivalenceFailureText(code, e)}</li>
-            ))}
-          </ul>
+          <div className="mt-0.5 text-graphite-100">
+            <Reasons codes={failed} e={e} />
+          </div>
         </div>
       )}
       <div className="space-y-1">
         {isValidMbid(e.wanted_recording_id) ? (
           <MbidLink entity="recording" id={e.wanted_recording_id} status="suggested" label="Wanted recording" />
         ) : null}
-        {isValidMbid(e.matched_recording_id) ? (
-          <MbidLink entity="recording" id={e.matched_recording_id} status="suggested" label="Matched recording" />
-        ) : null}
+        {members.map((m, i) =>
+          isValidMbid(m.recording_id) ? (
+            <MbidLink key={i} entity="recording" id={m.recording_id} status="suggested" label={`${matchedLabel(i)} recording`} />
+          ) : null,
+        )}
       </div>
     </li>
   );
