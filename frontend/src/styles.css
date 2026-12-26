@@ -1685,6 +1685,17 @@ body {
     white-space: nowrap;
   }
   .lib-liner-figure.is-unknown { color: var(--bw-muted); }
+  /* Why the counts are approximate, and the way to re-read them. Stays visible when the band
+     collapses: the marker on the counts must always have its explanation in reach. */
+  .lib-liner-approx {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--bw-muted);
+  }
   .lib-liner-meta {
     display: flex;
     flex-wrap: wrap;

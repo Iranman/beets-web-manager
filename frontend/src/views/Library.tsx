@@ -10,11 +10,12 @@ import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getAlbumTracks, getArtistImageUrl } from '../api/client';
+import { getAlbumTracks, getArtistImageUrl, getStats } from '../api/client';
 import { apiGet } from '../lib/api';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useInterval } from '../lib/hooks';
 import type { LibraryAlbum, LibraryArtist, LibraryResponse, LibraryTrack } from '../types/api';
+import type { StatsResponse } from '../api/types';
 import { useEngineOffline, useReloadOnEngineReturn } from '../components/EngineOfflineBanner';
 import { RecordRing } from '../components/RecordRing';
 import CoverFlow, { type CoverFlowItem } from '../components/CoverFlow';
@@ -50,6 +51,12 @@ type AlbumRow = {
 
 const numberFmt = new Intl.NumberFormat();
 const countLabel = (n: number, noun: string) => `${numberFmt.format(n)} ${noun}${n === 1 ? '' : 's'}`;
+// The header's counts are the Beets library totals (GET /api/stats). The /api/library tree counts
+// disk folders and grouped cards, which can differ a lot from Beets rows; it is only a fallback.
+const isBeetsCounts = (v: unknown): v is StatsResponse => {
+  const o = v as Partial<StatsResponse> | null;
+  return Boolean(o) && [o?.artists, o?.albums, o?.tracks].every((n) => typeof n === 'number');
+};
 const ARTIST_LETTERS: ArtistLetter[] = ['all', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#'];
 
 const artistSortOptions: Array<{ value: ArtistSort; label: string }> = [
@@ -1061,6 +1068,8 @@ function LibraryEmpty() {
 
 export default function Library() {
   const [data, setData] = useState<LibraryResponse | null>(null);
+  // Beets library totals for the header: undefined while unread, null when the read failed.
+  const [beetsCounts, setBeetsCounts] = useState<StatsResponse | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -1126,8 +1135,21 @@ export default function Library() {
   useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
+  // Read the Beets totals once the library has loaded, again whenever it changes, and on Retry.
+  const [countsAttempt, setCountsAttempt] = useState(0);
+  const libraryVersionForCounts = data?.library_version;
+  useEffect(() => {
+    if (libraryVersionForCounts === undefined) return;
+    let cancelled = false;
+    getStats().then(
+      (counts) => { if (!cancelled) setBeetsCounts(isBeetsCounts(counts) ? counts : null); },
+      () => { if (!cancelled) setBeetsCounts(null); },
+    );
+    return () => { cancelled = true; };
+  }, [libraryVersionForCounts, countsAttempt]);
   const engineOffline = useEngineOffline();
   useReloadOnEngineReturn(useCallback(() => {
+    setCountsAttempt((n) => n + 1);
     void loadLibrary();
   }, [loadLibrary]));
 
@@ -1313,6 +1335,11 @@ export default function Library() {
     return urls;
   }, [allAlbumRows, libraryVersion]);
   const shownError = panelError(error, engineOffline);
+  // Exact Beets totals when the engine answered; else the folder-tree counts, marked approximate.
+  const headerCounts = beetsCounts ?? (beetsCounts === null && data ? data.stats : null);
+  const countsApproximate = !beetsCounts && Boolean(headerCounts);
+  const figure = (n: number | undefined, noun: string) =>
+    headerCounts ? `${countsApproximate ? '≈ ' : ''}${countLabel(n ?? 0, noun)}` : `— ${noun}s`;
 
   return (
     <div className="touch-controls space-y-4">
@@ -1325,11 +1352,20 @@ export default function Library() {
         <div className={cx('lib-liner', headerCollapsed && 'is-collapsed')}>
           <h1 className="lib-title">Browse music library</h1>
           <div className="lib-liner-figures">
-            {/* No library loaded yet, or the load failed: counts are unknown, not zero. */}
-            <span className={cx('lib-liner-figure', !data && 'is-unknown')}>{data ? countLabel(data.stats.artists, 'artist') : '— artists'}</span>
-            <span className={cx('lib-liner-figure', !data && 'is-unknown')}>{data ? countLabel(data.stats.albums, 'album') : '— albums'}</span>
-            <span className={cx('lib-liner-figure', !data && 'is-unknown')}>{data ? countLabel(data.stats.tracks, 'track') : '— tracks'}</span>
+            {/* Nothing read yet, or every read failed: counts are unknown, not zero. Approximate
+                counts are muted and prefixed, never shown as exact. */}
+            <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.artists, 'artist')}</span>
+            <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.albums, 'album')}</span>
+            <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.tracks, 'track')}</span>
           </div>
+          {countsApproximate ? (
+            <p className="lib-liner-approx" data-testid="library-counts-approximate">
+              <span>Approximate: library engine unavailable. These counts come from the music folders and can differ from Beets.</span>
+              <button className="inline-flex min-h-8 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={() => { setCountsAttempt((n) => n + 1); void loadLibrary(Boolean(data?.tracks_included)); }}>
+                Retry
+              </button>
+            </p>
+          ) : null}
           <div className="lib-liner-meta">
             <span className="liner-label">{data?.tracks_included ? 'Track search loaded' : 'Fast library summary'}</span>
             {libraryVersion ? <span className="liner-label">Catalog v{libraryVersion}</span> : null}

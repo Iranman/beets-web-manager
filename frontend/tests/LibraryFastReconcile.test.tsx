@@ -17,6 +17,9 @@ vi.mock('../src/lib/api', () => ({ apiGet: vi.fn(), ENGINE_OFFLINE_MESSAGE: 'Bee
 vi.mock('../src/api/client', () => ({
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
+  // The Beets totals read fails here, so the header shows the tree counts (marked approximate)
+  // and these tests can watch the tree swap in.
+  getStats: vi.fn(() => Promise.reject(new Error('Beets library unavailable'))),
 }));
 
 const mockApiGet = vi.mocked(apiGet);
@@ -63,7 +66,7 @@ describe('Library fast-path + disk reconciliation polling', () => {
     });
 
     // Imported content rendered without waiting on any disk walk.
-    expect(screen.getByText('1 artist')).toBeTruthy();
+    expect(screen.getByText('≈ 1 artist')).toBeTruthy();
     // Browse-only: the background disk check is silent.
     expect(screen.queryByText(/Checking disk|Disk check/)).toBeNull();
     expect(mockApiGet).toHaveBeenCalledTimes(1);
@@ -148,13 +151,13 @@ describe('Library fast-path + disk reconciliation polling', () => {
     });
     // Stale cache painted immediately; because it is still reconciling the page
     // keeps polling in the background.
-    expect(screen.getByText('2 albums')).toBeTruthy();
+    expect(screen.getByText('≈ 2 albums')).toBeTruthy();
 
     // The next background poll brings the refreshed tree; the OPEN page updates.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
-    expect(screen.getByText('3 albums')).toBeTruthy();
+    expect(screen.getByText('≈ 3 albums')).toBeTruthy();
 
     // Fresh (reconciled && !reconciling): polling stops.
     await act(async () => {
@@ -193,7 +196,8 @@ describe('Library fast-path + disk reconciliation polling', () => {
       });
     }
     expect(mockApiGet).toHaveBeenCalledTimes(callsWhenStalled);
-    expect(screen.queryByText(/Disk check|retry/i)).toBeNull();
+    // (The header's engine-unavailable Retry is a different state, mocked on in this file.)
+    expect(screen.queryByText(/Disk check|retry/i, { ignore: 'script, style, [data-testid="library-counts-approximate"] button' })).toBeNull();
   });
 
   it('stays bounded even if library_version changes on EVERY poll (the old B2 bug)', async () => {
