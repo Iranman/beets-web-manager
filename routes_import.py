@@ -1440,7 +1440,7 @@ def ai_suggest_folder():
 def import_folder_with_id():
     """Two-step import for a skipped folder:"""
     payload = request.get_json(silent=True)
-    body, status = start_folder_import_with_id(payload if isinstance(payload, dict) else {})
+    body, status = start_folder_import_with_id(payload if isinstance(payload, dict) else {}, human_review=True)
     return json_route_result(body, status)
 
 
