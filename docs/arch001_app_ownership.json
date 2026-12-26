@@ -549,7 +549,7 @@
     "_acq_resolve_release_rgid",
     "_acq_row_album_type"
    ],
-   "caller_count": 748,
+   "caller_count": 749,
    "dependencies": []
   },
   {
@@ -8866,21 +8866,44 @@
    "dependencies": []
   },
   {
-   "name": "_version_aware_album_track_match",
+   "name": "_version_match_fn_for_release",
    "module": "backend/matching_service.py",
    "lines": [
     2137,
-    2159
+    2144
    ],
-   "size": 23,
-   "body_lines": 17,
+   "size": 8,
+   "body_lines": 3,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "UNCLASSIFIED",
+   "desired_owner": "UNCLASSIFIED",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "_album_mb_completeness"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_s",
+    "_version_aware_album_track_match"
+   ]
+  },
+  {
+   "name": "_version_aware_album_track_match",
+   "module": "backend/matching_service.py",
+   "lines": [
+    2147,
+    2174
+   ],
+   "size": 28,
+   "body_lines": 21,
    "route": null,
    "mutation_capable": false,
    "domain": "MATCHING",
    "desired_owner": "backend/matching_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_album_mb_completeness"
+    "_version_match_fn_for_release"
    ],
    "caller_count": 1,
    "dependencies": [
@@ -8892,8 +8915,8 @@
    "name": "_ai_review_album_track_candidates",
    "module": "backend/matching_service.py",
    "lines": [
-    2161,
-    2263
+    2176,
+    2278
    ],
    "size": 103,
    "body_lines": 99,
@@ -8917,8 +8940,8 @@
    "name": "_scan_album_track_integrity",
    "module": "backend/matching_service.py",
    "lines": [
-    2271,
-    2477
+    2286,
+    2492
    ],
    "size": 207,
    "body_lines": 202,
@@ -8945,8 +8968,8 @@
    "name": "_album_mb_match_plan",
    "module": "backend/matching_service.py",
    "lines": [
-    2480,
-    2555
+    2495,
+    2570
    ],
    "size": 76,
    "body_lines": 74,
@@ -8972,8 +8995,8 @@
    "name": "_album_mb_completeness",
    "module": "backend/matching_service.py",
    "lines": [
-    2558,
-    2663
+    2573,
+    2678
    ],
    "size": 106,
    "body_lines": 104,
@@ -8996,7 +9019,7 @@
     "_album_item_abs_path",
     "_fetch_mb_release_tracklist",
     "_s",
-    "_version_aware_album_track_match",
+    "_version_match_fn_for_release",
     "items"
    ]
   },
@@ -9004,8 +9027,8 @@
    "name": "_remove_album_track_items",
    "module": "backend/matching_service.py",
    "lines": [
-    2666,
-    2711
+    2681,
+    2726
    ],
    "size": 46,
    "body_lines": 32,
@@ -9030,8 +9053,8 @@
    "name": "_artist_folder_name_without_mbid",
    "module": "backend/matching_service.py",
    "lines": [
-    2720,
-    2721
+    2735,
+    2736
    ],
    "size": 2,
    "body_lines": 1,
@@ -9062,8 +9085,8 @@
    "name": "_stamp_folder_for_item_path",
    "module": "backend/matching_service.py",
    "lines": [
-    2724,
-    2751
+    2739,
+    2766
    ],
    "size": 28,
    "body_lines": 22,
@@ -9084,8 +9107,8 @@
    "name": "_artist_folder_album_rows",
    "module": "backend/matching_service.py",
    "lines": [
-    2754,
-    2762
+    2769,
+    2777
    ],
    "size": 9,
    "body_lines": 4,
@@ -9106,8 +9129,8 @@
    "name": "_stamp_artist_folder_album_mbid_counts",
    "module": "backend/matching_service.py",
    "lines": [
-    2765,
-    2806
+    2780,
+    2821
    ],
    "size": 42,
    "body_lines": 37,
@@ -9131,8 +9154,8 @@
    "name": "_playlist_artist_credit_info",
    "module": "backend/matching_service.py",
    "lines": [
-    2812,
-    2838
+    2827,
+    2853
    ],
    "size": 27,
    "body_lines": 26,
