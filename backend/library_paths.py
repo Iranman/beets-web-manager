@@ -24,14 +24,19 @@ from typing import Callable, Dict, List, Tuple
 _NOT_LEFTOVER_STATUSES = frozenset({"path_unavailable", "missing_file", "other_album", "expected_missing"})
 
 
+def _slashes(text: str) -> str:
+    """'/' separators (a string edit, not a filesystem rename)."""
+    return (text or "").replace(os.sep, "/")
+
+
 def path_key(path: str) -> str:
     """Lookup key for a path: '/' separators and NFC Unicode, so a macOS-made
     NFD database path matches the NFC name a Linux directory listing returns."""
-    return unicodedata.normalize("NFC", (path or "").replace(os.sep, "/"))
+    return unicodedata.normalize("NFC", _slashes(path))
 
 
 def _norm_root(root: str) -> str:
-    text = str(root).replace(os.sep, "/").rstrip("/")
+    text = _slashes(str(root)).rstrip("/")
     return text or "/"
 
 
@@ -70,7 +75,7 @@ class PathRootResolver:
 
     def absolute(self, raw: str) -> str:
         """The stored path made absolute against MUSIC_ROOT (Beets' own rule)."""
-        raw = (raw or "").replace(os.sep, "/")
+        raw = _slashes(raw)
         if raw and not raw.startswith("/") and not (len(raw) > 1 and raw[1] == ":"):
             return f"{self.root}/{raw}"
         return raw
@@ -83,7 +88,7 @@ class PathRootResolver:
     def locate(self, abs_path: str) -> str:
         """The file's path under MUSIC_ROOT when Beets stores it outside it,
         else ''. Paths already under MUSIC_ROOT return '' (nothing to map)."""
-        abs_path = (abs_path or "").replace(os.sep, "/")
+        abs_path = _slashes(abs_path)
         if not abs_path or self.under_root(abs_path):
             return ""
         self.outside_root += 1
@@ -116,7 +121,7 @@ class PathRootResolver:
 
     def stored_candidates(self, mounted_path: str) -> List[str]:
         """Stored-path spellings of a file under MUSIC_ROOT, for each foreign root seen."""
-        mounted_path = mounted_path.replace(os.sep, "/")
+        mounted_path = _slashes(mounted_path)
         if not mounted_path.startswith(self.root + "/"):
             return []
         rel = mounted_path[len(self.root):]
