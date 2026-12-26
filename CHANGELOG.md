@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Playlist tab: the library index behind matching and suggestions builds about 3-4x faster on large libraries.** Profiling a synthetic 19,000-item library showed most of the build time was not the per-item file-existence check: every item path re-resolved all five allowed library/download roots (95,000 `realpath` calls). The allowed roots are now resolved once per setting value (`_playlist_resolve_item_path`, also used by Plex sync and playlist staging), and the index lists each album folder once instead of checking each file separately. Measured build time on the fixture went from 41.8 s to 12.7 s on Windows. The results are unchanged: missing files are still flagged, and symlinks, case mismatches and folders that cannot be listed all fall back to the previous per-file check. The per-item containment check (symlink safety) is kept.
+
 ## v0.19.0 - 2026-12-23
 
 ### Fixed

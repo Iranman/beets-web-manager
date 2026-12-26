@@ -6,7 +6,7 @@ from __future__ import annotations
 import backend.provider_boundary as provider_boundary
 from backend import config_layers
 from backend.security import OutboundPolicyError
-import json, math, os, re, socket, time, unicodedata, uuid
+import functools, json, math, os, re, socket, time, unicodedata, uuid
 import urllib.error, urllib.parse, urllib.request
 from collections import Counter
 from pathlib import Path
@@ -30,6 +30,23 @@ from backend.app_runtime import _norm, _path_is_under, DOWNLOADS_ALLOWED_ROOTS, 
 _PLAYLIST_UNRESOLVED_PATH = Path("/nonexistent/beets-web-manager-unresolved-playlist-path")
 
 
+@functools.lru_cache(maxsize=8)
+def _resolved_roots(roots: Tuple[Any, ...]) -> Tuple[Path, ...]:
+    """realpath() of each allowed root, memoized on the root values.
+
+    Resolving five roots per item was ~80% of a 19k-item playlist index
+    build. Keying on the (patchable) values keeps a changed setting exact.
+    """
+    # ponytail: a root symlink retargeted at runtime stays cached until restart.
+    out = []
+    for root in roots:
+        try:
+            out.append(Path(root).resolve(strict=False))
+        except Exception:
+            pass
+    return tuple(out)
+
+
 def _playlist_resolve_item_path(path_value: Any) -> Path:
     raw = _s(path_value).strip()
     if not raw:
@@ -37,16 +54,11 @@ def _playlist_resolve_item_path(path_value: Any) -> Path:
     path = Path(raw)
     # Validated download roots only: an unsafe DOWNLOADS_ROOT or
     # PLAYLIST_DOWNLOAD_ROOT ("/" or overlapping the library) adds nothing (#268 S-4).
-    allowed_roots = [MUSIC_ROOT.resolve(strict=False)] + [
-        root.resolve(strict=False)
-        for root in (*PLAYLIST_DOWNLOAD_ALLOWED_ROOTS, *DOWNLOADS_ALLOWED_ROOTS)
-    ]
-    for alias in PLAYLIST_PATH_ROOT_ALIASES:
-        try:
-            allowed_roots.append(Path(alias).resolve(strict=False))
-        except Exception:
-            pass
     if path.is_absolute():
+        allowed_roots = _resolved_roots((
+            MUSIC_ROOT, *PLAYLIST_DOWNLOAD_ALLOWED_ROOTS, *DOWNLOADS_ALLOWED_ROOTS,
+            *PLAYLIST_PATH_ROOT_ALIASES,
+        ))
         try:
             resolved = path.resolve(strict=False)
             for root in allowed_roots:
