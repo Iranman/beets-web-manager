@@ -131,16 +131,14 @@ class SnapshotBuildTests(_CacheCase):
         # A Lidarr failure no longer discards the completed library work or fails
         # the job: the list is rebuilt from the library side and the Lidarr part
         # is marked unavailable (was: hard-fail, keep the last good snapshot).
-        self._build()
+        # With no earlier good Lidarr fetch there is nothing to keep: library side only.
         self.library = self._library_with_one_downloadable_album()
-        self.wanted = self.wanted[:10]
         self.wanted_error = "Lidarr did not respond in time (wanted list)"
         job = self._build(force=True)
         self.assertEqual(job.status, "success", job.log)
         self.assertTrue(job.result.get("degraded"))
         self.assertTrue(any("library side only" in line for line in job.log))
         snap, cache = acq.acquisition_queue_snapshot()
-        # The library row survives; the Lidarr-only wanted rows are dropped.
         self.assertEqual(len(snap["items"]), 1)
         self.assertEqual(snap["items"][0]["artist"], "Local Artist")
         self.assertEqual(snap["wanted_error"], "Lidarr did not respond in time (wanted list)")

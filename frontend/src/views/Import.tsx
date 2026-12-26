@@ -5,7 +5,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { apiJson, getAcquisitionQueue, getLibraryMissingMbIds, getRecentImports, getReviewQueue } from '../api/client';
-import type { AcquisitionQueueCache, RecentImport } from '../api/types';
+import type { AcquisitionQueueCache, AcquisitionQueueResponse, RecentImport } from '../api/types';
 import { AcquisitionPanel, type SourceFilter } from '../features/acquisition/AcquisitionPanel';
 import { HistoryPanel } from '../features/history/HistoryPanel';
 import { ImportReviewPage } from '../features/importReview/ImportReviewPage';
@@ -38,7 +38,10 @@ type SummaryState = {
   error: string;
   acquireTotal: number;
   missingMusic: number;
-  lidarrWanted: number;
+  /** null when Lidarr's wanted count is unknown (Lidarr unavailable): never shown or read as 0. */
+  lidarrWanted: number | null;
+  /** Find Music's Lidarr rows are its last good list (the backend's rows_from_last_good). */
+  acquireLidarrCached: boolean;
   merged: number;
   /** Find Music list state; null when the queue request failed or sent none. */
   acquireCache: AcquisitionQueueCache['state'] | null;
@@ -70,6 +73,7 @@ const EMPTY_SUMMARY: SummaryState = {
   acquireTotal: 0,
   missingMusic: 0,
   lidarrWanted: 0,
+  acquireLidarrCached: false,
   merged: 0,
   acquireCache: null,
   acquireCacheBuilt: false,
@@ -134,8 +138,24 @@ function summarizeJobs(jobs: Job[]) {
   };
 }
 
+/** The Find Music figures of the summary, as the queue reports them. An unknown Lidarr count
+ * (null while Lidarr is unavailable) stays null, never 0; the cached-rows flag is the backend's. */
+export function acquireSummaryFields(acquire: AcquisitionQueueResponse) {
+  return {
+    acquireTotal: acquire.total ?? 0,
+    missingMusic: acquire.counts?.beets ?? 0,
+    lidarrWanted: acquire.counts && acquire.counts.lidarr !== undefined ? acquire.counts.lidarr : 0,
+    acquireLidarrCached: Boolean(acquire.lidarr?.state === 'unavailable' && acquire.lidarr.rows_from_last_good),
+    merged: acquire.counts?.merged ?? 0,
+    acquireCache: acquire.cache?.state ?? null,
+    acquireCacheBuilt: Boolean(acquire.cache?.built_at),
+  };
+}
+
 function tabBadge(tabId: string, summary: SummaryState) {
   if (summary.loading) return '';
+  // With Lidarr's last good rows counted, the header says "some counts are last known" (a word
+  // in the tab badge wraps the tab at phone widths).
   if (tabId === 'acquire') return summary.acquireTotal ? compact(summary.acquireTotal) : '';
   if (tabId === 'review') return summary.reviewTotal ? compact(summary.reviewTotal) : '';
   if (tabId === 'missing-ids') return summary.missingMb ? compact(summary.missingMb) : '';
@@ -163,7 +183,7 @@ export function importNextAction(summary: SummaryState): string {
   if (summary.acquireCache === 'empty') return 'Find Music list not built';
   if (summary.acquireCache === 'failed' && !summary.acquireCacheBuilt) return 'Find Music list failed';
   if (summary.missingMusic || summary.lidarrWanted) return 'Find music';
-  if (summary.partial) return 'Status incomplete';
+  if (summary.partial || summary.lidarrWanted === null) return 'Status incomplete';
   return 'Ready';
 }
 
@@ -215,14 +235,7 @@ export default function Import() {
       loading: false,
       error: failures.length ? sentences(failedBecause('Some import counts could not be loaded', failures[0]), 'The figures shown for them are the last known ones; they refresh on their own.') : '',
       partial: failures.length > 0,
-      ...(acquire ? {
-        acquireTotal: acquire.total ?? 0,
-        missingMusic: acquire.counts?.beets ?? 0,
-        lidarrWanted: acquire.counts?.lidarr ?? 0,
-        merged: acquire.counts?.merged ?? 0,
-        acquireCache: acquire.cache?.state ?? null,
-        acquireCacheBuilt: Boolean(acquire.cache?.built_at),
-      } : {}),
+      ...(acquire ? acquireSummaryFields(acquire) : {}),
       ...(review ? {
         reviewTotal: review.total ?? 0,
         pendingAi: review.counts?.pending_ai ?? 0,
@@ -368,7 +381,7 @@ export default function Import() {
               </Link>
             </span>
           ) : null}
-          {summary.partial && !summary.loading ? <span className="text-warning">some counts are last known</span> : null}
+          {(summary.partial || summary.acquireLidarrCached) && !summary.loading ? <span className="text-warning">some counts are last known</span> : null}
         </p>
       </header>
 

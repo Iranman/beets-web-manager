@@ -1,0 +1,138 @@
+// #921 QA F1: when a Lidarr refresh fails, Find Music keeps Lidarr's last good rows
+// (lidarr.rows_from_last_good). Those rows, and the totals that count them, must say so;
+// without cached rows the copy keeps saying wanted albums are unknown.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/api/client')>();
+  return {
+    ...actual,
+    getAcquisitionQueue: vi.fn(),
+    refreshAcquisitionQueue: vi.fn(),
+    getAcquisitionDownloadAllActive: vi.fn(),
+    retryLidarrWanted: vi.fn(),
+    getYtdlpStatus: vi.fn(),
+    startAcquisitionDownloadAll: vi.fn(),
+  };
+});
+
+import * as client from '../src/api/client';
+import type { AcquisitionQueueResponse } from '../src/api/types';
+import { AcquisitionPanel, PAGE_SIZE } from '../src/features/acquisition/AcquisitionPanel';
+import { acquireSummaryFields, importNextAction } from '../src/views/Import';
+
+const mocked = vi.mocked(client);
+const MBID = '11111111-2222-3333-4444-555555555555';
+
+function unavailable(rowsFromLastGood: boolean): AcquisitionQueueResponse {
+  return {
+    ok: true,
+    items: [{
+      key: 'k1', artist: 'Artist 1', album: 'Album 1', year: '2001', mbid: MBID,
+      sources: ['lidarr'], sort_key: 'a1', actions: { can_download: true },
+      wanted: { monitored: true, mb_albumid: MBID }, local: null,
+    }],
+    total: 1, offset: 0, limit: PAGE_SIZE,
+    // The backend nulls the Lidarr-derived counts while Lidarr is unavailable.
+    counts: { all: 1, beets: 0, lidarr: null, merged: null, unmonitored: null },
+    album_types: { album: 1 },
+    cache: {
+      state: 'ready', built_at: 1_700_000_000, age_seconds: 60, build_seconds: 4, max_age_seconds: 21600,
+      job_id: null, refreshing: false, last_error: '', last_error_at: null, include_unmonitored: false,
+    },
+    download_sources: { slskd_configured: true, slskd_error: '', fallback_chain: [], fallbacks: {} },
+    library_error: '', wanted_error: 'Lidarr timed out',
+    lidarr: {
+      state: 'unavailable', wanted_count: null, error: 'Lidarr timed out', age_seconds: 10, retryable: true,
+      last_good: { wanted_count: 1, fetched_at: 1_700_000_000, age_seconds: 7200 },
+      rows_from_last_good: rowsFromLastGood,
+    },
+  } as unknown as AcquisitionQueueResponse;
+}
+
+const renderPanel = () => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter initialEntries={['/import?tab=acquire']}><AcquisitionPanel /></MemoryRouter>
+  </QueryClientProvider>,
+);
+
+beforeEach(() => {
+  mocked.getAcquisitionDownloadAllActive.mockResolvedValue({ ok: true, active: false, job: null, batch: null, previous_batch: null, last_job: null } as never);
+  mocked.getYtdlpStatus.mockResolvedValue({ ok: true, ready: true, enabled: true, cookie_file: '', cookie_candidates: [], message: '' } as never);
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('Find Music while Lidarr is unavailable', () => {
+  it('labels the cached Lidarr rows, the alert and the total as its last good list', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(unavailable(true));
+    renderPanel();
+    expect(await screen.findByText(/Lidarr is unavailable\. The Lidarr albums shown come from its last good list, 2 h ago, and may be out of date\./)).toBeTruthy();
+    expect(screen.queryByText(/Wanted albums are unknown, not zero/)).toBeNull();
+    expect(screen.getByText('Wanted (last known)')).toBeTruthy();
+    // The source-filter button is also called "Wanted"; no row chip is.
+    expect(screen.queryAllByText('Wanted', { exact: true }).filter((el) => el.closest('.MuiChip-root'))).toHaveLength(0);
+    expect(screen.getByText('Showing 1-1 of 1, with Lidarr albums from its last good list')).toBeTruthy();
+    expect(screen.getByText('Lidarr wanted: unknown')).toBeTruthy();
+  });
+
+  it('keeps "unknown, not zero" and no stale cue when no Lidarr rows are cached', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(unavailable(false));
+    renderPanel();
+    expect(await screen.findByText(/Wanted albums are unknown, not zero/)).toBeTruthy();
+    expect(screen.queryByText(/come from its last good list/)).toBeNull();
+    expect(screen.queryByText('Wanted (last known)')).toBeNull();
+    expect(screen.getByText('Showing 1-1 of 1')).toBeTruthy();
+  });
+});
+
+describe('Download All with cached Lidarr rows (#921 F6)', () => {
+  const row = (n: number, cached: boolean) => ({
+    key: `k${n}`, artist: `Artist ${n}`, album: `Album ${n}`, year: '2001', mbid: MBID, sort_key: `a${n}`,
+    sources: cached ? ['lidarr'] : ['beets'], actions: { can_download: true },
+    wanted: cached ? { monitored: true, mb_albumid: MBID } : null, local: null,
+    ...(cached ? { lidarr_cached: true } : {}),
+  });
+
+  it('counts and confirms only the rows the server takes, and keeps its notice', async () => {
+    const queue = unavailable(true);
+    queue.items = [row(1, false), row(2, true), row(3, false), row(4, true)] as never;
+    queue.total = 4;
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    mocked.startAcquisitionDownloadAll.mockResolvedValue({
+      ok: true, job_id: 'job-1', count: 2, skipped: 0, skipped_lidarr_cached: 1,
+      notice: 'Lidarr is unavailable; 1 Lidarr album(s) from its last list were not included.',
+    } as never);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel();
+    const button = await screen.findByRole('button', { name: 'Download next 2' });
+    expect(screen.getByText("2 Lidarr albums from its last good list won't be included.")).toBeTruthy();
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(mocked.startAcquisitionDownloadAll).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0]).toMatch(/for 2 Acquire item\(s\)\?.*2 Lidarr albums from its last good list won't be included\./);
+    expect(mocked.startAcquisitionDownloadAll.mock.calls[0][0].keys).toEqual(['k1', 'k3']);
+    expect(await screen.findByText(/1 Lidarr album\(s\) from its last list were not included\./)).toBeTruthy();
+    confirm.mockRestore();
+  });
+});
+
+describe('Workbench summary with an unknown Lidarr count', () => {
+  const base = {
+    loading: false, error: '', acquireTotal: 0, missingMusic: 0, lidarrWanted: 0, acquireLidarrCached: false, merged: 0,
+    acquireCache: 'ready' as const, acquireCacheBuilt: true, partial: false,
+    reviewTotal: 0, pendingAi: 0, skipped: 0, missingMb: 0, runningJobs: 0, failedJobs: 0, latestJob: '',
+  } as unknown as Parameters<typeof importNextAction>[0];
+
+  it('maps an unknown Lidarr count to null, never 0, and keeps the cached-rows flag', () => {
+    expect(acquireSummaryFields(unavailable(true))).toMatchObject({ lidarrWanted: null, acquireLidarrCached: true, acquireTotal: 1 });
+    expect(acquireSummaryFields(unavailable(false))).toMatchObject({ lidarrWanted: null, acquireLidarrCached: false });
+  });
+
+  it('an unknown wanted count is never "Ready"', () => {
+    expect(importNextAction(base)).toBe('Ready');
+    expect(importNextAction({ ...base, lidarrWanted: null })).toBe('Status incomplete');
+  });
+});
