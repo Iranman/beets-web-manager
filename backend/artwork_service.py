@@ -262,8 +262,12 @@ def _release_art_cache_info(mbid: str) -> Dict[str, Any]:
         if not ext:
             return {}
         mime = _RELEASE_ART_MIME[ext]
+    try:  # evicted or replaced since is_file(): no entry, never a 500 for the whole list
+        mtime = int(image_path.stat().st_mtime)
+    except OSError:
+        return {}
     return {
-        "url": f"/api/release-art-cache/{mbid}?v={int(image_path.stat().st_mtime)}",
+        "url": f"/api/release-art-cache/{mbid}?v={mtime}",
         "image_file": image_name,
         "path": image_path,
         "mime": mime,
