@@ -548,7 +548,7 @@ def _candidate_track_local_candidates(folder: str) -> List[Dict[str, Any]]:
 # added in a disc subfolder can shift an index for up to the TTL; the file
 # served is still a checked file of that same row.
 _PENDING_AUDIO_CACHE_TTL = 5.0
-_pending_audio_cache: Dict[Tuple[str, int], Tuple[float, tuple, str, str, Any]] = {}
+_pending_audio_cache: Dict[Tuple[str, int, str], Tuple[float, tuple, str, str, Any]] = {}
 
 
 def _pending_audio_dir_sig(folder: str) -> Any:
@@ -559,11 +559,16 @@ def _pending_audio_dir_sig(folder: str) -> Any:
     return (st.st_dev, st.st_ino, st.st_mtime_ns)
 
 
-def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Path, os.stat_result]]:
+def _pending_review_audio_file(review_id: Any, track: int = -1,
+                               file: str = "") -> Optional[Tuple[Path, os.stat_result]]:
     """The local file a Review row's track comparison numbers ``source_index``
-    == ``track``, so the user can listen to it before importing, with the
-    ``lstat`` it passed the checks with (the route opens it only if the opened
-    file is this same file).
+    == ``track``, or (exactly one of the two) the one candidate of that row
+    whose basename is exactly ``file`` (the recovery card's
+    ``identity_equivalence[].file``), so the user can listen to it before
+    importing, with the ``lstat`` it passed the checks with (the route opens it
+    only if the opened file is this same file). ``file`` is only compared with
+    the basenames of the row's own candidates, never joined into a path; no
+    match or several (the same name on two discs) is None.
 
     The client never names a path: ``review_id`` only selects a row already in
     the Pending Review store (exact id match), and the folder is that row's
@@ -572,7 +577,7 @@ def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Pat
     realpath stays inside that folder and that root. Anything else is None
     (the route answers 404)."""
     rid = _s(review_id)
-    if not rid.startswith("pending:") or track < 0:
+    if not rid.startswith("pending:") or (track < 0) == (not file):
         return None
     # A seek is a fresh Range request, so the queue parse and the folder walk
     # (the expensive part) are reused for a few seconds; every check below
@@ -585,7 +590,7 @@ def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Pat
     except OSError:
         return None
     now = time.monotonic()
-    key = (rid, track)
+    key = (rid, track, file)
     hit = _pending_audio_cache.get(key)
     stored, path = "", ""
     if hit and hit[0] > now and hit[1] == queue_sig and hit[4] == _pending_audio_dir_sig(hit[2]):
@@ -601,9 +606,15 @@ def _pending_review_audio_file(review_id: Any, track: int) -> Optional[Tuple[Pat
     if not path:
         dir_sig = _pending_audio_dir_sig(stored)
         candidates = _candidate_track_local_candidates(str(source))
-        if track >= len(candidates):
+        if file:
+            named = [c["path"] for c in candidates if os.path.basename(c["path"]) == file]
+            if len(named) != 1:
+                return None
+            path = named[0]
+        elif track >= len(candidates):
             return None
-        path = candidates[track]["path"]
+        else:
+            path = candidates[track]["path"]
         if len(_pending_audio_cache) >= 64:
             _pending_audio_cache.clear()
         _pending_audio_cache[key] = (now + _PENDING_AUDIO_CACHE_TTL, queue_sig, stored, path, dir_sig)
