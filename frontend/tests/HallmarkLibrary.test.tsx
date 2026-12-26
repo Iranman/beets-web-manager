@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import Library from '../src/views/Library';
 import { apiGet } from '../src/lib/api';
+import { getStats } from '../src/api/client';
 import { getAlbumTracks } from '../src/api/client';
 import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 
@@ -14,6 +15,7 @@ vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => Promise.resolve({ tracks: [] })),
+  getStats: vi.fn(() => new Promise(() => {})),
 }));
 
 const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({
@@ -46,6 +48,7 @@ async function renderLibrary() {
     stats: { artists: 2, albums: 2, tracks: 24 },
     library_version: 3,
   } as LibraryResponse);
+  vi.mocked(getStats).mockResolvedValue({ artists: 2, albums: 2, tracks: 24 });
   render(<MemoryRouter><Library /></MemoryRouter>);
   await act(async () => {});
 }

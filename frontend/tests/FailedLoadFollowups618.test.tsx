@@ -17,6 +17,7 @@ let engineUp = false;
 let failAll = false;
 const ok: Record<string, unknown> = {
   '/api/library': { ok: true, artists: [], stats: { artists: 2, albums: 3, tracks: 4 }, library_version: 1, reconciled: true },
+  '/api/stats': { artists: 2, albums: 3, tracks: 4 },
   '/api/transactions': { ok: true, transactions: [{ id: 'tx-1', created_at: 0, updated_at: 0, operation_type: 'album_cleanup', status: 'Applied', dry_run: false, summary: 'Old row', confidence: {}, counts: {} }], total: 1 },
   '/api/jobs': { ok: true, jobs: [] },
 };
