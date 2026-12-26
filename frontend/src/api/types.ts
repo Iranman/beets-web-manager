@@ -216,6 +216,8 @@ export interface MatchingDecisionDimensions {
  * authorization field. Read-only. */
 export interface MatchingDecision {
   action_allowed?: boolean;
+  /** A person may confirm this match by hand (backend matching_contract); never an automatic grant. */
+  manual_import_allowed?: boolean;
   explanation?: string;
   reason_code?: string;
   reason?: string;
@@ -277,6 +279,8 @@ export interface RecoveryTrackStatus {
 
 export interface ReviewPreflight {
   ok?: boolean;
+  /** The tracklist heuristic alone passed; `ok` can still be false when the identity decision refuses. */
+  tracklist_ok?: boolean;
   matches?: number;
   expected?: number;
   audio_count?: number;

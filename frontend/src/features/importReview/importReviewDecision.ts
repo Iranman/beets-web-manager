@@ -263,6 +263,10 @@ export type IdentityRejectionSource = {
   mb_releasegroupid?: string;
   representative_mb_albumid?: string;
   mb_albumid?: string;
+  /** The suggestion's backend album preflight: authoritative for this same candidate (D04). */
+  preflight?: ReviewEvidence['preflight'] | null;
+  preflight_note?: string;
+  review_evidence?: Pick<ReviewEvidence, 'deterministic_decision'>;
 };
 
 /**

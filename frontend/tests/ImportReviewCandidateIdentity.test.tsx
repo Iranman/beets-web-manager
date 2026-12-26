@@ -27,13 +27,12 @@ const build = (suggestion?: Record<string, unknown>) =>
 
 describe('candidate match keeps an unresolved artist identity (#596)', () => {
   it('unresolved suggestion stays null: importable by hand, not auto', () => {
-    for (const suggestion of [undefined, { identity_validated: null, mb_releasegroupid: RG }]) {
-      const match = build(suggestion);
-      expect(match.identity_validated).toBeNull();
-      expect(match.is_importable).toBe(true);
-      expect(match.auto_fix_eligible).toBe(false);
-      expect(match.auto_fix_reason).not.toMatch(/Auto-import eligible/);
-    }
+    // D04: the suggestion's backend preflight governs this candidate; without one it is not_run.
+    const match = build({ identity_validated: null, mb_releasegroupid: RG, preflight: { ok: true, matching_decision: { action_allowed: true } } });
+    expect(match.identity_validated).toBeNull();
+    expect(match.is_importable).toBe(true);
+    expect(match.auto_fix_eligible).toBe(false);
+    expect(match.auto_fix_reason).not.toMatch(/Auto-import eligible/);
   });
 
   it('a proven identity for another candidate does not carry over', () => {
@@ -42,7 +41,7 @@ describe('candidate match keeps an unresolved artist identity (#596)', () => {
   });
 
   it('a proven identity for this candidate is auto eligible', () => {
-    const match = build({ identity_validated: true, mb_releasegroupid: RG });
+    const match = build({ identity_validated: true, mb_releasegroupid: RG, preflight: { ok: true, matching_decision: { action_allowed: true } } });
     expect(match.identity_validated).toBe(true);
     expect(match.auto_fix_eligible).toBe(true);
   });
@@ -63,7 +62,8 @@ describe('AI match with an unresolved identity is not auto eligible (#596)', () 
   });
 
   it('true is auto eligible', () => {
-    const match = buildAiSelectedMatch({ ...suggestion, identity_validated: true });
+    // D04: auto-import ready also needs the backend matching decision to allow the action.
+    const match = buildAiSelectedMatch({ ...suggestion, identity_validated: true, preflight: { ...suggestion.preflight, matching_decision: { action_allowed: true } } });
     expect(match.auto_fix_eligible).toBe(true);
     expect(match.auto_fix_reason).toMatch(/Auto-import eligible/);
   });
