@@ -860,6 +860,11 @@ def _pending_review_row_overlaps(folder_path: str, wanted, items: Optional[list]
     return False
 
 
+_MISSING_TRACK_REVIEW_CLOSED_STATUSES = frozenset({
+    "imported", "files_cleaned_up", "format_policy_rejected", "failed", "import_failed",
+    "blocked", "not_importable"})
+
+
 def _pending_review_missing_track_album_id(folder_path: str) -> int:
     """The existing album a missing-track Review row (``missing_track_review``)
     at exactly ``folder_path`` adds its track to, else 0. Server-stored state
@@ -869,11 +874,16 @@ def _pending_review_missing_track_album_id(folder_path: str) -> int:
         return 0
     for item in _load_pending_reviews(prune_resolved=False):
         sug = (item or {}).get("suggestion") if isinstance((item or {}).get("suggestion"), dict) else {}
-        if sug.get("missing_track_review") and _review_paths_equal(_s((item or {}).get("path")), folder_path):
-            try:
-                return int((sug.get("existing_album_ids") or [0])[0] or 0)
-            except (TypeError, ValueError):
-                return 0
+        if not (sug.get("missing_track_review") and _review_paths_equal(_s((item or {}).get("path")), folder_path)):
+            continue
+        # A finished or failed row grants nothing (fail closed).
+        if (_review_is_terminal_import_failure(item)
+                or _review_status_key((item or {}).get("status")) in _MISSING_TRACK_REVIEW_CLOSED_STATUSES):
+            return 0
+        try:
+            return int((sug.get("existing_album_ids") or [0])[0] or 0)
+        except (TypeError, ValueError):
+            return 0
     return 0
 
 

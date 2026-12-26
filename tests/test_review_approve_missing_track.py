@@ -113,7 +113,7 @@ class _Harness(unittest.TestCase):
             (isvc, "_album_mb_completeness", {"return_value": {
                 "missing": [TRACK2], "missing_count": 1, "in_library": 1, "expected_count": 2}}),
             (isvc, "_source_audio_missing_track_scan", {"side_effect": scan}),
-            (isvc, "_stage_selected_audio_files", {"return_value": self.staged}),
+            (isvc, "_stage_selected_audio_files", {"side_effect": self._stage}),
             (isvc, "_recovery_rebind_restaged", {}),
             (isvc, "_reimport_repair_in_place", {"new": self.repair_in_place}),
             (isvc, "_prune_stale_wanted_rows_before_import", {}),
@@ -143,6 +143,12 @@ class _Harness(unittest.TestCase):
             patcher = mock.patch.object(target, name, **kw)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def _stage(self, aldir, files, *a, **k):
+        Path(self.staged).mkdir(parents=True, exist_ok=True)
+        for f in files:
+            (Path(self.staged) / Path(f).name).write_bytes(b"x")
+        return self.staged
 
     def _reimport(self, **payload):
         """Repair with ID: the body ImportReviewPage sends, through the route's call."""
@@ -192,7 +198,9 @@ class RepairWithIdTests(_Harness):
         self.verdict = {"decision": "reject", "recording_id": "rec-single"}
         job = self._reimport()
         self.assertEqual(job["status"], "failed", job)
-        self.assertEqual(len(self.reviews), 1)
+        # Refused before any import: no second album, the row is left as it was.
+        self.assertNotIn(IMPORTED, self.items)
+        self.assertEqual(self.reviews, [])
         self.assertNotIn(self.src, self.removed)
         self.assertEqual(self.deleted, [])
 
@@ -216,6 +224,34 @@ class RepairWithIdTests(_Harness):
         self.assertEqual(self.planned, {})
 
 
+    def test_a_closed_row_grants_nothing(self):
+        self.rows[0]["status"] = "imported"
+        job = self._reimport()
+        self.assertEqual(job["status"], "failed", job)
+        self.assertEqual(self.planned, {})
+
+    def test_a_swapped_album_drops_the_approval(self):
+        # Album 1810 is gone and the lookup finds another album: the approval
+        # was for 1810 only.
+        cw = isvc.composite_workflows
+        with mock.patch.object(cw, "get_album", side_effect=lambda aid: None if aid == EXISTING else {
+                "id": aid, "mb_albumid": REL, "mb_releasegroupid": RG}), \
+                mock.patch.object(cw, "find_all_albums_by_mb_albumid", return_value=[{"id": 1900}], create=True):
+            job = self._reimport()
+        self.assertNotEqual(job["status"], "completed", job)
+        self.assertTrue(any("does not carry over" in line for line in job["log"]), job["log"])
+        self.assertNotIn(IMPORTED, self.items)
+
+    def test_unproven_source_after_a_fill_closes_the_row(self):
+        with mock.patch.object(isvc, "_delete_source_if_proven_in_library", return_value={"deleted": False}), \
+                mock.patch.object(isvc, "_mark_pending_review_status") as mark:
+            job = self._reimport()
+        self.assertEqual(job["status"], "completed", job)
+        self.assertNotIn(self.src, self.removed)
+        mark.assert_called_once()
+        self.assertEqual(mark.call_args.args[:2], (self.src, "imported"))
+
+
 class ConfirmImportTests(_Harness):
     def setUp(self):
         super().setUp()
@@ -234,12 +270,20 @@ class ConfirmImportTests(_Harness):
         # confirmImportSubmission sends no existing_album_id.
         resp, code = isvc.start_folder_import_with_id({
             "path": self.src, "mb_albumid": REL, "mb_releasegroupid": RG,
-            "selected_source_files": [self.file], "queue_review": True})
+            "selected_source_files": [self.file], "queue_review": True}, human_review=True)
         self.assertEqual(code, 200, resp)
         parent = self.jobs[resp["job_id"]]
         self.assertEqual(parent["status"], "completed", parent)
         child = next(j for jid, j in self.jobs.items() if jid != resp["job_id"])
         self._assert_filled(child)
+
+    def test_an_in_process_caller_gets_no_grant(self):
+        with mock.patch.object(isvc, "_start_reimport_disk_job_internal") as child:
+            isvc.start_folder_import_with_id({
+                "path": self.src, "mb_albumid": REL, "mb_releasegroupid": RG,
+                "selected_source_files": [self.file], "queue_review": True})
+        for call in child.call_args_list:
+            self.assertFalse(call.kwargs.get("review_confirmed_fill"))
 
 
 if __name__ == "__main__":
