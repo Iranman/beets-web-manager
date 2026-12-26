@@ -554,7 +554,9 @@ def _clean_all_record_artist_folder_merge(run, result) -> None:
         # The result has no counts, so set_task keeps the reason as the task's detail.
         tasks[task_index["artist_folder_merge"]].pop("operation_id", None)
         reason = _s(result.get("error"))
-        log.append(f"[Artist Folder Merge] skipped: {reason}")
+        # A "Not applied: …" reason already says it was skipped.
+        lead = "" if reason.startswith("Not applied") else "skipped: "
+        log.append(f"[Artist Folder Merge] {lead}{reason}")
         set_task("artist_folder_merge", "skipped", reason,
                  {"error_code": result["error_code"], "reason": reason})
     elif (result or {}).get("ok", True):
