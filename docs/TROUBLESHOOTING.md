@@ -112,6 +112,7 @@ Beets runs inside Web Manager, which checks it at startup. `GET /api/health` lis
 
 ### 9. Setup warns about root mismatches
 * **`music_root_mismatch`**: Beets' `directory:` and Web Manager's `MUSIC_ROOT` differ (the self-test reports the same as `library_dir_mismatch`). Change one of the two settings (see `docs/CONFIGURATION.md`).
+* **`library_paths_outside_music_root`**: your Beets database stores track paths under another folder (for example `/home/you/Music`, from the machine where you made it) than the one Web Manager reads music from (`MUSIC_ROOT`, default `/music`). The Library shows those tracks once, as unavailable, with the file it found under `MUSIC_ROOT`; Beets itself cannot open them at the stored paths. Fix: mount your music folder in the container at the path the warning names (for example `- /srv/music:/home/you/Music`), set `MUSIC_ROOT` to that path and Beets' `directory:` to the same path, then recreate the container. Web Manager does not rewrite database paths. If the warning says no matching file was found, the folder holding those files is not mounted at all.
 * **`downloads_root_not_import_root`**: Web Manager's `DOWNLOADS_ROOT` is not inside the plugin's `webmanager.import_roots`. Add that path to `webmanager.import_roots` in `config.yaml`, or mount downloads at the path it names.
 
 ### 10. fpcalc is reported missing although chroma is enabled

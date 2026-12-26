@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A 12-track album no longer shows as 24 tracks when your Beets database was made on another machine (community report C7).** A Beets database created on a laptop stores that machine's paths (for example `/home/x/Music/Artist/Album/01.flac`), while the container mounts the same files at `MUSIC_ROOT` (`/music`). The Library listed every file twice: once as "not imported" (the file on disk matched no Beets path) and once as "missing" (the Beets path did not exist in the container), so Import All could import the same files a second time and Find Music could download them again. Web Manager now matches such an item to its file under `MUSIC_ROOT` (`backend/library_paths.py`): the album shows one row per track with status `path_unavailable` (the stored path, and the file it was found at in `found_path`), it is not counted as missing or not imported, and Find Music does not want it. Item paths that differ only in Unicode normalization (a macOS-made database stores decomposed names) now match too. Web Manager never rewrites your database paths. The library payload carries `path_diagnostics`, and setup (status and the Finish step) warns `library_paths_outside_music_root` with the fix: mount your music folder at the path Beets stores and set `MUSIC_ROOT` (and Beets' `directory:`) to it. Album and artist counts gain `path_unavailable`, and stats gain `path_unavailable_tracks` (see "Library paths outside MUSIC_ROOT" in `docs/ARCHITECTURE.md`). The Library sleeve shows these tracks as missing, struck through and not playable. Tests: `tests/test_library_path_root_reconcile.py`.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added

@@ -130,7 +130,10 @@ export interface LibraryTrack {
   imported?: boolean;
   disk_only?: boolean;
   other_album_id?: number;
-  status?: 'imported' | 'missing_file' | 'not_imported' | 'other_album' | 'expected_missing' | string;
+  status?: 'imported' | 'missing_file' | 'path_unavailable' | 'not_imported' | 'other_album' | 'expected_missing' | string;
+  /** Where the file was found under MUSIC_ROOT when Beets stores another path. */
+  found_path?: string;
+  unavailable_reason?: 'file_missing' | 'outside_music_root';
 }
 
 export interface LibraryAlbum {

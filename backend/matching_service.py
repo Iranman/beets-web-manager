@@ -9,6 +9,7 @@ import backend.provider_boundary as provider_boundary
 import copy, difflib, json, math, os, re, threading, time
 import urllib.error
 import urllib.parse
+from backend.library_paths import is_file_present
 from backend.matching import AcoustIDStatus, album_track_score as _canonical_album_track_score, best_album_track_match as _canonical_best_album_track_match, normalize_artist as _canonical_normalize_artist, similarity as _canonical_similarity, track_feature_variants as _canonical_track_feature_variants, track_parenthetical_alias_variants as _canonical_track_parenthetical_alias_variants
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -1542,10 +1543,8 @@ def _fast_album_mb_health_fields(tracks: List[Dict[str, Any]],
     This avoids hundreds of MusicBrainz requests during a library load. Exact
     selected-release alignment still comes from /api/albums/<id>/mb-completeness.
     """
-    imported_rows = [
-        t for t in tracks
-        if bool(t.get("ok")) and not bool(t.get("missing"))
-    ]
+    # A Beets row whose file is on disk under another root (C7) is not missing from the release.
+    imported_rows = [t for t in tracks if is_file_present(t)]
     imported_count = len(imported_rows)
     expected = int(expected_track_count or 0)
     derived_missing = max(0, expected - imported_count) if expected else 0

@@ -24,6 +24,7 @@ from backend.beets_adapter import beets_adapter, lib, BeetsError, BeetsUnavailab
 import backend.composite_workflows as composite_workflows
 from backend.ai_batch_state_service import _load_album_mb_suggestions
 from backend.library_cache import library_cache
+from backend.library_paths import PathRootResolver, is_not_imported, path_key
 from backend.listenbrainz_mapping import listenbrainz_recording_candidates
 import backend.recording_review as recording_review
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _album_item_abs_path, _album_track_norm, _artist_folder_fingerprint_confirms, _normalize_albumartist, _read_file_media_tags, same_recording_proof
@@ -1500,10 +1501,12 @@ def _recompute_artist_totals(artist: Dict[str, Any]) -> None:
         int(a.get("track_count") or len(a.get("tracks", [])))
         - int(a.get("not_imported") or 0)
         - int(a.get("missing") or 0)
+        - int(a.get("path_unavailable") or 0)
         for a in real_albums
     )
     artist["not_imported"] = sum(int(a.get("not_imported") or 0) for a in real_albums)
     artist["missing"] = sum(int(a.get("missing") or 0) for a in real_albums)
+    artist["path_unavailable"] = sum(int(a.get("path_unavailable") or 0) for a in real_albums)
 
 
 def _artist_display_key(name: Any) -> str:
@@ -1792,10 +1795,12 @@ def _library_recompute_artist_counts(artist: Dict[str, Any]) -> Dict[str, Any]:
     total = sum(int(album.get("track_count") or len(album.get("tracks") or [])) for album in counted)
     missing = sum(int(album.get("missing") or 0) for album in counted)
     not_imported = sum(int(album.get("not_imported") or 0) for album in counted)
+    path_unavailable = sum(int(album.get("path_unavailable") or 0) for album in counted)
     next_artist["total"] = total
     next_artist["missing"] = missing
     next_artist["not_imported"] = not_imported
-    next_artist["imported"] = max(0, total - missing - not_imported)
+    next_artist["path_unavailable"] = path_unavailable
+    next_artist["imported"] = max(0, total - missing - not_imported - path_unavailable)
     next_artist["empty_artist_folder"] = not albums
     return next_artist
 
@@ -1878,6 +1883,7 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
     singleton_tracks = 0
     disk_only_albums = 0
     disk_only_tracks = 0
+    path_unavailable_tracks = 0
 
     for artist in artists:
         for album in artist.get("albums", []):
@@ -1889,6 +1895,8 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
                 album_id = 0
             track_count = int(album.get("track_count") or len(album.get("tracks") or []))
             not_imported = int(album.get("not_imported") or 0)
+            if not album.get("folder_fragment_of"):
+                path_unavailable_tracks += int(album.get("path_unavailable") or 0)
 
             if album_id > 0:
                 album_ids_seen.add(album_id)
@@ -1916,22 +1924,27 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
         "singleton_tracks": singleton_tracks,
         "disk_only_albums": disk_only_albums,
         "disk_only_tracks": disk_only_tracks,
+        "path_unavailable_tracks": path_unavailable_tracks,
     }
 
 
-def _library_track_dict(item) -> Dict[str, Any]:
+def _library_track_dict(item, resolver: Optional[PathRootResolver] = None) -> Dict[str, Any]:
+    """One Beets item as a Library track row. Pass one ``resolver`` for a
+    whole album or page so a stored path outside MUSIC_ROOT is probed once
+    per folder (C7)."""
     get_val = (lambda k, d=None: item.get(k, d)) if isinstance(item, dict) else (lambda k, d=None: getattr(item, k, d))
     raw_path = _s(get_val("path", "") or "")
     abs_path = raw_path
     if raw_path and not Path(raw_path).is_absolute():
         abs_path = str(MUSIC_ROOT / raw_path)
     exists = bool(abs_path and Path(abs_path).exists())
+    found = "" if exists or not abs_path else (resolver or PathRootResolver(str(MUSIC_ROOT))).locate(abs_path)
     length = get_val("length", None)
     try:
         length_value = float(length or 0) or None
     except Exception:
         length_value = None
-    return {
+    row = {
         "id": int(get_val("id", 0) or 0),
         "album_id": int(get_val("album_id", 0) or 0),
         "path": abs_path or raw_path,
@@ -1941,13 +1954,16 @@ def _library_track_dict(item) -> Dict[str, Any]:
         "tracktotal": int(get_val("tracktotal", 0) or 0),
         "disctotal": int(get_val("disctotal", 0) or 0),
         "ok": exists,
-        "missing": not exists,
+        "missing": not exists and not found,
         "imported": True,
         "disk_only": False,
-        "status": "imported" if exists else "missing_file",
+        "status": "imported" if exists else ("path_unavailable" if found else "missing_file"),
         "mb_trackid": _s(get_val("mb_trackid", "") or ""),
         "length": length_value,
+        **({"found_path": found, "unavailable_reason": "outside_music_root"} if found else {}),
+        **({} if exists or found else {"unavailable_reason": "file_missing"}),
     }
+    return row
 
 
 def _library_reconcile_job(log, cancel_event=None) -> dict:
@@ -2319,15 +2335,57 @@ def _build_library_payload() -> dict:
     path_to_id:   Dict[str, int] = {}
     path_to_item: Dict[str, Any] = {}
     all_lib_items = list(lib.items([], fields=_LIBRARY_ITEM_FIELDS))
+
+    # ARCH-031: one scandir per folder, shared by the item existence check and
+    # the walk below. DirEntry types come with the directory read, so neither
+    # stats every file (a stat per item and per walked entry made a cold build
+    # cost one syscall per file, plus six cover-art probes per album).
+    listings: Dict[str, Optional[Tuple[List[str], set]]] = {}
+
+    def _listing(folder: str) -> Optional[Tuple[List[str], set]]:
+        """(sub-folder names, file names) of ``folder``, or None if unreadable."""
+        if folder not in listings:
+            try:
+                dirs: List[str] = []
+                files: set = set()
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        if entry.is_dir():
+                            dirs.append(entry.name)
+                        elif entry.is_file():
+                            files.add(entry.name)
+                listings[folder] = (dirs, files)
+            except OSError:
+                listings[folder] = None
+        return listings[folder]
+
+    def _listed_file(path: str) -> bool:
+        parent, _sep, name = path.rpartition("/")
+        found = _listing(parent) if parent else None
+        return found is not None and name in found[1]
+
+    # C7: a Beets DB made on another machine stores that machine's paths
+    # (/home/x/Music/...) while the files are mounted at MUSIC_ROOT. Such an
+    # item is matched to its file under MUSIC_ROOT, so the folder shows ONE
+    # row per track ("path_unavailable"), not a not-imported file plus a
+    # missing item. Read-only: the stored Beets path is never changed.
+    path_resolver = PathRootResolver(_MROOT, dir_exists=lambda d: _listing(d) is not None,
+                                     file_exists=_listed_file)
+    relocated: Dict[int, Tuple[str, bool]] = {}   # item id -> (path under MUSIC_ROOT, stored path readable)
     for item in all_lib_items:
         p = _s(item.path)
         # Resolve relative beets path → absolute
         abs_p = (_MROOT + "/" + p) if (p and not p.startswith("/")) else p
-        path_to_id[abs_p]   = item.id
-        path_to_item[abs_p] = item
+        path_to_id[path_key(abs_p)]   = item.id
+        path_to_item[path_key(abs_p)] = item
         if abs_p != p:          # also register the raw form for safety
-            path_to_id[p]   = item.id
-            path_to_item[p] = item
+            path_to_id[path_key(p)]   = item.id
+            path_to_item[path_key(p)] = item
+        found = path_resolver.locate(abs_p)
+        if found:
+            relocated[item.id] = (found, os.path.exists(abs_p))
+            path_to_id.setdefault(path_key(found), item.id)
+            path_to_item.setdefault(path_key(found), item)
 
     # Build beets album lookup: (albumartist.lower(), album.lower()) → album metadata
     beets_album_lk: Dict[tuple, dict] = {}
@@ -2365,29 +2423,6 @@ def _build_library_payload() -> dict:
     except Exception:
         pass
 
-    # ARCH-031: one scandir per folder, shared by the item existence check and
-    # the walk below. DirEntry types come with the directory read, so neither
-    # stats every file (a stat per item and per walked entry made a cold build
-    # cost one syscall per file, plus six cover-art probes per album).
-    listings: Dict[str, Optional[Tuple[List[str], set]]] = {}
-
-    def _listing(folder: str) -> Optional[Tuple[List[str], set]]:
-        """(sub-folder names, file names) of ``folder``, or None if unreadable."""
-        if folder not in listings:
-            try:
-                dirs: List[str] = []
-                files: set = set()
-                with os.scandir(folder) as entries:
-                    for entry in entries:
-                        if entry.is_dir():
-                            dirs.append(entry.name)
-                        elif entry.is_file():
-                            files.add(entry.name)
-                listings[folder] = (dirs, files)
-            except OSError:
-                listings[folder] = None
-        return listings[folder]
-
     def _is_audio_name(name: str) -> bool:
         return os.path.splitext(name)[1].lower() in AUDIO_EXT
 
@@ -2395,6 +2430,8 @@ def _build_library_payload() -> dict:
     # Group them by (artist, album) so we can inject them into the right tree bucket
     missing_by_bucket: Dict[tuple, list] = defaultdict(list)
     for item in all_lib_items:
+        if item.id in relocated:
+            continue  # its file is under MUSIC_ROOT; the walk shows it there (C7)
         p = _s(item.path)
         # Resolve relative beets path to absolute for the exists() check
         abs_p = (_MROOT + "/" + p) if (p and not p.startswith("/")) else p
@@ -2402,6 +2439,8 @@ def _build_library_payload() -> dict:
         parent_listing = _listing(parent) if parent else None
         if parent_listing is not None and base_name in parent_listing[1]:
             continue  # on disk
+        if path_key(abs_p) != abs_p.replace(os.sep, "/") and _listed_file(path_key(abs_p)):
+            continue  # on disk under its NFC name (a macOS-made DB stores NFD; C7)
         # os.path.exists, not Path.exists(): an unreadable folder (PermissionError)
         # makes the item count as missing instead of failing the whole build (QA #398 N3).
         if not os.path.exists(abs_p):
@@ -2512,8 +2551,8 @@ def _build_library_payload() -> dict:
             tracks: list = []
             for f in files:
                 fpath = str(f)
-                item  = path_to_item.get(fpath)
-                iid   = path_to_id.get(fpath)
+                item  = path_to_item.get(path_key(fpath))
+                iid   = path_to_id.get(path_key(fpath))
                 # Detect disc number: prefer beets DB value, fall back to
                 # parsing the parent subfolder name (CD 01, Disc 2, etc.)
                 disc_num = (item.disc if item and getattr(item, "disc", 0) else 0)
@@ -2538,7 +2577,15 @@ def _build_library_payload() -> dict:
                     "status":     "imported" if iid is not None else "not_imported",
                     "mb_trackid": (_s(getattr(item, "mb_trackid", "")) if item else ""),
                 })
-                if iid:
+                moved = relocated.get(iid) if iid else None
+                if moved and not moved[1]:
+                    # Beets stores another path that does not exist here: the
+                    # file is present, but Beets cannot open it (C7).
+                    tracks[-1].update({
+                        "path": _s(item.path), "found_path": fpath, "ok": False,
+                        "status": "path_unavailable", "unavailable_reason": "outside_music_root",
+                    })
+                elif iid:
                     imported_count += 1
 
             # Normalize disk folder name for matching against beets DB.
@@ -2611,7 +2658,7 @@ def _build_library_payload() -> dict:
             # Fallback: album record has empty name/artist — look up by item's album_id
             if not ba_info:
                 for _t in tracks:
-                    _item = path_to_item.get(_t.get("path", ""))
+                    _item = path_to_item.get(path_key(_t.get("path", "")))
                     if _item:
                         _aid = getattr(_item, "album_id", 0)
                         if _aid and _aid in beets_album_lk_by_id:
@@ -2629,9 +2676,10 @@ def _build_library_payload() -> dict:
                         _t["other_album_id"] = track_album_id
                         _t["imported"] = True
                         _t["disk_only"] = False
-            not_imported = sum(1 for t in tracks if not t["ok"] and not t["missing"])
+            not_imported = sum(1 for t in tracks if is_not_imported(t))
             missing_cnt  = sum(1 for t in tracks if t.get("missing"))
             imported_cnt = sum(1 for t in tracks if t.get("ok") and not t.get("missing"))
+            path_unavailable_cnt = sum(1 for t in tracks if t.get("status") == "path_unavailable")
             expected_track_count = _expected_track_count_from_library_rows(tracks)
             # True when the album is complete in Beets relative to expected count
             # but has extra audio on disk.  These extras need Album Track Cleanup,
@@ -2671,6 +2719,7 @@ def _build_library_payload() -> dict:
                 "expected_track_count": expected_track_count,
                 "not_imported":      not_imported,
                 "not_imported_is_extra": not_imported_is_extra,
+                "path_unavailable":  path_unavailable_cnt,
                 "pending_review":    bool(
                     aldir and str(aldir).rstrip("/\\") in _review_paths
                 ),
@@ -2777,13 +2826,16 @@ def _build_library_payload() -> dict:
         ))
 
         missing_total = sum(a["missing"] for a in albums if not a.get("folder_fragment_of"))
+        path_unavailable_total = sum(int(a.get("path_unavailable") or 0) for a in albums
+                                     if not a.get("folder_fragment_of"))
         artist_name_display = _artist_folder_name_without_mbid(artist_name)
         result.append({
             "name":                artist_name_display,
             "albums":              albums,
             "total":               total,
             "imported":            imported_count,
-            "not_imported":        total - imported_count - missing_total,
+            "not_imported":        total - imported_count - missing_total - path_unavailable_total,
+            "path_unavailable":    path_unavailable_total,
             "missing":             missing_total,
             "empty_artist_folder": not albums,
             "path":                str(adir),
@@ -2909,10 +2961,14 @@ def _build_library_payload() -> dict:
                         for a in result for al in a.get("albums", [])
                         if not al.get("virtual_appearance"))
 
+    path_diagnostics = path_resolver.summary()
+    if not path_diagnostics["ok"]:
+        _app_logger.warning("Library paths: %s", path_diagnostics["message"])
     payload = {
         "ok":      True,
         "artists": result,
         "stats":   {"artists": total_artists, "albums": total_albums, "tracks": total_tracks},
+        "path_diagnostics": path_diagnostics,
         "library_version": library_cache.ts or time.time(),
     }
     return payload
@@ -5896,15 +5952,20 @@ def library_mbid_status_payload() -> Dict[str, Any]:
     }
 
 
+_DISC_FOLDER_RE = re.compile(r'^(?:cd|disc|disk)\s*0*\d+$', re.IGNORECASE)
+
+
 def album_tracks_with_disk_files(album: Any, aid: int) -> List[Dict[str, Any]]:
     """The album's tracks plus audio files in its folder that are not its items
     (imported under another album, or not imported at all)."""
     items = sorted(album.items(), key=lambda i: (i.disc or 0, i.track or 0))
-    tracks = [_library_track_dict(i) for i in items]
+    resolver = PathRootResolver(str(MUSIC_ROOT))
+    tracks = [_library_track_dict(i, resolver) for i in items]
     known_paths = {
-        str(Path(t.get("path") or "").resolve(strict=False)).lower()
+        str(Path(t.get(key) or "").resolve(strict=False)).lower()
         for t in tracks
-        if t.get("path")
+        for key in ("path", "found_path")
+        if t.get(key)
     }
     all_path_items: Optional[Dict[str, Any]] = None
 
@@ -5938,6 +5999,13 @@ def album_tracks_with_disk_files(album: Any, aid: int) -> List[Dict[str, Any]]:
         return all_path_items
 
     album_dir = _album_dir_for_art(album)
+    if album_dir is None:
+        # Beets stores the album outside MUSIC_ROOT; use the folder its files were found in (C7).
+        found = next((Path(t["found_path"]) for t in tracks if t.get("found_path")), None)
+        if found is not None:
+            album_dir = found.parent
+            if _DISC_FOLDER_RE.match(album_dir.name):
+                album_dir = album_dir.parent
     if album_dir and album_dir.exists():
         disc_sub_re = re.compile(r'^(?:cd|disc|disk)\s*0*(\d+)$', re.IGNORECASE)
         disk_files: List[Path] = []
@@ -5964,7 +6032,9 @@ def album_tracks_with_disk_files(album: Any, aid: int) -> List[Dict[str, Any]]:
             key = str(fpath.resolve(strict=False)).lower()
             if key in known_paths:
                 continue
-            other_item = _library_paths().get(key)
+            other_item = _library_paths().get(key) or next(
+                (_library_paths()[c.lower()] for c in resolver.stored_candidates(str(fpath))
+                 if c.lower() in _library_paths()), None)
             if other_item:
                 other_album_id = int(getattr(other_item, "album_id", 0) or 0)
                 if other_album_id == aid:
