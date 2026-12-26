@@ -8,6 +8,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
+- **The line under the Library header no longer reads as a second artist total.** "N artists visible" counted the entries in the list (folders and guest credits), which can far exceed the Beets artist total in the header; it now reads "N entries listed, including folders and credits". The header Retry button is now a 44 px touch target.
 - **Library header counts now match the Beets library, and say when they can't.** The header showed counts from the Library tree, which counts artist folders on disk (empty ones included) and grouped album cards, so production showed 1,084 artists / 446 albums / 2,884 tracks while Beets held 205 / 474 / 2,909. The header now shows the Beets totals from `GET /api/stats` (re-read when the library changes). If that read fails, it shows the tree counts muted and prefixed with "≈", with the note "Approximate: library engine unavailable" and a Retry button, and it never presents them as exact. While the Beets totals are loading, the counts read as unknown ("— albums"). Frontend only; no API change.
 
 ## v0.19.0 - 2026-12-23

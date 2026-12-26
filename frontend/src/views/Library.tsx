@@ -515,7 +515,7 @@ function ArtistBrowser({
   return (
     <section className="space-y-2">
       <AlphabetIndex active={letter} available={availableLetters} onChange={onLetterChange} />
-      {/* The count is already the liner's hero figure and the "N artists visible" line above; the
+      {/* The count is already the liner's hero figure and the "N entries listed" line above; the
           section heading repeats it only when a letter filter makes the shown count its own fact. */}
       <SectionHeading
         title={letter === 'all' ? 'Artists' : `Artists starting with ${letter}`}
@@ -1361,7 +1361,7 @@ export default function Library() {
           {countsApproximate ? (
             <p className="lib-liner-approx" data-testid="library-counts-approximate">
               <span>Approximate: library engine unavailable. These counts come from the music folders and can differ from Beets.</span>
-              <button className="inline-flex min-h-8 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={() => { setCountsAttempt((n) => n + 1); void loadLibrary(Boolean(data?.tracks_included)); }}>
+              <button className="inline-flex min-h-11 min-w-11 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={() => { setCountsAttempt((n) => n + 1); void loadLibrary(Boolean(data?.tracks_included)); }}>
                 Retry
               </button>
             </p>
@@ -1379,7 +1379,7 @@ export default function Library() {
         <span className="font-semibold text-zinc-100">Browsing artists</span>
         {selectedArtist ? <span className="text-zinc-200">{`Artist: ${displayArtistName(selectedArtist)}`}</span> : null}
         <span className="text-muted">
-          {`${numberFmt.format(filteredArtists.length)} artists visible`}
+          {`${numberFmt.format(filteredArtists.length)} ${filteredArtists.length === 1 ? 'entry' : 'entries'} listed, including folders and credits`}
         </span>
         {/* Cover Flow / Grid toggle is album-only: the artist level is always the grid. */}
         {albumMode ? <ViewToggle view={view} onChange={changeView} /> : null}

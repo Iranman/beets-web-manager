@@ -119,6 +119,6 @@ describe('Bolder Shelf Library', () => {
     expect(screen.getByText('0 artists', { exact: true })).toBeTruthy();
     // The browse controls step aside for the empty state.
     expect(screen.queryByRole('textbox', { name: 'Search' })).toBeNull();
-    expect(screen.queryByText(/artists visible/)).toBeNull();
+    expect(screen.queryByText(/entries listed|entry listed/)).toBeNull();
   });
 });
