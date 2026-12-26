@@ -231,8 +231,11 @@ _VERSION_MARKERS = {
 _WORD_RE = re.compile(r"[a-z]+")
 # A featured-artist credit ("feat. Clean Bandit", "(with Live Crew)") names
 # people, not a version: it runs to the end of its bracket or to " - ".
+# The "with" branch consumes its opening bracket rather than using a
+# lookbehind, so no "\s*" can start at an arbitrary position (CodeQL
+# py/polynomial-redos). A bracket is not a word: the markers are unchanged.
 _FEAT_CREDIT_RE = re.compile(
-    r"(?:\b(?:feat|ft|featuring)\b\.?|(?<=[(\[])\s*with\b)(?:(?!\s[-\u2013\u2014]\s)[^()\[\]])*")
+    r"(?:\b(?:feat|ft|featuring)\b\.?|[(\[]\s*with\b)(?:(?!\s[-\u2013\u2014]\s)[^()\[\]])*")
 
 
 def version_markers(title: str) -> frozenset:
@@ -274,7 +277,42 @@ _RG_VERSION_RE = re.compile(
     r"\b(?:clean|explicit|censored|edited|live|unplugged|instrumentals?|acc?app?ell?as?|"
     r"a\s+capp?ell?as?|karaoke|remix(?:es)?|re-?record(?:ed|ing)?)\b",
     re.IGNORECASE)
-_QUALIFIER_RE = re.compile(r"[(\[{]([^)\]}]*)[)\]}]|\s-\s(.*)$")
+_QUALIFIER_CLOSER_RE = re.compile(r"[)\]}]")
+
+
+def _qualifier_texts(title: str) -> List[str]:
+    """Bracketed and trailing " - " qualifier texts of a title, in order.
+
+    The same matches the former regex ``[(\\[{]([^)\\]}]*)[)\\]}]|\\s-\\s(.*)$``
+    gave under finditer, in linear time: that regex was quadratic on unclosed
+    brackets and on repeated " - " (CodeQL py/polynomial-redos). An opener
+    pairs with the next closer of any kind, so "Song (Live (2001))" still
+    yields "Live (2001" and keeps its "live" marker."""
+    s = title or ""
+    n = len(s)
+    texts: List[str] = []
+    close = newline = -1  # cached next closer / next newline; both only move forward
+    i = 0
+    while i < n:
+        if s[i] in "([{":
+            if close <= i:
+                m = _QUALIFIER_CLOSER_RE.search(s, i + 1)
+                close = m.start() if m else n
+            if close < n:
+                texts.append(s[i + 1:close])
+                i = close + 1
+                continue
+        elif s[i].isspace() and s[i + 1:i + 2] == "-" and s[i + 2:i + 3].isspace():
+            # "(.*)$": the rest of the line, only when that line ends the
+            # string (a single trailing newline may follow).
+            if newline < i + 3:
+                newline = s.find("\n", i + 3)
+                newline = n if newline < 0 else newline
+            if newline >= n - 1:
+                texts.append(s[i + 3:newline])
+                break
+        i += 1
+    return texts
 
 
 def recording_version_markers(title: str = "", disambiguation: str = "",
@@ -284,7 +322,7 @@ def recording_version_markers(title: str = "", disambiguation: str = "",
     qualifier (MB style puts versions there, so a core title such as "Live
     Forever" is not a marker), the whole disambiguation, and blocked
     release-group secondary types."""
-    texts = [" ".join(g for g in m.groups() if g) for m in _QUALIFIER_RE.finditer(title or "")]
+    texts = _qualifier_texts(title)
     texts.append(disambiguation or "")
     found = set()
     for text in texts:
@@ -300,8 +338,7 @@ def release_group_title_markers(titles: Iterable[str]) -> List[str]:
     """Version words in release-group title qualifiers ("Album (clean)")."""
     found = set()
     for title in titles or ():
-        for m in _QUALIFIER_RE.finditer(str(title or "")):
-            text = " ".join(g for g in m.groups() if g)
+        for text in _qualifier_texts(str(title or "")):
             found |= {f"release_group:{w.group(0).casefold()}" for w in _RG_VERSION_RE.finditer(text)}
     return sorted(found)
 

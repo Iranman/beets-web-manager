@@ -92,7 +92,9 @@ def _playlist_resolve_item_path(path_value: Any) -> Path:
     # .resolve()/.exists() on the returned path.
     candidate = MUSIC_ROOT / raw
     try:
-        candidate.resolve(strict=False).relative_to(allowed_roots[0])
+        # os.path.realpath is what Path.resolve(strict=False) runs; CodeQL
+        # models it as path normalization, the first half of this check.
+        Path(os.path.realpath(candidate)).relative_to(allowed_roots[0])
     except Exception:
         return _PLAYLIST_UNRESOLVED_PATH
     return candidate
