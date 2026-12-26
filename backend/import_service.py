@@ -2061,8 +2061,17 @@ def start_reimport_disk(payload_in: Dict[str, Any], *, human_review: bool = Fals
         if ctx.review_confirmed_fill and existing_album_id and not wanted_tracks:
             # The Review row stores no track list: the album's missing tracks
             # are the targets, and the source scan narrows them to the file.
-            wanted_tracks = _normalise_wanted_tracks(
-                _album_mb_completeness(existing_album_id, mb_albumid, log).get("missing") or [])
+            try:
+                comp = _album_mb_completeness(existing_album_id, mb_albumid, log)
+            except Exception as ex:
+                log.append(f"  [import] Album completeness check failed: {type(ex).__name__}")
+                comp = {}
+            wanted_tracks = _normalise_wanted_tracks(comp.get("missing") or [])
+            if not wanted_tracks:
+                # No target means no AcoustID gate: never merge unchecked.
+                raise RuntimeError(
+                    f"Nothing is missing from album {existing_album_id} to fill (or MusicBrainz could "
+                    "not be reached); nothing was imported and the file stays in Review.")
             requested_tracks = list(wanted_tracks)
             log.append(f"  [import] Approved missing-track Review row: filling album_id {existing_album_id} "
                        f"({len(wanted_tracks)} missing track(s) targeted).")

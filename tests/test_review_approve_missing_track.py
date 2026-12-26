@@ -225,10 +225,34 @@ class RepairWithIdTests(_Harness):
 
 
     def test_a_closed_row_grants_nothing(self):
-        self.rows[0]["status"] = "imported"
-        job = self._reimport()
-        self.assertEqual(job["status"], "failed", job)
-        self.assertEqual(self.planned, {})
+        for status in ("imported", "import_queued", "import_enqueueing"):
+            with self.subTest(status=status):
+                self.rows[0]["status"] = status
+                job = self._reimport()
+                self.assertEqual(job["status"], "failed", job)
+                self.assertEqual(self.planned, {})
+
+    def test_nothing_missing_refuses_instead_of_merging_unchecked(self):
+        # N2: a manual override with no missing track (complete album, or the
+        # MusicBrainz lookup failed) has no AcoustID target, so it must refuse.
+        self.scan_ok = False
+        for comp in ({"return_value": {"missing": [], "missing_count": 0, "in_library": 2,
+                                       "expected_count": 2}},
+                     {"side_effect": RuntimeError("musicbrainz down")}):
+            with self.subTest(comp=list(comp)[0]), mock.patch.object(isvc, "_album_mb_completeness", **comp):
+                job = self._reimport(manual_mbid_override=True)
+                self.assertEqual(job["status"], "failed", job)
+                self.assertIn("nothing was imported", job["error"])
+                self.assertEqual(self.planned, {})
+                self.assertNotIn(IMPORTED, self.items)
+                self.assertEqual({r["mb_trackid"] for r in self.items[EXISTING]}, {"rec-1"})
+                self.assertEqual(self.reviews, [])
+                self.assertNotIn(self.src, self.removed)
+                self.repair_in_place.assert_not_called()
+
+    def test_a_failed_auto_enqueue_still_grants(self):
+        self.rows[0]["status"] = "auto_enqueue_failed"
+        self._assert_filled(self._reimport())
 
     def test_a_swapped_album_drops_the_approval(self):
         # Album 1810 is gone and the lookup finds another album: the approval

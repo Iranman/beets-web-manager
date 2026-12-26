@@ -862,7 +862,10 @@ def _pending_review_row_overlaps(folder_path: str, wanted, items: Optional[list]
 
 _MISSING_TRACK_REVIEW_CLOSED_STATUSES = frozenset({
     "imported", "files_cleaned_up", "format_policy_rejected", "failed", "import_failed",
-    "blocked", "not_importable"})
+    "blocked", "not_importable",
+    # An import is already in flight for this row. (auto_enqueue_failed still
+    # grants: nothing is running, and a person's approval is the fallback.)
+    "import_queued", "import_enqueueing"})
 
 
 def _pending_review_missing_track_album_id(folder_path: str) -> int:
