@@ -65,7 +65,7 @@ function DupRow({
             variant="outlined"
           />
         </div>
-        <div className="truncate font-mono text-xs text-red-400" title="This file will be deleted">
+        <div className="truncate font-mono text-xs text-red-400" title="Quarantined only if Beets tracks this copy and its twin">
           {dup.source_path}
         </div>
         {dup.lib_path && dup.lib_path !== dup.source_path && (
@@ -191,8 +191,8 @@ export function DedupPanel() {
       );
       setCleanupResult(
         dryRun
-          ? `Dry run: would delete ${r.deleted ?? 0} file(s), skip ${r.skipped ?? 0}`
-          : `Deleted ${r.deleted ?? 0} file(s), skipped ${r.skipped ?? 0}`,
+          ? `Dry run: would quarantine ${r.deleted ?? 0} file(s), skip ${r.skipped ?? 0}`
+          : `Quarantined ${r.deleted ?? 0} file(s), skipped ${r.skipped ?? 0}`,
       );
       if (!dryRun) {
         setSelected(new Set());
@@ -375,7 +375,7 @@ export function DedupPanel() {
                   variant="contained"
                   onClick={() => setCleanupConfirm(true)}
                 >
-                  {isLibrary ? `Delete from library (${selected.size})` : `Delete (${selected.size})`}
+                  {isLibrary ? `Quarantine from library (${selected.size})` : `Quarantine (${selected.size})`}
                 </Button>
             </div>
           </CleanActionBar>
@@ -409,18 +409,19 @@ export function DedupPanel() {
         <CleanEmptyState title="No duplicates found" tone="success" />
       )}
 
-      {/* Confirm delete dialog */}
+      {/* Confirm quarantine dialog */}
       <Dialog open={cleanupConfirm} onClose={() => setCleanupConfirm(false)} className="relative z-50">
         <DialogBackdrop className="fixed inset-0 bg-graphite-950/60" />
         <div className="fixed inset-0 flex items-center justify-center p-4">
           <DialogPanel className="w-full max-w-sm rounded-lg border border-graphite-700 bg-graphite-900 p-5 shadow-2xl">
             <DialogTitle className="text-base font-semibold text-zinc-100">
-              Delete {selected.size} file{selected.size !== 1 ? 's' : ''}?
+              Quarantine {selected.size} file{selected.size !== 1 ? 's' : ''}?
             </DialogTitle>
             <p className="mt-2 text-sm text-zinc-400">
               {isLibrary
-                ? 'These files will be permanently deleted from the music library. The Beets DB entry for the kept copy remains. This cannot be undone.'
-                : 'These files will be permanently deleted. The library copy is kept. This cannot be undone.'}
+                ? 'A selected copy moves to quarantine and leaves the Beets library only when Beets tracks both it and its kept twin. The kept copy and its Beets entry stay.'
+                : 'A selected copy moves to quarantine only when Beets tracks both it and its library twin. Download copies Beets does not track stay where they are.'}
+              {' '}Anything else is left in place and counted as skipped. You can undo a quarantine from Transactions.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="outlined" size="small" onClick={() => setCleanupConfirm(false)}>
@@ -432,7 +433,7 @@ export function DedupPanel() {
                 variant="contained"
                 onClick={() => void handleCleanup(false)}
               >
-                Delete
+                Quarantine
               </Button>
             </div>
           </DialogPanel>
