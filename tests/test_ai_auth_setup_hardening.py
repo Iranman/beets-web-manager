@@ -477,7 +477,7 @@ class ReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("Matched using MusicBrainz and AcoustID (AI unavailable:", README_SOURCE)
 
     def test_documents_password_requirements(self):
-        self.assertIn("At least 16 characters", README_SOURCE)
+        self.assertIn("16 characters (`BEETS_WEB_PASSWORD_MIN_LENGTH`", README_SOURCE)
         self.assertIn("Long passphrases are supported", README_SOURCE)
         self.assertIn("not mandatory", README_SOURCE)
 
