@@ -63,8 +63,9 @@ describe('C1 mutation confirmations', () => {
     fireEvent.click(await screen.findByLabelText(/Select all/));
     fireEvent.click(screen.getByRole('button', { name: /^Quarantine/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/move to quarantine/)).toBeTruthy();
-    expect(within(dialog).getByText(/undo this from Transactions/)).toBeTruthy();
+    expect(within(dialog).getByText(/moves to quarantine only when Beets tracks both/)).toBeTruthy();
+    expect(within(dialog).getByText(/Download copies Beets does not track stay/)).toBeTruthy();
+    expect(within(dialog).getByText(/undo a quarantine from Transactions/)).toBeTruthy();
     expect(within(dialog).queryByText(/permanently deleted|cannot be undone/i)).toBeNull();
   });
 
@@ -76,9 +77,16 @@ describe('C1 mutation confirmations', () => {
     expect(within(dialog).getByText('Start Clean All?')).toBeTruthy();
     const missing = within(dialog).getByText('Missing Files Scan').closest('li')!;
     expect(missing.textContent).toMatch(/Cannot be undone/);
-    for (const label of ['Root Folder Repair', 'Artist Folder Merge', 'Release Group Merge', 'Duplicate Track Scan', 'Artwork Fetch', 'Genre Tagging']) {
+    for (const label of ['Root Folder Repair', 'Release Group Merge', 'Duplicate Track Scan', 'Artwork Fetch', 'Genre Tagging']) {
       expect(within(dialog).getByText(label).closest('li')!.textContent).toMatch(/Can be undone from Transactions/);
     }
+    // The engine refuses every artist-folder change and only artwork moves and
+    // empty-folder removal apply in Release Group Merge; the copy must not promise more.
+    expect(within(dialog).queryByText('Artist Folder Merge')).toBeNull();
+    const rgMerge = within(dialog).getByText('Release Group Merge').closest('li')!.textContent!;
+    expect(rgMerge).toMatch(/artwork/);
+    expect(rgMerge).toMatch(/not available yet/);
+    expect(rgMerge).not.toMatch(/merges duplicate album folders/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(startPosts(calls)).toHaveLength(0);

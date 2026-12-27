@@ -213,8 +213,9 @@ const MAINTENANCE_TASKS: MaintenanceTaskView[] = [
 const CLEAN_ALL_CHANGE_PHASES: { label: string; change: string; undo: boolean }[] = [
   { label: 'Missing Files Scan', change: 'removes Beets rows whose audio files are gone', undo: false },
   { label: 'Root Folder Repair', change: 'retags and moves misplaced root-level album folders into their artist folder', undo: true },
-  { label: 'Artist Folder Merge', change: 'merges safe MusicBrainz artist-name folder variants', undo: true },
-  { label: 'Release Group Merge', change: 'merges duplicate album folders of one Release Group', undo: true },
+  // Artist Folder Merge is left out: the engine refuses every folder change
+  // (artist_folder_mode_unsupported), so it changes nothing.
+  { label: 'Release Group Merge', change: 'moves album artwork into the kept album folder and removes empty leftover album folders (moving audio between duplicate folders is not available yet)', undo: true },
   { label: 'Duplicate Track Scan', change: 'quarantines proven duplicates, only if unattended dedup is enabled', undo: true },
   { label: 'Artwork Fetch', change: 'saves cover art for albums missing it', undo: true },
   { label: 'Genre Tagging', change: 'writes genres for albums missing them', undo: true },

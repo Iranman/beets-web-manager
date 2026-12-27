@@ -8,8 +8,8 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- Duplicate cleanup confirm (Clean > Duplicates) no longer says files are "permanently deleted" and "cannot be undone". The backend moves them to quarantine and the change can be undone from Transactions; the dialog, button and result text now say so (community C1).
-- Clean All no longer starts on a single click. Start, Resume and "Discard checkpoint and start fresh" open a confirm dialog that lists the phases that change the library and says which can be undone from Transactions (Missing Files Scan row removal cannot). The fresh-start `window.confirm` is replaced by the same dialog (community C1).
+- Duplicate cleanup confirm (Clean > Duplicates) no longer says files are "permanently deleted" and "cannot be undone". The backend moves a copy to quarantine only when Beets tracks both it and its kept twin (untracked download copies stay in place), and a quarantine can be undone from Transactions; the dialog, button and result text now say so (community C1).
+- Clean All no longer starts on a single click. Start, Resume and "Discard checkpoint and start fresh" open a confirm dialog that lists the phases that change the library and says which can be undone from Transactions (Missing Files Scan row removal cannot). Artist Folder Merge is not listed because the engine refuses every artist-folder change, and Release Group Merge is described as what it applies today: artwork moves and empty-folder removal. The fresh-start `window.confirm` is replaced by the same dialog (community C1).
 
 ## v0.20.0 - 2026-12-26
 

@@ -65,7 +65,7 @@ function DupRow({
             variant="outlined"
           />
         </div>
-        <div className="truncate font-mono text-xs text-red-400" title="This file will be moved to quarantine">
+        <div className="truncate font-mono text-xs text-red-400" title="Quarantined only if Beets tracks this copy and its twin">
           {dup.source_path}
         </div>
         {dup.lib_path && dup.lib_path !== dup.source_path && (
@@ -419,9 +419,9 @@ export function DedupPanel() {
             </DialogTitle>
             <p className="mt-2 text-sm text-zinc-400">
               {isLibrary
-                ? 'These copies move to quarantine and leave the Beets library. The kept copy and its Beets entry stay. You can undo this from Transactions.'
-                : 'These copies move to quarantine. The library copy is kept. You can undo this from Transactions.'}
-              {' '}A copy without a fingerprint-proven, Beets-tracked twin is left in place.
+                ? 'A selected copy moves to quarantine and leaves the Beets library only when Beets tracks both it and its kept twin. The kept copy and its Beets entry stay.'
+                : 'A selected copy moves to quarantine only when Beets tracks both it and its library twin. Download copies Beets does not track stay where they are.'}
+              {' '}Anything else is left in place and counted as skipped. You can undo a quarantine from Transactions.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="outlined" size="small" onClick={() => setCleanupConfirm(false)}>
