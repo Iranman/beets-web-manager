@@ -1,4 +1,5 @@
 import { errorMessage, isEngineOffline, sentences } from '../../lib/errors';
+import { SingletonReviewActions } from './SingletonReviewActions';
 import {
   Dialog,
   DialogBackdrop,
@@ -6723,6 +6724,14 @@ export function ImportReviewPage({
             >
               Possibly already imported: this item was returned to review while its import's outcome was unknown. Check the Library for this album before you import it again.
             </Alert>
+          ) : null}
+
+          {activeItem?.evidence?.singleton?.source_file ? (
+            <SingletonReviewActions
+              key={`singleton-${activeItem.id}`}
+              singleton={activeItem.evidence.singleton}
+              onFinished={() => void loadQueue()}
+            />
           ) : null}
 
           {/* Active review card — single item only */}
