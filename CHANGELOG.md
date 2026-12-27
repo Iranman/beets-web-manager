@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Library: no second full rebuild after a cold open or an import, and the paged item read no longer serialises the whole library (C2, "can it handle large imports without getting sluggish?").** Profiling the post-open stall from the large-library benchmark (PR #980) showed no lock or single-thread wait: light requests share the CPU with the background disk reconcile (5 to 10 times slower while it runs, plus up to about a second waiting on Beets' own database lock during its bulk read), but the 18 to 51 s stalls were full-library reads in the stalled requests themselves. (1) The engine-only tree served on a cold cache was never kept, so every Library open until the reconcile finished built the whole tree again, concurrently with the reconcile. It is now built once per cache generation and shared by the page loads that arrive while it builds; a store or an invalidation drops it, and a tree built across an invalidation is not kept. (2) `GET /api/library?limit=N` sliced a stock `/item/` dump, which serialises every field, loads every item's album and stats every file; it now uses the fields-limited read with only the fields a row shows (about 9 times less work at 25k tracks). The first Library open after a start or an import still pays one tree build, which grows with the library; that is a separate finding.
+
 ## v0.21.0 - 2026-12-26
 
 ### Added

@@ -1919,6 +1919,12 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
     }
 
 
+# The Beets fields _library_track_dict reads: the paged /api/library read fetches
+# only these (C2). Add a field here when _library_track_dict starts using it.
+_LIBRARY_TRACK_FIELDS = ("id", "album_id", "path", "title", "track", "disc", "tracktotal", "disctotal",
+                         "mb_trackid", "length")
+
+
 def _library_track_dict(item) -> Dict[str, Any]:
     get_val = (lambda k, d=None: item.get(k, d)) if isinstance(item, dict) else (lambda k, d=None: getattr(item, k, d))
     raw_path = _s(get_val("path", "") or "")
@@ -2231,7 +2237,7 @@ def _get_library_payload(*, force: bool = False, include_tracks: bool = False,
     # Cold cache: build the engine-only tree FIRST, then schedule the disk
     # reconcile. If the engine is offline the fast build raises (-> 503), so we
     # must not leave a doomed reconcile job queued behind every failed load.
-    fast = _build_library_payload_fast()
+    fast = library_cache.fast_tree(_build_library_payload_fast)
     _schedule_library_reconcile()
     return _library_payload_for_response(fast, include_tracks, include_disk_only)
 
