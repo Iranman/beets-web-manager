@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- Duplicate cleanup confirm (Clean > Duplicates) no longer says files are "permanently deleted" and "cannot be undone". The backend moves them to quarantine and the change can be undone from Transactions; the dialog, button and result text now say so (community C1).
+- Clean All no longer starts on a single click. Start, Resume and "Discard checkpoint and start fresh" open a confirm dialog that lists the phases that change the library and says which can be undone from Transactions (Missing Files Scan row removal cannot). The fresh-start `window.confirm` is replaced by the same dialog (community C1).
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
