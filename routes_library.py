@@ -3475,10 +3475,12 @@ def library_fix_genres():
 
 @app.post("/api/albums/<int:aid>/fix-genre")
 def album_fix_genre(aid):
-    """Fix genre for a single album: run lastgenre, fall back to AI if nothing found."""
+    """Fix genre for a single album: run lastgenre; fall back to AI only when
+    the request opts in with ``use_ai: true`` (C1: AI never writes silently)."""
     album = lib.get_album(aid)
     if not album:
         return jsonify({"ok": False, "error": "Album not found"})
+    use_ai = (request.get_json(silent=True) or {}).get("use_ai") is True
 
     def _do(log, cancel_event=None):
         log.append(f"[1/2] Running lastgenre for {album.albumartist or '?'} — {album.album or '?'}…")
@@ -3498,6 +3500,9 @@ def album_fix_genre(aid):
             log.append(f"  ✓ Genre: {_album_genre_value(updated)}")
             return
 
+        if not use_ai:
+            log.append("  Last.fm returned no genre; AI fallback not requested")
+            return
         api_key = _ai_api_key()
         if not api_key:
             log.append("  Last.fm returned no genre and OPENAI_API_KEY is not set")

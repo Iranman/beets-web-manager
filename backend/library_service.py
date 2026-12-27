@@ -3007,9 +3007,10 @@ def _album_genre_value(album) -> str:
 
 def _apply_genre_to_album(album_id: int, genre: str, log: list, env: Optional[dict] = None,
                            cancel_event=None) -> bool:
-    """Write genre to every track via album_metadata_repair_v1 family."""
+    """Write an AI-chosen genre to every track via album_metadata_repair_v1
+    family. Only AI fallbacks call this, so the transaction is marked AI (C1)."""
     try:
-        res = composite_workflows.update_album_metadata(album_id, {"genre": genre})
+        res = composite_workflows.update_album_metadata(album_id, {"genre": genre}, metadata_source="AI")
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "genre update failed")
     except Exception as ex:
