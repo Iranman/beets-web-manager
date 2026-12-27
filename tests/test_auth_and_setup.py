@@ -937,6 +937,27 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
                 self.assertTrue(other.get("/api/auth/me").get_json()["authenticated"])
                 self.assertTrue(self.client.get("/api/auth/me").get_json()["authenticated"])
 
+        # QA #989: name variants and other password-file keys are refused too
+        # (by name validation / the config-layer gate), still writing nothing.
+        variant_attempts = [
+            {"variables": {"beets_web_password": "attacker-chosen-passphrase-123"}},
+            {"variables": {" BEETS_WEB_PASSWORD": "attacker-chosen-passphrase-123"}},
+            {"variables": {"BEETS_WEB_PASSWORD ": "attacker-chosen-passphrase-123"}},
+            {"variables": {}, "clear": [" BEETS_WEB_PASSWORD"]},
+            {"variables": {}, "clear": ["beets_web_password"]},
+            {"variables": {"BEETS_WEB_PERSISTED_PASSWORD_FILE": "/tmp/pw"}},
+            {"variables": {"BEETS_WEB_INITIAL_PASSWORD_FILE": "/tmp/pw"}},
+            {"variables": {}, "clear": ["BEETS_WEB_PERSISTED_PASSWORD_FILE"]},
+        ]
+        for payload in variant_attempts:
+            with self.subTest(payload=payload):
+                resp = self.client.post("/api/setup/env", json=payload, headers=self.HEADERS)
+                self.assertEqual(resp.status_code, 400, resp.get_json())
+                self.assertEqual(self.persisted_pwd_file.read_text(encoding="utf-8"), stored_hash)
+                self.assertTrue(app_module._check_password_value(old))
+                self.assertEqual(auth_service._current_session_epoch(), epoch_before)
+                self.assertTrue(other.get("/api/auth/me").get_json()["authenticated"])
+
         # The password is reported as not editable in the env editor.
         variables = {v["name"]: v for v in self.client.get("/api/setup/env").get_json()["variables"]}
         self.assertFalse(variables["BEETS_WEB_PASSWORD"]["editable"])
@@ -963,6 +984,14 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
             headers=self.HEADERS,
         )
         self.assertEqual(resp.status_code, 400)
+        self.assertTrue(app_module._check_password_value(old))
+        # QA #989: refused as a whole -- the username half was not applied.
+        self.assertNotEqual(app_module._security_auth_username(), "x")
+        resp = self.client.post(
+            "/api/setup/env", json={"variables": {"BEETS_WEB_USERNAME": "renamed-admin"}}, headers=self.HEADERS,
+        )
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        self.assertEqual(app_module._security_auth_username(), "renamed-admin")
         self.assertTrue(app_module._check_password_value(old))
         resp = self.client.post(
             "/api/setup/env", json={"variables": {"BEETS_WEB_PASSWORD": "********"}}, headers=self.HEADERS,

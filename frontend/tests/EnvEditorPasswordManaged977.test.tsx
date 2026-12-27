@@ -35,7 +35,8 @@ describe('EnvEditor browser password row (#977)', () => {
       </MemoryRouter>,
     );
     const link = await screen.findByRole('link', { name: /Settings › Account/ });
-    expect(link.getAttribute('href')).toBe('/config#account');
+    // Same-page fragment link (the row renders only on /config): native scroll to the Account section.
+    expect(link.getAttribute('href')).toBe('#account');
     expect(container.querySelector('input[type="password"]')).toBeNull();
     expect(screen.queryByRole('button', { name: /Change Password|Set Password/ })).toBeNull();
     expect((screen.getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);

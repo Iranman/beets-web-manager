@@ -8,7 +8,6 @@ import Checkbox from '@mui/material/Checkbox';
 import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import {
   apiErrorBody,
   authorizeSetupEnvReveal,
@@ -242,9 +241,10 @@ function EnvVariableRow({
             <span className="text-zinc-400">
               {variable.configured ? 'Stored securely as a one-way password hash.' : 'No browser password configured.'}{' '}
               Managed in{' '}
-              <Link className="text-brass-300 underline underline-offset-2" to="/config#account">
+              {/* Same page as Settings › Account: a plain fragment link scrolls natively; a router Link only pushState()s and does not scroll. */}
+              <a className="text-brass-300 underline underline-offset-2" href="#account">
                 Settings › Account
-              </Link>
+              </a>
               , which asks for the current password.
             </span>
           </div>

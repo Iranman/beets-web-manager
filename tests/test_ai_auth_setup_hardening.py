@@ -288,7 +288,7 @@ class PasswordValidationWiringTests(unittest.TestCase):
 
     def test_frontend_env_editor_links_password_to_account(self):
         self.assertIn("variable.name === 'BEETS_WEB_PASSWORD'", ENV_EDITOR_SOURCE)
-        self.assertIn('to="/config#account"', ENV_EDITOR_SOURCE)
+        self.assertIn('href="#account"', ENV_EDITOR_SOURCE)
         self.assertNotIn("PasswordStrengthMeter", ENV_EDITOR_SOURCE)
         # The password is in the "Authentication & Security" section, edited only in Settings > Security.
         self.assertIn("section === SECURITY_SECTION", SECURITY_SOURCE)
