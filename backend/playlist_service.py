@@ -8140,6 +8140,7 @@ def _playlist_page_slice(rows: List[Dict[str, Any]], offset: int, limit: int) ->
 
 
 def _playlist_state_rows_page(clean_name: str, group: str, offset: int, limit: int) -> Tuple[List[Dict[str, Any]], bool, int]:
+    """Removed/excluded and Plex-pending rows only."""
     manifest = _playlist_read_manifest(clean_name)
     if group == "removed":
         rows = [
@@ -8159,16 +8160,9 @@ def _playlist_state_rows_page(clean_name: str, group: str, offset: int, limit: i
             payload["plex_issue"] = _s(payload.get("reason") or "Plex match pending")
             rows.append(payload)
     else:
-        rows = []
-        states = manifest.get("track_states") if isinstance(manifest.get("track_states"), dict) else {}
-        for row in states.values():
-            if not isinstance(row, dict):
-                continue
-            payload = _playlist_state_payload(row, "missing")
-            row_group = _playlist_row_group(payload, matched=False)
-            if row_group == group:
-                rows.append(payload)
-        rows.sort(key=lambda row: float(row.get("pipeline_updated_at") or 0), reverse=True)
+        # Waiting/failed come from _playlist_partition_rows: raw track_states also hold
+        # states for tracks no longer in the playlist, which must not count as entries.
+        raise ValueError(f"not a state-only group: {group}")
     page, has_more = _playlist_page_slice(rows, offset, limit)
     return page, has_more, len(rows)
 

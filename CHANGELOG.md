@@ -10,6 +10,20 @@ The project uses Semantic Versioning.
 
 - **The environment editor can no longer set or clear the browser password (#977).** `POST /api/setup/env` accepted `BEETS_WEB_PASSWORD` in `variables` or `clear` with only an authenticated session, so it skipped the current-password check and the sign-out of other sessions that Settings → Account enforces (#753 D2, #759). It now refuses `BEETS_WEB_PASSWORD` and `BEETS_WEB_PASSWORD_FILE` with a 400 that points to Settings → Account, writes nothing, and `GET /api/setup/env` reports the password as `editable: false`. The env editor shows the row as managed in Settings › Account and links there. The reset path is unchanged: set `BEETS_WEB_PASSWORD` in the stack `.env`, recreate the container, sign in, then change it in Settings → Account. Tests: `tests/test_auth_and_setup.py`, `frontend/tests/EnvEditorPasswordManaged977.test.tsx`.
 
+## v0.21.0 - 2026-12-26
+
+### Added
+
+- **Review: the pending-audio stream can pick a file by name.** `GET /api/import-review/pending-audio` now also takes `file=<basename>` instead of `track=<n>`, so the missing-track recovery card, which only knows the staged file's name (`identity_equivalence[].file`), can play it beside the equivalence comparison. The name is only compared with the basenames of the files already listed for that Review row's folder, never joined into a path: it streams only when exactly one file has that exact name. An unknown name, the same name in two disc folders, a path-like value (`../x`, `a/b`, a backslash, NUL, an absolute path), both `file` and `track`, or neither is a 404. Every other check and the Range handling are unchanged.
+
+- **Review: the recovery card can play the file of a missing-track recovery waiting in Review.** The Review row of a recovery the automatic re-check could not settle has the id `recovery:<carrier id>`, and the pending-audio stream refused that id, so the card's play control would always fail on exactly those rows. `GET /api/import-review/pending-audio?id=recovery:<carrier id>&file=<basename>` now streams the file from the folders bound to that recovery (newest first, the folder holding the files that still wait for track verification included). It works only while the recovery is waiting in Review, only by file name (never `track=`), and each folder passes the same checks as a Review row's folder: under a download root, never the music library, no symlinks, and the opened file must be the checked one. A file renamed since the evidence was recorded is a 404.
+
+- **Review Queue: listen to the file behind an equivalence entry.** On the missing-track recovery card, each "Fingerprint matched a different MusicBrainz recording" entry whose file is still waiting in a pending download (or a recovery row) now has a play button next to the file name, so you can hear it beside the Wanted/Matched comparison. It streams through `GET /api/import-review/pending-audio?id=…&file=<basename>`; accepted entries (usually imported already) have no button, and a file that is gone says so instead of failing silently.
+
+### Changed
+
+- **Playlists: internal hardening of the playlist rows tabs, plus regression tests (no user-visible change).** `_playlist_state_rows_page` no longer has its raw-`track_states` branch for `group=waiting|failed`, which listed every manifest state, including states for tracks no longer in the playlist. No shipped route called that branch (the four entry tabs were already served only from the one-pass partition), so this removes dead code that could have been reached by a future caller; it now refuses those groups. New regression tests (ported from #959) pin the behavior end to end through the rows endpoint: every playlist entry is in exactly one tab, the tabs add up to the header, the summary in every rows response equals the rows, a live waiting/failed state moves an entry Beets lacks, orphan states add nothing, two states for one entry list it once, and one rows request builds the library index, the state map and the partition once.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
