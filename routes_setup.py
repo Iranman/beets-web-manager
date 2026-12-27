@@ -3136,6 +3136,28 @@ def _beets_setup_warnings(
     return warnings, actions
 
 
+def _library_path_warning(scan: bool = False) -> List[Dict[str, Any]]:
+    """C7: a warning when Beets' stored item paths are outside MUSIC_ROOT.
+
+    Reads the last library reconcile's diagnostics; ``scan`` (setup
+    completion) reads the item paths from Beets when no reconcile ran yet.
+    Read-only: Beets paths are never rewritten."""
+    try:
+        from backend.library_cache import library_cache
+        diag = (library_cache.snapshot()[0] or {}).get("path_diagnostics")
+        if diag is None and scan:
+            from backend.app_runtime import MUSIC_ROOT
+            from backend.beets_adapter import beets_adapter
+            from backend.library_paths import diagnose_paths
+            diag = diagnose_paths(beets_adapter.list_item_paths(), str(MUSIC_ROOT))
+    except Exception as exc:  # diagnostics never block setup
+        app.logger.warning("Library path check skipped: %s", type(exc).__name__)
+        return []
+    if not diag or diag.get("ok", True):
+        return []
+    return [{"id": "library_paths_outside_music_root", "severity": "warning", "message": str(diag.get("message") or "")}]
+
+
 def _build_setup_status_payload() -> Dict[str, Any]:
     beets_config_path, config_path_error = _checked_beets_config_path()
     diagnostics = _beets_plugin_diagnostics(beets_config_path)
@@ -3295,6 +3317,7 @@ def _build_setup_status_payload() -> Dict[str, Any]:
         if beets_reachable
         else ([], [])
     )
+    warnings.extend(_library_path_warning())
     if config_path_error:
         warnings.insert(0, {
             "id": "beets_config_path_invalid",
@@ -4576,6 +4599,8 @@ def setup_mark_complete():
             if not stub_mode:
                 raise
 
+        if not is_test_env:
+            completion_warnings.extend(_library_path_warning(scan=True))
         _invalidate_setup_status_cache()
         return jsonify({"ok": True, "message": "Setup completed successfully.", "warnings": completion_warnings})
 

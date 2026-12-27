@@ -818,9 +818,10 @@ function ArtistDetail({
   );
 }
 
-// The one issue the Library shows: a track whose file is missing prints faded and struck through.
+// The one issue the Library shows: a track Beets cannot open prints faded and struck through.
+// That includes a file Beets stores under another root (status path_unavailable, C7).
 function trackIsMissing(track: LibraryTrack) {
-  return Boolean(track.missing || track.status === 'missing_file');
+  return Boolean(track.missing || track.status === 'missing_file' || track.status === 'path_unavailable');
 }
 
 function catalogNumber(album: LibraryAlbum) {

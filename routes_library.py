@@ -40,6 +40,7 @@ from backend.musicbrainz_service import _discogs_artist_discography, _ensure_rel
 from backend.pending_review_store import _is_music_root_path, _queue_folder_for_manual_review
 from backend.plex_service import _trigger_plex_refresh
 import backend.item_replacement as _item_replacement
+from backend.library_paths import PathRootResolver
 from backend.serializers import beets_auth_failed_response, beets_engine_error_response, beets_offline_response, _leaked_db_paths_summary, _resolve_import_review_source_path, json_route_result, query_int_arg
 from backend.transaction_service import _item_metadata_transaction_payload, _start_metadata_apply_transaction
 from app import app  # noqa: E402  (route modules load after app.py defines app)
@@ -2333,7 +2334,8 @@ def library_full():
         try:
             res = beets_adapter.get_items_page(offset=offset, limit=limit)
             raw_items = res.get("items", [])
-            items = [_library_track_dict(r) for r in raw_items]
+            resolver = PathRootResolver(str(MUSIC_ROOT))
+            items = [_library_track_dict(r, resolver) for r in raw_items]
             return jsonify({
                 "items": items,
                 "pagination": {
