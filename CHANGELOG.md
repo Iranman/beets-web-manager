@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Changed
+
+- **Library: singletons show as "Singles & loose tracks".** The per-artist card that holds singleton imports and loose files in the artist folder was called "(Singles)", which read like an album with an odd name. It is now "Singles & loose tracks", the Library API marks it with `singles_bucket: true`, and the artist card, artist header and album flow no longer count it as an album (screen readers hear it without the "Album" prefix). Track totals still include its tracks.
+
 ## v0.22.0 - 2026-12-27
 
 ### Added

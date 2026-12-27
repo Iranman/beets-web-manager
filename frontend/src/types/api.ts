@@ -153,6 +153,8 @@ export interface LibraryAlbum {
   aldir: string;
   /** Set on the card of a Beets album whose tracks share another album's folder: that album's id. */
   folder_fragment_of?: number;
+  /** The artist's "Singles & loose tracks" card: singletons and loose files, not an album. */
+  singles_bucket?: boolean;
   artpath?: string;
   disk_art?: string;
   tracks?: LibraryTrack[];

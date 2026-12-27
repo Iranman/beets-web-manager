@@ -1648,6 +1648,10 @@ def _apply_collaboration_album_views(result: List[Dict[str, Any]]) -> None:
 
 
 # ── Library cache ─────────────────────────────────────────────────────────────
+# Display name of the per-artist card that holds singletons and loose files. It is
+# not an album: the card carries "singles_bucket": True so the UI can say so.
+SINGLES_BUCKET_LABEL = "Singles & loose tracks"
+
 _LIB_CACHE_TTL = 180.0  # comfortably longer than _auto_scan_loop's 2-min proactive rebuild tick, so a page visit essentially never has to pay for a synchronous rebuild
 
 
@@ -1863,7 +1867,7 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
       count it once, not once per card.
     - A card with album_id == 0 and not_imported == 0 has no Beets album
       row, but every track on it IS imported -- a genuine singleton (or a
-      synthetic "(Singles)" bucket of singletons). This is not a fake
+      synthetic SINGLES_BUCKET_LABEL bucket of singletons). This is not a fake
       extra album; its tracks count toward the track total, not the album
       total.
     - A card with album_id == 0 and not_imported > 0 is genuinely disk-only
@@ -2133,7 +2137,8 @@ def _build_library_payload_fast() -> dict:
 
     for artist, tracks in singletons_by_artist.items():
         display = _artist_folder_name_without_mbid(artist)
-        albums_by_artist[display].append(_card("(Singles)", 0, tracks, {"albumartist": artist}))
+        albums_by_artist[display].append(
+            {**_card(SINGLES_BUCKET_LABEL, 0, tracks, {"albumartist": artist}), "singles_bucket": True})
 
     result = []
     for display_name, albums in albums_by_artist.items():
@@ -2529,7 +2534,7 @@ def _build_library_payload() -> dict:
 
         for aldir in (album_dirs if album_dirs else []):
             if aldir is None:
-                album_name, year, files = "(Singles)", 0, loose_files
+                album_name, year, files = SINGLES_BUCKET_LABEL, 0, loose_files
             else:
                 album_name = aldir.name
                 year = 0
@@ -2750,6 +2755,7 @@ def _build_library_payload() -> dict:
                 "albumtype":         ba_info.get("albumtype", ""),
                 "albumtypes":        ba_info.get("albumtypes", ""),
                 **mb_health,
+                **({"singles_bucket": True} if aldir is None else {}),
             })
             if album_db_id:
                 albums.extend(_folder_fragment_cards(albums[-1], beets_album_lk_by_id))

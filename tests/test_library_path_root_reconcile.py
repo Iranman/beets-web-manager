@@ -158,7 +158,9 @@ class PathRootReconcileTests(unittest.TestCase):
         payload = ls._build_library_payload()
         cards = self.cards(payload)
         self.assertEqual((cards[("Other", "Hits")]["missing"], cards[("Other", "Hits")].get("path_unavailable", 0)), (3, 0))
-        self.assertEqual(cards[("Hits", "(Singles)")]["not_imported"], 3)
+        self.assertEqual(cards[("Hits", ls.SINGLES_BUCKET_LABEL)]["not_imported"], 3)
+        self.assertIs(cards[("Hits", ls.SINGLES_BUCKET_LABEL)]["singles_bucket"], True)
+        self.assertNotIn("singles_bucket", cards[("Other", "Hits")])
         self.assertEqual(payload["path_diagnostics"]["foreign_roots"], [])
 
     def test_loose_tracks_map_once_an_album_taught_the_root(self):

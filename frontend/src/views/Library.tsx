@@ -118,6 +118,11 @@ function countTracks(artist: LibraryArtist) {
   return artist.albums.reduce((sum, album) => sum + (album.tracks?.length ?? album.track_count ?? 0), 0);
 }
 
+// The "Singles & loose tracks" card is not an album, so album counts leave it out.
+function albumCount(albums: LibraryAlbum[]) {
+  return albums.filter((album) => !album.singles_bucket).length;
+}
+
 function albumTrackCount(album: LibraryAlbum) {
   return Number(album.track_count || album.tracks?.length || 0);
 }
@@ -474,7 +479,7 @@ function ArtistCard({
         <span className="block truncate text-sm font-semibold text-zinc-100 group-hover:text-brass-200">{name}</span>
         <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-400">
           <span className="tabular-nums">
-            {countLabel(artist.albums.length, 'album')} - {countLabel(countTracks(artist), 'track')}
+            {countLabel(albumCount(artist.albums), 'album')} - {countLabel(countTracks(artist), 'track')}
           </span>
         </span>
       </span>
@@ -687,7 +692,7 @@ function AlbumFlow({
     const title = displayAlbumTitle(album);
     return {
       key: albumRowKey(rows[i]),
-      label: `Album ${title} by ${displayArtistName(artist)}, ${i + 1} of ${n}`,
+      label: `${album.singles_bucket ? '' : 'Album '}${title} by ${displayArtistName(artist)}, ${i + 1} of ${n}`,
       title,
       subtitle: [album.year ? String(album.year).slice(0, 4) : '', countLabel(albumTrackCount(album), 'track')].filter(Boolean).join(' - '),
       art: (
@@ -708,7 +713,7 @@ function AlbumFlow({
       <button className="cf-back" type="button" onClick={onBack}>
         <span aria-hidden="true">←</span> All artists
       </button>
-      <SectionHeading title="Albums" meta={countLabel(n, 'album')} />
+      <SectionHeading title="Albums" meta={countLabel(albumCount(rows.map((row) => row.album)), 'album')} />
       {n ? (
         <CoverFlow
           autoFocus={autoFocus}
@@ -788,7 +793,7 @@ function ArtistDetail({
           </h2>
           {/* The same catalogue line as the page header, scoped to this artist. */}
           <p className="lib-catalog">
-            <span>{countLabel(artist.albums.length, 'album')}</span>
+            <span>{countLabel(albumCount(artist.albums), 'album')}</span>
             <span>{countLabel(countTracks(artist), 'track')}</span>
           </p>
         </div>
