@@ -67,6 +67,13 @@ _SETUP_COMPLETE_MARKER = Path(os.environ.get("SETUP_COMPLETE_FILE", f"{_default_
 _SETUP_ENV_FILE = Path(os.environ.get("SETUP_ENV_FILE", f"{_default_data_dir}/.env"))
 _ENV_EXAMPLE_FILE = Path(os.environ.get("SETUP_ENV_EXAMPLE_FILE", str(Path(__file__).parent / ".env.example")))
 _ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+# #977: the browser password is set or cleared only via /api/setup/account
+# (current password + session revocation) or the stack .env, never /api/setup/env.
+_ACCOUNT_MANAGED_ENV_NAMES = frozenset({"BEETS_WEB_PASSWORD", "BEETS_WEB_PASSWORD_FILE"})
+ACCOUNT_MANAGED_PASSWORD_MESSAGE = (
+    "The browser password cannot be changed here. Change it in Settings > Account, "
+    "which asks for the current password and signs out other sessions."
+)
 _BLOCKED_ENV_NAMES = {"SETUP_ENV_FILE", "SETUP_ENV_EXAMPLE_FILE", "SETUP_SETTINGS_FILE", "SETUP_COMPLETE_FILE"}
 _SECRET_ENV_PARTS = ("KEY", "TOKEN", "PASSWORD", "SECRET")
 _PASSWORD_MIN_LENGTH_FLOOR = 12
@@ -865,9 +872,10 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "BEETS_WEB_PASSWORD": {
         "section": "Authentication & Security",
         "default": None,
-        "description": "Password for browser login (stored securely as a one-way hash)",
+        "description": "Password for browser login (stored securely as a one-way hash). Change it in Settings > Account.",
         "secret": True,
-        "editable": True,
+        # #977: managed only by /api/setup/account, never the env editor.
+        "editable": False,
         "revealable": False,
         "restart_required": False,
         "type": "password",
@@ -1861,6 +1869,8 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
     editable = set(catalog.keys()) | set(persisted.keys()) | set(_SETTING_METADATA.keys())
 
     def _reject_if_not_editable(key: str) -> None:
+        if key in _ACCOUNT_MANAGED_ENV_NAMES:
+            raise ValueError(ACCOUNT_MANAGED_PASSWORD_MESSAGE)
         if key in _BLOCKED_ENV_NAMES or not _ENV_NAME_RE.match(key) or key not in editable:
             raise ValueError(f"{key} is not an editable setup environment variable")
         # Only application-layer keys may be saved (backend.config_layers):
@@ -1915,10 +1925,6 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
                 invalid = True
             if invalid:
                 raise ValueError(PLEX_URL_INVALID_MESSAGE)
-    if updates.get("BEETS_WEB_PASSWORD"):
-        unmet = _password_requirements_unmet(updates["BEETS_WEB_PASSWORD"])
-        if unmet:
-            raise ValueError("Password does not meet requirements: needs " + ", ".join(unmet) + ".")
     for key in clear:
         _reject_if_not_editable(key)
 
@@ -1927,12 +1933,7 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
     # BEETS_CONFIG_PATH=./beets, ...) into the app's environment (BI-1).
     # The file holds only keys that were explicitly saved.
 
-    password_update = updates.get("BEETS_WEB_PASSWORD")
     desired = dict(updates)
-    if password_update:
-        # Browser passwords persist only as Werkzeug hashes in .browser_password.
-        # Keep /web-manager-data/.env from becoming a plaintext password store.
-        desired["BEETS_WEB_PASSWORD"] = ""
     for key in clear:
         desired[key] = ""
 
@@ -1973,11 +1974,8 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
     try:
         import sys
         app_m = sys.modules.get("app")
-        target_pass_file = getattr(app_m, "_PERSISTED_BROWSER_PASSWORD_FILE", _PERSISTED_BROWSER_PASSWORD_FILE) if app_m else _PERSISTED_BROWSER_PASSWORD_FILE
-        target_init_file = getattr(app_m, "_INITIAL_BROWSER_PASSWORD_FILE", _INITIAL_BROWSER_PASSWORD_FILE) if app_m else _INITIAL_BROWSER_PASSWORD_FILE
         target_user_file = getattr(app_m, "_PERSISTED_BROWSER_USERNAME_FILE", _PERSISTED_BROWSER_USERNAME_FILE) if app_m else _PERSISTED_BROWSER_USERNAME_FILE
         persist_fn = getattr(app_m, "_persist_file_atomically", None) if app_m else None
-        cleanup_fn = getattr(app_m, "_cleanup_initial_browser_password_if_replaced", None) if app_m else None
 
         if persist_fn is None:
             def persist_fn(target_file: Path, content: str) -> bool:
@@ -1994,20 +1992,10 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
                 except Exception:
                     return False
 
-        if updates.get("BEETS_WEB_PASSWORD"):
-            from werkzeug.security import generate_password_hash
-            persist_fn(target_pass_file, generate_password_hash(updates["BEETS_WEB_PASSWORD"]))
-        elif "BEETS_WEB_PASSWORD" in clear:
-            _remove_config_file(target_pass_file)
-            _remove_config_file(target_init_file)
-
         if updates.get("BEETS_WEB_USERNAME"):
             persist_fn(target_user_file, updates["BEETS_WEB_USERNAME"])
         elif "BEETS_WEB_USERNAME" in clear:
             _remove_config_file(target_user_file)
-
-        if cleanup_fn is not None:
-            cleanup_fn()
     except Exception:
         pass
     return backup_path
