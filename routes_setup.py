@@ -951,11 +951,11 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
         "type": "string",
     },
 
-    # 3. AI & LLM Services
+    # 3. AI & LLM Services (all optional: matching and import never need AI, C5)
     "OPENAI_API_KEY": {
         "section": "AI & LLM Services",
         "default": None,
-        "description": "OpenAI API key for candidate evaluation and matching",
+        "description": "Optional. OpenAI API key for supplemental AI ranking of match candidates",
         "secret": True,
         "editable": True,
         "revealable": True,
@@ -965,7 +965,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "OPENROUTER_API_KEY": {
         "section": "AI & LLM Services",
         "default": None,
-        "description": "OpenRouter API key for LLM provider routing",
+        "description": "Optional. OpenRouter API key for supplemental AI ranking",
         "secret": True,
         "editable": True,
         "revealable": True,
@@ -975,7 +975,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "AI_API_KEY": {
         "section": "AI & LLM Services",
         "default": None,
-        "description": "Generic API key for custom OpenAI-compatible endpoints",
+        "description": "Optional. API key for a custom OpenAI-compatible endpoint",
         "secret": True,
         "editable": True,
         "revealable": True,
@@ -994,7 +994,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "AI_MODEL": {
         "section": "AI & LLM Services",
         "default": "gpt-4o-mini",
-        "description": "Active AI model identifier for candidate evaluation",
+        "description": "Optional. AI model used for supplemental candidate ranking",
         "secret": False,
         "editable": True,
         "restart_required": False,

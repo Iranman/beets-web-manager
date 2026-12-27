@@ -197,7 +197,9 @@ AI can suggest metadata or cleanup candidates, but model output is treated as un
 
 > Matched using MusicBrainz and AcoustID (AI unavailable: the AI provider rejected the API key (invalid or unauthorized)).
 
-Import Review and the Library repair flows surface this exactly like any other match — nothing is silently skipped, and nothing requires a working AI key to complete.
+Import Review and the Library repair flows surface this exactly like any other match — nothing is silently skipped, and nothing requires a working AI key to complete. Batch import (Import All) never calls AI at all.
+
+**Running without AI.** Leave `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and `AI_API_KEY` blank. Don't enter a placeholder key: it only makes every AI request fail with HTTP 401 (which is then ignored, so matching still works, just with a wasted request).
 
 ## How AcoustID Is Used
 
