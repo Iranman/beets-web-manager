@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A perfect MusicBrainz match on new downloads is a Beets strong match again on fresh installs.** With `musicbrainz` and `chroma` both loaded (both shipped configs), Beets 2.14 adds its `data_source` mismatch penalty to the album and every track of any candidate whose files carry no `data_source`, which is every download. That alone put a perfect match at about 0.11 (strong threshold 0.04), so Stage 1 of the batch import and `POST /api/import` (`beet import -q`, quiet fallback skip) never imported anything and every folder went to the fingerprint path or Review (found by the large-library benchmark, `docs/PERFORMANCE.md` finding 7). `config.yaml.example` and the fresh-install starter config now set `musicbrainz: data_source_mismatch_penalty: 0.0`: the penalty is lifted for MusicBrainz candidates only, other sources keep Beets' default, and Beets' own thresholds are unchanged. Existing `config.yaml` files are not changed; `docs/CONFIGURATION.md` says how to opt in. Test: `tests/test_shipped_config_match_distance.py` (a stock-penalty control above the bar, and distance 0.0 under each shipped config).
+
 ## v0.21.0 - 2026-12-26
 
 ### Added
