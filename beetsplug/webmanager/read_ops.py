@@ -65,7 +65,7 @@ def read_fields(entity: str):
         fields.discard(path_field)
     names = sorted(fields)
 
-    # 1.31.0: ?offset=&limit= reads one page in Beets' own order, plus the
+    # 1.32.0: ?offset=&limit= reads one page in Beets' own order, plus the
     # total. Without limit every row is returned, as before.
     page = None
     if "limit" in request.args or "offset" in request.args:
@@ -79,7 +79,8 @@ def read_fields(entity: str):
     lib = g.lib
     results = lib.items() if entity == "item" else lib.albums()
     total = len(results)  # Beets counts the fetched rows without building objects
-    objs = islice(results, page[0], page[0] + page[1]) if page else results
+    # Clamped to the row count: islice refuses values above sys.maxsize.
+    objs = islice(results, min(page[0], total), min(page[0] + page[1], total)) if page else results
     model = Item if entity == "item" else Album
     # Beets rebuilds the merged plugin field-getter map on every field read
     # (Model._get -> _getters() -> plugins.item_field_getters()), about a third

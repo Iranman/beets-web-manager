@@ -331,7 +331,7 @@ class BeetsAdapterTests(unittest.TestCase):
         with self.assertRaises(BeetsAdapterError):
             self.adapter.get_fields("item", ["title"])
 
-    # C2: bounded page read (plugin 1.31.0) and the per-request getter map.
+    # C2: bounded page read (plugin 1.32.0) and the per-request getter map.
     _PAGE_FIELDS = ("path", "title", "track", "year", "album_id", "mb_trackid")
 
     def test_items_page_is_a_slice_of_the_whole_read_and_matches_stock(self):
@@ -350,12 +350,69 @@ class BeetsAdapterTests(unittest.TestCase):
         real = self.adapter._request
         calls = []
         self.adapter._request = lambda method, path, **kw: calls.append(kw.get("params")) or real(method, path, **kw)
-        page = self.adapter.get_items_page(offset=1, limit=1, fields=("title",))
+        page = self.adapter.get_items_page(offset=0, limit=1, fields=("title",))
         self.assertEqual(page["returned"], 1)
-        self.assertEqual(calls, [{"fields": "title", "offset": 1, "limit": 1}])
+        self.assertEqual(calls, [{"fields": "title", "offset": 0, "limit": 1}])
+
+    def test_full_page_walk_reads_the_library_twice_not_once_per_page(self):
+        """QA #996: a bounded read builds every row before its offset, so a
+        walk over every page (the deploy snapshot does one) must slice one
+        cached whole read after the first page, not re-read per page."""
+        real = self.adapter._request
+        calls = []
+        self.adapter._request = lambda method, path, **kw: calls.append(kw.get("params")) or real(method, path, **kw)
+        whole = self.adapter.get_fields("item", ("title",))
+        calls.clear()
+        walked, off = [], 0
+        while True:
+            page = self.adapter.get_items_page(offset=off, limit=1, fields=("title",))
+            walked += page["items"]
+            off += 1
+            if off >= page["total"]:
+                break
+        self.assertEqual(walked, whole)
+        self.assertEqual(calls, [{"fields": "title", "offset": 0, "limit": 1}, {"fields": "title"}])
+        # A cached whole read also answers offset 0.
+        self.assertEqual(self.adapter.get_items_page(offset=0, limit=2, fields=("title",))["items"], whole[:2])
+        self.assertEqual(len(calls), 2)
+
+    def test_fields_page_beyond_sys_maxsize_is_not_a_server_error(self):
+        auth = {"Authorization": f"Bearer {self.token}"}
+        for q in ("offset=9223372036854775807&limit=50", "offset=0&limit=9223372036854775807",
+                  "offset=99999999999999999999999&limit=99999999999999999999999"):
+            res = self.client.get(f"/webmanager/fields/item?fields=title&{q}", headers=auth)
+            self.assertEqual(res.status_code, 200, q)
+            self.assertEqual(res.get_json()["total"], 3)
+        res = self.client.get("/webmanager/fields/item?fields=title&offset=9223372036854775807", headers=auth)
+        self.assertEqual(res.get_json()["items"], [])
+
+    def test_fields_read_takes_the_getter_map_once_per_request(self):
+        """Beets rebuilds the plugin getter map on every field access unless
+        the read hands each row the request's copy. Beets itself builds it a
+        fixed number of times per request and once per row (Item.update reads
+        mtime while the row is built), so the count must not grow with the
+        number of fields read."""
+        real = Item.__dict__["_getters"].__func__
+        count = []
+
+        def counting(cls):
+            count.append(1)
+            return real(cls)
+
+        def rebuilds(read):
+            count.clear()
+            with unittest.mock.patch.object(Item, "_getters", classmethod(counting)):
+                read()
+            return len(count)
+
+        one = rebuilds(lambda: self.adapter.get_fields("item", ("title",)))
+        many = ("title", "track", "year", "album_id", "artist", "album", "mb_trackid", "disc")
+        self.assertEqual(rebuilds(lambda: self.adapter.get_fields("item", many)), one)
+        self.assertLessEqual(one, 3 + 5)  # rows + Beets' own per-request builds, not rows x fields
+        self.assertEqual(rebuilds(lambda: self.adapter.get_items_page(offset=0, limit=3, fields=many)), one)
 
     def test_items_page_from_a_plugin_without_paging(self):
-        """A 1.18-1.30 plugin ignores offset/limit and sends every row with no
+        """A 1.18-1.31 plugin ignores offset/limit and sends every row with no
         total: the adapter slices that answer, without a second read."""
         real = self.adapter._request
         calls = []
@@ -367,8 +424,8 @@ class BeetsAdapterTests(unittest.TestCase):
 
         self.adapter._request = old_plugin
         whole = self.adapter.get_fields("item", ("title",))
-        page = self.adapter.get_items_page(offset=1, limit=1, fields=("title",))
-        self.assertEqual((page["items"], page["total"]), (whole[1:2], 3))
+        page = self.adapter.get_items_page(offset=0, limit=2, fields=("title",))
+        self.assertEqual((page["items"], page["total"]), (whole[0:2], 3))
         self.assertEqual(calls, ["/webmanager/fields/item"] * 2)
 
     def test_items_page_before_the_fields_route_uses_the_stock_read(self):
@@ -626,7 +683,7 @@ class BeetsAdapterPaginationCacheTests(unittest.TestCase):
     def test_fields_page_uses_the_fields_read_and_its_own_cache_entry(self):
         # C2: stock /item/ serialises every field and stats every file; a
         # caller that names its fields gets the fields-limited read instead.
-        # (Plugin 1.31.0 answers the page itself; this is a plugin without
+        # (Plugin 1.32.0 answers the page itself; this is a plugin without
         # the fields route, where get_fields() picks the read.)
         def no_route(*a, **kw):
             raise BeetsAdapterNotFoundError("Not found", status_code=404)
