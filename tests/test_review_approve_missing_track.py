@@ -363,5 +363,48 @@ class SingletonAttachTests(_ConfirmHarness):
         self.assertNotIn(self.src, self.removed)
 
 
+    def _attach(self, files, **extra):
+        return isvc.start_folder_import_with_id({
+            "path": self.src, "selected_source_files": files, "mb_albumid": REL,
+            "mb_releasegroupid": RG, "existing_album_id": EXISTING, **extra}, human_review=True)
+
+    def test_a_different_song_is_refused_and_the_row_stays(self):
+        self.verdict = {"decision": "reject", "recording_id": "rec-single"}
+        resp, code = self._attach([self.file])
+        self.assertEqual(code, 200, resp)
+        self.assertEqual(self.jobs[resp["job_id"]]["status"], "failed", self.jobs)
+        self.assertNotIn(IMPORTED, self.items)
+        self.assertEqual({r["mb_trackid"] for r in self.items[EXISTING]}, {"rec-1"})
+        self.assertNotIn(self.file, self.removed)
+        self.assertTrue(Path(self.file).exists() and Path(self.other).exists())
+        self.assertEqual(self.deleted, [])
+
+    def test_only_a_one_file_selection_finds_the_file_row(self):
+        # Two files, or none (the whole folder), never read a file-keyed row.
+        for files in ([self.file, self.other], []):
+            with self.subTest(n=len(files)), \
+                    mock.patch.object(isvc, "_start_reimport_disk_job_internal") as child:
+                self._attach(files)
+            for call in child.call_args_list:
+                self.assertFalse(call.kwargs.get("review_confirmed_fill"))
+            self.assertNotIn(self.file, self.removed)
+
+    def test_an_in_process_caller_gets_no_grant_from_the_file_row(self):
+        with mock.patch.object(isvc, "_start_reimport_disk_job_internal") as child:
+            isvc.start_folder_import_with_id({
+                "path": self.src, "selected_source_files": [self.file], "mb_albumid": REL,
+                "mb_releasegroupid": RG, "existing_album_id": EXISTING})
+        for call in child.call_args_list:
+            self.assertFalse(call.kwargs.get("review_confirmed_fill"))
+        self.assertNotIn(self.file, self.removed)
+
+    def test_a_closed_file_row_grants_nothing(self):
+        self.rows[0]["status"] = "imported"
+        with mock.patch.object(isvc, "_start_reimport_disk_job_internal") as child:
+            self._attach([self.file])
+        for call in child.call_args_list:
+            self.assertFalse(call.kwargs.get("review_confirmed_fill"))
+        self.assertNotIn(self.file, self.removed)
+
 if __name__ == "__main__":
     unittest.main()
