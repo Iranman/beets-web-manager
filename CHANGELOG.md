@@ -6,6 +6,10 @@ The project uses Semantic Versioning.
 
 ## Unreleased
 
+### Added
+
+- **Large-library benchmark (Community C2, #978).** `scripts/bench/run_bench.py` and the manual `perf-bench` workflow (`workflow_dispatch`, or the `perf-bench` PR label) build the image, generate a synthetic 5k / 25k / 50k-track library through embedded Beets' own API, and measure Library load, browse, search and real import throughput offline. Results, runner hardware, reproduction steps and findings are in `docs/PERFORMANCE.md`. Tooling and docs only; no release needed.
+
 ### Fixed
 
 - **Workbench on a phone no longer scrolls sideways after you switch tabs.** At 390px wide, the Playlist Downloads, Recently Imported, Missing IDs and Library Changes tabs let the page scroll 221px sideways. The cause was the screen-reader-only " by " text in each New arrivals label. It is absolutely positioned and had no positioned ancestor, so it escaped the strip's own horizontal scroller and widened the page. The strip (`.ops-arrivals`) is now its containing block. It still scrolls sideways inside its own box, and labels still truncate with the full "Artist – Album" in the title and for screen readers. Frontend CSS only. Test: `frontend/tests/PhoneLayout607.test.tsx`.

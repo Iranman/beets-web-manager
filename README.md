@@ -369,6 +369,7 @@ Sponsor links are configured through GitHub's Sponsor button when available.
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — configuration variables and integrations.
 - [`docs/EXAMPLES.md`](docs/EXAMPLES.md) — embedding into an existing Compose stack.
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — common problems and fixes.
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — measured speed and memory on 5k to 50k-track libraries, and how to reproduce.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — current system shape and non-negotiable product rules.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — developer setup, validation commands, and engineering constraints.
 - [`docs/TECHNICAL_DEBT.md`](docs/TECHNICAL_DEBT.md) — known open architecture work.
