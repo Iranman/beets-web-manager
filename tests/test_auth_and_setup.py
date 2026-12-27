@@ -904,6 +904,13 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
             self.assertTrue(app_module._check_password_value(new))
             self.assertFalse(app_module._check_password_value(env_pwd))
 
+    def _unpin_boot_token(self):
+        """CI exports BEETS_WEB_AUTH_TOKEN before boot, which pins it (regenerate
+        then rightly refuses); these tests model an install where it is not."""
+        patcher = mock.patch.object(routes_setup.config_layers, "pinned_by_boot_environment", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _bearer_status(self, token):
         anon = self.client.application.test_client()
         return anon.get("/api/stats", headers={"Authorization": f"Bearer {token}"}).status_code
@@ -957,6 +964,7 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
 
     def test_regenerate_requires_password_reauth(self):
         import backend.auth_service as auth_service
+        self._unpin_boot_token()
         old = "correct horse battery staple"
         self._bootstrap_authenticated(password=old)
         before = auth_service._security_auth_token()
@@ -978,6 +986,7 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
     def test_regenerate_without_password_on_token_only_install(self):
         """No browser password: nothing to re-confirm, so the current bearer
         holder can still rotate the token (nobody is locked out)."""
+        self._unpin_boot_token()
         token = "token-only-install-bearer-CCCCCCCCCCCCCCCCCCCCCCCCCC"
         with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_TOKEN": token, "BEETS_WEB_PASSWORD": ""}, clear=False):
             self.assertFalse(routes_setup._reveal_reauth_applicable())
