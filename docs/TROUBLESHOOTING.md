@@ -33,6 +33,16 @@ Beets runs inside Web Manager, which checks it at startup. `GET /api/health` lis
 
 **The Config page refuses a save with `CONFIG_CODE_EXECUTION_EDIT_REFUSED`**: whatever `config.yaml` makes Beets run runs inside Web Manager, so the browser (the Config page and Setup's plugin fixes) may change only the allowlisted settings described under *Embedded Beets* in [CONFIGURATION.md](CONFIGURATION.md); the error names the refused keys. `import.set_fields` and `replace` are among them, and so are `paths` and `art_filename` when the file has its own `replace` or `include`. A save refused as invalid YAML because of aliases (`*name`), a key that is not text or a file over 1 MiB needs the value written out in full, the key quoted, or the file trimmed. Make that change by editing `config.yaml` on the server, then restart Web Manager.
 
+### Other programs writing the library
+
+Web Manager detects only these:
+
+- a server listening at the old two-container address (`BEETS_WEB_URL`, default `http://beets:8337`), reported as `separate_beets_running`;
+- a `beet` command that can change the library, running inside the Web Manager container (`beet_command_running`);
+- a second Web Manager on the same library (`library_locked`).
+
+It does **not** detect your own LinuxServer or other Beets container at any other address, a `beet` command on the host or in another container, or cron imports. Stop all of them yourself before you start Web Manager: two programs must never write one library.
+
 ---
 
 ## Common Deployment Failures

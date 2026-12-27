@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Documentation
+
+- Using an existing Beets library: the install guide says to keep the old music path for the first start (older libraries hold absolute paths, which Beets converts only for files inside `directory:` on first open). The README and Troubleshooting now say which other library writers are detected and which you must stop yourself.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added

@@ -44,6 +44,8 @@ curl -fsSL -o beets/config.yaml https://raw.githubusercontent.com/Iranman/beets-
 
 `config.yaml` must set `directory: /music` and `library: /config/musiclibrary.blb` (the template does). You can skip this step: if no `config.yaml` exists in the mounted `/config` folder, Web Manager writes a curated starter `config.yaml` there when you complete the first-run setup wizard (with those same defaults and the `musicbrainz`, `web`, `webmanager`, `chroma`, `fetchart` and `embedart` plugins), then leaves it alone — it is yours to edit, and an existing `config.yaml` is never overwritten. Already have a Beets `/config` folder? Use it instead of `./beets`.
 
+**Existing library: keep the old music path for the first start.** Back up `musiclibrary.blb`, mount your music folder at the same container path your old Beets used, and set `directory:` in `config.yaml` and `MUSIC_ROOT` to that path (then use it in place of `/music` in Step 2). Beets 2.14.1 stores paths relative to `directory:`, but a library from an older Beets can hold absolute paths. They are converted once, on the first open, and only those inside `directory:`; the rest stay absolute, so those tracks show as missing unless the files are at that exact path. Also stop the old Beets first: see [which other writers are detected](TROUBLESHOOTING.md#other-programs-writing-the-library).
+
 ### Step 2: Create `docker-compose.yml`
 
 ```yaml

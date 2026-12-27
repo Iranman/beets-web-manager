@@ -107,6 +107,8 @@ docker compose exec -u 1000:1000 beets-web-manager beet ls artist:311
 ### Beets on another server
 Web Manager no longer talks to a Beets instance over the network. Mount that server's Beets `/config` and music folders into the Web Manager container instead, and stop the Beets there: two programs must never write one library.
 
+Not every other writer is detected: only a server at `BEETS_WEB_URL` (default `http://beets:8337`), a library-changing `beet` command inside the Web Manager container, and a second Web Manager. Stop any other Beets container, host `beet` CLI or cron import yourself ([details](docs/TROUBLESHOOTING.md#other-programs-writing-the-library)).
+
 ### Development Installation (Source Builds)
 To build the image from local source code:
 ```bash
