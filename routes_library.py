@@ -45,6 +45,7 @@ from backend.transaction_service import _item_metadata_transaction_payload, _sta
 from app import app  # noqa: E402  (route modules load after app.py defines app)
 from helpers_mb import _fetch_mb_release_candidate
 from backend.library_service import _album_source_folder, _resolve_album_release_for_import, _stamp_album_release_id
+from backend.library_service import _LIBRARY_TRACK_FIELDS
 from backend.auth_service import _transaction_user_label
 
 # ── ARCH-001 extracted code ──
@@ -2331,7 +2332,7 @@ def library_full():
             offset = 0
 
         try:
-            res = beets_adapter.get_items_page(offset=offset, limit=limit)
+            res = beets_adapter.get_items_page(offset=offset, limit=limit, fields=_LIBRARY_TRACK_FIELDS)
             raw_items = res.get("items", [])
             items = [_library_track_dict(r) for r in raw_items]
             return jsonify({

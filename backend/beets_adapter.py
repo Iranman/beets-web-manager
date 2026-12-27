@@ -16,7 +16,7 @@ import re
 import threading
 import time
 import urllib.parse
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from backend import beets_embedded
 
@@ -252,6 +252,7 @@ class BeetsAdapter:
         # exists (no real upstream pagination) and why the TTL is short.
         self._items_page_cache: Optional[List[Dict[str, Any]]] = None
         self._items_page_cache_ts: float = 0.0
+        self._items_page_cache_fields: Optional[Tuple[str, ...]] = None
         self._items_page_cache_lock = threading.Lock()
 
     @staticmethod
@@ -1163,25 +1164,31 @@ class BeetsAdapter:
     # import/modify is reflected again within a few seconds.
     _ITEMS_PAGE_CACHE_TTL_SECONDS = 5.0
 
-    def _get_all_items_cached(self) -> List[Dict[str, Any]]:
+    def _get_all_items_cached(self, fields: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
+        key = tuple(fields) if fields else None
         with self._items_page_cache_lock:
             now = time.monotonic()
             if (
                 self._items_page_cache is not None
+                and self._items_page_cache_fields == key
                 and (now - self._items_page_cache_ts) < self._ITEMS_PAGE_CACHE_TTL_SECONDS
             ):
                 return self._items_page_cache
 
-        # Fetch outside the lock -- get_items() is a network call and must
-        # not block other threads' cache reads while it's in flight.
-        fresh_items = self.get_items()
+        # Fetch outside the lock: a whole-library read must not block other
+        # threads' cache reads while it's in flight. With ``fields`` it is the
+        # fields-limited read; stock /item/ serialises every field, loads
+        # every item's album and stats every file (about 6x slower, C2).
+        fresh_items = self.get_fields("item", key) if key else self.get_items()
 
         with self._items_page_cache_lock:
             self._items_page_cache = fresh_items
+            self._items_page_cache_fields = key
             self._items_page_cache_ts = time.monotonic()
             return self._items_page_cache
 
-    def get_items_page(self, offset: int = 0, limit: int = 50) -> Dict[str, Any]:
+    def get_items_page(self, offset: int = 0, limit: int = 50,
+                       fields: Optional[Sequence[str]] = None) -> Dict[str, Any]:
         """Fetch a paginated page of items.
 
         Upstream beetsplug.web does not expose real pagination (see the
@@ -1190,7 +1197,7 @@ class BeetsAdapter:
         genuine bounded query, and is truthful about that rather than
         pretending otherwise.
         """
-        all_items = self._get_all_items_cached()
+        all_items = self._get_all_items_cached(fields)
         total = len(all_items)
         off = max(0, offset)
         lim = max(1, limit)

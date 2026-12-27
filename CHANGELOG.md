@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Added
+
+- **Large-library benchmark (Community C2, #978).** `scripts/bench/run_bench.py` and the manual `perf-bench` workflow (`workflow_dispatch`, or the `perf-bench` PR label) build the image, generate a synthetic 5k / 25k / 50k-track library through embedded Beets' own API, and measure Library load, browse, search and real import throughput offline. Results, runner hardware, reproduction steps and findings are in `docs/PERFORMANCE.md`. Tooling and docs only; no release needed.
 ## v0.21.0 - 2026-12-26
 
 ### Added
