@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **AI no longer picks an album's genre unless you ask for it.** `POST /api/albums/<id>/fix-genre` used to fall back to the AI provider whenever an AI key was configured and Last.fm had no genre, and wrote the AI's answer to the album's tags. It now uses Last.fm only, unless the request sends `{"use_ai": true}`. The bulk "Tag missing + AI fallback" action in Jobs already opts in explicitly, and Clean All still never uses AI. A genre written by AI is now recorded as `metadata_source: "AI"` in its transaction, and the transaction summary says "(source: AI)", so it can be found and rolled back.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added
