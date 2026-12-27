@@ -137,8 +137,8 @@ class PendingAudioRouteTests(unittest.TestCase):
         """Run ``act(path)`` between the route's checks and its open (#928 F1)."""
         real = routes_import._pending_review_audio_file
 
-        def checked_then(*args):
-            found = real(*args)
+        def checked_then(*args, **kwargs):
+            found = real(*args, **kwargs)
             if found:
                 act(found[0])
             return found
@@ -301,6 +301,193 @@ class PendingAudioRouteTests(unittest.TestCase):
                                    return_value=irs.time.monotonic() + irs._PENDING_AUDIO_CACHE_TTL + 1):
                 self.assertEqual(self._get(rid, 0).status_code, 200)
         self.assertEqual(w.call_count, 2)
+
+
+    # ``file=``: the recovery card has only the staged file's basename
+    # (identity_equivalence[].file), never a source_index.
+    def _get_file(self, review_id, name, headers=None, **extra):
+        qs = urllib.parse.urlencode({"id": review_id, "file": name, **extra})
+        resp = self.client.get(f"{URL}?{qs}", headers=headers or {})
+        resp.get_data()
+        resp.close()
+        return resp
+
+    def test_file_selector_streams_the_exact_basename(self):
+        _folder, rid = self._album()
+        resp = self._get_file(rid, "02 Second.flac")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_data(), b"SECOND-abcdefghij")
+        self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+        resp = self._get_file(rid, "01 First.flac", {"Range": "bytes=0-4"})
+        self.assertEqual(resp.status_code, 206)
+        self.assertEqual(resp.get_data(), b"FIRST")
+        self.assertEqual(resp.headers.get("Content-Range"), "bytes 0-4/16")
+
+    def test_file_selector_refuses_anything_but_an_exact_basename(self):
+        folder, rid = self._album()
+        self._write_audio(self.downloads / "x.flac")  # one level up, outside the row
+        nul = chr(0)
+        for name in ("", "missing.flac", "01 first.flac", " 01 First.flac", "01 First",
+                     "../x.flac", "..", ".", "a/b", "a" + chr(92) + "b",
+                     "Artist - Album/01 First.flac", "01 First.flac" + nul, nul,
+                     str(folder / "01 First.flac"), str(self.downloads / "x.flac")):
+            resp = self._get_file(rid, name)
+            self.assertEqual(resp.status_code, 404, repr(name))
+            self.assertNotIn(b"FIRST", resp.get_data())
+
+    def test_file_selector_needs_exactly_one_selector(self):
+        _folder, rid = self._album()
+        self.assertEqual(self._get_file(rid, "01 First.flac", track=0).status_code, 404)
+        self.assertEqual(self._get_file(rid, "01 First.flac", track="").status_code, 404)
+        resp = self.client.get(f"{URL}?{urllib.parse.urlencode({'id': rid})}")
+        resp.close()
+        self.assertEqual(resp.status_code, 404)
+
+    def test_file_selector_needs_a_pending_row(self):
+        folder, _rid = self._album()
+        for rid in (str(folder), f"recovery:{folder}", f"pending:{self.downloads / 'Not Queued'}"):
+            self.assertEqual(self._get_file(rid, "01 First.flac").status_code, 404, rid)
+
+    def test_same_name_on_two_discs_is_ambiguous(self):
+        folder = self.downloads / "Two Discs"
+        (folder / "CD 01").mkdir(parents=True)
+        (folder / "CD 02").mkdir()
+        (folder / "CD 01" / "01 Intro.flac").write_bytes(b"DISC-ONE")
+        (folder / "CD 02" / "01 Intro.flac").write_bytes(b"DISC-TWO")
+        (folder / "CD 02" / "02 Only.flac").write_bytes(b"ONLY-HERE")
+        rid = self._write_pending(folder)
+        self.assertEqual(self._get_file(rid, "01 Intro.flac").status_code, 404)
+        self.assertEqual(self._get_file(rid, "02 Only.flac").get_data(), b"ONLY-HERE")
+        self.assertEqual(self._get(rid, 1).get_data(), b"DISC-TWO")  # track= unchanged
+
+    def test_file_and_track_lookups_are_cached_apart(self):
+        _folder, rid = self._album()
+        self.assertEqual(self._get(rid, 0).get_data(), b"FIRST-0123456789")
+        self.assertEqual(self._get_file(rid, "02 Second.flac").get_data(), b"SECOND-abcdefghij")
+        self.assertEqual(self._get_file(rid, "nope.flac").status_code, 404)
+        self.assertEqual(self._get(rid, 0).get_data(), b"FIRST-0123456789")
+
+    def test_recovery_row_for_a_slot_deferred_folder_streams_its_file(self):
+        # A recovery download's unverified file sits in the ARCH-030 B2
+        # sibling (<staged>__slot_deferred) under _beets_missing_import. The
+        # Review hand-off must queue the row on that folder (the one holding
+        # the file), so the card's basename resolves there.
+        import backend.pending_review_store as prs
+        from backend.slskd import SLOT_DEFERRED_SUFFIX
+        stage = self.downloads / "_beets_missing_import"
+        staged = stage / "rec-0123456789abcdef-Artist - Album"
+        slot = stage / f"{staged.name}{SLOT_DEFERRED_SUFFIX}"
+        staged.mkdir(parents=True)
+        (staged / "01 Kept.flac").write_bytes(b"VERIFIED")
+        slot.mkdir()
+        (slot / "03 Song.flac").write_bytes(b"DEFERRED-SONG")
+        carrier = {"carrier_id": "c1", "existing_album_id": 7, "state": "review_required",
+                   "mb_releasegroupid": "11111111-1111-1111-1111-111111111111"}
+        with mock.patch.object(prs, "_library_album_ids_for_folder", return_value=[]):
+            self.assertTrue(prs._queue_folder_for_manual_review(
+                str(slot), {"album": "Album", "albumartist": "Artist"}, "confirm", [],
+                allow_existing=True, carrier=carrier))
+        rows = [r for r in prs._load_pending_reviews(prune_resolved=False) if isinstance(r, dict)]
+        self.assertEqual([r.get("path") for r in rows], [str(slot)])
+        self.assertTrue(rows[0]["suggestion"].get("recovery"))
+        rid = "pending:" + rows[0]["path"]
+        resp = self._get_file(rid, "03 Song.flac")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_data(), b"DEFERRED-SONG")
+        # The verified sibling's file is not part of this row.
+        self.assertEqual(self._get_file(rid, "01 Kept.flac").status_code, 404)
+
+
+class RecoveryRowAudioTests(unittest.TestCase):
+    """``recovery:<carrier id>``: the carrier-only Review row (a carrier the
+    advancer keeps in review_required) plays its staged file by name."""
+
+    setUp_fixture = _fixture.ImportReviewCleanupPathBoundaryTests.setUp
+    tearDown = _fixture.ImportReviewCleanupPathBoundaryTests.tearDown
+    RG = "11111111-1111-1111-1111-111111111111"
+
+    def setUp(self):
+        self.setUp_fixture()
+        import shutil
+        import tempfile
+        import backend.recovery_carrier as rc
+        # Its own folder: Windows keeps the SQLite file open past the test.
+        carriers = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, carriers, True)
+        self.addCleanup(rc._store_registry.clear)
+        p = mock.patch.dict(os.environ, {"RECOVERY_CARRIER_STATE_DIR": carriers})
+        p.start()
+        self.addCleanup(p.stop)
+        irs._pending_audio_cache.clear()
+        stage = self.downloads / "_beets_missing_import"
+        self.staged = stage / "rec-0123456789abcdef-Artist - Album"
+        self.slot = stage / f"{self.staged.name}__slot_deferred"
+        self.staged.mkdir(parents=True)
+        (self.staged / "01 Kept.flac").write_bytes(b"KEPT-FILE")
+        self.slot.mkdir()
+        (self.slot / "03 Song.flac").write_bytes(b"DEFERRED-SONG")
+
+    def _carrier(self, state="review_required", folders=None):
+        import backend.recovery_carrier as rc
+        c = rc.create_carrier(existing_album_id=7, mb_releasegroupid=self.RG, state=state)
+        for folder in folders if folders is not None else (self.staged, self.slot):
+            rc.bind_staged_folder(c["carrier_id"], str(folder))
+        return "recovery:" + c["carrier_id"]
+
+    def _get(self, review_id, name=None, headers=None, **extra):
+        args = {"id": review_id, **({"file": name} if name is not None else {}), **extra}
+        resp = self.client.get(f"{URL}?{urllib.parse.urlencode(args)}", headers=headers or {})
+        resp.get_data()
+        resp.close()
+        return resp
+
+    def test_streams_by_name_from_the_slot_or_the_staged_folder(self):
+        rid = self._carrier()
+        resp = self._get(rid, "03 Song.flac")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_data(), b"DEFERRED-SONG")
+        self.assertEqual(self._get(rid, "01 Kept.flac").get_data(), b"KEPT-FILE")
+        resp = self._get(rid, "03 Song.flac", {"Range": "bytes=0-7"})
+        self.assertEqual(resp.status_code, 206)
+        self.assertEqual(resp.get_data(), b"DEFERRED")
+
+    def test_unknown_carrier_is_refused(self):
+        self._carrier()
+        for rid in ("recovery:nope", "recovery:", "recovery:../x"):
+            self.assertEqual(self._get(rid, "03 Song.flac").status_code, 404, rid)
+
+    def test_carrier_not_in_review_required_is_refused(self):
+        for state in ("created", "downloaded", "imported", "failed"):
+            rid = self._carrier(state=state)
+            self.assertEqual(self._get(rid, "03 Song.flac").status_code, 404, state)
+
+    def test_folder_outside_the_download_roots_is_refused(self):
+        away = self.outside / "album"
+        away.mkdir()
+        (away / "03 Song.flac").write_bytes(b"OUTSIDE")
+        lib = self.music / "Artist" / "Album"
+        lib.mkdir(parents=True)
+        (lib / "03 Song.flac").write_bytes(b"LIBRARY")
+        for folder in (away, lib):
+            resp = self._get(self._carrier(folders=[folder]), "03 Song.flac")
+            self.assertEqual(resp.status_code, 404, folder)
+            self.assertNotIn(b"OUTSIDE", resp.get_data())
+            self.assertNotIn(b"LIBRARY", resp.get_data())
+
+    def test_name_gone_after_a_restage_is_refused(self):
+        rid = self._carrier()
+        # A restage copies and renames to "{track:02d} {title}": the name the
+        # evidence recorded is then in no bound folder.
+        (self.slot / "03 Song.flac").rename(self.slot / "03 Song (Album Version).flac")
+        self.assertEqual(self._get(rid, "03 Song.flac").status_code, 404)
+
+    def test_index_and_path_values_are_refused(self):
+        rid = self._carrier()
+        self.assertEqual(self._get(rid, track=0).status_code, 404)
+        self.assertEqual(self._get(rid, "03 Song.flac", track=0).status_code, 404)
+        for name in ("", "../01 Kept.flac", str(self.slot / "03 Song.flac"),
+                     f"{self.slot.name}/03 Song.flac"):
+            self.assertEqual(self._get(rid, name).status_code, 404, name)
 
 
 class SingleFileRevalidationTests(unittest.TestCase):

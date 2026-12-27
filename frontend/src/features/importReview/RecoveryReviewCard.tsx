@@ -33,6 +33,7 @@ import type {
   ReviewRecordingCandidate,
 } from '../../api/types';
 import { MbidLink, RecoveryStageIndicator, getRecoveryIdentity, isValidMbid } from './MbidLink';
+import { SleeveNowPlaying, SleevePlayButton, useSleevePlayer } from '../../components/SleevePlayer';
 import type { ReactNode } from 'react';
 
 // ───────────────────────── provider-status classification ─────────────────────────
@@ -319,7 +320,22 @@ function disambiguationText(d: string | null | undefined): string {
   return d.trim() || 'none';
 }
 
-function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
+type SleevePlayer = ReturnType<typeof useSleevePlayer>;
+
+/** The pending-audio stream for one equivalence entry's file, picked by exact basename in the
+ * Review row's own folder (the server never joins it into a path). Built here, not imported
+ * from ImportReviewPage, which imports this card. */
+export function equivalenceAudioUrl(reviewId: string, file: string): string {
+  return `/api/import-review/pending-audio?${new URLSearchParams({ id: reviewId, file: file.split(/[\\/]/).pop() || file })}`;
+}
+
+/** Only a not-yet-imported file of a pending or recovery Review row can be streamed; an
+ * accepted one has usually been imported already. */
+function equivalenceListenable(reviewId: string | undefined, e: RecoveryIdentityEquivalence): reviewId is string {
+  return Boolean((reviewId?.startsWith('pending:') || reviewId?.startsWith('recovery:')) && e.file && e.accepted !== true);
+}
+
+function EquivalenceEntry({ e, reviewId, player }: { e: RecoveryIdentityEquivalence; reviewId?: string; player: SleevePlayer }) {
   const failed = (e.failed || []).filter(Boolean);
   const accepted = failed.length === 0;
   // Current shape: one column per top-tier match, each with its own reasons.
@@ -356,7 +372,22 @@ function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
   );
   return (
     <li className="space-y-2" data-testid="equivalence-entry" data-equivalence-accepted={accepted ? 'true' : 'false'}>
-      {e.file ? <p className="break-all font-mono text-xs text-muted">{e.file}</p> : null}
+      {e.file ? (
+        <div className="flex items-center gap-2">
+          {equivalenceListenable(reviewId, e) ? (
+            <SleevePlayButton
+              missing={false}
+              playable
+              playback={player.playback}
+              src={equivalenceAudioUrl(reviewId, e.file)}
+              title={e.file}
+              track={{ id: `${reviewId}#file:${e.file}` }}
+              onToggle={player.toggle}
+            />
+          ) : null}
+          <p className="break-all font-mono text-xs text-muted">{e.file}</p>
+        </div>
+      ) : null}
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Recording comparison (scrolls sideways)">
         <table className="w-full min-w-[18rem] border-collapse text-xs">
           <caption className="sr-only">Wanted recording compared with each recording the fingerprint matched</caption>
@@ -431,17 +462,22 @@ function EquivalenceEntry({ e }: { e: RecoveryIdentityEquivalence }) {
 /** Why a fingerprint that points at a DIFFERENT MusicBrainz recording than the
  * wanted one was (or was not) accepted as the same song. Read-only; renders
  * nothing when the backend sends no evidence. */
-export function EquivalenceEvidence({ entries }: { entries?: RecoveryIdentityEquivalence[] }) {
+export function EquivalenceEvidence({ entries, reviewId }: { entries?: RecoveryIdentityEquivalence[]; reviewId?: string }) {
+  // One player for the section: one file at a time, and errors are said in words.
+  const player = useSleevePlayer();
   const list = Array.isArray(entries) ? entries.filter((e) => e && typeof e === 'object') : [];
   if (!list.length) return null;
+  const canListen = list.some((e) => equivalenceListenable(reviewId, e));
   return (
-    <section data-recovery-section="equivalence" data-testid="recovery-equivalence" aria-labelledby="recovery-equivalence-h">
+    <section className="review-listen" data-recovery-section="equivalence" data-testid="recovery-equivalence" aria-labelledby="recovery-equivalence-h">
       <h3 id="recovery-equivalence-h" className="text-xs font-semibold text-graphite-100">
         Fingerprint matched a different MusicBrainz recording
       </h3>
+      {canListen ? player.audio : null}
+      {canListen ? <SleeveNowPlaying playback={player.playback} /> : null}
       <ul className="mt-2 space-y-3 divide-y divide-graphite-700 [&>li+li]:pt-3">
         {list.map((e, i) => (
-          <EquivalenceEntry key={`${e.file || ''}:${e.matched_recording_id || ''}:${i}`} e={e} />
+          <EquivalenceEntry key={`${e.file || ''}:${e.matched_recording_id || ''}:${i}`} e={e} reviewId={reviewId} player={player} />
         ))}
       </ul>
     </section>
@@ -652,7 +688,7 @@ export function RecoveryReviewCard({
           ) : null}
         </section>
 
-        <EquivalenceEvidence entries={carrier.identity_equivalence} />
+        <EquivalenceEvidence entries={carrier.identity_equivalence} reviewId={item.id} />
 
         {/* ── NEXT ── exactly one primary action. In the AUTO case it is the
             automatic import; in the MANUAL case the same slot becomes the
