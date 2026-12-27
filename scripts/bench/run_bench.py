@@ -22,7 +22,9 @@ import base64
 import json
 import os
 import platform
+import secrets
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
@@ -35,9 +37,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-NAME = "bwm-bench"
-NET = "bwm-bench-net"
-MB = "bwm-bench-mb"
+# Unique per run, so a run never removes a container or network it did not create.
+RUN_ID = f"{os.getpid()}-{secrets.token_hex(3)}"
+NAME = f"bwm-bench-{RUN_ID}"
+NET = f"bwm-bench-net-{RUN_ID}"
+MB = f"bwm-bench-mb-{RUN_ID}"
+PORT = 0  # --no-internal: a free loopback port, picked in main()
+# --work is deleted and recreated only when it is empty or carries this marker
+# (written by a previous run), so a mistyped path never deletes real files.
+WORK_MARKER = ".bwm-bench-work"
 USER, PASSWORD = "bench", "bench-synthetic-password-not-a-secret"
 TERMINAL = {"success", "failed", "cancelled", "recovery_required"}
 
@@ -151,7 +159,12 @@ def hardware():
 
 def setup(work: Path, image: str, tracks: int, import_files: int, internal: bool) -> dict:
     if work.exists():
+        if any(work.iterdir()) and not (work / WORK_MARKER).is_file():
+            sys.exit(f"refused: {work} is not empty and has no {WORK_MARKER} marker; "
+                     "point --work at an empty or new folder")
         shutil.rmtree(work)
+    work.mkdir(parents=True)
+    (work / WORK_MARKER).write_text("bench work folder: deleted and recreated by run_bench.py\n", encoding="utf-8")
     dirs = {k: work / k for k in ("config", "music", "downloads", "data")}
     for d in dirs.values():
         d.mkdir(parents=True)
@@ -168,8 +181,6 @@ def setup(work: Path, image: str, tracks: int, import_files: int, internal: bool
     (dirs["config"] / "config.yaml").write_text(cfg, encoding="utf-8")
     (dirs["data"] / ".setup_complete").write_text("bench\n", encoding="utf-8")
     mounts = [a for k, d in dirs.items() for a in ("-v", f"{d}:/{'web-manager-data' if k == 'data' else k}")]
-    sh("docker", "rm", "-f", NAME, MB, check=False)
-    sh("docker", "network", "rm", NET, check=False)
     sh("docker", "network", "create", *(["--internal"] if internal else []), NET)
     t = time.perf_counter()
     out = sh("docker", "run", "--rm", "--network", "none", "-u", "1000:1000", "-e", "BEETSDIR=/config",
@@ -180,7 +191,7 @@ def setup(work: Path, image: str, tracks: int, import_files: int, internal: bool
     counts["generate_seconds"] = round(time.perf_counter() - t, 1)
     sh("docker", "run", "-d", "--name", MB, "--network", NET, "-u", "1000:1000", "-v", f"{HERE}:/bench:ro",
        "--entrypoint", "python", image, "/bench/fake_musicbrainz.py", "8080")
-    net = ["--network", NET] + ([] if internal else ["-p", "127.0.0.1:18400:8337"])
+    net = ["--network", NET] + ([] if internal else ["-p", f"127.0.0.1:{PORT}:8337"])
     sh("docker", "run", "-d", "--name", NAME, *net, "-e", "PUID=1000", "-e", "PGID=1000",
        "-e", f"BEETS_WEB_USERNAME={USER}", "-e", f"BEETS_WEB_PASSWORD={PASSWORD}", "-e", "PROVIDER_MAX_ATTEMPTS=1",
        "-e", "PLAYLIST_AUTO_SYNC=0", *mounts, image)
@@ -189,7 +200,7 @@ def setup(work: Path, image: str, tracks: int, import_files: int, internal: bool
 
 def base_url(internal: bool) -> str:
     if not internal:
-        return "http://127.0.0.1:18400"
+        return f"http://127.0.0.1:{PORT}"
     ip = sh("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", NAME).strip()
     return f"http://{ip}:8337"
 
@@ -278,6 +289,9 @@ def run(args) -> dict:
         result["container_log_tail"] = sh("docker", "logs", "--tail", "40", NAME, check=False)[-4000:]
         if not args.keep:
             sh("docker", "rm", "-f", NAME, MB, check=False)
+            sh("docker", "network", "rm", NET, check=False)
+        else:
+            print(f"kept: containers {NAME} {MB}, network {NET}", file=sys.stderr)
     return result
 
 
@@ -310,15 +324,20 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--tracks", type=int, required=True)
     ap.add_argument("--image", default="beets-web-manager:ci")
-    ap.add_argument("--work", required=True, help="throwaway folder; deleted and recreated")
+    ap.add_argument("--work", required=True, help="throwaway folder; deleted and recreated (refused when it is not empty and has no marker)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--samples", type=int, default=20)
     ap.add_argument("--import-files", type=int, default=300)
     ap.add_argument("--job-timeout", type=float, default=1800)
     ap.add_argument("--no-internal", dest="internal", action="store_false",
-                    help="publish on 127.0.0.1:18400 instead of an internal network (Docker Desktop)")
+                    help="publish on a free 127.0.0.1 port instead of an internal network (Docker Desktop)")
     ap.add_argument("--keep", action="store_true", help="leave the container running")
     args = ap.parse_args()
+    if not args.internal:
+        global PORT
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            PORT = probe.getsockname()[1]
     result = run(args)
     Path(args.out).write_text(json.dumps(result, indent=2), encoding="utf-8")
     md = markdown(result)
