@@ -51,12 +51,12 @@ class PathRootReconcileTests(unittest.TestCase):
         payload = payload or ls._build_library_payload()
         return {(a["name"], al["album"]): al for a in payload["artists"] for al in a["albums"]}
 
-    def assert_one_row_per_track(self, card, n):
+    def assert_one_row_per_track(self, card, n, root=LAPTOP):
         self.assertEqual(card["track_count"], n)
         self.assertEqual((card["not_imported"], card["missing"], card["path_unavailable"]), (0, 0, n))
         self.assertEqual({t["status"] for t in card["tracks"]}, {"path_unavailable"})
         for t in card["tracks"]:
-            self.assertTrue(t["path"].startswith(LAPTOP), t)  # the stored path is shown as stored
+            self.assertTrue(t["path"].startswith(root), t)  # the stored path is shown as stored
             self.assertTrue(Path(t["found_path"]).is_file(), t)
 
     def test_twelve_track_album_under_a_foreign_root_is_twelve_rows(self):
@@ -68,6 +68,7 @@ class PathRootReconcileTests(unittest.TestCase):
         self.assertEqual(diag["foreign_roots"], [{"root": LAPTOP, "items": 12}])
         self.assertIn(f"stores 12 track path(s) under {LAPTOP}", diag["message"])
         self.assertIn(f"MUSIC_ROOT={LAPTOP}", diag["message"])
+        self.assertIn("back up musiclibrary.blb, set directory: to /home/x/Music for one start", diag["message"])
         stats = ls._library_stats_for_artists(payload["artists"])
         self.assertEqual((stats["tracks"], stats["disk_only_albums"], stats["path_unavailable_tracks"]), (12, 0, 12))
         artist = next(a for a in payload["artists"] if a["name"] == "Artist")
@@ -110,6 +111,63 @@ class PathRootReconcileTests(unittest.TestCase):
             it["path"] = unicodedata.normalize("NFD", it["path"])
         card = self.cards()[(name, "Album")]
         self.assertEqual((card["track_count"], card["not_imported"], card["missing"]), (2, 0, 0))
+
+    def test_nfd_and_nfc_either_side_with_a_foreign_root(self):
+        name = unicodedata.normalize("NFC", "Beyoncé")
+        for db_form, disk_form in (("NFD", "NFC"), ("NFC", "NFD")):
+            with self.subTest(db=db_form, disk=disk_form):
+                self.setUp()
+                folder = unicodedata.normalize(disk_form, f"{name}/Café")
+                self.add_album(1, name, "Album", folder, 3)
+                for it in self.items:
+                    it["path"] = unicodedata.normalize(db_form, it["path"])
+                card = next(al for a in ls._build_library_payload()["artists"] for al in a["albums"])
+                self.assertEqual((card["track_count"], card["not_imported"], card["path_unavailable"]), (3, 0, 3))
+
+    def test_nfc_db_with_nfd_files_under_music_root(self):
+        name = unicodedata.normalize("NFC", "Beyoncé")
+        self.add_album(1, name, "Album", unicodedata.normalize("NFD", f"{name}/Album"), 2, prefix="")
+        for it in self.items:
+            it["path"] = unicodedata.normalize("NFC", it["path"])
+        card = next(al for a in ls._build_library_payload()["artists"] for al in a["albums"])
+        self.assertEqual((card["track_count"], card["not_imported"], card["missing"]), (2, 0, 0))
+
+    def test_windows_written_paths_are_a_foreign_root(self):
+        # QA F1: C:\Users\x\Music\... was treated as relative under MUSIC_ROOT.
+        self.add_album(1, "Artist", "Album", "Artist/Album", 12, prefix="C:/Users/x/Music")
+        for it in self.items:
+            it["path"] = it["path"].replace("/", "\\")
+        payload = ls._build_library_payload()
+        self.assert_one_row_per_track(self.cards(payload)[("Artist", "Album")], 12, root="C:\\Users\\x\\Music")
+        self.assertEqual(payload["path_diagnostics"]["foreign_roots"], [{"root": "C:/Users/x/Music", "items": 12}])
+
+    def test_one_matching_folder_name_is_not_enough(self):
+        # QA F3: the DB has /home/x/Music/Other/Hits (no files); /music/Hits is an unrelated album.
+        self.add_album(1, "Other", "Hits", "Other/Hits", 3, on_disk=False)
+        (self.root / "Hits").mkdir()
+        for t in range(1, 4):
+            (self.root / f"Hits/{t:02d}.flac").touch()
+        payload = ls._build_library_payload()
+        cards = self.cards(payload)
+        self.assertEqual((cards[("Other", "Hits")]["missing"], cards[("Other", "Hits")].get("path_unavailable", 0)), (3, 0))
+        self.assertEqual(cards[("Hits", "(Singles)")]["not_imported"], 3)
+        self.assertEqual(payload["path_diagnostics"]["foreign_roots"], [])
+
+    def test_loose_tracks_map_once_an_album_taught_the_root(self):
+        self.add_album(2, "Artist", "(Singles)", "Artist", 1)  # /home/x/Music/Artist/01.flac first
+        self.add_album(1, "Artist", "Album", "Artist/Album", 2)
+        self.items.sort(key=lambda r: r["album_id"], reverse=True)
+        payload = ls._build_library_payload()
+        self.assertEqual(payload["path_diagnostics"]["found_under_music_root"], 3)
+
+    def test_stale_duplicate_row_stays_missing(self):
+        self.add_album(1, "Artist", "Album", "Artist/Album", 3, prefix="")
+        self.add_album(1, "Artist", "Album", "Artist/Album", 3, on_disk=False)
+        for i, it in enumerate(self.items[3:]):
+            it["id"] = 9000 + i
+        self.albums.pop()
+        card = self.cards()[("Artist", "Album")]
+        self.assertEqual((card["track_count"], card["missing"], card["path_unavailable"]), (6, 3, 0))
 
     def test_present_and_not_imported_files_keep_their_states(self):
         self.add_album(1, "Artist", "Album", "Artist/Album (2020)", 2)

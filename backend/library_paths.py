@@ -16,6 +16,7 @@ filesystem code: no Beets, no app imports.
 from __future__ import annotations
 
 import os
+import re
 import unicodedata
 from collections import Counter
 from typing import Callable, Dict, List, Tuple
@@ -27,6 +28,32 @@ _NOT_LEFTOVER_STATUSES = frozenset({"path_unavailable", "missing_file", "other_a
 def _slashes(text: str) -> str:
     """'/' separators (a string edit, not a filesystem rename)."""
     return (text or "").replace(os.sep, "/")
+
+
+# A path written on Windows: drive letter (C:\\ or C:/) or UNC (\\\\server).
+_WINDOWS_PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+
+def to_absolute(raw: str, music_root: str) -> str:
+    """A stored Beets path made absolute: a relative path is under MUSIC_ROOT
+    (Beets' own rule); a Windows-written path is foreign, with '/' separators."""
+    raw = raw or ""
+    if _WINDOWS_PATH_RE.match(raw):
+        return raw.replace("\\", "/")
+    if raw and not raw.startswith("/") and not _WINDOWS_PATH_RE.match(_slashes(raw)):
+        return f"{_norm_root(music_root)}/{raw}"
+    return raw
+
+
+def spellings(path: str) -> List[str]:
+    """The path as given, NFC and NFD: a macOS-made DB stores NFD names, a
+    Linux listing returns what was written, and the two can differ either way."""
+    out = [path]
+    for form in ("NFC", "NFD"):
+        alt = unicodedata.normalize(form, path)
+        if alt not in out:
+            out.append(alt)
+    return out
 
 
 def path_key(path: str) -> str:
@@ -74,11 +101,11 @@ class PathRootResolver:
         self.outside_root = 0
 
     def absolute(self, raw: str) -> str:
-        """The stored path made absolute against MUSIC_ROOT (Beets' own rule)."""
-        raw = _slashes(raw)
-        if raw and not raw.startswith("/") and not (len(raw) > 1 and raw[1] == ":"):
-            return f"{self.root}/{raw}"
-        return raw
+        """The stored path made absolute (see to_absolute)."""
+        return _slashes(to_absolute(raw, self.root))
+
+    def _first(self, path: str, exists: Callable[[str], bool]) -> str:
+        return next((p for p in spellings(path) if exists(p)), "")
 
     def under_root(self, abs_path: str) -> bool:
         p = path_key(abs_path)
@@ -93,29 +120,39 @@ class PathRootResolver:
             return ""
         self.outside_root += 1
         parent, _sep, name = abs_path.rpartition("/")
-        if parent not in self._dirs:
-            self._dirs[parent] = self._map_dir(parent)
-        mounted, foreign = self._dirs[parent]
-        if mounted and self._file_exists(f"{mounted}/{name}"):
+        # A miss is re-checked once a new root is learned (a loose track can
+        # come before the album that teaches the root).
+        cached = self._dirs.get(parent)
+        if cached is None or (not cached[0] and cached[2] != len(self.found_by_root)):
+            mounted, foreign = self._map_dir(parent)
+            cached = self._dirs[parent] = (mounted, foreign, len(self.found_by_root))
+        mounted, foreign, _roots = cached
+        found = self._first(f"{mounted}/{name}", self._file_exists) if mounted else ""
+        if found:
             self.found_by_root[foreign] += 1
-            return f"{mounted}/{name}"
+            return found
         self.unresolved_by_root["/".join(parent.split("/")[:4]) or "/"] += 1
         return ""
 
     def _map_dir(self, parent: str) -> Tuple[str, str]:
+        key = path_key(parent)
         for foreign in self.found_by_root:  # a root already seen: one check, no probing
-            if parent == foreign or parent.startswith(foreign.rstrip("/") + "/"):
-                cand = self.root + parent[len(foreign.rstrip("/")):]
-                return (cand, foreign) if self._dir_exists(cand) else ("", "")
+            fkey = path_key(foreign).rstrip("/")
+            if key == fkey or key.startswith(fkey + "/"):
+                cand = self._first(self.root + key[len(fkey):], self._dir_exists)
+                return (cand, foreign) if cand else ("", "")
         if self._probes_left <= 0:
             return ("", "")
         self._probes_left -= 1
         parts = parent.split("/")
         # Longest suffix first: /home/x/Music/A/B tries /music/x/Music/A/B,
-        # /music/Music/A/B, then /music/A/B. At least one folder is kept.
-        for k in range(1, len(parts)):
-            cand = "/".join([self.root, *parts[k:]])
-            if self._dir_exists(cand):
+        # /music/Music/A/B, then /music/A/B. A new root is learned only from
+        # at least two trailing folders (artist/album): one folder name such
+        # as "Hits" matches unrelated albums (QA F3). Under a learned root a
+        # one-folder path (an artist's loose tracks) maps by the known prefix.
+        for k in range(1, len(parts) - 1):
+            cand = self._first("/".join([self.root, *parts[k:]]), self._dir_exists)
+            if cand:
                 return cand, ("/".join(parts[:k]) or "/")
         return ("", "")
 
@@ -141,8 +178,12 @@ class PathRootResolver:
                 f"music from {self.root}, where the same files are. Beets cannot open a file at a path "
                 f"that does not exist in this container, so these tracks show as unavailable. Fix: "
                 f"mount your music folder in the container at {top} and set MUSIC_ROOT={top} (and "
-                f"Beets' directory: to the same path), then recreate the container. Web Manager does "
-                f"not rewrite your database paths."
+                f"Beets' directory: to the same path), then recreate the container. Web Manager itself "
+                f"never rewrites these paths. Beets does once: the first time a database is opened, "
+                f"Beets makes the paths inside its directory: relative. So if this database has not "
+                f"been opened here yet, back up musiclibrary.blb, set directory: to {top} for one start, "
+                f"then set it back to {self.root}; the paths then resolve under {self.root}. See "
+                f"docs/TROUBLESHOOTING.md, 'Library tracks stored under another folder'."
             )
         elif lost:
             message = (
@@ -170,4 +211,5 @@ def diagnose_paths(paths, music_root: str, **kwargs) -> Dict:
     return resolver.summary()
 
 
-__all__ = ["PathRootResolver", "diagnose_paths", "is_file_present", "is_not_imported", "path_key"]
+__all__ = ["PathRootResolver", "diagnose_paths", "is_file_present", "is_not_imported", "path_key",
+           "spellings", "to_absolute"]

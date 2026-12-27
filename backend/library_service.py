@@ -24,7 +24,7 @@ from backend.beets_adapter import beets_adapter, lib, BeetsError, BeetsUnavailab
 import backend.composite_workflows as composite_workflows
 from backend.ai_batch_state_service import _load_album_mb_suggestions
 from backend.library_cache import library_cache
-from backend.library_paths import PathRootResolver, is_not_imported, path_key
+from backend.library_paths import PathRootResolver, is_not_imported, path_key, spellings, to_absolute
 from backend.listenbrainz_mapping import listenbrainz_recording_candidates
 import backend.recording_review as recording_review
 from backend.acoustid_service import _acoustid_lookup_cached_outcome, _album_item_abs_path, _album_track_norm, _artist_folder_fingerprint_confirms, _normalize_albumartist, _read_file_media_tags, same_recording_proof
@@ -1934,10 +1934,8 @@ def _library_track_dict(item, resolver: Optional[PathRootResolver] = None) -> Di
     per folder (C7)."""
     get_val = (lambda k, d=None: item.get(k, d)) if isinstance(item, dict) else (lambda k, d=None: getattr(item, k, d))
     raw_path = _s(get_val("path", "") or "")
-    abs_path = raw_path
-    if raw_path and not Path(raw_path).is_absolute():
-        abs_path = str(MUSIC_ROOT / raw_path)
-    exists = bool(abs_path and Path(abs_path).exists())
+    abs_path = to_absolute(raw_path, str(MUSIC_ROOT)) if raw_path else raw_path
+    exists = bool(abs_path and any(os.path.exists(alt) for alt in spellings(abs_path)))
     found = "" if exists or not abs_path else (resolver or PathRootResolver(str(MUSIC_ROOT))).locate(abs_path)
     length = get_val("length", None)
     try:
@@ -2374,15 +2372,22 @@ def _build_library_payload() -> dict:
     relocated: Dict[int, Tuple[str, bool]] = {}   # item id -> (path under MUSIC_ROOT, stored path readable)
     for item in all_lib_items:
         p = _s(item.path)
-        # Resolve relative beets path → absolute
-        abs_p = (_MROOT + "/" + p) if (p and not p.startswith("/")) else p
+        # Resolve relative beets path → absolute (a Windows-written path is foreign; C7)
+        abs_p = to_absolute(p, _MROOT)
         path_to_id[path_key(abs_p)]   = item.id
         path_to_item[path_key(abs_p)] = item
         if abs_p != p:          # also register the raw form for safety
             path_to_id[path_key(p)]   = item.id
             path_to_item[path_key(p)] = item
+    native_keys = set(path_to_id)
+    # Deepest paths first: album folders teach a foreign root before an
+    # artist's loose tracks, which map only under a learned root.
+    for item in sorted(all_lib_items, key=lambda i: -_s(i.path).replace("\\", "/").count("/")):
+        abs_p = to_absolute(_s(item.path), _MROOT)
         found = path_resolver.locate(abs_p)
-        if found:
+        # A file another item already points at stays that item's; this row
+        # is a stale duplicate and keeps showing as missing (QA stale_dup).
+        if found and path_key(found) not in native_keys:
             relocated[item.id] = (found, os.path.exists(abs_p))
             path_to_id.setdefault(path_key(found), item.id)
             path_to_item.setdefault(path_key(found), item)
@@ -2434,13 +2439,13 @@ def _build_library_payload() -> dict:
             continue  # its file is under MUSIC_ROOT; the walk shows it there (C7)
         p = _s(item.path)
         # Resolve relative beets path to absolute for the exists() check
-        abs_p = (_MROOT + "/" + p) if (p and not p.startswith("/")) else p
+        abs_p = to_absolute(p, _MROOT)
         parent, _sep, base_name = abs_p.rpartition("/")
         parent_listing = _listing(parent) if parent else None
         if parent_listing is not None and base_name in parent_listing[1]:
             continue  # on disk
-        if path_key(abs_p) != abs_p.replace(os.sep, "/") and _listed_file(path_key(abs_p)):
-            continue  # on disk under its NFC name (a macOS-made DB stores NFD; C7)
+        if any(_listed_file(alt) for alt in spellings(path_key(abs_p))[1:] + [path_key(abs_p)]):
+            continue  # on disk under another Unicode spelling (NFC/NFD; C7)
         # os.path.exists, not Path.exists(): an unreadable folder (PermissionError)
         # makes the item count as missing instead of failing the whole build (QA #398 N3).
         if not os.path.exists(abs_p):
