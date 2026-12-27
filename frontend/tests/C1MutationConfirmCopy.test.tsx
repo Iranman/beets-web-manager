@@ -63,10 +63,22 @@ describe('C1 mutation confirmations', () => {
     fireEvent.click(await screen.findByLabelText(/Select all/));
     fireEvent.click(screen.getByRole('button', { name: /^Quarantine/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/moves to quarantine only when Beets tracks both/)).toBeTruthy();
-    expect(within(dialog).getByText(/Download copies Beets does not track stay/)).toBeTruthy();
+    expect(within(dialog).getByText(/moves to quarantine and leaves the Beets library only when Beets tracks both/)).toBeTruthy();
     expect(within(dialog).getByText(/undo a quarantine from Transactions/)).toBeTruthy();
     expect(within(dialog).queryByText(/permanently deleted|cannot be undone/i)).toBeNull();
+  });
+
+  it('downloads-mode dedup confirm says untracked download copies stay in place', async () => {
+    stubFetch();
+    wrap(<DedupPanel />);
+    fireEvent.change(await screen.findByLabelText('Scan path'), { target: { value: '/downloads/complete' } });
+    fireEvent.click(await screen.findByLabelText(/Select all/));
+    fireEvent.click(screen.getByRole('button', { name: /^Quarantine/ }));
+    const dialog = await screen.findByRole('dialog');
+    // run_dedup_cleanup quarantines only a Beets-tracked copy with a tracked twin.
+    expect(within(dialog).getByText(/moves to quarantine only when Beets tracks both it and its library twin/)).toBeTruthy();
+    expect(within(dialog).getByText(/Download copies Beets does not track stay where they are/)).toBeTruthy();
+    expect(within(dialog).queryByText(/These copies move to quarantine/)).toBeNull();
   });
 
   it('Clean All asks first, lists mutating phases with undo status, and Cancel starts nothing', async () => {
