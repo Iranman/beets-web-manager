@@ -440,7 +440,7 @@ class FrontendIntegrationStatusUiTests(unittest.TestCase):
         self.assertIn("export function testSetupMusicBrainz()", CLIENT_SOURCE)
         self.assertIn("export function testSetupAcoustid(payload?:", CLIENT_SOURCE)
         self.assertIn("export function testSetupPlex(payload?:", CLIENT_SOURCE)
-        self.assertIn("export function regenerateAuthToken()", CLIENT_SOURCE)
+        self.assertIn("export function regenerateAuthToken(password?: string)", CLIENT_SOURCE)
 
     def test_types_declare_integration_test_response(self):
         self.assertIn("export interface SetupIntegrationTestResponse", TYPES_SOURCE)

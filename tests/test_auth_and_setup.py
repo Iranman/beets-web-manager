@@ -999,6 +999,100 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
         # The masked echo of an unchanged secret is ignored, never refused.
         self.assertEqual(resp.status_code, 200, resp.get_json())
 
+    def _unpin_boot_token(self):
+        """CI exports BEETS_WEB_AUTH_TOKEN before boot, which pins it (regenerate
+        then rightly refuses); these tests model an install where it is not."""
+        patcher = mock.patch.object(routes_setup.config_layers, "pinned_by_boot_environment", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _bearer_status(self, token):
+        anon = self.client.application.test_client()
+        return anon.get("/api/stats", headers={"Authorization": f"Bearer {token}"}).status_code
+
+    def test_env_editor_cannot_set_or_clear_auth_token(self):
+        """A session alone must not mint (or remove) the bearer credential:
+        it would outlive a password change and the session revocation."""
+        import backend.auth_service as auth_service
+        self._bootstrap_authenticated()
+        before = auth_service._security_auth_token()
+        attacker = "attacker-chosen-bearer-token-AAAAAAAAAAAAAAAAAAAAAA"
+        attempts = [
+            {"variables": {"BEETS_WEB_AUTH_TOKEN": attacker}},
+            {"variables": {"BEETS_WEB_AUTH_TOKEN": attacker, "BEETS_WEB_USERNAME": "renamed"}},
+            {"variables": {}, "clear": ["BEETS_WEB_AUTH_TOKEN"]},
+            {"variables": {"BEETS_WEB_TOKEN": attacker}},
+            {"variables": {"beets_web_auth_token": attacker}},
+            {"variables": {" BEETS_WEB_AUTH_TOKEN": attacker}},
+            {"variables": {"BEETS_WEB_AUTH_TOKEN_FILE": "/tmp/t"}},
+        ]
+        for payload in attempts:
+            with self.subTest(payload=payload):
+                resp = self.client.post("/api/setup/env", json=payload, headers=self.HEADERS)
+                self.assertEqual(resp.status_code, 400, resp.get_json())
+                self.assertEqual(auth_service._security_auth_token(), before)
+                self.assertNotEqual(self._bearer_status(attacker), 200)
+        self.assertNotEqual(app_module._security_auth_username(), "renamed")
+        variables = {v["name"]: v for v in self.client.get("/api/setup/env").get_json()["variables"]}
+        self.assertFalse(variables["BEETS_WEB_AUTH_TOKEN"]["editable"])
+        # A masked echo of the token beside a real change still saves the change.
+        resp = self.client.post(
+            "/api/setup/env",
+            json={"variables": {"BEETS_WEB_AUTH_TOKEN": "********", "BEETS_WEB_USERNAME": "renamed"}},
+            headers=self.HEADERS,
+        )
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+
+    def test_attacker_session_cannot_plant_bearer_that_survives_password_change(self):
+        old = "correct horse battery staple"
+        self._bootstrap_authenticated(password=old)
+        attacker = "attacker-chosen-bearer-token-BBBBBBBBBBBBBBBBBBBBBB"
+        self.client.post("/api/setup/env", json={"variables": {"BEETS_WEB_AUTH_TOKEN": attacker}}, headers=self.HEADERS)
+        resp = self.client.post("/api/setup/auth-token/regenerate", headers=self.HEADERS)
+        self.assertEqual(resp.status_code, 401)
+        self.assertNotIn("token", resp.get_json())
+        owner = self.client.post(
+            "/api/setup/account", json={"current_password": old, "password": "owner-new-passphrase-55x"}, headers=self.HEADERS,
+        )
+        self.assertEqual(owner.status_code, 200, owner.get_json())
+        self.assertEqual(self._bearer_status(attacker), 401)
+
+    def test_regenerate_requires_password_reauth(self):
+        import backend.auth_service as auth_service
+        self._unpin_boot_token()
+        old = "correct horse battery staple"
+        self._bootstrap_authenticated(password=old)
+        before = auth_service._security_auth_token()
+        for body in (None, {"password": ""}, {"password": "wrong-passphrase-123456"}, {"password": 12345}):
+            with self.subTest(body=body):
+                resp = self.client.post("/api/setup/auth-token/regenerate", json=body, headers=self.HEADERS)
+                self.assertEqual(resp.status_code, 401, resp.get_json())
+                self.assertNotIn("token", resp.get_json() or {})
+                self.assertEqual(auth_service._security_auth_token(), before)
+        resp = self.client.post("/api/setup/auth-token/regenerate", json={"password": old}, headers=self.HEADERS)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        token = resp.get_json()["token"]
+        self.assertEqual(self._bearer_status(token), 200)
+        # The password opened the same short re-auth window reveal uses.
+        resp = self.client.post("/api/setup/auth-token/regenerate", headers=self.HEADERS)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        self.assertEqual(self._bearer_status(token), 401)
+
+    def test_regenerate_without_password_on_token_only_install(self):
+        """No browser password: nothing to re-confirm, so the current bearer
+        holder can still rotate the token (nobody is locked out)."""
+        self._unpin_boot_token()
+        token = "token-only-install-bearer-CCCCCCCCCCCCCCCCCCCCCCCCCC"
+        with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_TOKEN": token, "BEETS_WEB_PASSWORD": ""}, clear=False):
+            self.assertFalse(routes_setup._reveal_reauth_applicable())
+            bearer = self.client.application.test_client()
+            resp = bearer.post(
+                "/api/setup/auth-token/regenerate",
+                headers={"Authorization": f"Bearer {token}", **self.HEADERS},
+            )
+            self.assertEqual(resp.status_code, 200, resp.get_json())
+            self.assertEqual(self._bearer_status(resp.get_json()["token"]), 200)
+
 
 class MusicBrainzConnectionTestTests(unittest.TestCase):
     """#892 review 8: "Test connections" must not report MusicBrainz ready

@@ -3,7 +3,8 @@ import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/re
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import { useCallback, useEffect, useState } from 'react';
-import { getSetupStatus, regenerateAuthToken } from '../../api/client';
+import TextField from '@mui/material/TextField';
+import { apiErrorBody, getSetupStatus, regenerateAuthToken } from '../../api/client';
 import type { SetupStatusResponse } from '../../api/types';
 import { EnvEditor, SECURITY_SECTION } from './EnvEditor';
 
@@ -65,6 +66,9 @@ export function SecuritySection() {
   const [regeneratingToken, setRegeneratingToken] = useState(false);
   const [regenerateTokenError, setRegenerateTokenError] = useState('');
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
+  const [regeneratePassword, setRegeneratePassword] = useState('');
+  // A browser password exists: the server asks for it before minting a new token.
+  const needsPassword = status?.auth.password_configured === true;
   const [revealedToken, setRevealedToken] = useState<{ token: string; warning: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -84,8 +88,10 @@ export function SecuritySection() {
     setConfirmRegenerate(false);
     setRegeneratingToken(true);
     setRegenerateTokenError('');
+    const password = regeneratePassword;
+    setRegeneratePassword('');
     try {
-      const result = await regenerateAuthToken();
+      const result = await regenerateAuthToken(password);
       if (result.ok && result.token) {
         setRevealedToken({ token: result.token, warning: result.warning || '' });
         await load();
@@ -93,7 +99,8 @@ export function SecuritySection() {
         setRegenerateTokenError(result.error || 'Could not regenerate token.');
       }
     } catch (err) {
-      setRegenerateTokenError(errorMessage(err));
+      // A wrong password is a 401 too; show the server's message, not "session expired".
+      setRegenerateTokenError(apiErrorBody(err)?.error || errorMessage(err));
     } finally {
       setRegeneratingToken(false);
     }
@@ -153,7 +160,14 @@ export function SecuritySection() {
         </dl>
       )}
 
-      <Dialog open={confirmRegenerate} onClose={() => setConfirmRegenerate(false)} className="relative z-50">
+      <Dialog
+        open={confirmRegenerate}
+        onClose={() => {
+          setConfirmRegenerate(false);
+          setRegeneratePassword('');
+        }}
+        className="relative z-50"
+      >
         <DialogBackdrop className="fixed inset-0 bg-graphite-950/60" />
         <div className="fixed inset-0 flex items-center justify-center p-4">
           <DialogPanel className="w-full max-w-sm rounded-lg border border-graphite-700 bg-graphite-900 p-5 shadow-2xl">
@@ -161,12 +175,47 @@ export function SecuritySection() {
             <p className="mt-2 text-sm text-zinc-400">
               The current token stops working immediately. Any script or API client using it will need the new value.
             </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <Button variant="outlined" size="small" onClick={() => setConfirmRegenerate(false)}>Cancel</Button>
-              <Button variant="contained" size="small" color="warning" onClick={() => void handleRegenerateToken()}>
-                Regenerate
-              </Button>
-            </div>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleRegenerateToken();
+              }}
+            >
+              {needsPassword && (
+                <TextField
+                  className="!mt-4"
+                  fullWidth
+                  autoFocus
+                  size="small"
+                  type="password"
+                  label="Current password"
+                  autoComplete="current-password"
+                  value={regeneratePassword}
+                  onChange={(event) => setRegeneratePassword(event.target.value)}
+                />
+              )}
+              <div className="mt-5 flex justify-end gap-2">
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => {
+                    setConfirmRegenerate(false);
+                    setRegeneratePassword('');
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  size="small"
+                  color="warning"
+                  disabled={needsPassword && regeneratePassword === ''}
+                >
+                  Regenerate
+                </Button>
+              </div>
+            </form>
           </DialogPanel>
         </div>
       </Dialog>
