@@ -33,6 +33,16 @@ Beets runs inside Web Manager, which checks it at startup. `GET /api/health` lis
 
 **The Config page refuses a save with `CONFIG_CODE_EXECUTION_EDIT_REFUSED`**: whatever `config.yaml` makes Beets run runs inside Web Manager, so the browser (the Config page and Setup's plugin fixes) may change only the allowlisted settings described under *Embedded Beets* in [CONFIGURATION.md](CONFIGURATION.md); the error names the refused keys. `import.set_fields` and `replace` are among them, and so are `paths` and `art_filename` when the file has its own `replace` or `include`. A save refused as invalid YAML because of aliases (`*name`), a key that is not text or a file over 1 MiB needs the value written out in full, the key quoted, or the file trimmed. Make that change by editing `config.yaml` on the server, then restart Web Manager.
 
+### Other programs writing the library
+
+Web Manager detects only these:
+
+- a server listening at the old two-container address (`BEETS_WEB_URL`, default `http://beets:8337`), reported as `separate_beets_running`;
+- a `beet` command that can change the library, running inside the Web Manager container (`beet_command_running`);
+- a second Web Manager on the same library (`library_locked`).
+
+It does **not** detect your own LinuxServer or other Beets container at any other address, a `beet` command on the host or in another container, or cron imports. Stop all of them yourself before you start Web Manager: two programs must never write one library.
+
 ---
 
 ## Common Deployment Failures
@@ -113,6 +123,18 @@ Beets runs inside Web Manager, which checks it at startup. `GET /api/health` lis
 ### 9. Setup warns about root mismatches
 * **`music_root_mismatch`**: Beets' `directory:` and Web Manager's `MUSIC_ROOT` differ (the self-test reports the same as `library_dir_mismatch`). Change one of the two settings (see `docs/CONFIGURATION.md`).
 * **`downloads_root_not_import_root`**: Web Manager's `DOWNLOADS_ROOT` is not inside the plugin's `webmanager.import_roots`. Add that path to `webmanager.import_roots` in `config.yaml`, or mount downloads at the path it names.
+
+### 9a. Library tracks stored under another folder
+Setup warns `library_paths_outside_music_root`, and the Library shows those tracks once, struck through, as unavailable (`status: path_unavailable`, with the file found under `MUSIC_ROOT` in `found_path`). Your Beets database stores track paths under another folder than the one Web Manager reads music from (`MUSIC_ROOT`, default `/music`). This usually means the database was made on another machine, for example `/home/you/Music/...`, or `C:\Users\you\Music\...` on Windows. Beets can't open the files at those paths, so Web Manager doesn't count them as missing or not imported, doesn't download them again and doesn't import them a second time.
+
+Web Manager itself never rewrites these paths. Embedded Beets does, once: the first time it opens a database, Beets' `RelativePathMigration` (Beets 2.14.1) makes every path inside its `directory:` relative. Paths outside `directory:` stay absolute, and the migration doesn't run again. Either fix works:
+
+* **Before the first start (cleaner).** This works only on a database that embedded Beets (2.14.1) has never opened. Once Web Manager has started with it, the migration is done: restore your own copy from before that start, or the `musiclibrary.blb-before-items-relative_path.bak` Beets wrote then (it does unless `create_backup_before_migrations` is off). Back up `musiclibrary.blb` first. Set Beets' `directory:` to the old root the warning names (for example `/home/you/Music`), start Web Manager once so Beets relativizes the paths, then set `directory:` back to `MUSIC_ROOT` and recreate the container. The paths then resolve under `MUSIC_ROOT`.
+* **Any time.** Mount your music folder in the container at the old root (for example `- /srv/music:/home/you/Music`), set `MUSIC_ROOT` and Beets' `directory:` to that path, then recreate the container.
+
+Neither option works for a Windows path such as `C:\Users\you\Music`: a Linux container can't mount it, and Beets doesn't convert it (on Linux it isn't an absolute path, so the migration skips it). Move `musiclibrary.blb` aside as a backup and import the music folder into a new Beets database on the server.
+
+If the warning says no matching file was found, the folder holding those files isn't mounted at all.
 
 ### 10. fpcalc is reported missing although chroma is enabled
 See `fpcalc_missing` in [Embedded Beets self-test codes](#embedded-beets-self-test-codes): the published image includes `fpcalc`; a build without it reports the code at startup.

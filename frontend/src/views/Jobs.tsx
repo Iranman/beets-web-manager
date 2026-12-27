@@ -207,6 +207,20 @@ const MAINTENANCE_TASKS: MaintenanceTaskView[] = [
   { id: 'playlist_refs', label: 'Playlist Reference Check', status: 'pending' },
 ];
 
+// The Clean All phases that can change the library (CLEAN_ALL_MUTATING_TASKS in
+// routes_maintenance.py) and whether Transactions can undo what each applies.
+// Copy only; the backend owns the phases and the rollback gate.
+const CLEAN_ALL_CHANGE_PHASES: { label: string; change: string; undo: boolean }[] = [
+  { label: 'Missing Files Scan', change: 'removes Beets rows whose audio files are gone', undo: false },
+  { label: 'Root Folder Repair', change: 'retags and moves misplaced root-level album folders into their artist folder', undo: true },
+  // Artist Folder Merge is left out: the engine refuses every folder change
+  // (artist_folder_mode_unsupported), so it changes nothing.
+  { label: 'Release Group Merge', change: 'moves album artwork into the kept album folder and removes empty leftover album folders (moving audio between duplicate folders is not available yet)', undo: true },
+  { label: 'Duplicate Track Scan', change: 'quarantines proven duplicates, only if unattended dedup is enabled', undo: true },
+  { label: 'Artwork Fetch', change: 'saves cover art for albums missing it', undo: true },
+  { label: 'Genre Tagging', change: 'writes genres for albums missing them', undo: true },
+];
+
 const CLEAN_ALL_PIPELINE = [
   'Scanning',
   'Fingerprinting',
@@ -1338,7 +1352,11 @@ function MaintenanceRunnerBar({
     };
   }, [currentJob?.job_id, currentJob?.status]);
 
+  // Every start (fresh, resume, discard checkpoint) applies changes, so it asks first.
+  const [confirmStart, setConfirmStart] = useState<{ forceFresh?: boolean } | null>(null);
+
   const runNow = async (options?: { forceFresh?: boolean }) => {
+    setConfirmStart(null);
     setBusy(true);
     setError('');
     setNotice('');
@@ -1416,7 +1434,7 @@ function MaintenanceRunnerBar({
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
-            <Button disabled={busy || running || engineOffline} size="small" variant="contained" onClick={() => void runNow()}>
+            <Button disabled={busy || running || engineOffline} size="small" variant="contained" onClick={() => setConfirmStart({})}>
               {busy && !running ? (checkpointResumable ? 'Resuming…' : 'Starting…') : checkpointResumable ? 'Resume Clean All' : 'Clean All'}
             </Button>
             {running ? (
@@ -1469,11 +1487,7 @@ function MaintenanceRunnerBar({
                   size="small"
                   variant="text"
                   sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline', fontSize: 'inherit', textTransform: 'none' }}
-                  onClick={() => {
-                    if (window.confirm('Discard this checkpoint and start a completely fresh Clean All run? Progress from the incomplete run will not be reused.')) {
-                      void runNow({ forceFresh: true });
-                    }
-                  }}
+                  onClick={() => setConfirmStart({ forceFresh: true })}
                 >
                   Discard checkpoint and start fresh instead.
                 </Button>
@@ -1519,7 +1533,63 @@ function MaintenanceRunnerBar({
         report={report}
         onClose={() => setReportOpen(false)}
       />
+      <CleanAllConfirmDialog
+        forceFresh={Boolean(confirmStart?.forceFresh)}
+        open={confirmStart !== null}
+        resume={checkpointResumable && !confirmStart?.forceFresh}
+        onClose={() => setConfirmStart(null)}
+        onConfirm={() => void runNow(confirmStart ?? undefined)}
+      />
     </>
+  );
+}
+
+function CleanAllConfirmDialog({
+  forceFresh,
+  open,
+  resume,
+  onClose,
+  onConfirm,
+}: {
+  forceFresh: boolean;
+  open: boolean;
+  resume: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const title = forceFresh ? 'Discard checkpoint and start Clean All fresh?' : resume ? 'Resume Clean All?' : 'Start Clean All?';
+  return (
+    <Dialog className="relative z-50" open={open} onClose={onClose}>
+      <DialogBackdrop className="fixed inset-0 bg-graphite-950/70" />
+      <div className="fixed inset-0 flex items-center justify-center p-4">
+        <DialogPanel className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-graphite-700 bg-graphite-900 p-6 shadow-2xl">
+          <DialogTitle className="font-display text-xl font-semibold text-zinc-100">{title}</DialogTitle>
+          <p className="mt-2 text-sm leading-6 text-zinc-300">
+            Clean All applies changes to your library without a per-change preview. These phases can change it:
+          </p>
+          <ul className="mt-3 space-y-1.5 text-sm leading-6 text-zinc-300">
+            {CLEAN_ALL_CHANGE_PHASES.map((phase) => (
+              <li key={phase.label}>
+                <span className="font-medium text-zinc-100">{phase.label}</span>: {phase.change}.{' '}
+                <span className={phase.undo ? 'text-muted' : 'font-medium text-warning'}>
+                  {phase.undo ? 'Can be undone from Transactions.' : 'Cannot be undone.'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-sm leading-6 text-zinc-300">
+            Each change is recorded as its own transaction. The other phases do not change the library.
+            {forceFresh ? ' Progress from the incomplete run will not be reused.' : ''}
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="outlined" onClick={onClose}>Cancel</Button>
+            <Button variant="contained" onClick={onConfirm}>
+              {forceFresh ? 'Start fresh' : resume ? 'Resume Clean All' : 'Start Clean All'}
+            </Button>
+          </div>
+        </DialogPanel>
+      </div>
+    </Dialog>
   );
 }
 

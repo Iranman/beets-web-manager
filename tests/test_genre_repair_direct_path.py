@@ -163,5 +163,57 @@ class AlbumFixGenreRouteWiringTests(unittest.TestCase):
         self.assertNotIn("_require_beet_ok", body)
 
 
+class AlbumFixGenreAiOptInTests(unittest.TestCase):
+    """C1: the single-album route asks AI only when the request opts in."""
+
+    def _run(self, body):
+        import app as app_module  # noqa: F401 -- loads the module family in order
+        import routes_library
+        from flask import jsonify
+        from tests._app_family import patch_app_family
+
+        captured = {}
+
+        def start_job(fn, label=""):
+            captured["fn"] = fn
+            return jsonify({"ok": True, "job_id": "j"})
+
+        album = SimpleNamespace(albumartist="A", album="B", year=2000)
+        lib = mock.Mock()
+        lib.get_album.return_value = album
+        with patch_app_family("app", "_security_auth_disabled", return_value=True), \
+                mock.patch.object(routes_library, "lib", lib), \
+                mock.patch.object(routes_library, "_start_job", side_effect=start_job), \
+                mock.patch.object(routes_library, "_invalidate_lib_cache"), \
+                mock.patch.object(routes_library, "_album_genre_value", return_value=""), \
+                mock.patch.object(routes_library, "_ai_api_key", return_value="configured"), \
+                mock.patch.object(routes_library, "_ai_suggest_genre", return_value="Jazz") as suggest, \
+                mock.patch.object(routes_library, "_apply_genre_to_album") as apply, \
+                mock.patch.object(routes_library.composite_workflows, "repair_album_genre",
+                                  return_value={"ok": True}):
+            res = app_module.app.test_client().post("/api/albums/1/fix-genre", json=body)
+            self.assertEqual(res.status_code, 200)
+            captured["fn"]([])
+        return suggest, apply
+
+    def test_without_opt_in_ai_is_never_asked_or_written(self):
+        for body in ({}, {"use_ai": False}, {"use_ai": "true"}):
+            suggest, apply = self._run(body)
+            suggest.assert_not_called()
+            apply.assert_not_called()
+
+    def test_explicit_opt_in_uses_ai(self):
+        suggest, apply = self._run({"use_ai": True})
+        suggest.assert_called_once()
+        self.assertEqual(apply.call_args.args[:2], (1, "Jazz"))
+
+    def test_ai_genre_write_is_marked_ai_in_the_transaction(self):
+        with mock.patch.object(composite_workflows, "update_album_metadata",
+                               return_value={"ok": True}) as update, \
+                mock.patch.object(library_service, "_invalidate_lib_cache"):
+            library_service._apply_genre_to_album(7, "Jazz", [])
+        update.assert_called_once_with(7, {"genre": "Jazz"}, metadata_source="AI")
+
+
 if __name__ == "__main__":
     unittest.main()

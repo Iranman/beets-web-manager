@@ -474,7 +474,7 @@ def get_upstream_web_readonly() -> bool:
         return True
 
 
-_CORE_CAPABILITIES = ["import", "modify", "remove", "move", "replace_item_file", "quarantine_remove_items", "album_row_merge", "untracked_quarantine", "untracked_attach", "untracked_attach_album", "folder_op", "album_art", "album_art_fetch", "album_row_remove", "import_rollback", "item_path_restore", "album_relocation", "album_relocation_link", "import_duplicate_evidence", "operations", "status", "library_fields", "destination_preview"]
+_CORE_CAPABILITIES = ["import", "modify", "remove", "move", "replace_item_file", "quarantine_remove_items", "album_row_merge", "untracked_quarantine", "untracked_attach", "untracked_attach_album", "folder_op", "album_art", "album_art_fetch", "album_row_remove", "import_rollback", "item_path_restore", "album_relocation", "album_relocation_link", "import_duplicate_evidence", "operations", "status", "library_fields", "destination_preview", "singleton_import"]
 _PLUGIN_GATED_CAPABILITIES = ["mbsync", "mbsync_library", "fetchart", "embedart", "lastgenre", "mbsubmit"]
 
 
@@ -1204,6 +1204,31 @@ def duplicate_evidence(task, found_duplicates) -> Dict[str, Any]:
     }
 
 
+def _pinned_singleton_match(task, track_id: str, human_confirmed: bool, confirmed):
+    """Singleton import (plugin 1.31.0, capability ``singleton_import``): on
+    the explicit human-confirmed path only, accept the pinned Recording
+    (``beet import -s --search-id``) when Web Manager's own AcoustID lookup
+    confirmed exactly that recording for this file, although the file's tags
+    are too far from it for Beets' strong bar (an untagged or badly tagged
+    file). Never without fingerprint evidence naming the pinned recording,
+    never on the automatic path; None leaves Beets' own choice in charge."""
+    if not (human_confirmed and track_id and confirmed):
+        return None
+    item = getattr(task, "item", None)
+    if item is None or getattr(task, "is_album", False):
+        return None
+    track_id = str(track_id).lower()
+    key = _fp_path_key(item.path)
+    rids = {str(r).lower() for k, v in confirmed.items() if _fp_path_key(k) == key for r in (v or [])}
+    if rids != {track_id}:
+        return None
+    for cand in getattr(task, "candidates", None) or []:
+        info = getattr(cand, "info", None)
+        if str(getattr(info, "track_id", "") or "").lower() == track_id:
+            return cand
+    return None
+
+
 def _import_session_class(autotag: bool, tasks: List[Any], pinned_release_id: str = "",
                           allow_missing_tracks: bool = False, existing_album_id: int = 0,
                           human_confirmed: bool = False, fingerprint_confirmed=None):
@@ -1282,6 +1307,10 @@ def _import_session_class(autotag: bool, tasks: List[Any], pinned_release_id: st
 
         def choose_item(self, task):
             tasks.append(task)
+            pinned = _pinned_singleton_match(task, pinned_release_id, human_confirmed, fingerprint_confirmed)
+            if pinned is not None:
+                task.webmanager_confirmed_fingerprint_primary = True
+                return pinned
             return self._identity_checked(task, super().choose_item(task))
 
         def _identity_checked(self, task, choice):

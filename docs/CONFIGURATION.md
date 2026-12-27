@@ -27,11 +27,11 @@ The precedence above is the full model; this table is the short answer for the c
 
 | I want to change… | Do this | Applies |
 |---|---|---|
-| **Administrator password** | Set it in the first-run wizard on first visit. Later, change it in **System → Settings** (the `BEETS_WEB_PASSWORD` field). It is stored only as a hash in `/web-manager-data/.browser_password`, never in plaintext and never returned by any API. | live |
-| **Administrator password — locked out / reset** | Set `BEETS_WEB_PASSWORD` in the Compose environment (or the stack `.env`) and recreate the container: the new value is hashed and stored on start. Then clear it from Compose again (a non-blank Compose value wins over the Settings page, so a later in-app change would silently revert while it is set). Do not log or echo the value. | deploy |
+| **Administrator password** | Set it in the first-run wizard on first visit. Later, change it in **Settings → Account**, which asks for the current password and signs out every other session. The environment editor does not accept `BEETS_WEB_PASSWORD` (#977). It is stored only as a hash in `/web-manager-data/.browser_password`, never in plaintext and never returned by any API. Rules: [Credential requirements](#credential-requirements). | live |
+| **Administrator password — locked out / reset** | Set `BEETS_WEB_PASSWORD` in the stack `.env` (single-quoted) and recreate the container. That value now wins over the stored hash; it is not hashed or written to disk. Sign in with it, then set a new password in **Settings → Account** (the current password is the `.env` value), which stores the new hash. Finally blank `BEETS_WEB_PASSWORD` in the stack `.env` and recreate again; while it is set it wins at every start. Do not log or echo the value. See [Rotating credentials](#rotating-credentials). | deploy |
 | **Administrator username** | **System → Settings** (`BEETS_WEB_USERNAME`), or set it in the Compose environment. Default `admin`. | live |
 | **AcoustID application key** | **System → Settings** (`ACOUSTID_API_KEY`), or set it in the stack `.env`. If you set it in Compose, recreate the container. Register a free key at <https://acoustid.org/new-application>. | live |
-| **Other provider keys / URLs** (AI, Plex, Lidarr, slskd, Discogs, qBittorrent, Spotify, ListenBrainz) | **System → Settings**, or the stack `.env`. These are application settings/secrets (see the tables under [Optional integrations](#optional-integrations)). A value pinned in the Compose environment wins and makes the field read-only. | live (a few need restart — the field says which) |
+| **Other provider keys / URLs** (AI, Plex, Lidarr, slskd, Discogs, qBittorrent, Spotify, ListenBrainz) | **System → Settings**, or the stack `.env`. These are application settings/secrets (see the tables under [Optional integrations](#optional-integrations)). A value pinned in the Compose environment wins; the field still looks editable, but the Settings page refuses to save it. | live (a few need restart — the field says which) |
 | **Published web port** | Change the host side of `WEBCONTROL_PORT` in `ports:` (`"<host>:8337"`). The app always listens on `8337` inside the container. | deploy |
 | **Host folders for music / downloads / Beets config / app data** | Change the **left** side of the matching volume (or its `*_PATH` variable: `MUSIC_PATH`, `DOWNLOADS_PATH`, `BEETS_CONFIG_PATH`, `WEB_MANAGER_DATA_PATH`). The right side is the container path and stays as is. | deploy |
 | **Container-side paths** (`MUSIC_ROOT`, `DOWNLOADS_ROOT`, `BEETS_CONFIG`) | Change them in the Compose `environment:` block **together with** the matching volume target. `MUSIC_ROOT` must equal Beets' `directory:`. | deploy |
@@ -63,6 +63,133 @@ Despite the filename, this file has nothing to do with `docker compose --env-fil
 - cannot override a non-blank Docker-supplied environment value, by design.
 
 If this ambiguity trips you up, that's expected -- treat "Deployment setting" (Compose/host, needs recreation) and "Web Manager setting" (`.env`, applies live) as the two questions to ask before changing a value, and prefer the System page's UI, which labels each field with which one it is.
+
+## Credential requirements
+
+Web Manager has three credentials. None of them is needed in Compose for a normal install.
+
+| Credential | Variable | Required? | Who uses it |
+|---|---|---|---|
+| Administrator password | `BEETS_WEB_PASSWORD` (or `BEETS_WEB_PASSWORD_FILE`) | Optional. Leave blank and choose it in the first-run wizard. | People signing in from a browser, and HTTP Basic auth. |
+| API token | `BEETS_WEB_AUTH_TOKEN` | Optional. Generated on first start when unset or unusable. | Scripts and API clients: `Authorization: Bearer <token>`. It is not the browser password. |
+| Session-signing key | `BEETS_WEB_SECRET_KEY` (or `BEETS_WEB_SECRET_KEY_FILE`) | Optional. Generated on first start when unset. | Signs browser session cookies. Nobody types it. |
+| Username | `BEETS_WEB_USERNAME` | Optional, default `admin`. | Browser sign-in. Not a secret. |
+
+**Which of these the stack `.env` can set.** Compose passes into the container only the variables listed under the service's `environment:`; the shipped Compose files have no `env_file:`. From this section, they forward `BEETS_WEB_USERNAME`, `BEETS_WEB_PASSWORD`, `BEETS_WEB_AUTH_TOKEN`, `BEETS_WEB_AUTH_DISABLED` and `BEETS_TRUSTED_PROXIES`. To use any other variable here (`BEETS_WEB_SECRET_KEY`, `BEETS_WEB_SESSION_COOKIE_SECURE`, `BEETS_WEB_PASSWORD_FILE`, `BEETS_WEB_PASSWORD_MIN_LENGTH`, `BEETS_WEB_AUTH_MIN_LENGTH`, the sign-in limits), add it under the `beets-web-manager` service's `environment:` and recreate the container (`docker compose up -d beets-web-manager`). A line for it in the stack `.env` alone does nothing.
+
+### Rules the server enforces
+
+These are all the rules; there are no others. The browser checks only the length, so the server's error message is the authority.
+
+| Rule | Password | API token |
+|---|---|---|
+| Minimum length | 16 characters (`BEETS_WEB_PASSWORD_MIN_LENGTH`, accepted range 12–256) | 32 characters (`BEETS_WEB_AUTH_MIN_LENGTH`, accepted range 24–256) |
+| Character classes | None required. Upper case, digits and symbols are allowed but optional, so a long passphrase of plain words is fine. | None required. |
+| Leading/trailing spaces | Stripped before checking | Stripped before checking |
+| Refused characters | `?` anywhere, and `${` (both are signs of an unfilled template) | Same |
+| Refused values | After lower-casing and removing everything except `a-z0-9`: exactly one of `admin`, `password`, `password1`, `changeme`, `changeit`, `secret`, `token`, `default`, `example`, `letmein`, `beets`, `beetsweb`, `setinenv`, `setastrongownertoken`; or containing `changeme`, `placeholder`, `example` or `setinenv`; or containing `password` twice | Same, except the `password`-twice rule |
+| Pre-hashed value | `BEETS_WEB_PASSWORD` may hold a Werkzeug hash (`scrypt:…` or `pbkdf2:…`) of at least 32 characters instead of the plaintext | Not applicable |
+
+The two minimum lengths are set under the service's `environment:` (see above). The Settings page does not list them. The password minimum applies at once, and the token minimum is read at start.
+
+The username may be up to 64 characters with no control characters or line breaks.
+
+What happens when a value breaks the rules:
+
+- **Password typed in the wizard or Settings → Account**: refused with `Password does not meet requirements: …`, naming what is missing.
+- **Password set in the stack `.env`**: it still takes precedence over the stored password, but no password sign-in works until you fix or blank it (the API token keeps working).
+- **API token set in the stack `.env`**: replaced. Startup uses the token in `/web-manager-data/.auth_token`, or generates a new one there, and your too-short value stops working. Check the container log for `No usable BEETS_WEB_AUTH_TOKEN`.
+
+### How credentials are generated and stored
+
+| Credential | Generated with | Stored in | Mode |
+|---|---|---|---|
+| Password | You choose it | `/web-manager-data/.browser_password`, as a Werkzeug scrypt hash only | `0600` |
+| API token | `secrets.token_urlsafe(32)` (256 bits from the OS random source), 43 characters | `/web-manager-data/.auth_token`, plaintext (a bearer token must stay usable) | `0600` |
+| Session key | `secrets.token_hex(32)` (256 bits), 64 characters | `/web-manager-data/.flask_secret_key` | `0600` |
+
+`/web-manager-data` itself is kept at mode `0700`, owned by `PUID:PGID`. The token and session key are never printed to the log. Every write of these files uses mode `0600`. When startup reuses an existing `.auth_token` (no usable token in the environment), it also resets that file's mode to `0600` if it has drifted.
+
+Which value wins, highest first:
+
+- **Password**: `BEETS_WEB_PASSWORD` in the container environment (the stack `.env`), then `BEETS_WEB_PASSWORD_FILE`, then the stored hash from the wizard or Settings → Account.
+- **API token**: `BEETS_WEB_AUTH_TOKEN` in the container environment, then the one **Regenerate** saved in `/web-manager-data/.env`, then `/web-manager-data/.auth_token`. An unusable value is skipped, and if none is usable a new token is generated.
+- **Session key**: `BEETS_WEB_SECRET_KEY` (only if added under `environment:`), then `BEETS_WEB_SECRET_KEY_FILE` or `/web-manager-data/.flask_secret_key` (a stored key shorter than 32 characters is replaced). An environment value is used as given, with no length check, so make it at least 32 random characters. Most installs leave it unset and use the generated file.
+- **Username**: the name saved by the wizard or Settings → Account, then `BEETS_WEB_USERNAME`, then `admin`. A saved name therefore wins over the stack `.env`.
+
+A password or token set in the stack `.env` wins over the Settings page at every start. The field still shows as editable, but:
+
+- saving it in the Settings environment editor is refused (`… is set in the Docker/Compose environment …`);
+- **Regenerate API token** is refused while `BEETS_WEB_AUTH_TOKEN` is set there;
+- **Settings → Account** accepts a password change, but it lasts only until the next restart, when the stack `.env` value applies again.
+
+Change these values in the stack `.env` and recreate the container.
+
+### Generating values
+
+Prefer a password manager for the browser password. Usually you need no token of your own, because one is generated. If you want to choose it, this command writes it straight into the stack `.env`, so it never appears on screen or in shell history. Run it next to `docker-compose.yml`:
+
+```bash
+# API token (43 characters). The leading \n keeps it on its own line even if .env lacks a final newline.
+printf "\nBEETS_WEB_AUTH_TOKEN='%s'\n" "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
+chmod 600 .env
+docker compose up -d beets-web-manager   # recreate so the container gets the new value
+```
+
+Remove any older `BEETS_WEB_AUTH_TOKEN=` line first. Single quotes matter: Compose interpolates `$` in unquoted or double-quoted `.env` values. The session-signing key needs no manual value: it is generated into `/web-manager-data/.flask_secret_key`.
+
+To keep only a hash of the password in the stack `.env`, generate it inside the container. The password is read without being shown, and only the hash is printed:
+
+```bash
+docker exec -it -u <PUID>:<PGID> beets-web-manager python -c \
+  "import getpass; from werkzeug.security import generate_password_hash as h; print(h(getpass.getpass()))"
+```
+
+Put the output in the stack `.env` single-quoted (`BEETS_WEB_PASSWORD='scrypt:…'`), because the hash contains `$`.
+
+### Rotating credentials
+
+- **Password**: **Settings → Account**. It asks for the current password, stores the new hash and signs out every other session. If the password is set in the stack `.env`, change it there and recreate the container instead. Lost it? See *Administrator password — locked out / reset* above.
+- **API token**: **Settings → Security → Regenerate API token** (`POST /api/setup/auth-token/regenerate`). The new token is shown once; update your scripts. The old one stops working at once. This is refused while `BEETS_WEB_AUTH_TOKEN` is set in the stack `.env`; change it there and recreate the container.
+- **Session key**: delete the generated key as the app user and restart. A new key is generated, and every browser session is signed out:
+
+  ```bash
+  docker exec -u <PUID>:<PGID> beets-web-manager rm /web-manager-data/.flask_secret_key
+  docker compose restart beets-web-manager
+  ```
+
+  If you added `BEETS_WEB_SECRET_KEY` under `environment:`, change it there and recreate the container instead. The key is never rotated automatically.
+
+### Sign-in limits
+
+Failed sign-ins are limited per client IP (default 30 per 60 seconds) and across all IPs (default 100 per 300 seconds); see `BEETS_AUTH_RATE_LIMIT` and related settings under [Operator-only settings](#operator-only-settings-compose-environment-only). Over a limit, every attempt gets HTTP 429 with `Retry-After`, even with the right password. There is no permanent lockout: the counters live in memory and clear when the window passes or the container restarts. LAN clients get no exemption from these limits.
+
+### Common authentication errors
+
+| Message | Cause | Fix |
+|---|---|---|
+| `Password does not meet requirements: needs at least 16 characters` (or `not a placeholder password`) | The new password breaks a rule above. | Choose a longer password. Remove `?`, `${` and template words such as `changeme`. |
+| HTTP 401 `Authentication required` | Wrong or missing credentials, or the session was signed out by a password change. | Sign in again. For scripts, check the token (it may have been replaced, see above). |
+| HTTP 401 `First-run setup in progress` | Setup is not finished and the request is not signed in. | Open the UI and complete the wizard. |
+| HTTP 503 `Authentication is required. Set a strong BEETS_WEB_AUTH_TOKEN or BEETS_WEB_PASSWORD.` | No usable token and no usable password (for example, the token was cleared in Settings and no password exists). | Restart the container: startup generates a token. Then read it as shown under *Recommended deployment*. |
+| Container exits with `Startup refused: no BEETS_WEB_AUTH_TOKEN is configured, and a newly generated token could not be persisted …` | `/web-manager-data` is not writable by `PUID:PGID`. | Fix the ownership of the host folder mounted there, or set a valid `BEETS_WEB_AUTH_TOKEN`. |
+| HTTP 403 `CSRF check failed` | A browser-style request came from another origin or lacked `X-Beets-CSRF: 1`. | Scripts should send `Authorization: Bearer <token>`. Behind a reverse proxy, keep the `Host` header. |
+| HTTP 429 `Rate limit exceeded; retry later` | Too many failed sign-ins. | Wait for the `Retry-After` seconds. |
+| `… is set in the Docker/Compose environment …` (Settings environment editor, or **Regenerate API token**) | The stack `.env` sets this value, and it would override a saved one at every start. | Change it in the stack `.env` and recreate the container. |
+| Password changed in **Settings → Account** goes back to the old one after a restart | `BEETS_WEB_PASSWORD` is set in the stack `.env`, which wins at every start. | Change it in the stack `.env`, or blank it there after following the reset procedure above. |
+| `The new password was saved but is being overridden by an external BEETS_WEB_PASSWORD configuration` | `BEETS_WEB_PASSWORD_FILE` still supplies a password. | Remove `BEETS_WEB_PASSWORD_FILE` to manage the password in the app. |
+
+### Recommended deployment
+
+- Leave `BEETS_WEB_PASSWORD` and `BEETS_WEB_AUTH_TOKEN` blank. Choose the password in the wizard and copy the generated token from Settings or `/web-manager-data/.auth_token`.
+- Keep the stack `.env` at mode `600` and out of version control.
+- Do not publish port 8337 to the internet. For remote access, use a VPN, or a reverse proxy with HTTPS: set `BEETS_TRUSTED_PROXIES` to the proxy's address, and add `BEETS_WEB_SESSION_COOKIE_SECURE: "1"` under the service's `environment:` (the stack `.env` does not forward it), then recreate the container.
+- Never set `BEETS_WEB_AUTH_DISABLED=1` on a reachable instance. It turns every check above off.
+- To read a file in `/web-manager-data` from the host, run `docker exec` as the app user: `docker exec -u <PUID>:<PGID> beets-web-manager cat /web-manager-data/.auth_token`. The shipped Compose files drop the capabilities root would need to read that folder, so a plain `docker exec` fails with `Permission denied`. Running a command that writes there as root also leaves root-owned files.
+
+### Where credentials are never shown
+
+`GET /api/setup/env`, `GET /api/setup/status`, `GET /api/setup/diagnostics`, `GET /api/config`, the configuration overview and the logs show credentials as `Configured` or redacted, never their values. A token is shown in plaintext only by **Reveal** (which asks for the password again when one is set) and once in the response to **Regenerate**. The password, as plaintext or hash, is never returned by any API.
 
 ## Configuration layers
 
@@ -155,7 +282,7 @@ Only these keys may be saved from the System page, and only these keys are loade
 
 | Variable | Applies | Meaning |
 |---|---|---|
-| `BEETS_WEB_AUTH_TOKEN` | live | Owner API/script bearer token. Auto-generated if unset. |
+| `BEETS_WEB_AUTH_TOKEN` | live | Owner API/script bearer token. Auto-generated if unset. The environment editor cannot set or clear it. Rotate it with **Regenerate API token** in Settings > Security, which asks for the current browser password; on an install with no browser password, the current bearer token is enough (`POST /api/setup/auth-token/regenerate`). If the token is set in the Docker/Compose environment, regenerate refuses, because that value wins at every restart: change it there. To choose your own value, or to remove a token saved by an earlier version, set or delete `BEETS_WEB_AUTH_TOKEN` in the stack `.env` (and in `/web-manager-data/.env`, where the app saves it) and recreate the container. A password change does not rotate the token. |
 | `BEETS_WEB_PASSWORD` | live | Administrator password, stored only as a hash. Prefer the first-run wizard. |
 | `BEETS_WEB_USERNAME` | live | Browser login username, default `admin`. |
 | `BEETS_OUTBOUND_TOTAL_TIMEOUT_SECONDS` | restart | Wall-clock limit (default 60 s) for one fetch of a user-supplied or provider-supplied URL (reference URLs, artwork images). It covers trying each DNS answer, every redirect, and reading the whole body, so a server that sends data very slowly cannot hold a worker open. A value that is below 0.1 s, not a number, or infinite is ignored with a warning in the log, and 60 s is used. A value above the 600 s ceiling is capped to 600 s, with a warning. The other outbound limits have ceilings too, and a value above one is capped to it the same way: `BEETS_OUTBOUND_TIMEOUT_SECONDS` 300 s, `BEETS_OUTBOUND_MAX_RESPONSE_BYTES` 200 MiB, `BEETS_OUTBOUND_MAX_REDIRECTS` 20. |
@@ -176,7 +303,7 @@ Files in `/web-manager-data` that can hold secrets are created at mode 0600: `.e
 
 | Variable | Purpose |
 |---|---|
-| `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | Optional AI-assisted candidate ranking. Matching still uses MusicBrainz and AcoustID evidence without AI. A key is only sent to its own provider. With `AI_BASE_URL` blank, `OPENAI_API_KEY` goes to OpenAI, else `OPENROUTER_API_KEY` to `https://openrouter.ai/api/v1`, else `AI_API_KEY` to OpenAI. With `AI_BASE_URL` on `api.openai.com`, `OPENAI_API_KEY` or `AI_API_KEY` is used; on `openrouter.ai`, `OPENROUTER_API_KEY` or `AI_API_KEY`; on any other host, `AI_API_KEY`. `OPENAI_API_KEY` is never sent to any other host: a custom `AI_BASE_URL` needs `AI_API_KEY` (the key entered in the AI settings), and without it AI requests to that URL carry no key. |
+| `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | Optional AI-assisted candidate ranking. No step of matching or import needs a key: leave them blank rather than entering a placeholder key (a placeholder only makes each AI request fail with HTTP 401, which is then ignored). Matching still uses MusicBrainz and AcoustID evidence without AI. A key is only sent to its own provider. With `AI_BASE_URL` blank, `OPENAI_API_KEY` goes to OpenAI, else `OPENROUTER_API_KEY` to `https://openrouter.ai/api/v1`, else `AI_API_KEY` to OpenAI. With `AI_BASE_URL` on `api.openai.com`, `OPENAI_API_KEY` or `AI_API_KEY` is used; on `openrouter.ai`, `OPENROUTER_API_KEY` or `AI_API_KEY`; on any other host, `AI_API_KEY`. `OPENAI_API_KEY` is never sent to any other host: a custom `AI_BASE_URL` needs `AI_API_KEY` (the key entered in the AI settings), and without it AI requests to that URL carry no key. |
 | `ACOUSTID_API_KEY`, `ACOUSTID_KEY` | Your AcoustID **application** key (register one at https://acoustid.org/new-application); `ACOUSTID_KEY` is a legacy alias read only when `ACOUSTID_API_KEY` is empty. Required for fingerprint lookups: there is no built-in fallback key. Without it, lookups report `not_configured` (fingerprint evidence unavailable, never "no match", never cached) and the setup status says "AcoustID not configured". Fingerprinting also requires Chroma/fpcalc in the Beets engine. |
 | `ACOUSTID_USER_KEY` | Your AcoustID **user** key, used for fingerprint submissions. Submissions fall back to the application key when it is empty. |
 | `DISCOGS_TOKEN` | Optional Discogs metadata. |
@@ -293,6 +420,10 @@ Beets runs inside Web Manager and reads this file as it is: `library:` and `dire
 
 The Settings page's config text editor (`GET/POST /api/config`, `POST /api/config/revert`) edits the file named by `BEETS_CONFIG` through `backend/config_manager.py`. Every save checks the revision, validates the YAML, makes a backup and writes atomically, all under one lock shared with Web Manager's own plugin edits to `config.yaml`. The backups (`config.yaml.bak` and `config.yaml.bak.<time>`) are created mode 0600 and are never written through a symlink. Only the newest 10 `config.yaml.bak.<time>` copies are kept; older ones are deleted on the next save. `config.yaml.bak` (the revert source) is always kept. A file that uses CRLF line endings keeps them when saved. The revision is an HMAC under a key that changes when Web Manager restarts, so it reveals nothing about the file's secrets; after a restart, reload the page before saving. Secrets are shown as `[REDACTED]`: values under secret-looking keys (the Beets secret keys plus any key ending in `key`, `pass` or `pwd`, starting with `auth`, or containing `token`, `secret`, `password`...), in any YAML form (flow mappings, anchors, `? key` entries, JSON), and passwords or `token`/`key`-style query parameters inside URLs. If a secret cannot be hidden reliably, the editor shows no content (`config_redaction_failed`). The editor fails closed rather than showing an empty config: it returns an error when the file is missing or the path is outside the Beets config directory. Restart Web Manager so Beets reads a change.
 
+### `musicbrainz.data_source_mismatch_penalty` and strong matches
+
+With more than one metadata source loaded (`musicbrainz` and `chroma`, as both shipped configs do), Beets 2.14 adds a `data_source` mismatch penalty (default 0.5) to the album and to every track of a candidate when the files carry no `data_source`, which is true of every new download. The penalty says nothing about the match, but on its own it puts a perfect MusicBrainz match at about 0.11, above `match.strong_rec_thresh` (0.04). Quiet imports then skip the folder: Stage 1 of the batch import and `POST /api/import` import nothing on Beets' strong match, and every folder needs the fingerprint path (Stage 2b) or Review. `config.yaml.example` and the starter config written on a fresh install set `musicbrainz: data_source_mismatch_penalty: 0.0`, which lifts the penalty for MusicBrainz candidates only; candidates from other sources (`deezer`, `discogs`) keep Beets' 0.5, so MusicBrainz stays preferred. Web Manager never changes an existing `config.yaml`. To get the same behaviour on an existing install, add the setting under `musicbrainz:` (Settings › config.yaml) and restart Web Manager. Pinned imports (Import with ID, Review confirm, downloads, Stage 2b) already leave this penalty out and do not need it.
+
 Your own plugins can live in `/config/beetsplug` with that folder in `pluginpath:`, as before; they run inside the Web Manager container.
 
 ### What Web Manager changes in `config.yaml`, and what it only offers
@@ -331,7 +462,7 @@ To avoid re-fetching the whole library on every single page request within one b
 
 First-run setup (`POST /api/setup/first-run`) creates the administrator credential and establishes a session in one step; `POST /api/setup/complete` (also session-authenticated at that point) validates Beets connectivity and atomically marks setup done. Both are cross-process-safe: `.setup_complete` is created with `O_CREAT|O_EXCL`, so only one completion request can ever succeed even if this deployment model ever changed from its current single-process Waitress server.
 
-Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when the app detects HTTPS. `remember=false` produces a browser-session cookie (cleared on browser close); `remember=true` produces a persistent cookie with a `BEETS_WEB_SESSION_HOURS`-hour lifetime (default 168 = 7 days). State-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) are additionally checked for same-origin intent (`Origin`/`Referer`/`Sec-Fetch-Site` plus an `X-Beets-CSRF: 1` header) unless an explicit `Authorization: Bearer`/`Basic` header is present, since a script presenting its own credential is not a browser CSRF target.
+Session cookies are `HttpOnly` and `SameSite=Lax`. They are `Secure` only when `BEETS_WEB_SESSION_COOKIE_SECURE=1`: the app does not detect HTTPS itself, so set it when the UI is served over HTTPS. It is operator-only and not forwarded from the stack `.env`: add it under the Web Manager service's `environment:` and recreate the container. `remember=false` produces a browser-session cookie (cleared on browser close); `remember=true` produces a persistent cookie with a `BEETS_WEB_SESSION_HOURS`-hour lifetime (default 168 = 7 days). State-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) are additionally checked for same-origin intent (`Origin`/`Referer`/`Sec-Fetch-Site` plus an `X-Beets-CSRF: 1` header) unless an explicit `Authorization: Bearer`/`Basic` header is present, since a script presenting its own credential is not a browser CSRF target.
 
 ## MusicBrainz is a Beets plugin (Beets 2.4 and later)
 

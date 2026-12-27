@@ -1,5 +1,5 @@
 import {
-  cleanAllPanel, expect, fileHashes, holdCleanAll, libraryAlbums, releaseCleanAll, root, startFreshCleanAll, test,
+  cleanAllPanel, confirmCleanAll, expect, fileHashes, holdCleanAll, libraryAlbums, releaseCleanAll, root, startFreshCleanAll, test,
 } from '../fixtures';
 
 const albumsAndTrackCounts = async (page: import('@playwright/test').Page) =>
@@ -43,6 +43,7 @@ test('Resume skips the checkpointed tasks and runs to the end without losing dat
   await page.goto('/jobs');
   const panel = cleanAllPanel(page);
   await panel.getByRole('button', { name: 'Resume Clean All' }).click();
+  await confirmCleanAll(page, 'Resume Clean All');
   const activity = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Current activity' }) });
   await expect(activity).toContainText('Resuming from checkpoint: 2 completed task(s); next: Root Folder Repair');
   await expect(activity).toContainText('Library DB Health Check already complete');

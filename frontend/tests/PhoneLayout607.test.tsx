@@ -60,4 +60,13 @@ describe('#607 phone layout', () => {
     expect(block).toMatch(/align-items:\s*stretch/);
     expect(block).not.toMatch(/align-items:\s*end/);
   });
+
+  it('New arrivals strip contains its sr-only spans so a tab switch cannot widen the page (v0.20.0 F2)', () => {
+    // Each arrival label has an absolutely positioned sr-only " by ". With no positioned ancestor its
+    // containing block sits outside the phone strip's overflow-x scroller, so it escaped the clip and
+    // pushed document.scrollWidth to 611px at 390px wide. The strip itself must be the containing block.
+    const block = src('styles.css').match(/\.ops-arrivals\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(block).toMatch(/position:\s*relative/);
+    expect(src('views/Import.tsx')).toMatch(/<ul className="ops-arrivals"[\s\S]*?className="sr-only"> by </);
+  });
 });

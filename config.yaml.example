@@ -71,6 +71,12 @@ replace:
     '\s+$': ''
 
 musicbrainz:
+    # Beets adds a data_source mismatch penalty to every candidate for files that
+    # carry no data_source (every new download) once a second metadata source
+    # such as chroma is loaded. It is not evidence, but it alone keeps a perfect
+    # match above match.strong_rec_thresh, so quiet imports skip it. 0.0 lifts it
+    # for MusicBrainz candidates only; other sources keep Beets' default 0.5.
+    data_source_mismatch_penalty: 0.0
     genres: yes
     extra_tags: [year, catalognum, country, media, label]
     external_ids:

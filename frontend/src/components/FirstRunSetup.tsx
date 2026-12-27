@@ -862,7 +862,8 @@ export default function FirstRunSetup() {
               <div>
                 <h2 className="font-display text-xl font-semibold text-graphite-50">AI Provider (Optional)</h2>
                 <p className="mt-1 text-sm text-zinc-400">
-                  Configure an optional AI provider for supplemental matching suggestions.
+                  Configure an optional AI provider for supplemental matching suggestions. Matching and
+                  import use MusicBrainz and AcoustID and work without one, so you can leave this blank.
                 </p>
               </div>
 

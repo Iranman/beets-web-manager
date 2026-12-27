@@ -505,8 +505,12 @@ export function testSetupPlex(payload?: { url?: string; token?: string }): Promi
   return apiJson<SetupIntegrationTestResponse>('/api/setup/test/plex', jsonRequest('POST', payload));
 }
 
-export function regenerateAuthToken(): Promise<SetupAuthTokenRegenerateResponse> {
-  return apiJson<SetupAuthTokenRegenerateResponse>('/api/setup/auth-token/regenerate', jsonRequest('POST'));
+/** `password` is the current browser password (re-auth); omit it on token-only installs. */
+export function regenerateAuthToken(password?: string): Promise<SetupAuthTokenRegenerateResponse> {
+  return apiJson<SetupAuthTokenRegenerateResponse>(
+    '/api/setup/auth-token/regenerate',
+    jsonRequest('POST', password ? { password } : undefined),
+  );
 }
 
 /** Fetches the single effective plaintext value for one revealable secret
@@ -641,6 +645,12 @@ export function startAiBatchImport(path: string, recoverBatchJobId?: string, sou
     '/api/ai-batch-import',
     jsonRequest('POST', { source, path: source === 'local' ? path : undefined, recover_batch_job_id: recoverBatchJobId || undefined }),
   );
+}
+
+/** `beet import -s`: one reversible singleton import per audio file under `path` (inside the downloads root).
+ * `searchId` (a Recording ID, one file only) is the human confirmation from Review. */
+export function startSingletonImport(path: string, searchId?: string): Promise<JobStartResponse> {
+  return apiJson<JobStartResponse>('/api/import', jsonRequest('POST', { path, singletons: true, ...(searchId ? { search_id: searchId } : {}) }));
 }
 
 export function getAiBatchStatus(jobId?: string): Promise<AiBatchStatusResponse> {

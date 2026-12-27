@@ -52,6 +52,13 @@ export const releaseCleanAll = () => fs.rmSync(HOLD, { force: true });
 export const cleanAllPanel = (page: Page) =>
   page.locator('section').filter({ has: page.getByRole('heading', { name: 'Clean All', exact: true }) }).last();
 
+/** Every Clean All start asks first (C1); click the dialog's confirm button. */
+export async function confirmCleanAll(page: Page, action: 'Start Clean All' | 'Resume Clean All' | 'Start fresh') {
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: action, exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 /** Start Clean All from a known state: a leftover checkpoint is discarded through the UI. Returns the run's job ID. */
 export async function startFreshCleanAll(page: Page): Promise<string> {
   const panel = cleanAllPanel(page);
@@ -62,10 +69,11 @@ export async function startFreshCleanAll(page: Page): Promise<string> {
   const start = panel.getByRole('button', { name: 'Clean All', exact: true });
   await expect(discard.or(start).first()).toBeVisible();
   if (await discard.isVisible()) {
-    page.once('dialog', (dialog) => dialog.accept());
     await discard.click();
+    await confirmCleanAll(page, 'Start fresh');
   } else {
     await start.click();
+    await confirmCleanAll(page, 'Start Clean All');
   }
   const { job_id: jobId } = (await (await started).json()) as { job_id: string };
   await expect(panel.getByText('Root Folder Repair')).toBeVisible();

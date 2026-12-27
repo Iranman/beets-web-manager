@@ -3937,6 +3937,8 @@ def plan_album_metadata(
     old_rg = _uuid_or_blank(album.get("mb_releasegroupid"))
     new_rg = _uuid_or_blank(album_updates.get("mb_releasegroupid"))
     summary = f"Metadata update for album {aid}"
+    if _s(payload.get("metadata_source")):
+        summary += f" (source: {_s(payload.get('metadata_source'))})"
     if old_rg and new_rg and old_rg != new_rg:
         selected = bool(payload.get("release_selected_by_operator"))
         payload["release_group_change"] = {"from": old_rg, "to": new_rg, "operator_selected": selected}

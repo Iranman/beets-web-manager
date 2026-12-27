@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import backend.provider_boundary as provider_boundary
 from backend import config_layers
+from backend.library_paths import is_file_present
 import contextlib, copy, datetime, difflib, json, math, os, re, socket, threading, time, uuid
 import urllib.error
 import urllib.parse
@@ -2979,7 +2980,8 @@ def _acq_imported_count(album: Dict[str, Any]) -> int:
         return 0
     tracks = album.get("tracks") or []
     if tracks:
-        return sum(1 for track in tracks if track.get("ok") and not track.get("missing"))
+        # A file Beets stores under another root is still on disk (C7): never download it again.
+        return sum(1 for track in tracks if is_file_present(track))
     return max(
         0,
         int(album.get("track_count") or 0)

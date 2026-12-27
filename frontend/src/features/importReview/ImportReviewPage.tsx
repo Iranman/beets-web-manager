@@ -1,4 +1,5 @@
 import { errorMessage, isEngineOffline, sentences } from '../../lib/errors';
+import { SingletonReviewActions } from './SingletonReviewActions';
 import {
   Dialog,
   DialogBackdrop,
@@ -3650,6 +3651,9 @@ export function ReviewCard({
   // both are false the item stays blocked as before.
   const importLikeItem = item.type === 'pending_ai' && !existingAlbumId(item);
   const manualConfirmPreview = targetPreviewState?.status === 'ready' ? targetPreviewState.preview : undefined;
+  // A singleton-import row is one file: Import with ID takes folders only, so
+  // its import actions live in SingletonReviewActions above this card.
+  const singletonRow = Boolean(item.evidence?.singleton?.source_file);
   const manualConfirmEligible = Boolean(
     importLikeItem
     && selectedMatch?.manual_import_allowed === true
@@ -4233,7 +4237,12 @@ export function ReviewCard({
                target preview Safe — so the only thing missing is machine proof,
                which a person can supply by confirming. The button opens a
                confirm dialog (it writes to the library); it never auto-imports. */}
-            {manualConfirmEligible ? (
+            {singletonRow ? (
+              <p className="m-0 text-xs text-muted" data-testid="review-singleton-note">
+                This is a loose track from a singleton import. Import it with the Singleton track actions above.
+              </p>
+            ) : null}
+            {manualConfirmEligible && !singletonRow ? (
               <div
                 className="rounded border border-sky-500/40 bg-sky-950/40 px-2 py-2 text-xs text-sky-100"
                 data-testid="review-manual-confirm-panel"
@@ -4261,7 +4270,7 @@ export function ReviewCard({
             {/* Recovery items get their single primary action inside
                RecoveryReviewCard (NEXT section), so the footer here shows only
                the secondary "Find Match" — never a competing primary Import. */}
-            <div className={recoveryIdentity || manualConfirmEligible ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-2'}>
+            <div className={recoveryIdentity || manualConfirmEligible || singletonRow ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-2'}>
               <Button size="small" variant="outlined" onClick={onSuggest} disabled={busy || suggesting}>
                 {suggesting ? 'Finding match…' : 'Find Match'}
               </Button>
@@ -4269,7 +4278,7 @@ export function ReviewCard({
                  "Confirm match & import" control in the panel above is the
                  primary action; the disabled auto "Import with ID" button is
                  suppressed so there is exactly one import control. */}
-              {recoveryIdentity || manualConfirmEligible ? null : (
+              {recoveryIdentity || manualConfirmEligible || singletonRow ? null : (
                 <Button
                   size="small"
                   variant="contained"
@@ -6723,6 +6732,14 @@ export function ImportReviewPage({
             >
               Possibly already imported: this item was returned to review while its import's outcome was unknown. Check the Library for this album before you import it again.
             </Alert>
+          ) : null}
+
+          {activeItem?.evidence?.singleton?.source_file ? (
+            <SingletonReviewActions
+              key={`singleton-${activeItem.id}`}
+              singleton={activeItem.evidence.singleton}
+              onFinished={() => void loadQueue()}
+            />
           ) : null}
 
           {/* Active review card — single item only */}

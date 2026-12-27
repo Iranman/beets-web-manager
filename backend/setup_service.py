@@ -253,12 +253,14 @@ def _bootstrap_auth_token_if_missing() -> None:
     os.environ["BEETS_WEB_AUTH_TOKEN"] = generated
     print(
         "\n" + "=" * 72 +
-        "\nNo BEETS_WEB_AUTH_TOKEN was configured."
+        "\nNo usable BEETS_WEB_AUTH_TOKEN was configured (it is unset, too"
+        "\nshort, or a placeholder)."
         "\nGenerated a secure API token automatically so API access is not"
         "\nlocked out on first run, and persisted it to:\n"
         f"\n  {_GENERATED_AUTH_TOKEN_FILE}\n"
         "\nThe token itself is never printed to logs -- read that file to get"
-        "\nit, e.g. `docker exec <container> cat " + str(_GENERATED_AUTH_TOKEN_FILE) + "`."
+        "\nit as the app user, e.g."
+        "\n`docker exec -u <PUID>:<PGID> <container> cat " + str(_GENERATED_AUTH_TOKEN_FILE) + "`."
         "\nUse it as a Bearer token for API clients. It is NOT your browser password."
         "\nRegenerate anytime with POST /api/setup/auth-token/regenerate."
         "\n" + "=" * 72 + "\n",

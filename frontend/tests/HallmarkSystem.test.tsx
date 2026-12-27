@@ -255,7 +255,7 @@ describe('System diagnostics page', () => {
 
 describe('Settings holds config.yaml and Security', () => {
   it('shows the config.yaml editor with its confirmation before saving', async () => {
-    render(<Config />);
+    render(<MemoryRouter><Config /></MemoryRouter>);
     const region = screen.getByRole('region', { name: 'config.yaml' });
     const editor = (await within(region).findByRole('textbox', { name: 'config.yaml contents' })) as HTMLTextAreaElement;
     await waitFor(() => expect(editor.value).toBe('plugins: musicbrainz\n'));
@@ -266,7 +266,7 @@ describe('Settings holds config.yaml and Security', () => {
   });
 
   it('shows sign-in variables and asks before regenerating the API token', async () => {
-    render(<Config />);
+    render(<MemoryRouter><Config /></MemoryRouter>);
     const region = screen.getByRole('region', { name: 'Security' });
     expect(await within(region).findByText('BEETS_WEB_PASSWORD')).toBeTruthy();
     expect(within(region).queryByText('MUSIC_ROOT')).toBeNull();

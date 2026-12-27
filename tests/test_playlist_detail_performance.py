@@ -30,14 +30,16 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
         self.assertIn('_playlist_detail_payload(clean_name)', route)
         self.assertIn('"duration_ms"', route)
 
-    def test_list_summary_is_index_free_and_detail_summary_uses_partition(self):
-        # The saved-playlist list (every playlist) never walks the library.
+    def test_list_and_detail_summaries_share_the_partition(self):
+        # The saved-playlist list counts each playlist with the detail view's partition
+        # (production F1: "60/60 in Beets" while the opened playlist said 35/25). The
+        # partition reads the cached library index, so the list never builds one per playlist.
         list_region = APP_SOURCE[
             APP_SOURCE.index('def _playlist_manifest_list_summary('):
             APP_SOURCE.index('def _playlist_summary_waiting_count(')
         ]
         self.assertNotIn('_playlist_library_index()', list_region)
-        self.assertNotIn('_playlist_partition_rows(', list_region)
+        self.assertIn('_playlist_partition_rows(name, desired, states)', list_region)
         # One playlist's summary counts come from the same partition as its rows tabs
         # (cached library index), so header, pipeline counts and tabs agree.
         region = APP_SOURCE[
@@ -46,7 +48,7 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
         ]
         self.assertNotIn('_playlist_library_index()', region)
         self.assertIn('_playlist_partition_rows(clean_name)', region)
-        self.assertIn('_playlist_manifest_list_summary(clean_name, manifest)', region)
+        self.assertIn('_playlist_manifest_list_summary(clean_name, manifest, groups)', region)
         self.assertIn('"tracks_loaded": False', region)
         self.assertIn('"detail_mode": "summary"', region)
 
