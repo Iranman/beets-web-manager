@@ -8,7 +8,7 @@ import copy, hashlib, json, logging, math, os, re, sqlite3, stat, threading, tim
 import backend.job_contract as job_contract
 from backend.matching import verify_audio_against_request
 from pathlib import Path
-from dataclasses import dataclass, replace as _dc_replace
+from dataclasses import dataclass, field, replace as _dc_replace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, TORRENT_SOURCE_ROOTS, _MB_TRACK_PREFLIGHT_MATCH_THRESHOLD, _MB_TRACK_REPAIR_MATCH_THRESHOLD, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _env_int, _extract_mb_uuid, _s
 from backend.ai_service import NO_METADATA_SOURCE_REASON, beets_metadata_source_loaded
@@ -3602,6 +3602,8 @@ class _FolderImportContext:
     source_is_library: bool
     selected_subset_import: bool
     review_confirmed_fill: bool = False  # see _ReimportContext
+    review_row_path: str = ""  # the approved Review row's path: the folder, or one selected file
+    selected_source_files: List[Path] = field(default_factory=list)
 
 
 def _folder_import_parse_ids(raw_mb_albumid: str, raw_mb_releasegroupid: str) -> Tuple[str, str, str, bool]:
@@ -3917,12 +3919,21 @@ def _folder_import_recovery_handoff(ctx: _FolderImportContext, mb_albumid: str, 
     if ctx.review_confirmed_fill:
         # An approved missing-track Review row: the same existing-album fill as
         # Repair with ID, never a second, one-track album.
+        file_row = bool(ctx.review_row_path) and ctx.review_row_path != folder_path
+        fill_source = folder_path
+        if file_row:
+            # A file-keyed (singleton) row: fill from a copy of that file alone,
+            # never the folder's other loose tracks.
+            fill_source = _stage_selected_audio_files(folder_path, ctx.selected_source_files, "", "",
+                                                      ctx.log, force_stage=True)
         child_job_id = _start_reimport_disk_job_internal(
-            folder_path, mb_albumid, existing_album_id=int(existing_album_id),
+            fill_source, mb_albumid, existing_album_id=int(existing_album_id),
             skip_import_lock=True, review_confirmed_fill=True)
         ctx.log.append(f"[import] Adding the approved track to album_id {existing_album_id} "
                        f"(job {child_job_id})…")
         _wait_for_child_job(child_job_id, ctx.log, ctx.cancel_event, prefix="import", timeout=1200)
+        if file_row:
+            _remove_pending_review_for_path(ctx.review_row_path, ctx.log)
         return True
     try:
         _reentry = recovery_carrier.load_for_folder(folder_path)
@@ -4419,8 +4430,13 @@ def start_folder_import_with_id(payload_in: Dict[str, Any], *, human_review: boo
     existing_album_id, wanted_tracks = _folder_import_reentry_identity(folder_path, existing_album_id, wanted_tracks)
     # Confirming a missing-track Review row: the track fills the stored album.
     review_confirmed_fill = False
+    review_row_path = folder_path
     if human_review and human_confirmed_import:  # the HTTP route only
         review_album_id = _pending_review_missing_track_album_id(folder_path)
+        if not review_album_id and len(selected_source_files) == 1:
+            # A singleton Review row (#983) is stored under its file, not the folder.
+            review_row_path = str(selected_source_files[0])
+            review_album_id = _pending_review_missing_track_album_id(review_row_path)
         if review_album_id and existing_album_id in (0, review_album_id):
             existing_album_id, review_confirmed_fill = review_album_id, True
 
@@ -4443,7 +4459,8 @@ def start_folder_import_with_id(payload_in: Dict[str, Any], *, human_review: boo
             queue_review_on_uncertain=queue_review_on_uncertain, light_confirm=light_confirm,
             existing_album_id=existing_album_id, wanted_tracks=wanted_tracks,
             source_is_library=source_is_library, selected_subset_import=selected_subset_import,
-            review_confirmed_fill=review_confirmed_fill)
+            review_confirmed_fill=review_confirmed_fill, review_row_path=review_row_path,
+            selected_source_files=list(selected_source_files))
 
         def _review_and_raise(reason: str) -> None:
             _folder_import_review_and_raise(ctx, mb_albumid, selected_releasegroupid, reason)
