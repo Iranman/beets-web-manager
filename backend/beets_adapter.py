@@ -1149,19 +1149,13 @@ class BeetsAdapter:
     # Caller Compatibility Helpers
     # -------------------------------------------------------------------------
 
-    # Upstream limitation (A5): stock beetsplug.web has no real server-side
-    # pagination -- GET /item/ always returns the whole library. This is not
-    # something Web Manager can fix without building a custom SQL/pagination
-    # endpoint against Beets' own database, which the architecture invariant
-    # forbids (Beets Web Manager does not become a second owner of
-    # musiclibrary.blb). get_items_page() therefore genuinely fetches the
-    # full item list and slices it in Python -- it does not pretend
-    # otherwise. To avoid repeating that full-library fetch on every single
-    # page request within one browsing session/workflow (e.g. a UI paging
-    # through results, or a job iterating pages), the full list is cached
-    # for a short, bounded TTL. This is a latency/load mitigation, not real
-    # pagination, and it intentionally stays short so a concurrent
-    # import/modify is reflected again within a few seconds.
+    # A5: stock beetsplug.web has no server-side pagination -- GET /item/
+    # returns the whole library. With ``fields``, get_items_page() asks the
+    # webmanager fields read (plugin 1.31.0) for one page, built through
+    # Beets' Library API. The stock read (no ``fields``) still fetches the
+    # full list and slices it in Python; that list is cached for a short,
+    # bounded TTL so a caller paging through it does not repeat the fetch on
+    # every page, and a concurrent import/modify shows up within seconds.
     _ITEMS_PAGE_CACHE_TTL_SECONDS = 5.0
 
     def _get_all_items_cached(self, fields: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
