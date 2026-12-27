@@ -69,6 +69,9 @@ class PathRootReconcileTests(unittest.TestCase):
         self.assertIn(f"stores 12 track path(s) under {LAPTOP}", diag["message"])
         self.assertIn(f"MUSIC_ROOT={LAPTOP}", diag["message"])
         self.assertIn("back up musiclibrary.blb, set directory: to /home/x/Music for one start", diag["message"])
+        self.assertIn("restore a copy Beets has not opened yet", diag["message"])
+        self.assertIn("musiclibrary.blb-before-items-relative_path.bak", diag["message"])
+        self.assertNotIn("is a Windows path", diag["message"])
         stats = ls._library_stats_for_artists(payload["artists"])
         self.assertEqual((stats["tracks"], stats["disk_only_albums"], stats["path_unavailable_tracks"]), (12, 0, 12))
         artist = next(a for a in payload["artists"] if a["name"] == "Artist")
@@ -140,6 +143,11 @@ class PathRootReconcileTests(unittest.TestCase):
         payload = ls._build_library_payload()
         self.assert_one_row_per_track(self.cards(payload)[("Artist", "Album")], 12, root="C:\\Users\\x\\Music")
         self.assertEqual(payload["path_diagnostics"]["foreign_roots"], [{"root": "C:/Users/x/Music", "items": 12}])
+        # Neither a mount at C:/... nor Beets' one-start migration works for a Windows path on Linux.
+        message = payload["path_diagnostics"]["message"]
+        self.assertIn("is a Windows path", message)
+        self.assertNotIn("MUSIC_ROOT=C:", message)
+        self.assertNotIn("for one start", message)
 
     def test_one_matching_folder_name_is_not_enough(self):
         # QA F3: the DB has /home/x/Music/Other/Hits (no files); /music/Hits is an unrelated album.

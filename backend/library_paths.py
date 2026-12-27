@@ -173,18 +173,32 @@ class PathRootResolver:
         message = ""
         if roots:
             top = roots[0]["root"]
-            message = (
+            head = (
                 f"Your Beets database stores {found} track path(s) under {top}, but Web Manager reads "
                 f"music from {self.root}, where the same files are. Beets cannot open a file at a path "
-                f"that does not exist in this container, so these tracks show as unavailable. Fix: "
-                f"mount your music folder in the container at {top} and set MUSIC_ROOT={top} (and "
-                f"Beets' directory: to the same path), then recreate the container. Web Manager itself "
-                f"never rewrites these paths. Beets does once: the first time a database is opened, "
-                f"Beets makes the paths inside its directory: relative. So if this database has not "
-                f"been opened here yet, back up musiclibrary.blb, set directory: to {top} for one start, "
-                f"then set it back to {self.root}; the paths then resolve under {self.root}. See "
-                f"docs/TROUBLESHOOTING.md, 'Library tracks stored under another folder'."
+                f"that does not exist in this container, so these tracks show as unavailable. "
             )
+            if _WINDOWS_PATH_RE.match(top.replace("/", "\\")):
+                # A Linux container cannot mount at C:/..., and Beets' path
+                # migration skips it (os.path.isabs is False on Linux).
+                message = head + (
+                    f"{top} is a Windows path: it cannot be mounted in this Linux container, and Beets "
+                    f"does not convert it. Fix: move musiclibrary.blb aside (keep it as a backup) and "
+                    f"import {self.root} into a new Beets database here. Web Manager never rewrites "
+                    f"these paths. See docs/TROUBLESHOOTING.md, 'Library tracks stored under another folder'."
+                )
+            else:
+                message = head + (
+                    f"Fix: mount your music folder in the container at {top} and set MUSIC_ROOT={top} (and "
+                    f"Beets' directory: to the same path), then recreate the container. Web Manager itself "
+                    f"never rewrites these paths. Beets does once: the first time embedded Beets opens "
+                    f"a database, it makes the paths inside its directory: relative, and it has already "
+                    f"done that here. To use that instead, restore a copy Beets has not opened yet (your "
+                    f"own backup, or the musiclibrary.blb-before-items-relative_path.bak Beets wrote if it made one), "
+                    f"back up musiclibrary.blb, set directory: to {top} for one start, then set it back to "
+                    f"{self.root}; the paths then resolve under {self.root}. See docs/TROUBLESHOOTING.md, "
+                    f"'Library tracks stored under another folder'."
+                )
         elif lost:
             message = (
                 f"{unresolved} track path(s) in your Beets database are outside the music folder "

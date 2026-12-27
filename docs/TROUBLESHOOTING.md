@@ -119,8 +119,10 @@ Setup warns `library_paths_outside_music_root`, and the Library shows those trac
 
 Web Manager itself never rewrites these paths. Embedded Beets does, once: the first time it opens a database, Beets' `RelativePathMigration` (Beets 2.14.1) makes every path inside its `directory:` relative. Paths outside `directory:` stay absolute, and the migration doesn't run again. Either fix works:
 
-* **Before the first start (cleaner).** Back up `musiclibrary.blb` first. Set Beets' `directory:` to the old root the warning names (for example `/home/you/Music`), start Web Manager once so Beets relativizes the paths, then set `directory:` back to `MUSIC_ROOT` and recreate the container. The paths then resolve under `MUSIC_ROOT`.
-* **Any time.** Mount your music folder in the container at the old root (for example `- /srv/music:/home/you/Music`), set `MUSIC_ROOT` and Beets' `directory:` to that path, then recreate the container. A Windows path such as `C:\Users\you\Music` can't be mounted as-is; use the first option, or re-import the library on the server.
+* **Before the first start (cleaner).** This works only on a database that embedded Beets (2.14.1) has never opened. Once Web Manager has started with it, the migration is done: restore your own copy from before that start, or the `musiclibrary.blb-before-items-relative_path.bak` Beets wrote then (it does unless `create_backup_before_migrations` is off). Back up `musiclibrary.blb` first. Set Beets' `directory:` to the old root the warning names (for example `/home/you/Music`), start Web Manager once so Beets relativizes the paths, then set `directory:` back to `MUSIC_ROOT` and recreate the container. The paths then resolve under `MUSIC_ROOT`.
+* **Any time.** Mount your music folder in the container at the old root (for example `- /srv/music:/home/you/Music`), set `MUSIC_ROOT` and Beets' `directory:` to that path, then recreate the container.
+
+Neither option works for a Windows path such as `C:\Users\you\Music`: a Linux container can't mount it, and Beets doesn't convert it (on Linux it isn't an absolute path, so the migration skips it). Move `musiclibrary.blb` aside as a backup and import the music folder into a new Beets database on the server.
 
 If the warning says no matching file was found, the folder holding those files isn't mounted at all.
 
