@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Documentation
+
+- **`docs/CONFIGURATION.md` matches the v0.22.0 credential behaviour.** The Settings environment editor shows the password and API token as read-only (`editable: false`) and `POST /api/setup/env` refuses both with HTTP 400 (#989, #997). **Regenerate API token** asks for the current password. The token can no longer be cleared in Settings. Docs only; no behaviour change. Also adds a regression test that paged `/api/library` keeps path-root states (`tests/test_library_paged_path_root.py`).
+
 ## v0.22.0 - 2026-12-27
 
 ### Added
