@@ -448,20 +448,18 @@ class AuthAndSetupTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 401)
                 self.assertEqual(response.content_type.split(";", 1)[0], "application/json")
                 self.assertEqual(response.get_json()["error"], "Authentication required")
-    def test_setup_env_password_mirror_is_hashed(self):
-        """Saving BEETS_WEB_PASSWORD mirrors a hash to .browser_password, not plaintext."""
+    def test_setup_env_refuses_browser_password(self):
+        """#977: the env editor refuses BEETS_WEB_PASSWORD and never writes it."""
         headers = {"X-Beets-CSRF": "1", "Origin": "http://localhost"}
         admin_pass = "correct horse battery staple"
         self.client.post("/api/setup/first-run", json={"username": "admin", "password": admin_pass}, headers=headers)
+        persisted = self.persisted_pwd_file.read_text(encoding="utf-8")
         new_pass = "another durable passphrase"
         res = self.client.post("/api/setup/env", json={"variables": {"BEETS_WEB_PASSWORD": new_pass}}, headers=headers)
-        self.assertEqual(res.status_code, 200)
-        persisted = self.persisted_pwd_file.read_text(encoding="utf-8").strip()
-        self.assertNotEqual(persisted, new_pass)
-        self.assertTrue(persisted.startswith(("scrypt:", "pbkdf2:", "argon2:")))
-        env_text = (self.data_dir / ".env").read_text(encoding="utf-8")
-        self.assertNotIn(new_pass, env_text)
-        self.assertIn("BEETS_WEB_PASSWORD=", env_text)
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(self.persisted_pwd_file.read_text(encoding="utf-8"), persisted)
+        env_file = self.data_dir / ".env"
+        self.assertFalse(env_file.exists() and new_pass in env_file.read_text(encoding="utf-8"))
 
     def test_flask_secret_key_is_persisted_when_generated(self):
         """The generated Flask session secret survives process/container recreation."""
@@ -903,6 +901,74 @@ class AccountCredentialChangeTests(AuthAndSetupTests):
             self.assertEqual(os.environ.get("BEETS_WEB_PASSWORD"), "")
             self.assertTrue(app_module._check_password_value(new))
             self.assertFalse(app_module._check_password_value(env_pwd))
+
+    def _second_session(self, password):
+        other = app_module.app.test_client()
+        app_module._AUTH_RATE_LIMITS.clear()
+        login = other.post("/api/login", json={"username": "admin", "password": password}, headers=self.HEADERS)
+        self.assertEqual(login.status_code, 200, login.get_json())
+        return other
+
+    def test_env_editor_cannot_set_or_clear_browser_password(self):
+        """#977: /api/setup/env must not be a second path to the browser
+        password that skips the current-password check and session revocation."""
+        import backend.auth_service as auth_service
+        old = "correct horse battery staple"
+        self._bootstrap_authenticated(password=old)
+        other = self._second_session(old)
+        stored_hash = self.persisted_pwd_file.read_text(encoding="utf-8")
+        epoch_before = auth_service._current_session_epoch()
+
+        attempts = [
+            {"variables": {"BEETS_WEB_PASSWORD": "attacker-chosen-passphrase-123"}},
+            {"variables": {}, "clear": ["BEETS_WEB_PASSWORD"]},
+            {"variables": {"BEETS_WEB_PASSWORD_FILE": "/tmp/pw"}},
+            {"variables": {}, "clear": ["BEETS_WEB_PASSWORD_FILE"]},
+        ]
+        for payload in attempts:
+            with self.subTest(payload=payload):
+                resp = self.client.post("/api/setup/env", json=payload, headers=self.HEADERS)
+                self.assertEqual(resp.status_code, 400, resp.get_json())
+                self.assertIn("Settings > Account", resp.get_json()["error"])
+                # Password unchanged, still effective, nothing revoked.
+                self.assertEqual(self.persisted_pwd_file.read_text(encoding="utf-8"), stored_hash)
+                self.assertTrue(app_module._check_password_value(old))
+                self.assertEqual(auth_service._current_session_epoch(), epoch_before)
+                self.assertTrue(other.get("/api/auth/me").get_json()["authenticated"])
+                self.assertTrue(self.client.get("/api/auth/me").get_json()["authenticated"])
+
+        # The password is reported as not editable in the env editor.
+        variables = {v["name"]: v for v in self.client.get("/api/setup/env").get_json()["variables"]}
+        self.assertFalse(variables["BEETS_WEB_PASSWORD"]["editable"])
+
+        # Settings > Account still works and still revokes the other session.
+        app_module._AUTH_RATE_LIMITS.clear()
+        new = "a-brand-new-rotation-passphrase-977"
+        resp = self.client.post(
+            "/api/setup/account", json={"current_password": old, "password": new}, headers=self.HEADERS,
+        )
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        self.assertFalse(other.get("/api/auth/me").get_json()["authenticated"])
+        self.assertTrue(self.client.get("/api/auth/me").get_json()["authenticated"])
+        self.assertTrue(app_module._check_password_value(new))
+
+    def test_env_editor_password_refusal_does_not_block_other_keys(self):
+        """#977: a mixed save is refused as a whole (nothing written), and a
+        save without the password still succeeds."""
+        old = "correct horse battery staple"
+        self._bootstrap_authenticated(password=old)
+        resp = self.client.post(
+            "/api/setup/env",
+            json={"variables": {"BEETS_WEB_PASSWORD": "attacker-chosen-passphrase-123", "BEETS_WEB_USERNAME": "x"}},
+            headers=self.HEADERS,
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertTrue(app_module._check_password_value(old))
+        resp = self.client.post(
+            "/api/setup/env", json={"variables": {"BEETS_WEB_PASSWORD": "********"}}, headers=self.HEADERS,
+        )
+        # The masked echo of an unchanged secret is ignored, never refused.
+        self.assertEqual(resp.status_code, 200, resp.get_json())
 
 
 class MusicBrainzConnectionTestTests(unittest.TestCase):

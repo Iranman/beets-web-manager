@@ -27,7 +27,7 @@ The precedence above is the full model; this table is the short answer for the c
 
 | I want to change… | Do this | Applies |
 |---|---|---|
-| **Administrator password** | Set it in the first-run wizard on first visit. Later, change it in **System → Settings** (the `BEETS_WEB_PASSWORD` field). It is stored only as a hash in `/web-manager-data/.browser_password`, never in plaintext and never returned by any API. | live |
+| **Administrator password** | Set it in the first-run wizard on first visit. Later, change it in **Settings → Account**, which asks for the current password and signs out every other session. The environment editor does not accept `BEETS_WEB_PASSWORD` (#977). It is stored only as a hash in `/web-manager-data/.browser_password`, never in plaintext and never returned by any API. | live |
 | **Administrator password — locked out / reset** | Set `BEETS_WEB_PASSWORD` in the Compose environment (or the stack `.env`) and recreate the container: the new value is hashed and stored on start. Then clear it from Compose again (a non-blank Compose value wins over the Settings page, so a later in-app change would silently revert while it is set). Do not log or echo the value. | deploy |
 | **Administrator username** | **System → Settings** (`BEETS_WEB_USERNAME`), or set it in the Compose environment. Default `admin`. | live |
 | **AcoustID application key** | **System → Settings** (`ACOUSTID_API_KEY`), or set it in the stack `.env`. If you set it in Compose, recreate the container. Register a free key at <https://acoustid.org/new-application>. | live |

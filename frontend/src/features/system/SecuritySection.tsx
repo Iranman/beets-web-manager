@@ -145,8 +145,8 @@ export function SecuritySection() {
               </div>
               <div className="mt-1 text-muted">
                 {status.auth.password_auto_generated
-                  ? `Username: ${status.auth.username || 'admin'}. Initial password was generated on first boot in /web-manager-data/.initial_admin_password. Set BEETS_WEB_PASSWORD below to replace it.`
-                  : `Username: ${status.auth.username || 'admin'}. Set BEETS_WEB_PASSWORD or BEETS_WEB_USERNAME below to change browser credentials.`}
+                  ? `Username: ${status.auth.username || 'admin'}. Initial password was generated on first boot in /web-manager-data/.initial_admin_password. Change it in Settings › Account.`
+                  : `Username: ${status.auth.username || 'admin'}. Change browser credentials in Settings › Account.`}
               </div>
             </dd>
           </div>

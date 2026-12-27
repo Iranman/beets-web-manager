@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Security
+
+- **The environment editor can no longer set or clear the browser password (#977).** `POST /api/setup/env` accepted `BEETS_WEB_PASSWORD` in `variables` or `clear` with only an authenticated session, so it skipped the current-password check and the sign-out of other sessions that Settings → Account enforces (#753 D2, #759). It now refuses `BEETS_WEB_PASSWORD` and `BEETS_WEB_PASSWORD_FILE` with a 400 that points to Settings → Account, writes nothing, and `GET /api/setup/env` reports the password as `editable: false`. The env editor shows the row as managed in Settings › Account and links there. The reset path is unchanged: set `BEETS_WEB_PASSWORD` in the stack `.env`, recreate the container, sign in, then change it in Settings → Account. Tests: `tests/test_auth_and_setup.py`, `frontend/tests/EnvEditorPasswordManaged977.test.tsx`.
+
 ## v0.20.0 - 2026-12-26
 
 ### Added

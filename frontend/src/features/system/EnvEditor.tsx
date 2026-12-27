@@ -8,6 +8,7 @@ import Checkbox from '@mui/material/Checkbox';
 import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import {
   apiErrorBody,
   authorizeSetupEnvReveal,
@@ -62,58 +63,6 @@ function groupVariables(variables: SetupEnvVariable[]): Array<[string, SetupEnvV
     }
   }
   return orderedSections.map((section) => [section, groups[section]]);
-}
-
-// Browser passwords are passphrase-friendly and separate from the API bearer
-// token length floor. Keep this in sync with app.py/routes_setup.py.
-const PASSWORD_MIN_LENGTH = 16;
-const PASSWORD_REQUIREMENTS: Array<{ label: string; test: (v: string) => boolean }> = [
-  { label: `At least ${PASSWORD_MIN_LENGTH} characters`, test: (v) => v.length >= PASSWORD_MIN_LENGTH },
-];
-
-function passwordStrength(value: string): { met: number; total: number; label: string; tone: 'ok' | 'warn' | 'bad' } {
-  const met = PASSWORD_REQUIREMENTS.filter((req) => req.test(value)).length;
-  const total = PASSWORD_REQUIREMENTS.length;
-  if (!value) return { met: 0, total, label: '', tone: 'bad' };
-  if (met === total) return { met, total, label: 'Ready', tone: 'ok' };
-  return { met, total, label: 'Too short', tone: 'bad' };
-}
-
-function PasswordStrengthMeter({ value }: { value: string }) {
-  const strength = passwordStrength(value);
-  const barColor = strength.tone === 'ok' ? 'bg-emerald-400' : strength.tone === 'warn' ? 'bg-amber-400' : 'bg-red-400';
-  return (
-    <div className="mt-2 space-y-1.5">
-      {value && (
-        <div className="flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-graphite-800">
-            <div
-              className={`h-full rounded-full transition-[width] motion-reduce:transition-none ${barColor}`}
-              style={{ width: `${(strength.met / strength.total) * 100}%` }}
-            />
-          </div>
-          <span className={`text-xs font-semibold ${strength.tone === 'ok' ? 'text-emerald-300' : strength.tone === 'warn' ? 'text-amber-300' : 'text-red-300'}`}>
-            {strength.label}
-          </span>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-1.5">
-        {PASSWORD_REQUIREMENTS.map((req) => {
-          const met = req.test(value);
-          return (
-            <span
-              key={req.label}
-              className={`rounded px-1.5 py-0.5 text-xs font-semibold ${
-                met ? 'bg-emerald-950/45 text-emerald-300' : 'bg-graphite-800 text-muted'
-              }`}
-            >
-              {met ? '✓' : '○'} {req.label}
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
 }
 
 function sourceBadge(source: string): { label: string; className: string } {
@@ -184,7 +133,6 @@ function EnvVariableRow({
   const canReveal = variable.secret && variable.revealable === true && variable.configured;
   const isRevealed = revealedValue !== undefined;
   const [copied, setCopied] = useState(false);
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const isPassword = variable.name === 'BEETS_WEB_PASSWORD';
 
@@ -290,46 +238,15 @@ function EnvVariableRow({
 
         {/* 1. BEETS_WEB_PASSWORD Special Row */}
         {isPassword ? (
-          <div>
-            {!isChangingPassword && value === '' && !clear ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-graphite-800 bg-graphite-900/60 p-2 text-xs text-zinc-300">
-                <span className="text-zinc-400">
-                  {variable.configured ? 'Stored securely as a one-way password hash.' : 'No browser password configured.'}
-                </span>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => setIsChangingPassword(true)}
-                >
-                  {variable.configured ? 'Change Password' : 'Set Password'}
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <TextField
-                  fullWidth
-                  autoFocus
-                  size="small"
-                  type="password"
-                  value={value}
-                  placeholder="Enter new password (min 8 chars, mixed case/numbers)"
-                  onChange={(event) => onValue(event.target.value)}
-                />
-                {value !== '' && <PasswordStrengthMeter value={value} />}
-                <div className="flex justify-end">
-                  <Button
-                    size="small"
-                    variant="text"
-                    onClick={() => {
-                      onValue('');
-                      setIsChangingPassword(false);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-graphite-800 bg-graphite-900/60 p-2 text-xs text-zinc-300">
+            <span className="text-zinc-400">
+              {variable.configured ? 'Stored securely as a one-way password hash.' : 'No browser password configured.'}{' '}
+              Managed in{' '}
+              <Link className="text-brass-300 underline underline-offset-2" to="/config#account">
+                Settings › Account
+              </Link>
+              , which asks for the current password.
+            </span>
           </div>
         ) : (
           /* 2. Generic Input Row */
@@ -377,10 +294,6 @@ function EnvVariableRow({
           checked={clear}
           onChange={(event) => {
             onClear(event.target.checked);
-            if (event.target.checked && isChangingPassword) {
-              setIsChangingPassword(false);
-              onValue('');
-            }
           }}
         />
         Clear
