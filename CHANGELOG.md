@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Workbench on a phone no longer scrolls sideways after you switch tabs.** At 390px wide, the Playlist Downloads, Recently Imported, Missing IDs and Library Changes tabs let the page scroll 221px sideways. The cause was the screen-reader-only " by " text in each New arrivals label. It is absolutely positioned and had no positioned ancestor, so it escaped the strip's own horizontal scroller and widened the page. The strip (`.ops-arrivals`) is now its containing block. It still scrolls sideways inside its own box, and labels still truncate with the full "Artist – Album" in the title and for screen readers. Frontend CSS only. Test: `frontend/tests/PhoneLayout607.test.tsx`.
+
 ## v0.21.0 - 2026-12-26
 
 ### Added
