@@ -307,6 +307,17 @@ export interface ReviewPreflight {
 }
 
 export interface ReviewEvidence {
+  /** Singleton import (beet import -s) Review row: the one file, its accepted
+   * Recording ID (empty when AcoustID did not confirm one), the identity
+   * decision, and, when the recording is on a library album, the
+   * Import-with-ID body that attaches the file to that album. */
+  singleton?: {
+    source_file: string;
+    mb_trackid?: string;
+    release_group_ids?: string[];
+    identity?: { mb_recording_id_candidate?: string; decision_reason?: string; [key: string]: unknown };
+    attach?: ImportWithIdPayload & { selected_source_files: string[]; existing_album_id: number };
+  };
   /** Batch import review rows (#394): where the folder stopped. */
   origin_step?: 'pre_import' | 'beets_partial' | 'beets_skip' | string;
   /** pre_import: symlinked_audio or unverifiable_folder. */
