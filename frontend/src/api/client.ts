@@ -505,8 +505,12 @@ export function testSetupPlex(payload?: { url?: string; token?: string }): Promi
   return apiJson<SetupIntegrationTestResponse>('/api/setup/test/plex', jsonRequest('POST', payload));
 }
 
-export function regenerateAuthToken(): Promise<SetupAuthTokenRegenerateResponse> {
-  return apiJson<SetupAuthTokenRegenerateResponse>('/api/setup/auth-token/regenerate', jsonRequest('POST'));
+/** `password` is the current browser password (re-auth); omit it on token-only installs. */
+export function regenerateAuthToken(password?: string): Promise<SetupAuthTokenRegenerateResponse> {
+  return apiJson<SetupAuthTokenRegenerateResponse>(
+    '/api/setup/auth-token/regenerate',
+    jsonRequest('POST', password ? { password } : undefined),
+  );
 }
 
 /** Fetches the single effective plaintext value for one revealable secret

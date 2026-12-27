@@ -67,6 +67,11 @@ _SETUP_COMPLETE_MARKER = Path(os.environ.get("SETUP_COMPLETE_FILE", f"{_default_
 _SETUP_ENV_FILE = Path(os.environ.get("SETUP_ENV_FILE", f"{_default_data_dir}/.env"))
 _ENV_EXAMPLE_FILE = Path(os.environ.get("SETUP_ENV_EXAMPLE_FILE", str(Path(__file__).parent / ".env.example")))
 _ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+AUTH_TOKEN_MANAGED_MESSAGE = (
+    "The API token cannot be set or cleared here. Rotate it with Regenerate API token "
+    "in Settings > Security, which asks for the current password, or set "
+    "BEETS_WEB_AUTH_TOKEN in the stack .env and recreate the container."
+)
 _BLOCKED_ENV_NAMES = {"SETUP_ENV_FILE", "SETUP_ENV_EXAMPLE_FILE", "SETUP_SETTINGS_FILE", "SETUP_COMPLETE_FILE"}
 _SECRET_ENV_PARTS = ("KEY", "TOKEN", "PASSWORD", "SECRET")
 _PASSWORD_MIN_LENGTH_FLOOR = 12
@@ -875,8 +880,10 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "BEETS_WEB_AUTH_TOKEN": {
         "section": "Authentication & Security",
         "default": None,
-        "description": "Bearer token for API, webhooks, and headless script clients",
+        "description": "Bearer token for API, webhooks, and headless script clients. Rotate it with Regenerate API token above, which asks for the current password.",
         "secret": True,
+        # Writable only by /api/setup/auth-token/regenerate (password re-auth);
+        # setup_save_env refuses it and GET reports editable: false.
         "editable": True,
         "revealable": True,
         "restart_required": False,
@@ -1446,7 +1453,8 @@ def _resolve_setting_item(
             secret=True,
             revealable=not is_password,
             configured=configured,
-            editable=True if is_password else editable,
+            # The token is rotated only by regenerate, never the env editor.
+            editable=is_password,
             restart_required=False,
             type="password" if is_password else "secret",
             value="********" if configured else "",
@@ -3543,6 +3551,8 @@ def setup_save_env():
             continue
         updates[key] = value
     clear = [str(key) for key in raw_clear]
+    if "BEETS_WEB_AUTH_TOKEN" in updates or "BEETS_WEB_AUTH_TOKEN" in clear:
+        return jsonify({"ok": False, "error": AUTH_TOKEN_MANAGED_MESSAGE, "code": "auth_token_managed"}), 400
     if not updates and not clear:
         return jsonify(_setup_env_payload({
             "saved": [],
@@ -3615,13 +3625,22 @@ def setup_env_reveal_auth():
         # session write needed here either.
         return jsonify({"ok": True, "authorized": True})
 
+    payload = request.get_json(silent=True) or {}
+    failure = _confirm_reauth_password(payload.get("password") if isinstance(payload, dict) else None)
+    if failure is not None:
+        return failure
+    return jsonify({"ok": True, "authorized": True})
+
+
+def _confirm_reauth_password(supplied: Any):
+    """Check the current browser password and open the reveal/re-auth window
+    on this session. Returns an error response, or None on success."""
     try:
         from app import _verify_password, _auth_failure_rate_limit_response
     except ImportError:
         return jsonify({"ok": False, "error": "Reauthentication is not available."}), 503
 
-    payload = request.get_json(silent=True) or {}
-    supplied = str(payload.get("password") or "")
+    supplied = supplied if isinstance(supplied, str) else ""
     if not _verify_password(supplied):
         try:
             limited = _auth_failure_rate_limit_response()
@@ -3633,7 +3652,7 @@ def setup_env_reveal_auth():
 
     from flask import session
     session["reveal_authorized_until"] = time.time() + _REVEAL_AUTH_WINDOW_SECONDS
-    return jsonify({"ok": True, "authorized": True})
+    return None
 
 
 @app.post("/api/setup/env/<name>/reveal")
@@ -4034,7 +4053,25 @@ def setup_regenerate_auth_token():
     The plaintext value is returned exactly once, here, at generation time --
     it is never included in any other response (GET /api/setup/env always
     masks it, matching every other secret field).
+
+    Needs a fresh password re-auth when a browser password exists: either an
+    open reveal window (POST /api/setup/env/reveal-auth) or `password` in the
+    body. A session alone must not mint a bearer credential that outlives a
+    password change. Token-only installs (no browser password) are not asked,
+    the same rule as reveal, so they can still rotate with the current token.
     """
+    if not _reveal_authorized():
+        payload = request.get_json(silent=True)
+        supplied = payload.get("password") if isinstance(payload, dict) else None
+        if not supplied:
+            return jsonify({
+                "ok": False,
+                "error": "Confirm your current password to regenerate the API token.",
+                "code": "reauth_required",
+            }), 401
+        failure = _confirm_reauth_password(supplied)
+        if failure is not None:
+            return failure
     try:
         from app import generate_secure_auth_token, _GENERATED_AUTH_TOKEN_FILE
         token = generate_secure_auth_token()

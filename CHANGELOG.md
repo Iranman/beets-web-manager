@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Security
+
+- **A signed-in session alone can no longer set, clear or regenerate the API token.** `POST /api/setup/env` accepted `BEETS_WEB_AUTH_TOKEN`, and `POST /api/setup/auth-token/regenerate` returned a new token, with only a session cookie. A stolen session could therefore plant a known bearer token that kept working after the owner changed the password and every session was signed out, even though revealing the token already needed the password. The env editor now refuses the token with a 400 that says where to manage it (`GET /api/setup/env` reports it as `editable: false`). Regenerate now needs the current password, either in the request (`password`) or through the same five-minute re-auth window that secret reveal uses; the Regenerate dialog in Settings > Security asks for it. Installs with no browser password are not asked: the current bearer token can still rotate itself. Tests: `tests/test_auth_and_setup.py`, `frontend/tests/SecurityRegenerateReauth.test.tsx`.
+
+### Upgrade Notes
+
+- Regenerating the API token now asks for the current browser password. Scripts that call `POST /api/setup/auth-token/regenerate` on an install with a browser password must send `{"password": "…"}` (or call `POST /api/setup/env/reveal-auth` first in the same session).
+- The environment editor no longer sets or clears `BEETS_WEB_AUTH_TOKEN`. To use a token of your choosing, or to remove one, set or delete it in the stack `.env` and recreate the container (see `docs/CONFIGURATION.md`).
+
 ## v0.21.0 - 2026-12-26
 
 ### Added
