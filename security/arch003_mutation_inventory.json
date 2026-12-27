@@ -1779,12 +1779,12 @@
       "reviewed_in_pr": null
     },
     {
-      "key": "backend/library_service.py:_apply_genre_to_album:a3c0eb92b912",
+      "key": "backend/library_service.py:_apply_genre_to_album:49cae5e2bed3",
       "file": "backend/library_service.py",
       "function": "_apply_genre_to_album",
-      "line": 2942,
+      "line": 3013,
       "kind": "subprocess",
-      "call_text": "composite_workflows.update_album_metadata(album_id, {\"genre\": genre})",
+      "call_text": "composite_workflows.update_album_metadata(album_id, {\"genre\": genre}, metadata_source=\"AI\")",
       "classification": "CONTROLLED_MEDIA_MUTATION",
       "transaction_family": "album_metadata_repair_v1",
       "domain": "album_metadata",
