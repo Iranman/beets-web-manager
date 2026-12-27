@@ -23,7 +23,7 @@ class LibraryPaginationTests(unittest.TestCase):
             {"id": 2, "title": "Track 2", "album_id": 10, "path": "/data/media/music/Artist/Album/02.flac", "length": 210},
         ]
 
-        def fake_get_items_page(offset=0, limit=50):
+        def fake_get_items_page(offset=0, limit=50, fields=None):
             return {
                 "items": fake_items[:limit],
                 "offset": offset,
@@ -48,7 +48,7 @@ class LibraryPaginationTests(unittest.TestCase):
             self.assertEqual(data["pagination"]["total"], 3144)
 
     def test_library_limit_is_capped(self):
-        def fake_get_items_page(offset=0, limit=50):
+        def fake_get_items_page(offset=0, limit=50, fields=None):
             return {
                 "items": [],
                 "offset": offset,
@@ -60,7 +60,9 @@ class LibraryPaginationTests(unittest.TestCase):
         with mock.patch.object(app_module.beets_adapter, "get_items_page", side_effect=fake_get_items_page) as mock_page:
             res = self.client.get("/api/library?limit=9999")
             self.assertEqual(res.status_code, 200)
-            mock_page.assert_called_once_with(offset=0, limit=500)
+            # C2: the page reads only the fields the row needs, not stock /item/.
+            from backend.library_service import _LIBRARY_TRACK_FIELDS
+            mock_page.assert_called_once_with(offset=0, limit=500, fields=_LIBRARY_TRACK_FIELDS)
 
 
 class SetupStatusCacheTests(unittest.TestCase):

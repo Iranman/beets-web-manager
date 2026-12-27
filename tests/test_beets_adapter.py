@@ -538,6 +538,22 @@ class BeetsAdapterPaginationCacheTests(unittest.TestCase):
         self.adapter.get_items_page(offset=0, limit=10)
         self.assertEqual(self.get_items_calls, 2)
 
+    def test_fields_page_uses_the_fields_read_and_its_own_cache_entry(self):
+        # C2: stock /item/ serialises every field and stats every file; a
+        # caller that names its fields gets the fields-limited read instead.
+        calls = []
+        self.adapter.get_fields = lambda entity, fields: calls.append((entity, fields)) or [
+            {"id": i} for i in range(1, 31)]
+        page = self.adapter.get_items_page(offset=10, limit=5, fields=("id", "path"))
+        self.assertEqual(calls, [("item", ("id", "path"))])
+        self.assertEqual(self.get_items_calls, 0)
+        self.assertEqual((page["total"], page["items"][0]["id"]), (30, 11))
+        self.adapter.get_items_page(offset=0, limit=5, fields=("id", "path"))
+        self.assertEqual(len(calls), 1)  # cached within the TTL
+        # A different field set (or the stock read) is not served from it.
+        self.assertEqual(self.adapter.get_items_page(offset=0, limit=5)["total"], 2000)
+        self.assertEqual(self.get_items_calls, 1)
+
 
 class BeetsAdapterErrorSanitizationTests(unittest.TestCase):
     """A4: BeetsAdapter exceptions must never leak raw upstream HTTP bodies,

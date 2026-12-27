@@ -88,7 +88,7 @@ class LibraryPayloadExtractionTests(unittest.TestCase):
         # confirmed cause of the ~120s /api/library load on NFS.
         fn = _function_source(APP_SOURCE, "def get_library_payload(", "\n\ndef _refresh_library_cache")
         self.assertIn("_schedule_library_reconcile()", fn)
-        self.assertIn("_build_library_payload_fast()", fn)
+        self.assertIn("library_cache.fast_tree(_build_library_payload_fast)", fn)
         # It must not contain the inline disk-walk build logic.
         self.assertNotIn("path_to_id:   Dict[str, int] = {}", fn)
         # The synchronous full rebuild stays available only under block=True
