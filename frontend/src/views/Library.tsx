@@ -1302,7 +1302,7 @@ export default function Library() {
   const filteredArtists = useMemo(() => {
     const result = artists.filter((artist) => artistMatchesQuery(artist, query, scope));
     result.sort((a, b) => {
-      if (artistSort === 'albums') return b.albums.length - a.albums.length || displayArtistName(a).localeCompare(displayArtistName(b));
+      if (artistSort === 'albums') return albumCount(b.albums) - albumCount(a.albums) || displayArtistName(a).localeCompare(displayArtistName(b));
       if (artistSort === 'tracks') return countTracks(b) - countTracks(a) || displayArtistName(a).localeCompare(displayArtistName(b));
       return displayArtistName(a).localeCompare(displayArtistName(b));
     });

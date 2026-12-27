@@ -2414,6 +2414,7 @@ def _build_library_payload() -> dict:
                 key    = (a_name.lower(), a_alb.lower())
                 entry  = {
                     "id":                ba.id,
+                    "album":             a_alb,
                     "artpath":           _s(getattr(ba, "artpath", "") or ""),
                     "albumartist":       a_name,
                     "albumartist_credit": _s(getattr(ba, "albumartist_credit", "") or ""),
@@ -2727,6 +2728,12 @@ def _build_library_payload() -> dict:
                         break
             mb_health = _fast_album_mb_health_fields(
                 tracks, expected_track_count, missing_cnt)
+            # Loose files in the artist folder are the singles bucket only when no
+            # Beets album owns them; a path template can put a real album there.
+            singles_bucket = aldir is None and not album_db_id
+            if aldir is None and album_db_id:
+                # Its own name; empty shows as "Untitled album", never the bucket label.
+                album_name = album_name_bare = _restore_time_colon_title(ba_info.get("album") or "")
             albums.append({
                 "album":             album_name_bare if album_name_bare else album_name,
                 "year":              year,
@@ -2755,7 +2762,7 @@ def _build_library_payload() -> dict:
                 "albumtype":         ba_info.get("albumtype", ""),
                 "albumtypes":        ba_info.get("albumtypes", ""),
                 **mb_health,
-                **({"singles_bucket": True} if aldir is None else {}),
+                **({"singles_bucket": True} if singles_bucket else {}),
             })
             if album_db_id:
                 albums.extend(_folder_fragment_cards(albums[-1], beets_album_lk_by_id))
