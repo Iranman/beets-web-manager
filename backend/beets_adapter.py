@@ -1191,16 +1191,29 @@ class BeetsAdapter:
                        fields: Optional[Sequence[str]] = None) -> Dict[str, Any]:
         """Fetch a paginated page of items.
 
-        Upstream beetsplug.web does not expose real pagination (see the
-        note above _ITEMS_PAGE_CACHE_TTL_SECONDS) -- this slices a
-        short-TTL-cached full item list in Python rather than issuing a
-        genuine bounded query, and is truthful about that rather than
-        pretending otherwise.
+        With ``fields``, plugin 1.31.0 reads just this page through Beets
+        (``/webmanager/fields/item?offset=&limit=``), in the same order as
+        the whole read, with the total. Without ``fields``, or from an
+        older plugin, this slices a short-TTL-cached full item list (see
+        the note above _ITEMS_PAGE_CACHE_TTL_SECONDS).
         """
-        all_items = self._get_all_items_cached(fields)
-        total = len(all_items)
         off = max(0, offset)
         lim = max(1, limit)
+        if fields:
+            try:
+                res = self._request("GET", "/webmanager/fields/item", params={
+                    "fields": ",".join(fields), "offset": off, "limit": lim})
+            except (BeetsAdapterNotFoundError, BeetsAdapterBadRequestError):
+                res = None  # before 1.18.0, or a field 1.18-1.29 does not list: get_fields() handles both
+            rows = res.get("items") if isinstance(res, dict) else None
+            if isinstance(rows, list) and isinstance(res.get("total"), int):
+                page = self._rows(rows)
+                return {"items": page, "offset": off, "limit": lim, "returned": len(page), "total": res["total"]}
+        if fields and isinstance(rows, list):
+            all_items = self._rows(rows)  # a 1.18-1.30 plugin ignores offset/limit and sent every row
+        else:
+            all_items = self._get_all_items_cached(fields)
+        total = len(all_items)
         page = all_items[off : off + lim]
         return {
             "items": page,
