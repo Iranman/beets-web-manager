@@ -276,7 +276,7 @@ class RepairWithIdTests(_Harness):
         self.assertEqual(mark.call_args.args[:2], (self.src, "imported"))
 
 
-class ConfirmImportTests(_Harness):
+class _ConfirmHarness(_Harness):
     def setUp(self):
         super().setUp()
         for name, kw in (
@@ -290,6 +290,8 @@ class ConfirmImportTests(_Harness):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+
+class ConfirmImportTests(_ConfirmHarness):
     def test_confirm_match_and_import_fills_the_existing_album(self):
         # confirmImportSubmission sends no existing_album_id.
         resp, code = isvc.start_folder_import_with_id({
@@ -308,6 +310,57 @@ class ConfirmImportTests(_Harness):
                 "selected_source_files": [self.file], "queue_review": True})
         for call in child.call_args_list:
             self.assertFalse(call.kwargs.get("review_confirmed_fill"))
+
+
+class SingletonAttachTests(_ConfirmHarness):
+    """#983 F1-b: "Add to existing album" on a singleton Review row. The row is
+    stored under the FILE (singleton_import_service); the body names its folder
+    and the one selected file (``suggestion.singleton.attach``)."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = str(Path(self.src) / "05 - Unrelated Loose Track.flac")
+        Path(self.other).write_bytes(b"y")
+        self.rows = [{"path": self.file, "suggestion": {
+            "artist": "Brookes Brothers", "title": "The Big Blue", "singleton_review": True,
+            "missing_track_review": True, "allow_existing_review": True, "existing_album_ids": [EXISTING],
+            "mb_albumid": REL, "hint_mb_releasegroupid": RG}}]
+
+        # Worst case for the folder: the source scan maps every audio file it
+        # is shown, so only the staging decides which files reach Beets.
+        def scan(folder, album_id, mbid, log):
+            files = sorted(str(p) for p in Path(folder).iterdir() if p.suffix == ".flac")
+            return {"ok": True, "useful_files": files, "wanted_tracks": [TRACK2], "missing_count": 1,
+                    "artist": "Brookes Brothers", "album": "In Your Eyes"}
+        patcher = mock.patch.object(isvc, "_source_audio_missing_track_scan", side_effect=scan)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_attach_imports_only_the_selected_file_into_the_existing_album(self):
+        resp, code = isvc.start_folder_import_with_id({
+            "path": self.src, "selected_source_files": [self.file], "mb_albumid": REL,
+            "mb_releasegroupid": RG, "existing_album_id": EXISTING}, human_review=True)
+        self.assertEqual(code, 200, resp)
+        parent = self.jobs[resp["job_id"]]
+        self.assertEqual(parent["status"], "completed", parent)
+        children = [j for jid, j in self.jobs.items() if jid != resp["job_id"]]
+        self.assertEqual(len(children), 1, self.jobs)
+        child = children[0]
+        self.assertEqual(child["status"], "completed", child)
+        # The existing album gains exactly the selected track; no second album.
+        self.assertEqual(child["result"]["album_ids"], [EXISTING])
+        self.assertEqual({(r["disc"], r["track"], r["mb_trackid"]) for r in self.items[EXISTING]},
+                         {(1, 1, "rec-1"), (1, 2, "rec-2")})
+        self.assertNotIn(IMPORTED, self.items)
+        self.repair_in_place.assert_not_called()
+        # Only the selected file reached Beets; the folder's other file did not.
+        self.assertEqual(self.planned["source_folder"], self.staged)
+        self.assertEqual(sorted(p.name for p in Path(self.staged).iterdir()), [Path(self.file).name])
+        self.assertTrue(Path(self.other).exists())
+        self.assertEqual(self.deleted, [])
+        # The file-keyed singleton Review row is removed.
+        self.assertIn(self.file, self.removed)
+        self.assertNotIn(self.src, self.removed)
 
 
 if __name__ == "__main__":
