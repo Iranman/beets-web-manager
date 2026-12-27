@@ -7442,23 +7442,37 @@ def _playlist_list_summary_counts(counts: Dict[str, int]) -> Dict[str, int]:
 
 
 def _playlist_manifest_list_summary(name: str,
-                                    manifest: Dict[str, Any]) -> Optional[Dict[str, int]]:
+                                    manifest: Dict[str, Any],
+                                    groups: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Optional[Dict[str, int]]:
     desired_raw = manifest.get("desired_tracks") if isinstance(manifest, dict) else []
     if not isinstance(desired_raw, list) or not desired_raw:
         return None
-    desired = _playlist_apply_tombstones(name, _playlist_clean_track_list(desired_raw), manifest)
-    counts = _playlist_manifest_state_counts(manifest, desired)
-    matched = _playlist_count_value(manifest.get("matched_count"))
-    missing = _playlist_count_value(manifest.get("missing_count"))
-    if matched == 0 and missing == 0:
-        matched = counts.get("available", 0) + counts.get("imported", 0) + counts.get("plex_synced", 0)
-        missing = max(0, len(desired) - matched)
-    if missing == 0:
-        # Everything is in Beets: leftover download states are history, not work.
-        # ponytail: the list stays index-free, so a partly matched playlist can still
-        # count a stale state here; its detail summary is exact (_playlist_partition_counts).
-        for status in _PLAYLIST_MISSING_SIDE_STATES:
-            counts[status] = 0
+    # Same track list and partition as the detail view (_playlist_partition_rows), so
+    # the list row, the page totals and the opened playlist cannot disagree: library
+    # presence decides, a stale matched_count or plex_synced state does not.
+    desired = _playlist_apply_tombstones(name, _playlist_merge_desired_tracks(desired_raw), manifest)
+    if groups is None:
+        states = manifest.get("track_states") if isinstance(manifest.get("track_states"), dict) else {}
+        try:
+            groups = _playlist_partition_rows(name, desired, states)
+        except Exception as exc:
+            _app_logger.warning("Playlist %r library partition failed: %s", name, type(exc).__name__)
+            groups = None
+    if groups and any(groups.values()):
+        counts = _playlist_partition_counts(groups, manifest)
+        matched = len(groups["available"])
+        missing = len(groups["missing"]) + len(groups["waiting"]) + len(groups["failed"])
+    else:
+        # Beets unreachable: the manifest's own record is the best answer left.
+        counts = _playlist_manifest_state_counts(manifest, desired)
+        matched = _playlist_count_value(manifest.get("matched_count"))
+        missing = _playlist_count_value(manifest.get("missing_count"))
+        if matched == 0 and missing == 0:
+            matched = counts.get("available", 0) + counts.get("imported", 0) + counts.get("plex_synced", 0)
+            missing = max(0, len(desired) - matched)
+        if missing == 0:
+            for status in _PLAYLIST_MISSING_SIDE_STATES:
+                counts[status] = 0
     return _playlist_empty_list_summary(
         tracks=max(len(desired), matched + missing),
         available=matched,
@@ -8029,7 +8043,8 @@ def _playlist_detail_summary_payload(clean_name: str,
                                      groups: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     manifest = _playlist_read_manifest(clean_name)
     manifest_tracks = _playlist_clean_track_list(manifest.get("desired_tracks") or [])
-    summary = _playlist_manifest_list_summary(clean_name, manifest)
+    groups = groups if groups is not None else _playlist_partition_rows(clean_name)
+    summary = _playlist_manifest_list_summary(clean_name, manifest, groups)
     if not summary:
         summary = _playlist_checkpoint_list_summary(clean_name) or {}
     checkpoint = _playlist_latest_job_state_summary(clean_name)
@@ -8047,7 +8062,6 @@ def _playlist_detail_summary_payload(clean_name: str,
         available = max(0, total - missing_count)
     # The header, every pipeline count and the rows tabs come from one partition
     # (library presence wins, current entries only), so they cannot disagree.
-    groups = groups if groups is not None else _playlist_partition_rows(clean_name)
     group_totals = {group: len(rows) for group, rows in groups.items()}
     if sum(group_totals.values()):
         counts = _playlist_partition_counts(groups, manifest)
@@ -8167,16 +8181,19 @@ def _playlist_state_rows_page(clean_name: str, group: str, offset: int, limit: i
     return page, has_more, len(rows)
 
 
-def _playlist_partition_rows(clean_name: str) -> Dict[str, List[Dict[str, Any]]]:
+def _playlist_partition_rows(clean_name: str,
+                             tracks: Optional[List[Dict[str, Any]]] = None,
+                             states: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, List[Dict[str, Any]]]:
     """Every playlist entry, in playlist order (repeats kept), in exactly one group.
 
     Library presence wins: a track Beets has is Available even when an older
     download/import attempt left a failed or staged state for it. Only tracks
     Beets lacks are split into missing / waiting / failed by their state.
     """
-    index = _playlist_library_index()
-    tracks, _source = _playlist_desired_reference_tracks(clean_name)
-    resolve = _playlist_state_resolver(_playlist_manifest_track_states(clean_name))
+    index = _playlist_library_index()  # cached: one build serves the whole list request
+    if tracks is None:
+        tracks, _source = _playlist_desired_reference_tracks(clean_name)
+    resolve = _playlist_state_resolver(states if states is not None else _playlist_manifest_track_states(clean_name))
     groups: Dict[str, List[Dict[str, Any]]] = {"available": [], "missing": [], "waiting": [], "failed": []}
     for track in tracks:
         track_payload, item = _playlist_match_reference_track(track, index)
