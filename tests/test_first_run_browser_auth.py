@@ -153,9 +153,19 @@ class FirstRunBrowserAuthTests(unittest.TestCase):
         self.assertTrue(self.initial_pwd_file.exists())
 
         new_pwd = "MyNewReplacementSecurePassword456!Aa"
-        # Simulate updating via setup environment helper
-        with mock.patch.object(routes_setup, "_SETUP_ENV_FILE", self.data_dir / ".env"):
-            routes_setup._write_env_file({"BEETS_WEB_PASSWORD": new_pwd}, [])
+        # #977: the password is replaced through Settings > Account only.
+        epoch = patch_app_family(app_module, "_SESSION_EPOCH_FILE", self.data_dir / ".session_epoch")
+        epoch.start()
+        self.addCleanup(epoch.stop)
+        with self.client.session_transaction() as sess:
+            sess["authenticated"] = True
+            sess["user"] = "admin"
+        resp = self.client.post(
+            "/api/setup/account",
+            json={"current_password": "OldInitialPassword123!Aa4567890", "password": new_pwd},
+            headers={"X-Beets-CSRF": "1", "Origin": "http://localhost"},
+        )
+        self.assertEqual(resp.status_code, 200, resp.get_json())
 
         self.assertFalse(self.initial_pwd_file.exists())
         stored_pwd = app_module._security_auth_password()

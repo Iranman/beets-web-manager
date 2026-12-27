@@ -278,20 +278,18 @@ class PasswordRequirementsBehaviorTests(unittest.TestCase):
 
 
 class PasswordValidationWiringTests(unittest.TestCase):
-    def test_write_env_file_validates_password_before_persisting(self):
+    def test_write_env_file_refuses_browser_password(self):
+        # #977: the env editor is not a path to the browser password; it
+        # changes only via /api/setup/account (current password + revocation).
         fn = _function_source(SETUP_SOURCE, "def _write_env_file(", "\n\ndef _check_path(")
-        self.assertIn('if updates.get("BEETS_WEB_PASSWORD"):', fn)
-        self.assertIn("_password_requirements_unmet(updates[\"BEETS_WEB_PASSWORD\"])", fn)
-        self.assertIn("raise ValueError", fn)
+        self.assertIn("if key in _ACCOUNT_MANAGED_ENV_NAMES:", fn)
+        self.assertIn("raise ValueError(ACCOUNT_MANAGED_PASSWORD_MESSAGE)", fn)
+        self.assertNotIn("generate_password_hash", fn)
 
-    def test_frontend_shows_password_requirements_and_strength_meter(self):
-        self.assertIn("PASSWORD_REQUIREMENTS", ENV_EDITOR_SOURCE)
-        self.assertIn("PASSWORD_MIN_LENGTH = 16", ENV_EDITOR_SOURCE)
-        self.assertIn("At least ${PASSWORD_MIN_LENGTH} characters", ENV_EDITOR_SOURCE)
-        self.assertNotIn("An uppercase letter", ENV_EDITOR_SOURCE)
-        self.assertNotIn("A special character", ENV_EDITOR_SOURCE)
-        self.assertIn("function PasswordStrengthMeter", ENV_EDITOR_SOURCE)
+    def test_frontend_env_editor_links_password_to_account(self):
         self.assertIn("variable.name === 'BEETS_WEB_PASSWORD'", ENV_EDITOR_SOURCE)
+        self.assertIn('to="/config#account"', ENV_EDITOR_SOURCE)
+        self.assertNotIn("PasswordStrengthMeter", ENV_EDITOR_SOURCE)
         # The password is in the "Authentication & Security" section, edited only in Settings > Security.
         self.assertIn("section === SECURITY_SECTION", SECURITY_SOURCE)
         self.assertIn("section !== SECURITY_SECTION", SYSTEM_SOURCE)
