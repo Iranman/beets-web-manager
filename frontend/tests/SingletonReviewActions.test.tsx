@@ -13,6 +13,9 @@ vi.mock('../src/api/client', async (importOriginal) => {
 
 import * as client from '../src/api/client';
 import { SingletonReviewActions } from '../src/features/importReview/SingletonReviewActions';
+import { ReviewCard } from '../src/features/importReview/ImportReviewPage';
+import type { ReviewItem } from '../src/api/types';
+import type { SelectedMatch, TargetPreviewState } from '../src/features/importReview/importReviewDecision';
 
 const mocked = vi.mocked(client);
 const FILE = '/srv/dl/loose/a.flac';
@@ -78,5 +81,51 @@ describe('startSingletonImport with a Recording ID', () => {
     await startSingletonImport(FILE, RID);
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({ path: FILE, singletons: true, search_id: RID });
+  });
+});
+
+describe('ReviewCard on a singleton-import row', () => {
+  const RG = '11111111-2222-3333-4444-555555555555';
+  const REL = '66666666-7777-8888-9999-aaaaaaaaaaaa';
+  const match = {
+    release_group_id: RG, representative_release_id: REL, artist: 'A', album: 'B', year: '2000',
+    track_mapping: [{ num: 1, status: 'matched', source_path: FILE, local_title: 't1', mb_title: 'T1', mb_trackid: '' }],
+    preflight_status: 'passed', is_release_group_usable: true, is_importable: false, manual_import_allowed: true,
+    is_partial_import: false, identity_validated: true, source: 'manual',
+  } as unknown as SelectedMatch;
+  const safePreview = {
+    status: 'ready', key: 'k', preview: {
+      ok: true, safe: true, status: 'safe', blocked_reasons: [], warnings: [],
+      tracks_to_import_count: 1, real_conflict_count: 0, tracks: [{ source_path: FILE }],
+    },
+  } as unknown as TargetPreviewState;
+
+  function renderCard(evidence?: ReviewItem['evidence']) {
+    const noop = () => undefined;
+    const item = { id: 'r1', type: 'pending_ai', status: 'Pending AI', path: FILE, album: 'B', artist: 'A',
+      mb_valid: true, mb_albumid: REL, evidence } as unknown as ReviewItem;
+    render(
+      <MemoryRouter>
+        <ReviewCard
+          item={item} mbid={RG} selectedMatch={match} targetPreviewState={safePreview} manualFocusToken={0}
+          onMbidChange={noop} onUseCandidate={noop} onFocusManualEntry={noop} onValidateManualId={noop}
+          onClearManualId={noop} onSuggest={noop} onApply={noop} onConfirmImport={noop}
+          onDismiss={noop} onDeleteFolder={noop} onCleanupFiles={noop}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it('hides the folder import controls and points to the singleton actions', () => {
+    renderCard({ singleton: { source_file: FILE, mb_trackid: RID } });
+    expect(screen.queryByTestId('review-confirm-import-button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Import|Confirm match/ })).toBeNull();
+    expect(screen.getByTestId('review-singleton-note').textContent).toMatch(/Singleton track actions above/);
+  });
+
+  it('keeps Confirm match & import on a normal folder row', () => {
+    renderCard(undefined);
+    expect(screen.getByTestId('review-confirm-import-button')).toBeTruthy();
+    expect(screen.queryByTestId('review-singleton-note')).toBeNull();
   });
 });
