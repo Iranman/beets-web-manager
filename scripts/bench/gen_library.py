@@ -14,7 +14,8 @@ bytes so no two files hash alike. Anything that opens a file gets real
 audio, at about 1.2 GB for 100k tracks. The database rows carry the metadata;
 the copies' own tags are not rewritten (that would cost one mutagen write per
 file and the benchmarks never compare file tags with the database). Import
-files are separate ffmpeg encodes with real tags, because the importer reads them.
+files are separate ffmpeg encodes (1 s, stereo, 44.1 kHz, which the default
+Music Format Preferences accept) with real tags, because the importer reads them.
 
 Shape, deterministic for a given --seed:
   * about 12 tracks per album, about 4 albums per artist;
@@ -48,11 +49,11 @@ def _name(rng: random.Random, n: int) -> str:
     return " ".join(rng.choice(WORDS) for _ in range(n))
 
 
-def _flac(path: Path, tags: dict | None = None, duration: str = "0.1") -> None:
+def _flac(path: Path, tags: dict | None = None, duration: str = "0.1", rate: int = 8000, channels: int = 1) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     meta = [a for k, v in (tags or {}).items() for a in ("-metadata", f"{k}={v}")]
     subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-                    f"sine=frequency=440:sample_rate=8000:duration={duration}", "-ac", "1", "-c:a", "flac",
+                    f"sine=frequency=440:sample_rate={rate}:duration={duration}", "-ac", str(channels), "-c:a", "flac",
                     *meta, str(path)], check=True)
 
 
@@ -156,7 +157,7 @@ def build(tracks: int, music: Path, db: Path, downloads: Path, import_files: int
         artist, album = f"Bench Import Artist {a:03d}", f"Bench Import Album {a:03d}"
         _flac(downloads / "bench-import" / f"{artist} - {album}" / f"{n + 1:02d} Import Track {n + 1}.flac",
               {"artist": artist, "album_artist": artist, "album": album, "title": f"Import Track {n + 1}",
-               "track": n + 1}, duration="1")
+               "track": n + 1, "date": "2020-01-01"}, duration="1", rate=44100, channels=2)
     counts["import_files"] = import_files
     counts["seconds"] = round(time.monotonic() - started, 1)
     return counts

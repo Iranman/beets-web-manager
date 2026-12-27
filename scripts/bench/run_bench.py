@@ -11,9 +11,11 @@ A sampler records container CPU and memory (docker stats) and the app's RSS
 (docker top) per phase.
 
 Everything runs in throwaway folders under --work (deleted and recreated). The
-app sits on an --internal Docker network: it cannot reach MusicBrainz or any
-provider, so lookups fail fast as "unreachable" and the numbers measure Web
-Manager, not the internet. Never point --work at a real library.
+app sits on an --internal Docker network: it cannot reach the internet. Beets'
+MusicBrainz client is pointed at fake_musicbrainz.py on that network, which
+answers for the import folders, so the import is a real import into the
+library; every other provider fails fast as "unreachable". The numbers measure
+Web Manager, not the internet. Never point --work at a real library.
 """
 import argparse
 import base64
@@ -35,6 +37,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 NAME = "bwm-bench"
 NET = "bwm-bench-net"
+MB = "bwm-bench-mb"
 USER, PASSWORD = "bench", "bench-synthetic-password-not-a-secret"
 TERMINAL = {"success", "failed", "cancelled", "recovery_required"}
 
@@ -98,7 +101,7 @@ class Sampler(threading.Thread):
 
     def __init__(self):
         super().__init__(daemon=True)
-        self.phase, self.rows, self.stop = "boot", [], threading.Event()
+        self.phase, self.rows, self.errors, self.stop = "boot", [], [], threading.Event()
 
     @staticmethod
     def _bytes(text):
@@ -113,11 +116,11 @@ class Sampler(threading.Thread):
             try:
                 cpu, mem = sh("docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", NAME,
                               timeout=20).strip().split("|")
-                rss = max((int(line.split()[0]) for line in sh("docker", "top", NAME, "-eo", "rss,comm", timeout=20)
+                rss = max((int(line.split()[1]) for line in sh("docker", "top", NAME, "-eo", "pid,rss,comm", timeout=20)
                            .splitlines()[1:] if "python" in line), default=0)
                 self.rows.append((self.phase, float(cpu.rstrip("%") or 0), self._bytes(mem.split("/")[0]), rss * 1024))
-            except (RuntimeError, ValueError, subprocess.TimeoutExpired):
-                pass
+            except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+                self.errors.append(str(exc)[:300])
             self.stop.wait(1.0)
 
     def summary(self):
@@ -153,13 +156,21 @@ def setup(work: Path, image: str, tracks: int, import_files: int, internal: bool
     for d in dirs.values():
         d.mkdir(parents=True)
         d.chmod(0o777)
-    cfg = (ROOT / "config.yaml.example").read_text(encoding="utf-8")
+    # Beets' MusicBrainz client talks to fake_musicbrainz.py on the bench network.
+    cfg = (ROOT / "config.yaml.example").read_text(encoding="utf-8").replace(
+        "\nmusicbrainz:\n", f"\nmusicbrainz:\n    host: {MB}:8080\n    https: no\n    ratelimit: 100\n"
+        # Untagged files carry no data_source, and with two metadata sources loaded
+        # (musicbrainz, chroma) Beets adds a mismatch penalty that alone pushes a
+        # perfect match (0.12) past the strong threshold (0.04), so `-q` skips it.
+        # docs/PERFORMANCE.md lists this as a finding; the benchmark measures imports.
+        "    data_source_mismatch_penalty: 0.0\n", 1)
+    assert f"host: {MB}" in cfg
     (dirs["config"] / "config.yaml").write_text(cfg, encoding="utf-8")
     (dirs["data"] / ".setup_complete").write_text("bench\n", encoding="utf-8")
     mounts = [a for k, d in dirs.items() for a in ("-v", f"{d}:/{'web-manager-data' if k == 'data' else k}")]
-    sh("docker", "rm", "-f", NAME, check=False)
-    if internal:
-        sh("docker", "network", "create", "--internal", NET, check=False)
+    sh("docker", "rm", "-f", NAME, MB, check=False)
+    sh("docker", "network", "rm", NET, check=False)
+    sh("docker", "network", "create", *(["--internal"] if internal else []), NET)
     t = time.perf_counter()
     out = sh("docker", "run", "--rm", "--network", "none", "-u", "1000:1000", "-e", "BEETSDIR=/config",
              "-v", f"{HERE}:/bench:ro", *mounts, "--entrypoint", "python", image, "/bench/gen_library.py",
@@ -167,7 +178,9 @@ def setup(work: Path, image: str, tracks: int, import_files: int, internal: bool
              "--downloads", "/downloads", "--import-files", str(import_files))
     counts = json.loads(out.strip().splitlines()[-1])
     counts["generate_seconds"] = round(time.perf_counter() - t, 1)
-    net = ["--network", NET] if internal else ["-p", "127.0.0.1:18400:8337"]
+    sh("docker", "run", "-d", "--name", MB, "--network", NET, "-u", "1000:1000", "-v", f"{HERE}:/bench:ro",
+       "--entrypoint", "python", image, "/bench/fake_musicbrainz.py", "8080")
+    net = ["--network", NET] + ([] if internal else ["-p", "127.0.0.1:18400:8337"])
     sh("docker", "run", "-d", "--name", NAME, *net, "-e", "PUID=1000", "-e", "PGID=1000",
        "-e", f"BEETS_WEB_USERNAME={USER}", "-e", f"BEETS_WEB_PASSWORD={PASSWORD}", "-e", "PROVIDER_MAX_ATTEMPTS=1",
        "-e", "PLAYLIST_AUTO_SYNC=0", *mounts, image)
@@ -200,15 +213,17 @@ def sample(app: App, path: str, n: int) -> dict:
         status, _, size, el = app.get(path)
         times.append(el)
     return {"p50_ms": pct(times, 50), "p95_ms": pct(times, 95), "max_ms": round(max(times) * 1000, 1),
-            "status": status, "bytes": size, "samples": n}
+            "status": status, "bytes": size, "samples": n, "samples_ms": [round(t * 1000) for t in times]}
 
 
 def reads(app: App, album_id: int, artist: str) -> dict:
     q = urllib.parse.quote
     return {
         "stats": "/api/stats",
-        "library_full": "/api/library",
-        "library_page": "/api/library?limit=100&offset=0",
+        # What the Library page fetches on open, and again (with tracks) for a track search.
+        "library_page_load": "/api/library?include_disk_only=1",
+        "library_track_search": "/api/library?include_disk_only=1&include_tracks=1",
+        "library_paged": "/api/library?limit=100&offset=0",
         "artists": "/api/artists",
         "albums_page": "/api/albums?limit=100",
         "album_tracks": f"/api/albums/{album_id}/tracks",
@@ -230,7 +245,7 @@ def run(args) -> dict:
     try:
         result["boot_to_healthy_s"] = round(wait_healthy(app), 1)
         sampler.phase = "first_load"
-        _, body, size, el = app.get("/api/library")
+        _, body, size, el = app.get("/api/library?include_disk_only=1")
         result["first_library_load"] = {"ms": round(el * 1000, 1), "bytes": size}
         _, albums, _, _ = app.get("/api/albums?limit=5")
         rows = (albums or {}).get("albums") or (albums if isinstance(albums, list) else [])
@@ -247,19 +262,22 @@ def run(args) -> dict:
         jid = (payload or {}).get("job_id")
         if jid:
             status, secs = app.wait_job(jid, args.job_timeout)
+            _, job, _, _ = app.get(f"/api/jobs/{jid}")
             jobs["bulk_import"] = {"seconds": round(secs, 1), "status": status, "files": args.import_files,
-                                   "files_per_min": round(args.import_files / secs * 60)}
+                                   "files_per_min": round(args.import_files / secs * 60),
+                                   "result": (job or {}).get("result"), "log_tail": ((job or {}).get("log") or [])[-25:]}
         else:
             jobs["bulk_import"] = {"status": f"not started: http {code} {str(payload)[:200]}"}
         sampler.phase = "reads_after_import"
-        result["endpoints_after_import"] = {n: sample(app, paths[n], args.samples) for n in ("library_page", "albums_page", "review_queue")}
+        result["endpoints_after_import"] = {n: sample(app, paths[n], args.samples) for n in ("library_page_load", "albums_page", "review_queue")}
     finally:
         sampler.stop.set()
         sampler.join(30)
         result["resources"] = sampler.summary()
+        result["sampler_errors"] = sampler.errors[:5]
         result["container_log_tail"] = sh("docker", "logs", "--tail", "40", NAME, check=False)[-4000:]
         if not args.keep:
-            sh("docker", "rm", "-f", NAME, check=False)
+            sh("docker", "rm", "-f", NAME, MB, check=False)
     return result
 
 
@@ -270,14 +288,15 @@ def markdown(result: dict) -> str:
              f"{result['hardware'].get('mem_gb', '?')} GB RAM, {result['hardware'].get('runner_image', '')}. "
              f"Image revision {result.get('revision', '')[:12]}.", "",
              f"Generate {result['library'].get('generate_seconds')} s; boot to healthy {result.get('boot_to_healthy_s')} s; "
-             f"first /api/library {result.get('first_library_load', {}).get('ms')} ms "
+             f"first Library page load (cold) {result.get('first_library_load', {}).get('ms')} ms "
              f"({result.get('first_library_load', {}).get('bytes', 0) / 1e6:.1f} MB).", "",
              "| Endpoint | p50 ms | p95 ms | bytes |", "|---|---:|---:|---:|"]
     for name, r in result.get("endpoints", {}).items():
         lines.append(f"| {name} | {r['p50_ms']} | {r['p95_ms']} | {r['bytes']:,} |")
     lines += ["", "| Job | seconds | status | note |", "|---|---:|---|---|"]
     for name, r in result.get("jobs", {}).items():
-        note = f"{r['files_per_min']} files/min" if "files_per_min" in r else ""
+        note = (f"{r['files_per_min']} files/min, {(r.get('result') or {}).get('albums_imported')} albums imported"
+                if "files_per_min" in r else "")
         lines.append(f"| {name} | {r.get('seconds', '')} | {r.get('status')} | {note} |")
     for name, r in result.get("endpoints_after_import", {}).items():
         lines.append(f"| {name} after import | p50 {r['p50_ms']} / p95 {r['p95_ms']} ms | {r['status']} | |")
@@ -305,8 +324,9 @@ def main() -> None:
     md = markdown(result)
     Path(args.out).with_suffix(".md").write_text(md, encoding="utf-8")
     print(md)
-    if result.get("jobs", {}).get("bulk_import", {}).get("status") != "success":
-        sys.exit("bulk import did not finish: see the JSON")
+    imp = result.get("jobs", {}).get("bulk_import", {})
+    if imp.get("status") != "success" or not (imp.get("result") or {}).get("albums_imported"):
+        sys.exit("bulk import did not import: see log_tail in the JSON")
 
 
 if __name__ == "__main__":
