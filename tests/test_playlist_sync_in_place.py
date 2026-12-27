@@ -395,14 +395,15 @@ class LegacyImportTests(unittest.TestCase):
         index = {"by_path": {key: item for key in ps._playlist_path_keys(item["path"])}}
         with mock.patch.object(ps, "_playlist_library_index", return_value=index):
             self._import()
-        call = next(c for c in self.write.call_args_list if c.args[0] == "Paths")
-        desired = call.args[1]
+            call = next(c for c in self.write.call_args_list if c.args[0] == "Paths")
+            desired = call.args[1]
+            # The list counts library presence (the same index), not the stored counts.
+            summary = ps._playlist_manifest_list_summary("Paths", {
+                "desired_tracks": desired, "matched_count": 0, "missing_count": 2})
         self.assertEqual((desired[0]["artist"], desired[0]["title"]), ("Artist A", "Song 3"))
         self.assertEqual(desired[0]["path"], item["path"])
         self.assertEqual(len(call.kwargs["matched_tracks"]), 1)
         self.assertEqual(len(call.kwargs["missing_tracks"]), 1)
-        summary = ps._playlist_manifest_list_summary("Paths", {
-            "desired_tracks": desired, "matched_count": 1, "missing_count": 1})
         self.assertEqual((summary["available"], summary["missing"]), (1, 1))
 
     def test_disabled_folder_imports_nothing(self):

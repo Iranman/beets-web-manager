@@ -67,6 +67,18 @@ _SETUP_COMPLETE_MARKER = Path(os.environ.get("SETUP_COMPLETE_FILE", f"{_default_
 _SETUP_ENV_FILE = Path(os.environ.get("SETUP_ENV_FILE", f"{_default_data_dir}/.env"))
 _ENV_EXAMPLE_FILE = Path(os.environ.get("SETUP_ENV_EXAMPLE_FILE", str(Path(__file__).parent / ".env.example")))
 _ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+# #977: the browser password is set or cleared only via /api/setup/account
+# (current password + session revocation) or the stack .env, never /api/setup/env.
+_ACCOUNT_MANAGED_ENV_NAMES = frozenset({"BEETS_WEB_PASSWORD", "BEETS_WEB_PASSWORD_FILE"})
+ACCOUNT_MANAGED_PASSWORD_MESSAGE = (
+    "The browser password cannot be changed here. Change it in Settings > Account, "
+    "which asks for the current password and signs out other sessions."
+)
+AUTH_TOKEN_MANAGED_MESSAGE = (
+    "The API token cannot be set or cleared here. Rotate it with Regenerate API token "
+    "in Settings > Security, which asks for the current password, or set "
+    "BEETS_WEB_AUTH_TOKEN in the stack .env and recreate the container."
+)
 _BLOCKED_ENV_NAMES = {"SETUP_ENV_FILE", "SETUP_ENV_EXAMPLE_FILE", "SETUP_SETTINGS_FILE", "SETUP_COMPLETE_FILE"}
 _SECRET_ENV_PARTS = ("KEY", "TOKEN", "PASSWORD", "SECRET")
 _PASSWORD_MIN_LENGTH_FLOOR = 12
@@ -865,9 +877,10 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "BEETS_WEB_PASSWORD": {
         "section": "Authentication & Security",
         "default": None,
-        "description": "Password for browser login (stored securely as a one-way hash)",
+        "description": "Password for browser login (stored securely as a one-way hash). Change it in Settings > Account.",
         "secret": True,
-        "editable": True,
+        # #977: managed only by /api/setup/account, never the env editor.
+        "editable": False,
         "revealable": False,
         "restart_required": False,
         "type": "password",
@@ -875,8 +888,10 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "BEETS_WEB_AUTH_TOKEN": {
         "section": "Authentication & Security",
         "default": None,
-        "description": "Bearer token for API, webhooks, and headless script clients",
+        "description": "Bearer token for API, webhooks, and headless script clients. Rotate it with Regenerate API token above, which asks for the current password.",
         "secret": True,
+        # Writable only by /api/setup/auth-token/regenerate (password re-auth);
+        # setup_save_env refuses it and GET reports editable: false.
         "editable": True,
         "revealable": True,
         "restart_required": False,
@@ -951,11 +966,11 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
         "type": "string",
     },
 
-    # 3. AI & LLM Services
+    # 3. AI & LLM Services (all optional: matching and import never need AI, C5)
     "OPENAI_API_KEY": {
         "section": "AI & LLM Services",
         "default": None,
-        "description": "OpenAI API key for candidate evaluation and matching",
+        "description": "Optional. OpenAI API key for supplemental AI ranking of match candidates",
         "secret": True,
         "editable": True,
         "revealable": True,
@@ -965,7 +980,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "OPENROUTER_API_KEY": {
         "section": "AI & LLM Services",
         "default": None,
-        "description": "OpenRouter API key for LLM provider routing",
+        "description": "Optional. OpenRouter API key for supplemental AI ranking",
         "secret": True,
         "editable": True,
         "revealable": True,
@@ -975,7 +990,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "AI_API_KEY": {
         "section": "AI & LLM Services",
         "default": None,
-        "description": "Generic API key for custom OpenAI-compatible endpoints",
+        "description": "Optional. API key for a custom OpenAI-compatible endpoint",
         "secret": True,
         "editable": True,
         "revealable": True,
@@ -994,7 +1009,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
     "AI_MODEL": {
         "section": "AI & LLM Services",
         "default": "gpt-4o-mini",
-        "description": "Active AI model identifier for candidate evaluation",
+        "description": "Optional. AI model used for supplemental candidate ranking",
         "secret": False,
         "editable": True,
         "restart_required": False,
@@ -1446,7 +1461,9 @@ def _resolve_setting_item(
             secret=True,
             revealable=not is_password,
             configured=configured,
-            editable=True if is_password else editable,
+            # Neither is editable here: the password changes only via
+            # /api/setup/account (#977), the token only via regenerate (#997).
+            editable=False,
             restart_required=False,
             type="password" if is_password else "secret",
             value="********" if configured else "",
@@ -1861,6 +1878,8 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
     editable = set(catalog.keys()) | set(persisted.keys()) | set(_SETTING_METADATA.keys())
 
     def _reject_if_not_editable(key: str) -> None:
+        if key in _ACCOUNT_MANAGED_ENV_NAMES:
+            raise ValueError(ACCOUNT_MANAGED_PASSWORD_MESSAGE)
         if key in _BLOCKED_ENV_NAMES or not _ENV_NAME_RE.match(key) or key not in editable:
             raise ValueError(f"{key} is not an editable setup environment variable")
         # Only application-layer keys may be saved (backend.config_layers):
@@ -1915,10 +1934,6 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
                 invalid = True
             if invalid:
                 raise ValueError(PLEX_URL_INVALID_MESSAGE)
-    if updates.get("BEETS_WEB_PASSWORD"):
-        unmet = _password_requirements_unmet(updates["BEETS_WEB_PASSWORD"])
-        if unmet:
-            raise ValueError("Password does not meet requirements: needs " + ", ".join(unmet) + ".")
     for key in clear:
         _reject_if_not_editable(key)
 
@@ -1927,12 +1942,7 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
     # BEETS_CONFIG_PATH=./beets, ...) into the app's environment (BI-1).
     # The file holds only keys that were explicitly saved.
 
-    password_update = updates.get("BEETS_WEB_PASSWORD")
     desired = dict(updates)
-    if password_update:
-        # Browser passwords persist only as Werkzeug hashes in .browser_password.
-        # Keep /web-manager-data/.env from becoming a plaintext password store.
-        desired["BEETS_WEB_PASSWORD"] = ""
     for key in clear:
         desired[key] = ""
 
@@ -1973,11 +1983,8 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
     try:
         import sys
         app_m = sys.modules.get("app")
-        target_pass_file = getattr(app_m, "_PERSISTED_BROWSER_PASSWORD_FILE", _PERSISTED_BROWSER_PASSWORD_FILE) if app_m else _PERSISTED_BROWSER_PASSWORD_FILE
-        target_init_file = getattr(app_m, "_INITIAL_BROWSER_PASSWORD_FILE", _INITIAL_BROWSER_PASSWORD_FILE) if app_m else _INITIAL_BROWSER_PASSWORD_FILE
         target_user_file = getattr(app_m, "_PERSISTED_BROWSER_USERNAME_FILE", _PERSISTED_BROWSER_USERNAME_FILE) if app_m else _PERSISTED_BROWSER_USERNAME_FILE
         persist_fn = getattr(app_m, "_persist_file_atomically", None) if app_m else None
-        cleanup_fn = getattr(app_m, "_cleanup_initial_browser_password_if_replaced", None) if app_m else None
 
         if persist_fn is None:
             def persist_fn(target_file: Path, content: str) -> bool:
@@ -1994,20 +2001,10 @@ def _write_env_file(updates: Dict[str, str], clear: List[str]) -> str:
                 except Exception:
                     return False
 
-        if updates.get("BEETS_WEB_PASSWORD"):
-            from werkzeug.security import generate_password_hash
-            persist_fn(target_pass_file, generate_password_hash(updates["BEETS_WEB_PASSWORD"]))
-        elif "BEETS_WEB_PASSWORD" in clear:
-            _remove_config_file(target_pass_file)
-            _remove_config_file(target_init_file)
-
         if updates.get("BEETS_WEB_USERNAME"):
             persist_fn(target_user_file, updates["BEETS_WEB_USERNAME"])
         elif "BEETS_WEB_USERNAME" in clear:
             _remove_config_file(target_user_file)
-
-        if cleanup_fn is not None:
-            cleanup_fn()
     except Exception:
         pass
     return backup_path
@@ -3148,6 +3145,28 @@ def _beets_setup_warnings(
     return warnings, actions
 
 
+def _library_path_warning(scan: bool = False) -> List[Dict[str, Any]]:
+    """C7: a warning when Beets' stored item paths are outside MUSIC_ROOT.
+
+    Reads the last library reconcile's diagnostics; ``scan`` (setup
+    completion) reads the item paths from Beets when no reconcile ran yet.
+    Read-only: Beets paths are never rewritten."""
+    try:
+        from backend.library_cache import library_cache
+        diag = (library_cache.snapshot()[0] or {}).get("path_diagnostics")
+        if diag is None and scan:
+            from backend.app_runtime import MUSIC_ROOT
+            from backend.beets_adapter import beets_adapter
+            from backend.library_paths import diagnose_paths
+            diag = diagnose_paths(beets_adapter.list_item_paths(), str(MUSIC_ROOT))
+    except Exception as exc:  # diagnostics never block setup
+        app.logger.warning("Library path check skipped: %s", type(exc).__name__)
+        return []
+    if not diag or diag.get("ok", True):
+        return []
+    return [{"id": "library_paths_outside_music_root", "severity": "warning", "message": str(diag.get("message") or "")}]
+
+
 def _build_setup_status_payload() -> Dict[str, Any]:
     beets_config_path, config_path_error = _checked_beets_config_path()
     diagnostics = _beets_plugin_diagnostics(beets_config_path)
@@ -3307,6 +3326,7 @@ def _build_setup_status_payload() -> Dict[str, Any]:
         if beets_reachable
         else ([], [])
     )
+    warnings.extend(_library_path_warning())
     if config_path_error:
         warnings.insert(0, {
             "id": "beets_config_path_invalid",
@@ -3543,6 +3563,8 @@ def setup_save_env():
             continue
         updates[key] = value
     clear = [str(key) for key in raw_clear]
+    if "BEETS_WEB_AUTH_TOKEN" in updates or "BEETS_WEB_AUTH_TOKEN" in clear:
+        return jsonify({"ok": False, "error": AUTH_TOKEN_MANAGED_MESSAGE, "code": "auth_token_managed"}), 400
     if not updates and not clear:
         return jsonify(_setup_env_payload({
             "saved": [],
@@ -3615,13 +3637,22 @@ def setup_env_reveal_auth():
         # session write needed here either.
         return jsonify({"ok": True, "authorized": True})
 
+    payload = request.get_json(silent=True) or {}
+    failure = _confirm_reauth_password(payload.get("password") if isinstance(payload, dict) else None)
+    if failure is not None:
+        return failure
+    return jsonify({"ok": True, "authorized": True})
+
+
+def _confirm_reauth_password(supplied: Any):
+    """Check the current browser password and open the reveal/re-auth window
+    on this session. Returns an error response, or None on success."""
     try:
         from app import _verify_password, _auth_failure_rate_limit_response
     except ImportError:
         return jsonify({"ok": False, "error": "Reauthentication is not available."}), 503
 
-    payload = request.get_json(silent=True) or {}
-    supplied = str(payload.get("password") or "")
+    supplied = supplied if isinstance(supplied, str) else ""
     if not _verify_password(supplied):
         try:
             limited = _auth_failure_rate_limit_response()
@@ -3633,7 +3664,7 @@ def setup_env_reveal_auth():
 
     from flask import session
     session["reveal_authorized_until"] = time.time() + _REVEAL_AUTH_WINDOW_SECONDS
-    return jsonify({"ok": True, "authorized": True})
+    return None
 
 
 @app.post("/api/setup/env/<name>/reveal")
@@ -4034,7 +4065,25 @@ def setup_regenerate_auth_token():
     The plaintext value is returned exactly once, here, at generation time --
     it is never included in any other response (GET /api/setup/env always
     masks it, matching every other secret field).
+
+    Needs a fresh password re-auth when a browser password exists: either an
+    open reveal window (POST /api/setup/env/reveal-auth) or `password` in the
+    body. A session alone must not mint a bearer credential that outlives a
+    password change. Token-only installs (no browser password) are not asked,
+    the same rule as reveal, so they can still rotate with the current token.
     """
+    if not _reveal_authorized():
+        payload = request.get_json(silent=True)
+        supplied = payload.get("password") if isinstance(payload, dict) else None
+        if not supplied:
+            return jsonify({
+                "ok": False,
+                "error": "Confirm your current password to regenerate the API token.",
+                "code": "reauth_required",
+            }), 401
+        failure = _confirm_reauth_password(supplied)
+        if failure is not None:
+            return failure
     try:
         from app import generate_secure_auth_token, _GENERATED_AUTH_TOKEN_FILE
         token = generate_secure_auth_token()
@@ -4588,6 +4637,8 @@ def setup_mark_complete():
             if not stub_mode:
                 raise
 
+        if not is_test_env:
+            completion_warnings.extend(_library_path_warning(scan=True))
         _invalidate_setup_status_cache()
         return jsonify({"ok": True, "message": "Setup completed successfully.", "warnings": completion_warnings})
 

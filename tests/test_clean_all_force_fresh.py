@@ -57,9 +57,12 @@ class FrontendForceFreshTests(unittest.TestCase):
 
     def test_start_fresh_action_confirms_before_discarding_checkpoint(self):
         block = _function_source(JOBS_SOURCE, "Discard checkpoint and start fresh instead", "</Button>")
-        # confirm() call is just before this button's label in the onClick handler
+        # The onClick opens the Clean All confirm dialog (C1) instead of starting
+        # the run; window.confirm is gone. Behavior: frontend/tests/C1MutationConfirmCopy.test.tsx.
         prior = JOBS_SOURCE[max(0, JOBS_SOURCE.index("Discard checkpoint and start fresh instead") - 400):JOBS_SOURCE.index("Discard checkpoint and start fresh instead")]
-        self.assertIn("window.confirm(", prior)
+        self.assertIn("setConfirmStart({ forceFresh: true })", prior)
+        self.assertNotIn("window.confirm(", prior)
+        self.assertNotIn("runNow({ forceFresh: true })", prior)
 
 
 if __name__ == "__main__":

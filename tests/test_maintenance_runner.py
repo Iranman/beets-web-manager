@@ -198,6 +198,38 @@ class MaintenanceRunnerTests(unittest.TestCase):
         self.assertNotIn("Path cleanup view", self.jobs_source)
 
 
+
+class MissingFileRowsMountGuardTests(unittest.TestCase):
+    """Clean All must remove nothing when half or more of the rows look
+    missing: that is a mount problem, not a library of deleted files."""
+
+    def _run(self, missing, total):
+        from unittest import mock
+        import backend.maintenance_service as ms
+
+        health = {"orphaned_item_count": missing, "orphaned_item_ids": list(range(1, missing + 1)),
+                  "item_row_count": total}
+        root = mock.Mock()
+        root.exists.return_value = True
+        with mock.patch.object(ms, "MUSIC_ROOT", root), \
+                mock.patch.object(ms, "_clean_remove_orphaned_items",
+                                  return_value={"removed": missing}) as remove:
+            result = ms._maintenance_remove_missing_file_rows(health, [])
+        return result, remove
+
+    def test_half_or_more_missing_removes_nothing(self):
+        for missing, total in ((5, 10), (9, 10), (10, 10)):
+            result, remove = self._run(missing, total)
+            remove.assert_not_called()
+            self.assertEqual(result["removed_db_rows"], 0)
+            self.assertEqual(result["skipped"], missing)
+            self.assertIn("possible mount issue", result["skip_reason"])
+
+    def test_below_half_missing_proceeds(self):
+        result, remove = self._run(4, 10)
+        remove.assert_called_once()
+        self.assertEqual(result["removed_db_rows"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()
-

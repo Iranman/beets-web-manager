@@ -87,6 +87,12 @@ plugins:
   - fetchart
   - embedart
 
+# Untagged files get Beets' data_source penalty once two metadata sources
+# (musicbrainz, chroma) load; it alone keeps a perfect MusicBrainz match from
+# being a strong match. 0.0 lifts it for MusicBrainz candidates only.
+musicbrainz:
+  data_source_mismatch_penalty: 0.0
+
 import:
   write: yes
   copy: yes

@@ -40,6 +40,7 @@ from backend.musicbrainz_service import _discogs_artist_discography, _ensure_rel
 from backend.pending_review_store import _is_music_root_path, _queue_folder_for_manual_review
 from backend.plex_service import _trigger_plex_refresh
 import backend.item_replacement as _item_replacement
+from backend.library_paths import PathRootResolver
 from backend.serializers import beets_auth_failed_response, beets_engine_error_response, beets_offline_response, _leaked_db_paths_summary, _resolve_import_review_source_path, json_route_result, query_int_arg
 from backend.transaction_service import _item_metadata_transaction_payload, _start_metadata_apply_transaction
 from app import app  # noqa: E402  (route modules load after app.py defines app)
@@ -2334,7 +2335,8 @@ def library_full():
         try:
             res = beets_adapter.get_items_page(offset=offset, limit=limit, fields=_LIBRARY_TRACK_FIELDS)
             raw_items = res.get("items", [])
-            items = [_library_track_dict(r) for r in raw_items]
+            resolver = PathRootResolver(str(MUSIC_ROOT))
+            items = [_library_track_dict(r, resolver) for r in raw_items]
             return jsonify({
                 "items": items,
                 "pagination": {
@@ -2388,10 +2390,14 @@ def ai_suggest_album(aid):
 def batch_ai_suggest():
     payload = request.get_json(silent=True) or {}
     limit = min(int(payload.get("limit") or 500), 2000)
-    if not _ai_api_key():
-        return jsonify({"ok": False, "error": "AI is not configured (set OPENAI_API_KEY, OPENROUTER_API_KEY, or AI_API_KEY)"}), 400
+    # C5: no AI gate. Each suggestion is built from MusicBrainz and AcoustID;
+    # AI only re-ranks the candidates when a provider answers.
+    ai_configured = bool(_ai_api_key())
 
     def _do(log, cancel_event=None):
+        if not ai_configured:
+            log.append("AI suggestions unavailable: no AI provider is configured (optional). "
+                       "Using MusicBrainz and AcoustID only.")
         try:
             unmatched_res = composite_workflows.get_unmatched_review_items(limit=min(limit, 1000), include_singletons=False)
             # An album with a Release ID (missing only its Release Group) is never sent to AI:
@@ -3472,10 +3478,12 @@ def library_fix_genres():
 
 @app.post("/api/albums/<int:aid>/fix-genre")
 def album_fix_genre(aid):
-    """Fix genre for a single album: run lastgenre, fall back to AI if nothing found."""
+    """Fix genre for a single album: run lastgenre; fall back to AI only when
+    the request opts in with ``use_ai: true`` (C1: AI never writes silently)."""
     album = lib.get_album(aid)
     if not album:
         return jsonify({"ok": False, "error": "Album not found"})
+    use_ai = (request.get_json(silent=True) or {}).get("use_ai") is True
 
     def _do(log, cancel_event=None):
         log.append(f"[1/2] Running lastgenre for {album.albumartist or '?'} — {album.album or '?'}…")
@@ -3495,6 +3503,9 @@ def album_fix_genre(aid):
             log.append(f"  ✓ Genre: {_album_genre_value(updated)}")
             return
 
+        if not use_ai:
+            log.append("  Last.fm returned no genre; AI fallback not requested")
+            return
         api_key = _ai_api_key()
         if not api_key:
             log.append("  Last.fm returned no genre and OPENAI_API_KEY is not set")

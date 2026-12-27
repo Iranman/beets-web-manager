@@ -1574,6 +1574,9 @@ body {
     }
   }
   .ops-arrivals {
+    /* Contains the absolutely positioned sr-only " by " spans: without a positioned ancestor they
+       escape the phone strip's horizontal scroller and widen the whole page (v0.20.0 F2). */
+    position: relative;
     margin: 0;
     padding: 0;
     list-style: none;

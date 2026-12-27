@@ -4315,7 +4315,7 @@
    "method": "POST",
    "endpoint": "setup_save_env",
    "security_classification": "ADMIN_ONLY",
-   "purpose": "Persist .env-style runtime configuration; BEETS_WEB_PASSWORD is hashed before storage, never written plaintext.",
+   "purpose": "Persist .env-style runtime configuration; refuses BEETS_WEB_PASSWORD(_FILE), which changes only via /api/setup/account (#977).",
    "required_role_or_privilege": "owner/admin",
    "handles_secrets": true,
    "accesses_files": true,

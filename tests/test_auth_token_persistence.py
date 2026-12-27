@@ -212,6 +212,8 @@ class BootstrapTokenNeverLeaksTests(unittest.TestCase):
                 app_module._bootstrap_auth_token_if_missing()
 
             self.assertEqual(os.environ.get("BEETS_WEB_AUTH_TOKEN"), _MARKER_TOKEN)
+            # #284: root cannot read /web-manager-data under the shipped cap_drop.
+            self.assertIn("docker exec -u <PUID>:<PGID>", out.getvalue())
             self.assertNotIn(_MARKER_TOKEN, out.getvalue())
             self.assertNotIn(_MARKER_TOKEN, err.getvalue())
             self.assertTrue(all(_MARKER_TOKEN not in m for m in log_messages))

@@ -17,7 +17,7 @@ import backend.import_review_decision as _import_review_decision
 from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATCH_UNFINISHED_FOLDER_STATUSES, _MUSIC_FORMAT_POLICY_REVIEW_NOTE, _ai_batch_commit, _ai_batch_mark_folder, _ai_batch_public_state, _ai_batch_worker_registered, _ai_batch_write_state, _is_music_format_policy_handled_error
 from backend.import_identity import WalkBudget, is_hidden_entry
 from backend.ai_service import _AI_BATCH_AI_TIMEOUT, ScanRootUnreadable, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _recent_imports_lock, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
-from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
+from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ALLOWED_ROOTS, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
 from backend.artwork_service import _ART_EXTS, _album_art_status, _release_art_cache_info
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
 from backend.import_review_service import _STALE_STORED_SUGGESTION, _UNTRUSTED_STORED_REVIEW_PATH, _pending_item_is_ready_for_backend_auto_import, _candidate_track_comparison_payload, CANDIDATE_TRACKS_INTERACTIVE_BUDGET_SECONDS, _pending_review_audio_file, _import_review_payload_from_pending_item, _import_review_stored_item_for_path, _import_review_auto_job_for_submission, _import_review_build_revalidated_match, _import_review_job_last_line, _import_review_revalidation_preflight, _import_review_start_auto_import, _import_review_suggestion_is_stale, _manual_review_validate_album_identifier, _manual_review_validate_recording_identifier, _resolve_import_review_folder_path, _review_blocked_metadata, _review_item_origin_type, _review_queue_status_matches, _run_import_review_auto_enqueue_ready_batch, _run_import_review_revalidation, _compact_revalidation_summary, _update_pending_review_revalidation, serialize_review_alt_candidates, review_ai_availability, REVIEW_PENDING_STATUS_LABEL, IMPORT_REVIEW_REVALIDATE_JOB_TYPE, IMPORT_REVIEW_REVALIDATE_SYNC_MAX
@@ -1868,6 +1868,27 @@ def start_import():
     search_id     = _extract_mb_uuid(raw_search_id)   # Beets --search-id (a Release ID)
     if raw_search_id and not search_id:
         return jsonify({"ok": False, "error": "search_id must be a MusicBrainz Release ID or URL"}), 400
+    if payload.get("singletons") is True:
+        # beet import -s: one audited, reversible singleton import per file
+        # (backend/singleton_import_service). search_id is then a Recording ID
+        # for one file, and naming it is the explicit human confirmation.
+        # Singletons are read from the downloads root only (never the library).
+        real = os.path.realpath(path)
+        roots = [os.path.realpath(str(r)) for r in DOWNLOADS_ALLOWED_ROOTS]
+        if not any(real.startswith(r + os.sep) for r in roots):
+            return jsonify({"ok": False, "error": "Singleton import reads from inside the downloads folder."}), 400
+
+        def _do_singletons(log, cancel_event=None):
+            from backend.singleton_import_service import run_singleton_import
+            return run_singleton_import(real, log, cancel_event, mb_trackid=search_id or "",
+                                        human_confirmed=bool(search_id))
+
+        job = jobs.start_python(
+            job_contract.guarded(_do_singletons, workflow="singleton-import-" + job_contract.slug(path)),
+            label=f"Import singletons: {Path(path).name or path}",
+            metadata={"type": "singleton-import", "mutating": True, "transaction_operation": "Import",
+                      "dedupe_key": f"import-source:{path}"})
+        return jsonify({"ok": True, "job_id": job.job_id, "singletons": True})
     # A quality-upgrade row at, inside or above the path: Beets would import
     # the upgrade's files too.
     if _pending_review_is_quality_upgrade(path):
