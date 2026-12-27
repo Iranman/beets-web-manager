@@ -8,12 +8,13 @@ request input never reaches a query or an attribute lookup outside it.
 """
 
 import re
+from itertools import islice
 
 from flask import current_app, g, jsonify, request
 from beets import config as beets_config
 from beets import util
 from beets.dbcore.query import AndQuery, MatchQuery
-from beets.library import Item, parse_query_string
+from beets.library import Album, Item, parse_query_string
 from beets.library.models import DefaultTemplateFunctions
 from beets.util.functemplate import get_template
 from beets.util.pathformats import PF_KEY_DEFAULT
@@ -64,14 +65,39 @@ def read_fields(entity: str):
         fields.discard(path_field)
     names = sorted(fields)
 
+    # 1.31.0: ?offset=&limit= reads one page in Beets' own order, plus the
+    # total. Without limit every row is returned, as before.
+    page = None
+    if "limit" in request.args or "offset" in request.args:
+        try:
+            page = (int(request.args.get("offset", 0)), int(request.args.get("limit", 50)))
+        except ValueError:
+            page = (-1, 0)
+        if page[0] < 0 or page[1] < 1:
+            return _bad("offset must be >= 0 and limit >= 1", "INVALID_REQUEST")
+
     lib = g.lib
+    results = lib.items() if entity == "item" else lib.albums()
+    total = len(results)  # Beets counts the fetched rows without building objects
+    objs = islice(results, page[0], page[0] + page[1]) if page else results
+    model = Item if entity == "item" else Album
+    # Beets rebuilds the merged plugin field-getter map on every field read
+    # (Model._get -> _getters() -> plugins.item_field_getters()), about a third
+    # of a whole-library read. Take it once per request and hand it to each
+    # row object, which this request built and then drops; Beets itself and
+    # every other read are untouched, and a getter a plugin adds later is
+    # picked up by the next request.
+    getters = model._getters()
     rows = []
-    for obj in (lib.items() if entity == "item" else lib.albums()):
+    for obj in objs:
+        obj._getters = lambda: getters
         row = {name: obj.get(name) for name in names}
         if path_field in row:
             value = row[path_field]
             row[path_field] = util.displayable_path(value) if value else ""
         rows.append(row)
+    if page:
+        return jsonify({_ROOT[entity]: rows, "total": total, "offset": page[0], "limit": page[1]})
     return jsonify({_ROOT[entity]: rows})
 
 
