@@ -181,7 +181,7 @@ The server enforces these rules. There are no others:
 | Refused | Any `?` or `${`; placeholder words such as `password`, `changeme`, `admin`, `example`, `placeholder` | Same |
 | Stored as | A one-way scrypt hash, never plaintext | Plaintext in a `0600` file (it must stay usable) |
 
-Both are optional in Compose. Leave them blank, choose the password in the setup wizard, and use the generated token. A value set in the stack `.env` wins over the Settings page. A token there that breaks the rules is replaced by a generated one. Change the password in **Settings → Account**, which signs out every other session. See [Credential requirements](docs/CONFIGURATION.md#credential-requirements) for the full rules, how to generate values without printing them, rotation, and common errors.
+Both are optional in Compose. Leave them blank, choose the password in the setup wizard, and use the generated token. A password or token set in the stack `.env` wins over the Settings page at every start. A token there that breaks the rules is replaced by a generated one. Change the password in **Settings → Account**, which signs out every other session. See [Credential requirements](docs/CONFIGURATION.md#credential-requirements) for the full rules, how to generate values without printing them, rotation, and common errors.
 
 Do not expose port 8337 to the internet; use a VPN or an HTTPS reverse proxy. Set `BEETS_WEB_AUTH_DISABLED=1` only for isolated local development with no network exposure.
 

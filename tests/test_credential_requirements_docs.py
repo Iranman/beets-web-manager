@@ -14,6 +14,9 @@ try:  # ARCH-001: patch app.py and the modules extracted from it
 except ImportError:  # pragma: no cover
     from tests._app_family import patch_app_family  # noqa: E402
 
+# app.py needs this at import when this module runs alone (same as test_plex_sync_service).
+os.environ.setdefault("WEB_MANAGER_DATA_DIR", str(Path(tempfile.gettempdir()) / "bwm-test-data-credential-docs"))
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGURATION = (ROOT / "docs" / "CONFIGURATION.md").read_text(encoding="utf-8")
 
@@ -42,6 +45,25 @@ class DocumentedRulesMatchCodeTests(unittest.TestCase):
         self.assertFalse(auth_service._browser_password_is_usable("please-changeme-now-1234"))
         self.assertFalse(auth_service._auth_secret_is_usable("x" * 31))
         self.assertEqual(len(auth_service.generate_secure_auth_token()), 43)
+
+
+class DocumentedComposeForwardingTests(unittest.TestCase):
+    """CONFIGURATION.md names which credential variables the stack .env reaches."""
+
+    def test_forwarded_list_matches_compose_files(self):
+        forwarded = ("BEETS_WEB_USERNAME", "BEETS_WEB_PASSWORD", "BEETS_WEB_AUTH_TOKEN",
+                     "BEETS_WEB_AUTH_DISABLED", "BEETS_TRUSTED_PROXIES")
+        not_forwarded = ("BEETS_WEB_SECRET_KEY", "BEETS_WEB_SESSION_COOKIE_SECURE",
+                         "BEETS_WEB_PASSWORD_MIN_LENGTH", "BEETS_WEB_AUTH_MIN_LENGTH")
+        for name in ("docker-compose.yml", "docker-compose.full.yml", "docker-compose.dev.yml"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            self.assertNotIn("env_file", text, name)
+            for key in forwarded:
+                self.assertIn(f"{key}: ${{{key}", text, f"{name} {key}")
+            for key in not_forwarded:
+                self.assertNotIn(f"{key}:", text, f"{name} {key}")
+        for key in forwarded + not_forwarded:
+            self.assertIn(f"`{key}`", CONFIGURATION.split("**Which of these the stack `.env` can set.**", 1)[1].split("\n\n", 1)[0])
 
 
 _SENTINELS = {
