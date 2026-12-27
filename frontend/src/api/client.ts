@@ -643,6 +643,11 @@ export function startAiBatchImport(path: string, recoverBatchJobId?: string, sou
   );
 }
 
+/** `beet import -s`: one reversible singleton import per audio file under `path` (inside the downloads root). */
+export function startSingletonImport(path: string): Promise<JobStartResponse> {
+  return apiJson<JobStartResponse>('/api/import', jsonRequest('POST', { path, singletons: true }));
+}
+
 export function getAiBatchStatus(jobId?: string): Promise<AiBatchStatusResponse> {
   const query = jobId ? `?job_id=${encodeURIComponent(jobId)}` : '';
   return apiJson<AiBatchStatusResponse>(`/api/ai-batch-import/status${query}`);

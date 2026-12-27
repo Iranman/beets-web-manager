@@ -13,6 +13,7 @@ import { fetchAlbumArt, getAiBatchStatus, pauseAiBatch, reconcileArtwork, recove
 import type { AiBatchFolderState, AiBatchSource, AiBatchSourceReport, AiBatchState, PreflightFolder, PreflightResponse } from '../../api/types';
 import { CleanEmptyState } from '../../components/CleanPanel';
 import { LogViewer } from '../../components/LogViewer';
+import { SingletonImport } from './SingletonImport';
 import { downloadsRootProblem, useDownloadsRoot, useJobPoll } from '../../lib/hooks';
 
 const AI_BATCH_JOB_STORAGE_KEY = 'beets:ai-batch-import-job-id';
@@ -1015,6 +1016,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
   const downloadsProblem = downloadsRootProblem(downloads);
   const [path, setPath] = useState('');
   const [source, setSource] = useState<AiBatchSource>('local');
+  const [singletons, setSingletons] = useState(false);
   // Prefill with the configured root once it loads, unless the user (or a
   // resumed batch) already chose a path.
   useEffect(() => {
@@ -1246,6 +1248,25 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               </label>
             ))}
           </fieldset>
+          {source === 'local' ? (
+            <div className="text-sm text-zinc-200">
+              <label className="flex min-h-10 cursor-pointer items-center gap-2">
+                <input
+                  checked={singletons}
+                  className="accent-brass-500"
+                  disabled={Boolean(jobId) || importing}
+                  type="checkbox"
+                  aria-describedby="singleton-import-help"
+                  onChange={(event) => setSingletons(event.target.checked)}
+                />
+                <span>Import as singletons (loose tracks, like <code>beet import -s</code>)</span>
+              </label>
+              <p id="singleton-import-help" className="m-0 ml-6 text-xs text-muted">
+                Each file is matched on its own, placed by your Beets singleton path, and never grouped into an album.
+                Pick a file or folder inside the downloads folder. Unconfirmed matches go to Review.
+              </p>
+            </div>
+          ) : null}
 
           {source === 'qbittorrent' ? (
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -1295,6 +1316,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
               </Button>
             </div>
           </div>
+          {singletons ? <SingletonImport disabled={Boolean(jobId)} path={path.trim()} /> : (
           <div className="flex flex-wrap gap-2">
               <Button disabled={scanning || Boolean(jobId) || !(path.trim() || downloadsRoot)} variant="outlined" onClick={() => void scan()}>
                 {scanning ? `Previewing… ${scanElapsedSeconds}s` : 'Preview Import All'}
@@ -1334,6 +1356,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
                 ) : null}
               </span>
           </div>
+          )}
           </>
           )}
           {source === 'qbittorrent' && importError ? <Alert severity="error">{importError}</Alert> : null}
@@ -1356,7 +1379,7 @@ export function IntakePanel({ onJobStarted }: IntakePanelProps = {}) {
       {retryNotice ? <Alert severity="info" onClose={() => setRetryNotice('')}>{retryNotice}</Alert> : null}
       {retryError && !retryDialogOpen ? <Alert severity="error">{retryError}</Alert> : null}
 
-      {source === 'local' && preflight && !jobId ? (
+      {source === 'local' && !singletons && preflight && !jobId ? (
         <div className="space-y-4">
           <PreflightSummary result={preflight} />
 
