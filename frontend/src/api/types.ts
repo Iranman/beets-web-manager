@@ -3436,6 +3436,8 @@ export interface RecentImport {
   mb_releasegroupid?: string;
   /** Older entries without album_id: the one library album holding mb_albumid. Cover art only, never identity. */
   art_album_id?: number;
+  /** When the albums holding mb_albumid have differing art: the row folder's own cover file, for /api/disk-art. */
+  art_disk_path?: string;
   mb_url?: string;
   confidence?: string;
   reason?: string;

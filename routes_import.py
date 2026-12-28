@@ -18,7 +18,7 @@ from backend.ai_batch_state_service import _AI_BATCH_TERMINAL_STATUSES, _AI_BATC
 from backend.import_identity import WalkBudget, is_hidden_entry
 from backend.ai_service import _AI_BATCH_AI_TIMEOUT, ScanRootUnreadable, _ai_batch_unit_refusal, _ai_batch_walk_units, _AI_MATCH_HISTORY_FILE, _AI_REVIEW_DECISIONS_FILE, _RECENT_IMPORTS_FILE, _recent_imports_lock, _record_recent_import_for_album, _ai_batch_active_worker_job_id, _ai_batch_control, _ai_batch_find_state, _ai_batch_latest_state, _ai_suggest_folder_internal, _run_ai_release_preflight, _validate_import_source_audio, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ALLOWED_ROOTS, DOWNLOADS_ROOT, LOG_FILE, MUSIC_ROOT, _app_logger, _extract_mb_uuid, _path_is_under, _redact_security_text, _s, jobs
-from backend.artwork_service import _ART_EXTS, _album_art_status, _release_art_cache_info
+from backend.artwork_service import _ALBUM_ART_NAMES, _ART_EXTS, _album_art_status, _release_art_cache_info
 from backend.import_reconciliation_service import _ai_batch_reconcile_state, _import_review_reconcile_job_lookup, _review_status_key
 from backend.import_review_service import _STALE_STORED_SUGGESTION, _UNTRUSTED_STORED_REVIEW_PATH, _pending_item_is_ready_for_backend_auto_import, _candidate_track_comparison_payload, CANDIDATE_TRACKS_INTERACTIVE_BUDGET_SECONDS, _pending_review_audio_file, _import_review_payload_from_pending_item, _import_review_stored_item_for_path, _import_review_auto_job_for_submission, _import_review_build_revalidated_match, _import_review_job_last_line, _import_review_revalidation_preflight, _import_review_start_auto_import, _import_review_suggestion_is_stale, _manual_review_validate_album_identifier, _manual_review_validate_recording_identifier, _resolve_import_review_folder_path, _review_blocked_metadata, _review_item_origin_type, _review_queue_status_matches, _run_import_review_auto_enqueue_ready_batch, _run_import_review_revalidation, _compact_revalidation_summary, _update_pending_review_revalidation, serialize_review_alt_candidates, review_ai_availability, REVIEW_PENDING_STATUS_LABEL, IMPORT_REVIEW_REVALIDATE_JOB_TYPE, IMPORT_REVIEW_REVALIDATE_SYNC_MAX
 from backend.import_service import _cached_import_target_preview, _delete_staged_import_folder, _import_review_auto_lock, _import_review_auto_state, _import_review_auto_update, _import_skipped_items, _read_log_tail, _record_import_skips, _resolve_import_source_path, evaluate_import_eligibility, start_folder_import_with_id
@@ -395,13 +395,13 @@ def get_recent_imports():
 
 
 _ART_IDS_TTL = 300.0
-_art_ids_cache: Optional[Tuple[float, Dict[str, List[int]]]] = None
+_art_ids_cache: Optional[Tuple[float, Dict[str, List[Tuple[int, str]]]]] = None
 
 
-def _art_album_ids_by_release() -> Optional[Dict[str, List[int]]]:
-    """mb_albumid -> library album ids, cached for ``_ART_IDS_TTL`` seconds so
-    the Workbench's 45 s poll does not read every album each time. None when
-    the read fails (nothing is cached then)."""
+def _art_album_ids_by_release() -> Optional[Dict[str, List[Tuple[int, str]]]]:
+    """mb_albumid -> [(library album id, artpath)], cached for ``_ART_IDS_TTL``
+    seconds so the Workbench's 45 s poll does not read every album each time.
+    None when the read fails (nothing is cached then)."""
     # ponytail: one whole-library map with a 300 s TTL and no lock (a race only
     # means two reads); a cover for an album added since shows up within 5 min.
     # Upgrade to invalidation on library change if that lag or memory matters.
@@ -410,24 +410,54 @@ def _art_album_ids_by_release() -> Optional[Dict[str, List[int]]]:
     if _art_ids_cache and now - _art_ids_cache[0] < _ART_IDS_TTL:
         return _art_ids_cache[1]
     try:
-        rows = beets_adapter.get_fields("album", ("mb_albumid",))
+        rows = beets_adapter.get_fields("album", ("mb_albumid", "artpath"))
     except Exception:
         _app_logger.warning("Recently Imported: could not read library albums for cover art", exc_info=True)
         return None
-    ids: Dict[str, List[int]] = {}
+    ids: Dict[str, List[Tuple[int, str]]] = {}
     for row in rows:
         mbid = _s(row.get("mb_albumid")).strip().lower()
         if mbid and row.get("id"):
-            ids.setdefault(mbid, []).append(int(row["id"]))
+            ids.setdefault(mbid, []).append((int(row["id"]), _s(row.get("artpath")).strip()))
     _art_ids_cache = (now, ids)
     return ids
 
 
+def _shared_art_album_id(match: List[Tuple[int, str]]) -> Optional[int]:
+    """The album whose cover stands for every album in ``match``: the only one,
+    or the lowest id when all of them point at the same art file (duplicate
+    records of one folder). None when their art could differ."""
+    if len(match) == 1:
+        return match[0][0]
+    arts = {os.path.normpath(art) for _, art in match}
+    if len(arts) == 1 and next(iter(arts)) != ".":
+        return min(aid for aid, _ in match)
+    return None
+
+
+def _entry_folder_cover(entry: Dict[str, Any]) -> str:
+    """The cover file in the row's own album folder (``aldir``), for GET
+    /api/disk-art; "" when there is none. That route re-checks the roots."""
+    aldir = _s(entry.get("aldir")).strip()
+    if not aldir:
+        return ""
+    folder = Path(aldir)
+    if not _path_is_under(folder, MUSIC_ROOT):
+        return ""
+    for name in _ALBUM_ART_NAMES:
+        p = folder / name
+        if p.is_file():
+            return str(p)
+    return ""
+
+
 def _with_art_album_ids(entries: Any) -> Any:
     """Older History rows were recorded without ``album_id``, so their covers
-    could not load. Add ``art_album_id``: the one library album holding the
-    row's ``mb_albumid``. A cover-art hint only, never identity: an ambiguous
-    or missing match adds nothing, and nothing is written back."""
+    could not load. Add ``art_album_id``: the library album holding the row's
+    ``mb_albumid``, or, when several do and all share one art file, the lowest
+    id. When their art could differ, add ``art_disk_path`` (the row folder's own
+    cover) instead, if there is one. A cover-art hint only, never identity:
+    nothing is chosen between differing covers, and nothing is written back."""
     if not isinstance(entries, list):
         return entries
     wanted = {_s(e.get("mb_albumid")).strip().lower() for e in entries
@@ -440,8 +470,15 @@ def _with_art_album_ids(entries: Any) -> Any:
     for e in entries:
         if isinstance(e, dict) and not e.get("album_id"):
             match = ids.get(_s(e.get("mb_albumid")).strip().lower(), [])
-            if len(match) == 1:
-                e["art_album_id"] = match[0]
+            if not match:
+                continue
+            aid = _shared_art_album_id(match)
+            if aid is not None:
+                e["art_album_id"] = aid
+            else:
+                cover = _entry_folder_cover(e)
+                if cover:
+                    e["art_disk_path"] = cover
     return entries
 
 

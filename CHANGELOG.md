@@ -40,6 +40,10 @@ The project uses Semantic Versioning.
 
   Tests: `tests/test_artist_consolidation.py` builds a real Beets library with real files. It covers feat. and `&` credit folders under one MBID, a collaboration, a composer-first credit, same-name artists with different MBIDs, missing and conflicting MBIDs, a byte-proven and an AcoustID-proven duplicate, an unproven duplicate, artwork and file-name collisions, an untracked Lidarr-style album, apply, crash and resume, rollback, second-run idempotence, a rejected Lidarr rescan stopping the run, stale Plex paths, failed snapshots, and unconfigured integrations.
 
+### Fixed
+
+- **Recently Imported sleeves show the cover when several Beets albums share one folder.** An older History row without `album_id` got its cover only when exactly one library album held its `mb_albumid`, so duplicate records of one folder (for example two albums with the same release, folder and `albumart.jpg`) left the sleeve blank. `GET /api/recent-imports` now also reads `artpath` and, when every album holding the release points at the same art file, sets `art_album_id` to the lowest album id. When their art could differ, it picks no album and sets `art_disk_path` to the cover file in the row's own folder (under `MUSIC_ROOT`), which the sleeve loads through `GET /api/disk-art`. It is a cover hint only; the duplicate records are not touched. Tests: `tests/test_recent_imports_art_album_id.py`.
+
 ## v0.24.0 - 2026-12-28
 
 ### Added
