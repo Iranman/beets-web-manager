@@ -31,7 +31,7 @@ POST /webmanager/untracked/quarantine
 POST /webmanager/untracked/repoint
     {"item_id", "path", "sha256", "target", "target_sha256"}
     Re-points a tracked item at an untracked copy of the same audio and
-    quarantines the item's own file (plugin 1.32.0, capability
+    quarantines the item's own file (plugin 1.34.0, capability
     ``untracked_repoint``; artist-folder consolidation collisions). Rollback
     moves the file back and restores the row.
 

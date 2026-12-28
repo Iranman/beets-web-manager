@@ -1018,7 +1018,7 @@ class BeetsAdapter:
     def untracked_repoint(self, item_id: int, path: str, sha256: str, target: str, target_sha256: str,
                           idempotency_key: str) -> Dict[str, Any]:
         """Point a tracked item at an untracked copy of the same audio and
-        quarantine its own file (plugin 1.32.0, ``untracked_repoint``). The
+        quarantine its own file (plugin 1.34.0, ``untracked_repoint``). The
         caller proved the two are the same audio; rollback is
         ``untracked_rollback(record_id)``."""
         payload = {"item_id": int(item_id), "path": path, "sha256": sha256,
@@ -1027,7 +1027,7 @@ class BeetsAdapter:
                              headers={"Idempotency-Key": idempotency_key})
 
     def path_settings(self) -> Dict[str, Any]:
-        """Beets' path-component settings (plugin 1.32.0, ``path_settings``):
+        """Beets' path-component settings (plugin 1.34.0, ``path_settings``):
         ``replace`` ([pattern, replacement] pairs), ``asciify_paths``,
         ``max_filename_length``, ``path_sep_replace``."""
         return self._request("GET", "/webmanager/path-settings")

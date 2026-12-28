@@ -152,10 +152,11 @@ def resolver_settings(adapter: Any = None) -> Dict[str, Any]:
         res = _adapter(adapter).path_settings()
         replace = [(re.compile(p), r) for p, r in res["replace"]]
         return {"replacements": replace, "asciify": bool(res["asciify_paths"]),
-                "max_length": int(res["max_filename_length"]), "sep_replace": _s(res["path_sep_replace"]) or "_"}
+                "max_length": int(res["max_filename_length"]), "sep_replace": _s(res["path_sep_replace"]) or "_",
+                "drive_sep_replace": _s(res.get("drive_sep_replace")) or "_"}
     except Exception as exc:
         raise ConsolidationError("path_settings_unavailable",
-                                 "Beets did not report its path settings (webmanager plugin 1.32.0 needed)") from exc
+                                 "Beets did not report its path settings (webmanager plugin 1.34.0 needed)") from exc
 
 
 def _read_tags(path: str) -> Dict[str, Any]:

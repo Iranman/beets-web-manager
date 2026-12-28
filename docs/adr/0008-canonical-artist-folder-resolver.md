@@ -51,7 +51,8 @@ cache is first used, and `RuntimeError` is raised then if it is unset; pass `cac
 ```python
 resolve(mb_albumartistids, albumartist="", *, mb_albumartistid="", folder_mbid="",
         refresh=False, cache=None, cache_only=False, replacements=None,
-        asciify=False, max_length=200, sep_replace="_") -> Resolved | NeedsReview
+        asciify=False, max_length=200, sep_replace="_",
+        drive_sep_replace="_") -> Resolved | NeedsReview
 ```
 
 - `mb_albumartistids`: Beets' multi-value field, in credit order, as a list or a
@@ -82,7 +83,8 @@ resolve(mb_albumartistids, albumartist="", *, mb_albumartistid="", folder_mbid="
 **Every caller that builds or compares a folder must pass the user's Beets settings**:
 `replacements=lib.replacements`, `asciify=bool(config["asciify_paths"])`,
 `max_length=beets.util.get_max_filename_length()`,
-`sep_replace=config["path_sep_replace"].as_str()`. The `$canonical_artist` path field
+`sep_replace=config["path_sep_replace"].as_str()`,
+`drive_sep_replace=config["drive_sep_replace"].as_str()`. The `$canonical_artist` path field
 and Clean All must pass identical values, or they build different folder names and
 albums move back and forth.
 
@@ -96,6 +98,21 @@ albums move back and forth.
   and fall back to `beets.util.CHAR_REPLACE` when truncation fights the user's
   replacements). Sanitising the whole component means "R.E.M. (…)" keeps its dot.
   A test compares it with the real `beets.util.legalize_path`.
+  Before sanitising, the name is treated as Beets' `for_path` treats a template field
+  value: a leading `X:` drive becomes `drive_sep_replace` and separators become
+  `sep_replace`. So the result is always one path component, even when the user's
+  `replace:` config has no `[\\/]` rule, and Clean All can join it directly. A parity
+  test runs real Beets (`Item.evaluate_template(for_path=True)`, `asciify_path`,
+  `legalize_path`) with and without that rule. Two deliberate differences from Beets,
+  both for safety:
+  - slash, backslash and NUL are replaced on every OS, where Beets replaces only
+    `os.sep`/`os.altsep`. A literal `\` in an artist name on Linux with no backslash
+    rule would therefore differ from Beets' folder;
+  - separators are replaced again after sanitising, in case a `replace:` rule adds one.
+
+  `folder_name` raises `ValueError` when `sep_replace` or `drive_sep_replace` contains a
+  separator, or when the result would be empty, `.` or `..`. `resolve` turns that
+  into `folder_name_too_long`.
 - `source`: `"cache"` or `"musicbrainz"`.
 
 `NeedsReview(reason, detail)` has a `retryable` property, which is True only for
@@ -113,7 +130,7 @@ provider failures. The reason codes are stable:
 | `provider_unavailable` | MusicBrainz was down, timed out, refused or sent a malformed response | yes |
 | `provider_rate_limited` | MusicBrainz answered 429, or 503 with its rate-limit body | yes |
 | `not_cached` | `cache_only=True` and the MBID is not in the cache | yes |
-| `folder_name_too_long` | truncation to `max_length` cut the `(mbid)` off the folder name | no |
+| `folder_name_too_long` | truncation to `max_length` cut the `(mbid)` off the folder name, or the result would be empty, `.` or `..` | no |
 
 Every `detail` carries `albumartist` plus the fields that explain the reason. It
 holds no secrets.
@@ -125,7 +142,7 @@ Helpers:
 - `group_folders_by_mbid(names) -> ({mbid: [names]}, [names without MBID])` groups by
   identical MBID only.
 - `folder_name(canonical_name, mbid, replacements=None, *, asciify=False,
-  max_length=200, sep_replace="_")` and `sanitize_component(text, replacements=None)`.
+  max_length=200, sep_replace="_", drive_sep_replace="_")` and `sanitize_component(text, replacements=None)`.
 - `lookup_name(mbid, *, refresh=False, cache=None, cache_only=False) -> (name, source) | NeedsReview`.
 
 MusicBrainz pacing: the resolver spaces its own requests at least

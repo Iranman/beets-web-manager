@@ -185,10 +185,20 @@ def _truncate(text: str, max_length: int) -> str:
     return text.encode("utf-8")[:max_length].decode("utf-8", "ignore")
 
 
+_SEPARATORS = tuple(sorted({sep for sep in (os.sep, os.altsep, "/", "\\", "\0") if sep}))
+_DRIVE_RE = re.compile(r"^[a-zA-Z]:")
+
+
+def _replace_separators(text: str, sep_replace: str) -> str:
+    for sep in _SEPARATORS:
+        text = text.replace(sep, sep_replace)
+    return text
+
+
 def folder_name(canonical_name: str, mbid: str,
                 replacements: Optional[Sequence[Tuple[Pattern[str], str]]] = None, *,
                 asciify: bool = False, max_length: int = BEETS_MAX_FILENAME_LENGTH,
-                sep_replace: str = "_") -> str:
+                sep_replace: str = "_", drive_sep_replace: str = "_") -> str:
     """``<name> (<mbid>)`` built the way Beets builds a directory component of
     ``Item.destination``: ``asciify_paths`` (unidecode, separators ->
     ``path_sep_replace``), then ``util.legalize_path`` (sanitise, truncate to
@@ -198,17 +208,37 @@ def folder_name(canonical_name: str, mbid: str,
 
     Pass the user's settings: ``replacements=lib.replacements``,
     ``asciify=config['asciify_paths']``, ``max_length=util.get_max_filename_length()``,
-    ``sep_replace=config['path_sep_replace']``. Every caller must pass the same
-    values, or two callers build different folders and moves churn."""
-    text = f"{_s(canonical_name)} ({_s(mbid).lower()})"
+    ``sep_replace=config['path_sep_replace']``,
+    ``drive_sep_replace=config['drive_sep_replace']``. Every caller must pass the
+    same values, or two callers build different folders and moves churn.
+
+    The name is first treated as Beets' ``for_path`` treats a template field
+    value (a leading ``X:`` drive -> ``drive_sep_replace``, separators ->
+    ``sep_replace``), so the result is one component whatever the user's
+    ``replace:`` rules are. Unlike Beets, slash, backslash and NUL are replaced on
+    every OS (Beets replaces only ``os.sep``/``os.altsep``), and separators are
+    replaced again after sanitising in case a ``replace:`` rule introduced one.
+    Raises ValueError when ``sep_replace``/``drive_sep_replace`` holds a
+    separator or the result would be empty, ``.`` or ``..``."""
+    if any(sep in sep_replace or sep in drive_sep_replace for sep in _SEPARATORS):
+        raise ValueError("sep_replace/drive_sep_replace must not contain a path separator")
+    name = _s(canonical_name)
+    if _DRIVE_RE.match(name):
+        name = re.sub(r"(?<=[a-zA-Z]):", drive_sep_replace, name)
+    text = f"{_replace_separators(name, sep_replace)} ({_s(mbid).lower()})"
     if asciify:
         from unidecode import unidecode  # Beets' own dependency
-        text = unidecode(unicodedata.normalize("NFC", text)).replace("/", sep_replace).replace("\\", sep_replace)
+        text = _replace_separators(unidecode(unicodedata.normalize("NFC", text)), sep_replace)
     first = _truncate(sanitize_component(text, replacements), max_length)
     second = sanitize_component(first, replacements)
     if _truncate(second, max_length) == second:
-        return second
-    return _truncate(sanitize_component(first, BEETS_FALLBACK_REPLACEMENTS), max_length)
+        out = second
+    else:
+        out = _truncate(sanitize_component(first, BEETS_FALLBACK_REPLACEMENTS), max_length)
+    out = _replace_separators(out, sep_replace)
+    if out.strip() in ("", ".", ".."):
+        raise ValueError("folder name would be empty or a dot directory")
+    return out
 
 
 def parse_folder_name(name: str) -> Optional[Tuple[str, str]]:
@@ -339,7 +369,8 @@ def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: 
             folder_mbid: str = "", refresh: bool = False, cache: Optional[ArtistNameCache] = None,
             cache_only: bool = False,
             replacements: Optional[Sequence[Tuple[Pattern[str], str]]] = None, asciify: bool = False,
-            max_length: int = BEETS_MAX_FILENAME_LENGTH, sep_replace: str = "_") -> Result:
+            max_length: int = BEETS_MAX_FILENAME_LENGTH, sep_replace: str = "_",
+            drive_sep_replace: str = "_") -> Result:
     """Resolve the canonical artist folder for one album.
 
     ``mb_albumartistids``: Beets' multi-value field (list, or a ``\\0``/``;``
@@ -350,7 +381,8 @@ def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: 
     there is a conflict. ``refresh`` re-asks MusicBrainz (rename detection);
     a failed refresh is NeedsReview, never the stale name. ``cache_only`` never
     asks MusicBrainz (a miss is ``not_cached``). ``replacements``,
-    ``asciify``, ``max_length`` and ``sep_replace`` go to ``folder_name``."""
+    ``asciify``, ``max_length``, ``sep_replace`` and ``drive_sep_replace`` go to
+    ``folder_name``."""
     context = {"albumartist": _s(albumartist)}
     ids, problem = _mbid_list(mb_albumartistids)
     single, single_problem = _mbid_list(mb_albumartistid)
@@ -371,7 +403,11 @@ def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: 
     if isinstance(found, NeedsReview):
         return NeedsReview(found.reason, {**context, **found.detail})
     name, source = found
-    built = folder_name(name, mbid, replacements, asciify=asciify, max_length=max_length, sep_replace=sep_replace)
+    try:
+        built = folder_name(name, mbid, replacements, asciify=asciify, max_length=max_length,
+                            sep_replace=sep_replace, drive_sep_replace=drive_sep_replace)
+    except ValueError:
+        built = ""
     parsed = parse_folder_name(built)
     if not parsed or parsed[1] != mbid:
         # Truncation cut the MBID off: the folder would lose its ownership key.
