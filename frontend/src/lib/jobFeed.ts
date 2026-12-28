@@ -207,6 +207,9 @@ export function isTechnicalLogNoise(line: string) {
   );
 }
 
+/** Shown from the cancel click until the job reaches its next safe stop. */
+export const CANCELLING_LABEL = 'Cancelling…';
+
 export function formatJobStatus(status: JobStatus | string, needsAttention = false) {
   if (needsAttention) return 'Needs attention';
   if (status === 'success') return 'Completed';
@@ -337,7 +340,7 @@ function buildFeedSummary(job: Job, rawLines: string[], groups: JobFeedGroup[]):
   return {
     title: friendlyJobTitle(job),
     status: view ? view.status : status,
-    statusLabel: view ? view.label : formatJobStatus(job.status, attention),
+    statusLabel: job.cancelling ? CANCELLING_LABEL : view ? view.label : formatJobStatus(job.status, attention),
     currentPhase,
     phaseReported: job.status !== 'running' || groups.some((group) => group.phase !== 'Finished'),
     progressText,

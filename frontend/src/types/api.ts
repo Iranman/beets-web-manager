@@ -85,6 +85,9 @@ export interface Job {
   /** Set when a restart stopped this job; it is never re-run (status
    * recovery_required for mutating jobs, failed for read-only ones). */
   interrupted?: boolean;
+  /** A cancel was requested and the job has not reached its next safe stop yet. */
+  cancelling?: boolean;
+  cancel_requested_at?: number;
   recovery?: { interrupted_at?: number; last_heartbeat_at?: number; checkpoint?: unknown } | null;
 }
 
