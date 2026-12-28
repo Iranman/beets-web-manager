@@ -1,0 +1,199 @@
+"""Canonical artist-folder resolver (ADR 0008). Synthetic MusicBrainz data only."""
+import io
+import json
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+import app as app_module  # noqa: F401  -- loads the module family in order
+import backend.canonical_artist as ca
+import backend.provider_boundary as pb
+
+CHAINZ = "a9a3a4e0-0000-4000-8000-000000000001"      # synthetic MBIDs
+LUDACRIS = "a9a3a4e0-0000-4000-8000-000000000002"
+BACH = "a9a3a4e0-0000-4000-8000-000000000003"
+HEWITT = "a9a3a4e0-0000-4000-8000-000000000004"
+NIRVANA_US = "a9a3a4e0-0000-4000-8000-000000000005"
+NIRVANA_UK = "a9a3a4e0-0000-4000-8000-000000000006"
+REM = "a9a3a4e0-0000-4000-8000-000000000007"
+
+MB = {
+    CHAINZ: {"id": CHAINZ, "name": "2 Chainz"},
+    LUDACRIS: {"id": LUDACRIS, "name": "Ludacris"},
+    BACH: {"id": BACH, "name": "Johann Sebastian Bach"},
+    HEWITT: {"id": HEWITT, "name": "Angela Hewitt"},
+    NIRVANA_US: {"id": NIRVANA_US, "name": "Nirvana", "disambiguation": "US grunge"},
+    NIRVANA_UK: {"id": NIRVANA_UK, "name": "Nirvana", "disambiguation": "UK 60s"},
+    REM: {"id": REM, "name": "R.E.M."},
+}
+
+
+def fake_fetch(mbid):
+    if mbid not in MB:
+        raise pb.ProviderError(pb.ProviderOutcome.REJECTED, "HTTP 404", status_code=404)
+    return dict(MB[mbid])
+
+
+class ResolverTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache_path = Path(tmp.name) / ca.CACHE_FILENAME
+        self.cache = ca.ArtistNameCache(self.cache_path)
+        patcher = mock.patch.object(ca, "_fetch_artist", side_effect=fake_fetch)
+        self.fetch = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def resolve(self, *args, **kw):
+        return ca.resolve(*args, cache=self.cache, **kw)
+
+    def test_alias_credit_uses_current_mb_name(self):
+        r = self.resolve([CHAINZ], "Tity Boi")
+        self.assertEqual(r, ca.Resolved(CHAINZ, "2 Chainz", f"2 Chainz ({CHAINZ})", "musicbrainz"))
+
+    def test_feat_and_ampersand_credits_go_to_first_artist(self):
+        for credit in ("2 Chainz feat. Ludacris", "2 Chainz & Ludacris", "2 Chainz x Ludacris"):
+            r = self.resolve(f"{CHAINZ};{LUDACRIS}", credit)
+            self.assertEqual(r.folder_name, f"2 Chainz ({CHAINZ})", credit)
+
+    def test_genuine_collaboration_order_decides(self):
+        self.assertEqual(self.resolve([LUDACRIS, CHAINZ], "Ludacris & 2 Chainz").mbid, LUDACRIS)
+
+    def test_composer_first_credit_goes_to_composer(self):
+        r = self.resolve(f"{BACH}\0{HEWITT}", "Johann Sebastian Bach; Angela Hewitt")
+        self.assertEqual(r.folder_name, f"Johann Sebastian Bach ({BACH})")
+
+    def test_same_display_name_different_mbids_never_share_a_folder(self):
+        a = self.resolve([NIRVANA_US], "Nirvana")
+        b = self.resolve([NIRVANA_UK], "Nirvana")
+        self.assertNotEqual(a.folder_name, b.folder_name)
+        groups, _ = ca.group_folders_by_mbid([a.folder_name, b.folder_name])
+        self.assertEqual(len(groups), 2)
+
+    def test_missing_mbid_is_review_never_credit_folder(self):
+        r = self.resolve([], "2 Chainz feat. Ludacris")
+        self.assertEqual(r.reason, ca.MISSING_MBID)
+        self.assertFalse(r.retryable)
+        self.fetch.assert_not_called()
+
+    def test_invalid_mbid_is_review(self):
+        self.assertEqual(self.resolve(f"{CHAINZ};not-an-mbid", "x").reason, ca.INVALID_MBID)
+
+    def test_conflicting_single_and_multi_mbid_fields(self):
+        r = self.resolve([CHAINZ, LUDACRIS], "2 Chainz", mb_albumartistid=LUDACRIS)
+        self.assertEqual(r.reason, ca.CONFLICTING_MBIDS)
+        self.assertEqual(self.resolve([CHAINZ], "2 Chainz", mb_albumartistid=CHAINZ).mbid, CHAINZ)
+
+    def test_single_field_alone_is_enough(self):
+        self.assertEqual(self.resolve("", "2 Chainz", mb_albumartistid=CHAINZ).mbid, CHAINZ)
+
+    def test_album_in_other_artists_folder_is_conflict(self):
+        r = self.resolve([CHAINZ], "2 Chainz", folder_mbid=LUDACRIS)
+        self.assertEqual(r.reason, ca.FOLDER_MBID_CONFLICT)
+        self.assertEqual(self.resolve([CHAINZ], "2 Chainz", folder_mbid=CHAINZ).mbid, CHAINZ)
+
+    def test_unknown_mbid_is_review(self):
+        r = self.resolve(["a9a3a4e0-0000-4000-8000-0000000000ff"], "Ghost")
+        self.assertEqual(r.reason, ca.MBID_NOT_FOUND)
+
+    def test_merged_mbid_redirect_is_review(self):
+        with mock.patch.dict(MB, {CHAINZ: {"id": LUDACRIS, "name": "Ludacris"}}):
+            r = self.resolve([CHAINZ], "2 Chainz")
+        self.assertEqual((r.reason, r.detail["redirected_to"]), (ca.MBID_REDIRECTED, LUDACRIS))
+
+    def test_mb_rename_picked_up_on_refresh_and_cached(self):
+        self.assertEqual(self.resolve([CHAINZ], "").canonical_name, "2 Chainz")
+        with mock.patch.dict(MB, {CHAINZ: {"id": CHAINZ, "name": "Two Chainz"}}):
+            self.assertEqual(self.resolve([CHAINZ], "").canonical_name, "2 Chainz")   # cached
+            r = self.resolve([CHAINZ], "", refresh=True)
+        self.assertEqual((r.folder_name, r.source), (f"Two Chainz ({CHAINZ})", "musicbrainz"))
+        self.assertEqual(ca.ArtistNameCache(self.cache_path).get(CHAINZ)["name"], "Two Chainz")
+
+    def test_cache_hit_does_not_ask_twice_and_persists(self):
+        self.resolve([CHAINZ], "")
+        r = ca.resolve([CHAINZ], "", cache=ca.ArtistNameCache(self.cache_path))   # fresh process
+        self.assertEqual(r.source, "cache")
+        self.assertEqual(self.fetch.call_count, 1)
+        self.assertEqual(json.loads(self.cache_path.read_text("utf-8"))["version"], ca.CACHE_VERSION)
+
+    def test_provider_failures_are_review_and_never_cached(self):
+        for outcome, reason in ((pb.ProviderOutcome.UNAVAILABLE, ca.PROVIDER_UNAVAILABLE),
+                                (pb.ProviderOutcome.RATE_LIMITED, ca.PROVIDER_RATE_LIMITED),
+                                (pb.ProviderOutcome.TRANSIENT_ERROR, ca.PROVIDER_UNAVAILABLE)):
+            self.fetch.side_effect = pb.ProviderError(outcome, "down")
+            r = self.resolve([CHAINZ], "2 Chainz")
+            self.assertEqual(r.reason, reason)
+            self.assertTrue(r.retryable)
+        self.assertIsNone(self.cache.get(CHAINZ))
+        self.assertFalse(self.cache_path.exists())
+
+    def test_failed_refresh_is_review_not_stale_name(self):
+        self.resolve([CHAINZ], "")
+        self.fetch.side_effect = pb.ProviderError(pb.ProviderOutcome.UNAVAILABLE, "down")
+        self.assertEqual(self.resolve([CHAINZ], "", refresh=True).reason, ca.PROVIDER_UNAVAILABLE)
+
+    def test_beets_sanitising_applies_to_whole_component(self):
+        self.assertEqual(self.resolve([REM], "").folder_name, f"R.E.M. ({REM})")
+        self.assertEqual(ca.folder_name("AC/DC: Live?", CHAINZ), f"AC_DC_ Live_ ({CHAINZ})")
+        self.assertEqual(ca.folder_name(".hack", CHAINZ), f"_hack ({CHAINZ})")
+        self.assertEqual(ca.folder_name("-x", CHAINZ), f"_x ({CHAINZ})")
+
+
+class FolderNameTests(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(ca.parse_folder_name(f"2 Chainz ({CHAINZ.upper()})"), ("2 Chainz", CHAINZ))
+        self.assertEqual(ca.parse_folder_name(f"2 Chainz feat. Ludacris ({CHAINZ})"),
+                         ("2 Chainz feat. Ludacris", CHAINZ))
+        self.assertIsNone(ca.parse_folder_name("2 Chainz"))
+        self.assertIsNone(ca.parse_folder_name(f"Album (2011) {{{CHAINZ}}}"))   # album form
+        self.assertIsNone(ca.parse_folder_name("x (not-a-uuid)"))
+
+    def test_many_folder_names_one_mbid_group_together(self):
+        names = [f"2 Chainz ({CHAINZ})", f"2 Chainz feat. Ludacris ({CHAINZ})", f"2 Chainz & Lil Wayne ({CHAINZ})",
+                 f"Ludacris ({LUDACRIS})", "2 Chainz"]
+        groups, unparsed = ca.group_folders_by_mbid(names)
+        self.assertEqual(len(groups[CHAINZ]), 3)
+        self.assertEqual(groups[LUDACRIS], [f"Ludacris ({LUDACRIS})"])
+        self.assertEqual(unparsed, ["2 Chainz"])   # same name, no MBID: never grouped
+
+
+class DefaultFetcherTests(unittest.TestCase):
+    """The real fetcher goes through provider_boundary and classifies failures."""
+
+    def setUp(self):
+        pb.reset_provider_health()
+        self.addCleanup(pb.reset_provider_health)
+        for p in (mock.patch.dict("os.environ", {"PROVIDER_MAX_ATTEMPTS": "1"}),):
+            p.start()
+            self.addCleanup(p.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = ca.ArtistNameCache(Path(tmp.name) / ca.CACHE_FILENAME)
+
+    def _http_error(self, code):
+        return urllib.error.HTTPError("https://musicbrainz.org/ws/2/artist/x", code, "err", {}, io.BytesIO(b""))
+
+    def test_rate_limit_and_down_route_to_review(self):
+        for exc, reason in ((self._http_error(429), ca.PROVIDER_RATE_LIMITED),
+                            (self._http_error(503), ca.PROVIDER_UNAVAILABLE),
+                            (urllib.error.URLError("no route"), ca.PROVIDER_UNAVAILABLE)):
+            with mock.patch.object(urllib.request, "urlopen", side_effect=exc):
+                self.assertEqual(ca.resolve([CHAINZ], "", cache=self.cache).reason, reason)
+
+    def test_404_is_not_found(self):
+        with mock.patch.object(urllib.request, "urlopen", side_effect=self._http_error(404)):
+            self.assertEqual(ca.resolve([CHAINZ], "", cache=self.cache).reason, ca.MBID_NOT_FOUND)
+
+    def test_success_through_boundary(self):
+        body = io.BytesIO(json.dumps({"id": CHAINZ, "name": "2 Chainz"}).encode())
+        with mock.patch.object(urllib.request, "urlopen", return_value=body) as urlopen:
+            r = ca.resolve([CHAINZ], "", cache=self.cache)
+        self.assertEqual(r.folder_name, f"2 Chainz ({CHAINZ})")
+        self.assertIn(f"/ws/2/artist/{CHAINZ}", urlopen.call_args[0][0].full_url)
+
+
+if __name__ == "__main__":
+    unittest.main()

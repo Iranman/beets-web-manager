@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Added
+
+- **Canonical artist-folder resolver (`backend/canonical_artist.py`, ADR 0008).** One shared rule for which artist folder an album belongs in: `<current MusicBrainz name> (<artist MBID>)` for the first credited album artist, so "2 Chainz feat. Ludacris", "2 Chainz & Lil Wayne" and "Tity Boi" credits all resolve to `2 Chainz (<mbid>)`, and classical composer-first credits resolve to the composer. A missing, invalid or conflicting MBID, an album sitting in another artist's MBID folder, an MBID MusicBrainz merged or does not know, and a MusicBrainz outage or rate limit each return a review reason instead of a folder. There is no fallback to the credit text. Names are fetched through the provider boundary and cached in `canonical_artist_names.json` in the Web Manager data directory, with no Beets DB change. Folder names are sanitised the way Beets sanitises paths. This adds the module and its contract only: imports, the Beets path field and Clean All do not use it yet. Tests: `tests/test_canonical_artist.py`.
+
 ## v0.22.0 - 2026-12-27
 
 ### Added
