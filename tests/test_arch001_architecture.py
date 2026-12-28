@@ -304,6 +304,9 @@ class ApiContractTests(unittest.TestCase):
             ("/api/acquisition/download-all/<batch_id>/retry", "acquisition_download_all_retry"),
             ("/api/acquisition/queue/retry-lidarr", "acquisition_queue_retry_lidarr"),
             ("/api/system/admission", "api_system_admission"),
+            ("/api/clean/artist-consolidation/preview", "clean_artist_consolidation_preview"),
+            ("/api/clean/artist-consolidation/apply", "clean_artist_consolidation_apply"),
+            ("/api/library/artist-id-groups", "library_artist_id_groups"),
             ("/api/system/admission", "api_system_admission_set"),
         }
         self.assertEqual(base - live, set())

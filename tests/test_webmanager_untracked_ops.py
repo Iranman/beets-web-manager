@@ -211,6 +211,23 @@ def write_new_release_flac(path, *, track, rel=REL_NEW, rg=RG_NEW):
     mf.mb_releasegroupid, mf.album, mf.albumartist = rg, "New Album", "New Artist"
     mf.save()
 
+    def test_quarantine_refuses_two_copies_that_keep_each_other(self):
+        # Security S1 (#1007): [A keep B, B keep A] would quarantine both copies.
+        a = self.missing
+        b = os.path.join(self.album_dir, "copy.flac")
+        shutil.copyfile(a, b)
+        digest = sha(a)
+        res = self._post("/webmanager/untracked/quarantine", {"files": [
+            {"path": a, "sha256": digest, "keep_path": b, "keep_sha256": digest},
+            {"path": b, "sha256": digest, "keep_path": a, "keep_sha256": digest}]})
+        self.assertEqual((res.status_code, (res.get_json() or {}).get("error_code")), (409, "KEEP_IS_DROPPED"))
+        self.assertTrue(os.path.isfile(a) and os.path.isfile(b))
+        alias = os.path.join(self.album_dir, ".", "copy.flac")  # the same file, spelled differently
+        res = self._post("/webmanager/untracked/quarantine", {"files": [
+            {"path": a, "sha256": digest, "keep_path": alias, "keep_sha256": digest},
+            {"path": b, "sha256": digest, "keep_path": a, "keep_sha256": digest}]})
+        self.assertEqual(res.status_code, 409)
+        self.assertTrue(os.path.isfile(a) and os.path.isfile(b))
 
 class AttachAlbumTests(UntrackedOpsTests):
     """A release with no album row yet becomes a new album row, in place."""

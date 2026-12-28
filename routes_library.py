@@ -3593,73 +3593,82 @@ def library_normalize_artists():
     return _start_job(_do, label="Normalize artist names (Unicode→ASCII)")
 
 
-@app.post("/api/library/merge-artist-id")
-def library_merge_artist_id():
-    payload = request.get_json(silent=True) or {}
-    mb_artistid = (payload.get("mb_artistid") or "").strip().lower()
-    canonical = (payload.get("canonical") or "").strip()
-    if not _MB_UUID_RE.match(mb_artistid):
-        return jsonify({"ok": False, "error": "Valid MusicBrainz artist ID required"}), 400
-    if not canonical:
-        return jsonify({"ok": False, "error": "Canonical artist name required"}), 400
-
-    group = next((g for g in _artist_id_alias_groups() if g["mb_artistid"] == mb_artistid), None)
-    if not group:
-        return jsonify({"ok": False, "error": "No alias group found for that MB artist ID"}), 404
-    source_names = [n["name"] for n in group["names"] if n["name"] != canonical]
-    if not source_names:
-        return jsonify({"ok": False, "error": "Nothing to merge"}), 400
+def _start_artist_consolidation_preview(mb_artistid: str, label: str):
+    """Preview consolidation of one Artist MBID's folders (backend/
+    artist_consolidation.py). Nothing moves: the job result lists the
+    Preview transactions that POST /api/clean/artist-consolidation/apply
+    runs once the operator approves them."""
+    from backend.maintenance_service import _maintenance_artist_folder_merge_step
 
     def _do(log, cancel_event=None):
-        log.append(f"MusicBrainz artist ID: {mb_artistid}")
-        log.append(f"Canonical artist: {canonical}")
-        log.append("Merging aliases: " + ", ".join(source_names))
-        if cancel_event and cancel_event.is_set():
-            raise RuntimeError("cancelled")
-        log.append(f"Executing artist reconciliation via artist_folder_reconcile_v1 ...")
-        _run_artist_folder_reconcile_for_alias_merge(source_names, canonical, mb_artistid, log)
+        res = _maintenance_artist_folder_merge_step(log, cancel_event, str(MUSIC_ROOT), artist_mbid=mb_artistid)
+        if not res.get("ok"):
+            raise RuntimeError(f"Artist folder consolidation preview failed: {res.get('error')}")
+        return res
 
-        _cleanup_artist_alias_source_dirs(source_names, canonical, log)
-        _invalidate_lib_cache()
-        log.append(f"Done. Updated artist aliases to {canonical!r}.")
+    # Typed so the Clean All and apply guards see it (_ARTIST_CONSOLIDATION_JOBS).
+    return _start_job(_do, label=label,
+                      metadata={"type": "artist-consolidation-preview", "artist_mbid": mb_artistid})
 
-    return _start_job(_do, label=f"Merge artist aliases: {canonical}")
+
+@app.get("/api/library/artist-id-groups")
+def library_artist_id_groups():
+    """Artist MBIDs that own more than one top-level folder under the music
+    root. Read-only: folder names only, grouped by the MBID in the name
+    (never by the name text). Album counts are the subfolders.
+    ``consolidation_review`` is the persisted list of folders the last
+    artist-folder consolidation preview could not resolve."""
+    from backend import canonical_artist
+    root = Path(str(MUSIC_ROOT))
+    try:
+        names = sorted(d.name for d in root.iterdir() if d.is_dir() and not d.is_symlink())
+    except OSError:
+        return jsonify({"ok": False, "error": "could not list the music root"}), 503
+    groups, _unparsed = canonical_artist.group_folders_by_mbid(names)
+    out = []
+    for mbid, folders in groups.items():
+        if len(folders) < 2:
+            continue
+        entries = []
+        for folder in folders:
+            try:
+                albums = sum(1 for d in (root / folder).iterdir() if d.is_dir())
+            except OSError:
+                albums = 0
+            entries.append({"name": canonical_artist.parse_folder_name(folder)[0], "folder": folder,
+                            "album_count": albums, "track_count": 0, "credits": []})
+        entries.sort(key=lambda e: (-e["album_count"], e["name"].casefold()))
+        out.append({"mb_artistid": mbid, "canonical": entries[0]["name"],
+                    "album_count": sum(e["album_count"] for e in entries), "names": entries})
+    out.sort(key=lambda g: g["canonical"].casefold())
+    from backend import artist_consolidation
+    # Read-only: what the last consolidation preview could not resolve (QA-9 shows it).
+    return jsonify({"ok": True, "groups": out, "hidden_count": 0,
+                    "consolidation_review": artist_consolidation.load_review()})
+
+
+@app.post("/api/library/merge-artist-id")
+def library_merge_artist_id():
+    """Preview consolidation of every folder of one Artist MBID. The
+    destination is the resolver's canonical folder; ``canonical`` (a name)
+    is accepted for old clients and ignored."""
+    payload = request.get_json(silent=True) or {}
+    mb_artistid = (payload.get("mb_artistid") or "").strip().lower()
+    if not _MB_UUID_RE.match(mb_artistid):
+        return jsonify({"ok": False, "error": "Valid MusicBrainz artist ID required"}), 400
+    return _start_artist_consolidation_preview(mb_artistid, f"Preview artist folder consolidation: {mb_artistid}")
 
 
 @app.post("/api/library/confirm-artist-alias")
 def library_confirm_artist_alias():
+    """Preview consolidation for an alias the operator confirmed. Identity
+    comes only from the Artist MBID: names are never resolved to one."""
     payload = request.get_json(silent=True) or {}
-    source = (payload.get("source_artist") or "").strip()
-    canonical = (payload.get("canonical_artist") or "").strip()
     mb_artistid = (payload.get("mb_artistid") or "").strip().lower()
-    if not source or not canonical:
-        return jsonify({"ok": False, "error": "source_artist and canonical_artist required"}), 400
-    resolved_mbid = _resolve_artist_alias_mbid(source, canonical, mb_artistid)
-    if not resolved_mbid:
-        return jsonify({
-            "ok": False,
-            "error": (
-                "Could not resolve a MusicBrainz artist ID. Paste the artist UUID "
-                "or make sure the canonical artist already has one in the library."
-            )
-        }), 400
-
-    def _do(log, cancel_event=None):
-        mbid = _resolve_artist_alias_mbid(source, canonical, resolved_mbid, log)
-        if not mbid:
-            raise RuntimeError("Could not resolve a MusicBrainz artist ID")
-        log.append(f"Confirmed alias: {source!r} -> {canonical!r}")
-        log.append(f"MusicBrainz artist ID: {mbid}")
-        if cancel_event and cancel_event.is_set():
-            raise RuntimeError("cancelled")
-        log.append(f"Executing artist reconciliation via artist_folder_reconcile_v1 ...")
-        _run_artist_folder_reconcile_for_alias_merge([source], canonical, mbid, log)
-
-        _cleanup_artist_alias_source_dirs([source], canonical, log)
-        _invalidate_lib_cache()
-        log.append(f"Done. Updated artist alias {source!r} -> {canonical!r}.")
-
-    return _start_job(_do, label=f"Confirm artist alias: {source} -> {canonical}")
+    if not _MB_UUID_RE.match(mb_artistid):
+        return jsonify({"ok": False, "error": "Paste the artist's MusicBrainz ID: an alias is confirmed by its "
+                                              "Artist MBID, never by its name."}), 400
+    return _start_artist_consolidation_preview(mb_artistid, f"Preview artist folder consolidation: {mb_artistid}")
 
 
 @app.get("/api/browse")

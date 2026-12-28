@@ -13,6 +13,7 @@ from flask import jsonify, request
 from helpers_mb import _resolve_release_group_to_release, _mb_release_group_candidates
 from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError, BeetsAuthError
 import backend.composite_workflows as composite_workflows
+from backend import artist_consolidation
 from backend.config_layers import downloads_root
 from backend.identity_contract import verify_album_identity as _verify_album_identity
 from backend.acoustid_service import AUDIO_EXTS, _acoustid_fingerprint_match, _album_track_norm, _read_file_media_tags
@@ -29,7 +30,7 @@ from backend.serializers import beets_auth_failed_response, beets_offline_respon
 from app import app  # noqa: E402  (route modules load after app.py defines app)
 
 import backend.dedup_authorization as _dedup_authorization
-from backend.app_runtime import WEB_MANAGER_DATA_DIR
+from backend.app_runtime import WEB_MANAGER_DATA_DIR, transactions
 from backend.auth_service import _transaction_user_label
 from backend.dedup_service import _maintenance_full_duplicate_scan
 from backend.job_service import _running_job_of_type
@@ -2107,6 +2108,66 @@ def clean_artist_folders_stamp_mbid():
         label=f"Stamp MB IDs on artist folders: {root_path.name or root_str}",
         metadata={"type": "stamp-mbid-folders", "path": root_str},
     )
+    return jsonify({"ok": True, "job_id": job.job_id})
+
+
+# ── Artist-folder consolidation (backend/artist_consolidation.py) ──────────
+
+_ARTIST_CONSOLIDATION_JOBS = {"artist-consolidation-preview", "artist-consolidation-apply"}
+
+
+@app.post("/api/clean/artist-consolidation/preview")
+def clean_artist_consolidation_preview():
+    """Inventory every artist folder under the music root and plan, by
+    verified Artist MBID, the moves that consolidate them. Changes nothing;
+    each batch is saved as a Preview transaction. Body: { artist_mbid? }
+    (the pilot scope: one Artist MBID). Returns { ok, job_id }."""
+    payload = request.get_json(silent=True) or {}
+    mbid = _s(payload.get("artist_mbid")).strip().lower()
+    if mbid and not _MB_UUID_RE.match(mbid):
+        return jsonify({"ok": False, "error": "artist_mbid must be a MusicBrainz artist ID"}), 400
+    if _running_job_of_type(_ARTIST_CONSOLIDATION_JOBS):
+        return jsonify({"ok": False, "error": "An artist folder consolidation job is already running"}), 409
+
+    def _do(log, cancel_event=None):
+        res = _maintenance_artist_folder_merge_step(log, cancel_event, str(MUSIC_ROOT), artist_mbid=mbid)
+        if not res.get("ok"):
+            raise RuntimeError(f"Artist folder consolidation preview failed: {res.get('error')}")
+        return res
+
+    job = jobs.start_python(_do, label="Preview artist folder consolidation" + (f": {mbid}" if mbid else ""),
+                            metadata={"type": "artist-consolidation-preview", "artist_mbid": mbid})
+    return jsonify({"ok": True, "job_id": job.job_id})
+
+
+@app.post("/api/clean/artist-consolidation/apply")
+def clean_artist_consolidation_apply():
+    """Apply previewed batches, in order. Sending their operation ids is
+    the operator's approval of exactly those previews. Any non-ok batch or
+    integration result stops the run. Body: { operation_ids: [str] }."""
+    payload = request.get_json(silent=True) or {}
+    ids = payload.get("operation_ids")
+    if not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, str) and i for i in ids):
+        return jsonify({"ok": False, "error": "operation_ids must be a non-empty list of transaction ids"}), 400
+    for op_id in ids:
+        try:
+            tx = transactions.get(op_id)
+        except (KeyError, ValueError):
+            tx = None  # unknown or malformed id
+        if not tx or (tx.get("metadata") or {}).get("mutation_family") != artist_consolidation.FAMILY:
+            return jsonify({"ok": False, "error": "every id must be an artist folder consolidation transaction"}), 400
+    if _running_job_of_type(_ARTIST_CONSOLIDATION_JOBS):
+        return jsonify({"ok": False, "error": "An artist folder consolidation job is already running"}), 409
+
+    def _do(log, cancel_event=None):
+        res = artist_consolidation.apply_batches(list(ids), log, cancel_event=cancel_event)
+        _invalidate_lib_cache()
+        if not res.get("ok"):
+            raise RuntimeError(f"Artist folder consolidation stopped: {res.get('code') or 'see the batch results'}")
+        return res
+
+    job = jobs.start_python(_do, label=f"Consolidate artist folders: {len(ids)} batch(es)",
+                            metadata={"type": "artist-consolidation-apply", "operation_ids": list(ids)})
     return jsonify({"ok": True, "job_id": job.job_id})
 
 
