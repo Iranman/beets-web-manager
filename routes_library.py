@@ -1067,7 +1067,7 @@ def artist_image_cache(key):
         return ("", 404)
     try:
         return send_file(path, mimetype=mime, max_age=_RELEASE_ART_MAX_AGE)
-    except Exception:
+    except OSError:  # removed between the lookup and the send; HTTP errors (416) propagate
         return ("", 404)
 
 

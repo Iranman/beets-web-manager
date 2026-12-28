@@ -20,6 +20,7 @@ from backend.beets_adapter import BeetsAdapter, BeetsAdapterError, BeetsAdapterN
 
 JAY = "f82bcf78-5b69-4622-a5ef-73800768d9ac"
 YE = "164f0d73-1234-4e2c-8743-d77bf2191051"
+LID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 
 
 def setUpModule():
@@ -44,12 +45,15 @@ class CollaborationListFieldTests(unittest.TestCase):
         beets_web_app.config["lib"] = self.lib
         beets_web_app.config["INCLUDE_PATHS"] = True
         beets_web_app.config["TESTING"] = True
-        for name, ids, rg in (("Jay-Z & Kanye West", [JAY, YE], "1"), ("Jay-Z feat. Kanye West", [JAY, YE], "2"),
-                              ("Jay-Z", [JAY], "3")):
+        # Beets' real layout: credit folders stamped with the FIRST artist's MBID.
+        for name, ids, rg, folder in (("Jay-Z & Kanye West", [JAY, YE], "1", f"Jay-Z & Kanye West ({JAY})"),
+                                      ("Jay-Z feat. Kanye West", [JAY, YE], "2", f"Jay-Z feat. Kanye West ({JAY})"),
+                                      ("Jay-Z", [JAY], "3", f"Jay-Z ({JAY})"),
+                                      ("Legacy & Partner", [], "4", "Legacy & Partner")):
             album = Album(album=f"A{rg}", albumartist=name, mb_albumartistid=JAY, mb_albumartistids=ids,
                           mb_releasegroupid=f"00000000-0000-0000-0000-00000000000{rg}")
             self.lib.add(album)
-            art = self.root / name / f"A{rg}" / "cover.jpg"
+            art = self.root / folder / f"A{rg}" / "cover.jpg"
             art.parent.mkdir(parents=True)
             art.write_bytes(b"jpg")
             album.artpath = str(art).encode()
@@ -59,6 +63,10 @@ class CollaborationListFieldTests(unittest.TestCase):
             (art.parent / "01.flac").write_bytes(b"x")
             if rg == "3":
                 self.solo_id = album.id
+        # A disk-only (Lidarr) folder Beets does not track, stamped with its artist.
+        lidarr = self.root / f"Lidarr Only ({LID})" / "Album (2001)"
+        lidarr.mkdir(parents=True)
+        (lidarr / "01.flac").write_bytes(b"x")
         self.lib._connection().commit()
         self.client = beets_web_app.test_client()
         self.adapter = BeetsAdapter()
@@ -83,6 +91,7 @@ class CollaborationListFieldTests(unittest.TestCase):
         with mock.patch.object(aws, "lib", lib):
             self.assertEqual(aws._artist_library_identity("Jay-Z & Kanye West"), ("", ""))
             self.assertEqual(aws._artist_library_identity("Jay-Z feat. Kanye West"), ("", ""))
+            self.assertEqual(aws._artist_library_identity("Legacy & Partner"), ("", ""))  # NB-A
             self.assertEqual(aws._artist_library_identity("Jay-Z"), (JAY, f"/api/albums/{self.solo_id}/art"))
 
     def test_library_payload_entries(self):
@@ -105,6 +114,23 @@ class CollaborationListFieldTests(unittest.TestCase):
         self.assertEqual(aws._artist_entry_mbid({"name": "Jay-Z & Kanye West", "albums": [collab_album]}), "")
         # Jay-Z's own solo album still identifies him.
         self.assertEqual(by_name["Jay-Z"]["mb_artistid"], JAY)
+
+    def test_full_builder_ignores_first_artist_stamp_on_credit_folders(self):  # B4
+        lib = StockBeetsLibrary(self.adapter)
+        with tempfile.TemporaryDirectory() as cache, \
+                mock.patch.object(aws, "ARTIST_IMAGE_CACHE_DIR", Path(cache)), \
+                mock.patch.object(ls, "MUSIC_ROOT", self.root), \
+                mock.patch.object(ls, "lib", lib), mock.patch.object(aws, "lib", lib), \
+                mock.patch.object(ls, "_load_pending_reviews", return_value=[]):
+            payload = ls._build_library_payload()
+        ids = {a["name"]: a["mb_artistid"] for a in payload["artists"]}
+        for name in ids:
+            if "Kanye" in name or "Partner" in name:
+                self.assertEqual(ids[name], "", name)
+        self.assertIn("Jay-Z feat. Kanye West", ids)
+        self.assertIn("Legacy & Partner", ids)
+        self.assertEqual(ids["Jay-Z"], JAY)
+        self.assertEqual(ids.get("Lidarr Only"), LID)
 
 
 if __name__ == "__main__":

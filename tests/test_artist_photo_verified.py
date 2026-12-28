@@ -284,6 +284,20 @@ class ArtistPhotoRouteTests(unittest.TestCase):
         ident.assert_not_called()
         self.assertEqual(data, {"ok": True, "cached": True, "mb_artistid": MBID, **info})
 
+    def test_cache_route_keeps_http_errors_and_404s_only_a_missing_file(self):
+        photo = Path(self.tmp.name) / "p.jpg"
+        photo.write_bytes(b"jpgbytes")
+        with mock.patch.object(routes_library, "_verified_artist_photo_file", return_value=(str(photo), "image/jpeg")):
+            ok = self._get(f"/api/artist-image-cache/{MBID}")
+            ok.close()
+            self.assertEqual(ok.status_code, 200)
+            res = self.client.get(f"/api/artist-image-cache/{MBID}", headers={"Range": "bytes=999-"})
+            res.close()
+            self.assertEqual(res.status_code, 416)
+        gone = str(Path(self.tmp.name) / "gone.jpg")
+        with mock.patch.object(routes_library, "_verified_artist_photo_file", return_value=(gone, "image/jpeg")):
+            self.assertEqual(self._get(f"/api/artist-image-cache/{MBID}").status_code, 404)
+
     def test_name_maps_to_library_mbid_then_local_fallback(self):
         with mock.patch.object(routes_library, "_fetch_verified_artist_photo", return_value={}) as fetch, \
                 mock.patch.object(routes_library, "_artist_library_identity",

@@ -13,7 +13,7 @@ from backend.security import OutboundPolicyError, resolve_public_target
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, ARTIST_IMAGE_CACHE_DIR, ART_REPAIR_LAST_FILE, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, _s, _up, _ur
-from backend.app_runtime import _path_has_symlink_component_under, _path_is_under, _redact_security_text
+from backend.app_runtime import _path_has_symlink_component_under, _path_is_under, _redact_security_text, _split_collab_credit
 from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError
 from backend.config_manager import get_config_path
 import backend.composite_workflows as composite_workflows
@@ -466,18 +466,38 @@ def _mbid_values(value: Any) -> List[str]:
     return [m.lower() for m in _ANY_UUID_RE.findall(_s(value))]
 
 
+_FEAT_CREDIT_RE = re.compile(r"\s(?:feat\.?|ft\.?|featuring)\s", re.IGNORECASE)
+
+
+def _album_is_collaboration(album: Dict[str, Any]) -> bool:
+    """More than one Artist MBID, or (legacy rows with no mb_albumartistids)
+    a credit that reads as two or more artists."""
+    ids = set(_mbid_values(album.get("mb_albumartistids")))
+    if ids:
+        return len(ids) > 1
+    credit = _s(album.get("albumartist") or album.get("artist"))
+    return len(_split_collab_credit(credit)) > 1 or bool(_FEAT_CREDIT_RE.search(credit))
+
+
 def _album_single_artist_mbid(album: Dict[str, Any]) -> str:
-    """The album's own Artist MBID when it is credited to exactly one artist."""
-    if len(set(_mbid_values(album.get("mb_albumartistids")))) > 1:
-        return ""  # a collaboration: its first MBID need not be this artist
+    """The album's own Artist MBID when it is credited to exactly one artist.
+    A collaboration's mb_albumartistid is only its FIRST artist, so it never
+    identifies the card; withholding beats showing another artist's photo."""
+    if _album_is_collaboration(album):
+        return ""
     return _norm_mbid(album.get("mb_albumartistid"))
 
 
 def _artist_entry_mbid(artist: Dict[str, Any]) -> str:
     """A Library artist entry's verified Artist MBID, or "" when it has none
     or more than one (its own single-artist albums plus its folder stamp)."""
-    ids = {_album_single_artist_mbid(a) for a in artist.get("albums") or []
-           if isinstance(a, dict) and not a.get("virtual_appearance")}
+    own = [a for a in artist.get("albums") or [] if isinstance(a, dict) and not a.get("virtual_appearance")]
+    ids = {_album_single_artist_mbid(a) for a in own}
+    ids.discard("")
+    if own and not ids and all(_album_is_collaboration(a) for a in own):
+        # Beets stamps a collaboration's credit folder with its FIRST artist's
+        # MBID ("A feat. B (A's MBID)"), so the stamp alone proves nothing here.
+        return ""
     for text in (_s(artist.get("path")).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1], _s(artist.get("name"))):
         stamp = _ARTIST_FOLDER_STAMP_RE.search(text)
         if stamp:
