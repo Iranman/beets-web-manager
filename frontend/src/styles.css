@@ -22,7 +22,7 @@
  */
 /* Hallmark · shape: app screen · genre: atmospheric · theme: locked (DESIGN.md, Record shelf) · redesign: full · scope: Jobs & Cleanup (views/Jobs.tsx, components/SleeveArt.tsx)
  * nav: the shell's · signature: the listening station, the running job's cover as the label of a record turning on a walnut deck under a brass progress ring and a lowered tonearm · states: running, idle, loading, error, last finished, compact second deck
- * axes: dark/roman-serif/warm · posture: operate · contrast: pass (text on --ops-wood: zinc-50 11.1:1, muted 6.8:1; the grain only darkens) · v2.0.0 */
+ * axes: dark/roman-serif/warm · posture: operate · contrast: pass (text on --ops-wood: zinc-50 9.6:1, muted 5.9:1; the grain only darkens) · v2.0.0 */
 /* Hallmark · Jobs pre-emit critique: P4 H5 E4 S4 R4 V4 · weakest: P, the cleanup drawers still hold their pre-existing panels unchanged inside */
 /* Hallmark · Jobs waive 26a, 26b · :focus-visible is the global rule at the end of this file; :active and :disabled live in the ops block (.ops-filter, MUI states) */
 /* Hallmark · Jobs answered 74 (graphite and zinc are this project's remapped theme scales), F24 (floating dialogs keep edge plus shadow), 28a (40px sleeves are not the LCP; the platter is) · "—" stays as the unknown-value marker in figures */
@@ -990,9 +990,15 @@ body {
     background-color: var(--color-graphite-800);
     box-shadow: 0 2px 6px rgb(40 22 10 / 0.35);
     color: var(--color-brass-200);
+    line-height: 1;
+  }
+  /* On the glyph, not the button: an unlayered `button { font-size: inherit }` reset outranks layered
+     button rules. */
+  .cf-nav > span {
     font-size: 2.25rem;
     font-weight: 600;
     line-height: 1;
+    margin-top: -0.2em;
   }
   /* The arrows stay on the shelf while a turned sleeve grows the stage (top is set inline). */
   .cf-nav.is-prev {
@@ -1089,7 +1095,7 @@ body {
    one wooden surface per page is the focal object. Owned by the ops-pages redesign; other pages
    add their own blocks rather than editing this one. */
 :root {
-  --ops-wood: #463324;
+  --ops-wood: #503c2c;
   --ops-wood-rule: rgba(246, 222, 180, 0.14);
   --ops-rule: rgba(246, 222, 180, 0.1);
   --ops-paper: #e6d9c2;
