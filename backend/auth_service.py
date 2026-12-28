@@ -822,7 +822,7 @@ def _transaction_user_label() -> str:
     return os.environ.get("BEETS_WEB_USERNAME", "admin").strip() or "operator"
 
 
-def request_audit_info() -> Dict[str, str]:
+def request_auth_audit() -> Dict[str, str]:
     """Who sent this request, for a job's ``started_by`` record.
 
     Never a secret: the session cookie and a bearer token appear only as the

@@ -27,7 +27,7 @@ from backend.maintenance_service import _library_health_payload, _maintenance_ar
 from backend.transaction_service import CANCELLABLE_STATUSES, _start_metadata_apply_transaction, _sync_transactions_from_jobs, overlay_running_jobs, transaction_cancel_eligibility
 from backend.cleanup_service import album_cleanup_apply_response, controlled_apply_error, controlled_rollback_error
 from backend.playlist_service import playlist_sync_status_payload
-from backend.auth_service import request_audit_info
+from backend.auth_service import request_auth_audit
 from app import app  # noqa: E402  (route modules load after app.py defines app)
 
 # ── ARCH-001 extracted code ──
@@ -172,7 +172,7 @@ def start_maintenance_runner():
         return jsonify({"ok": False, "code": "nothing_to_resume",
                         "error": "There is no Clean All checkpoint to resume any more; nothing was started."}), 409
     start_mode = "fresh" if not resume_requested else ("resume-cancelled" if cancelled_checkpoint else "resume")
-    started_by = {**request_audit_info(), "start_mode": start_mode}
+    started_by = {**request_auth_audit(), "start_mode": start_mode}
 
     def _run(
         log,
