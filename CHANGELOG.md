@@ -21,6 +21,18 @@ The project uses Semantic Versioning.
 
   Tests: `tests/test_artist_consolidation.py` builds a real Beets library with real files. It covers feat. and `&` credit folders under one MBID, a collaboration, a composer-first credit, same-name artists with different MBIDs, missing and conflicting MBIDs, a byte-proven and an AcoustID-proven duplicate, an unproven duplicate, artwork and file-name collisions, an untracked Lidarr-style album, apply, crash and resume, rollback, second-run idempotence, a rejected Lidarr rescan stopping the run, stale Plex paths, failed snapshots, and unconfigured integrations.
 
+## v0.23.0 - 2026-12-28
+
+### Changed
+
+- **Library: the whole-library reads behind the Library tree cost about a third less, and the paged item read no longer reads the whole library (C2, webmanager plugin 1.32.0).** Beets 2.14.1 rebuilds its merged plugin field-getter map (`plugins.item_field_getters()` across every loaded plugin) on every single field access, so a fields read of 50,000 tracks with about a dozen fields rebuilt it some 650,000 times. The fields read (`GET /webmanager/fields/<item|album>`) now takes that map once per request and hands it to the row objects the request built; Beets' own classes are not patched, so a getter a plugin adds later is seen by the next read. The same read also takes `offset`/`limit` and then returns one page in Beets' own order plus `total`. `GET /api/library?limit=&offset=` (`BeetsAdapter.get_items_page(fields=...)`) uses it for the first page (offset 0) when no whole read of those fields is cached; any later page slices the 5-second cache of one whole read as before, because a bounded read builds every row before its offset and a walk over every page would be quadratic. An older plugin ignores the two parameters and the adapter slices its full answer. Same-machine A/B on a 50,000-track synthetic library with 16 Beets plugins loaded (rows byte-identical): whole item read 15.4 s -> 10.7 s, album read 0.74 s -> 0.33 s, the first 500-row page cold 14.4 s -> 2.1 s, and a walk over all 100 pages of 500 (what the deploy snapshot does) 14.3-14.6 s -> 13.0 s. perf-bench on ubuntu-latest (runs 52053048659 before, 52060813740 after): the 50k first page's p95 10.5 s -> 1.3 s; its p50 rises from 2 ms to about 1.3 s, because a repeated first page is read through Beets rather than served from the cache. No operator action.
+
+- **Library: singletons show as "Singles & loose tracks".** The per-artist card that holds singleton imports and loose files in the artist folder was called "(Singles)", which read like an album with an odd name. It is now "Singles & loose tracks", the Library API marks it with `singles_bucket: true`, and the artist card, artist header and album flow no longer count it as an album (screen readers hear it without the "Album" prefix). Track totals still include its tracks.
+
+### Documentation
+
+- **`docs/CONFIGURATION.md` matches the v0.22.0 credential behaviour.** The Settings environment editor shows the password and API token as read-only (`editable: false`) and `POST /api/setup/env` refuses both with HTTP 400 (#989, #997). **Regenerate API token** asks for the current password. The token can no longer be cleared in Settings. Docs only; no behaviour change. Also adds a regression test that paged `/api/library` keeps path-root states (`tests/test_library_paged_path_root.py`).
+
 ## v0.22.0 - 2026-12-27
 
 ### Added
