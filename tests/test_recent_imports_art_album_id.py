@@ -45,7 +45,7 @@ class RecentImportsArtAlbumIdTests(unittest.TestCase):
         out, fields = self._get(
             [{"album": "x", "mb_albumid": A}, {"album": "y", "mb_albumid": B}, {"album": "z", "mb_albumid": C},
              {"album": "w", "mb_albumid": ""}], rows)
-        fields.assert_called_once_with("album", ("mb_albumid",))
+        fields.assert_called_once_with("album", ("mb_albumid", "artpath"))
         self.assertEqual(out[0]["art_album_id"], 7)
         self.assertNotIn("album_id", out[0])
         self.assertNotIn("mb_releasegroupid", out[0])
@@ -74,6 +74,38 @@ class RecentImportsArtAlbumIdTests(unittest.TestCase):
             clock[0] += routes_import._ART_IDS_TTL + 1
             self.client.get("/api/recent-imports")
             self.assertEqual(fields.call_count, 2)
+
+    def test_duplicate_records_sharing_one_art_file_use_the_lowest_id(self):
+        # Songs of Freedom: two Beets albums, one mb_albumid, one folder, one albumart.jpg.
+        art = "/music/Bob Marley/Songs of Freedom/albumart.jpg"
+        rows = [{"id": 2309, "mb_albumid": A, "artpath": art}, {"id": 1966, "mb_albumid": A, "artpath": art}]
+        out, _ = self._get([{"album": "x", "mb_albumid": A}], rows)
+        self.assertEqual(out[0]["art_album_id"], 1966)
+        self.assertNotIn("art_disk_path", out[0])
+
+    def test_differing_art_picks_no_album_and_uses_the_folder_cover(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "Artist" / "Album"
+            folder.mkdir(parents=True)
+            rows = [{"id": 1, "mb_albumid": A, "artpath": str(folder / "albumart.jpg")},
+                    {"id": 2, "mb_albumid": A, "artpath": "/elsewhere/cover.jpg"},
+                    {"id": 3, "mb_albumid": B, "artpath": ""}, {"id": 4, "mb_albumid": B, "artpath": ""}]
+            entries = [{"album": "x", "mb_albumid": A, "aldir": str(folder)},
+                       {"album": "y", "mb_albumid": B, "aldir": str(folder)},
+                       {"album": "z", "mb_albumid": B, "aldir": "/outside/root"}]
+            with mock.patch.object(routes_import, "MUSIC_ROOT", Path(root)):
+                out, _ = self._get(entries, rows)  # no cover file yet
+                for e in out:
+                    self.assertNotIn("art_album_id", e)
+                    self.assertNotIn("art_disk_path", e)
+                (folder / "cover.jpg").write_bytes(b"x")
+                routes_import._art_ids_cache = None
+                out, _ = self._get(entries, rows)
+            for e in out:
+                self.assertNotIn("art_album_id", e)
+            self.assertEqual(out[0]["art_disk_path"], str(folder / "cover.jpg"))
+            self.assertEqual(out[1]["art_disk_path"], str(folder / "cover.jpg"))  # no artpath at all: ambiguous
+            self.assertNotIn("art_disk_path", out[2])  # folder outside the music root
 
 
 if __name__ == "__main__":
