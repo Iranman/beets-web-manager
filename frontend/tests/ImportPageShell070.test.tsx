@@ -27,6 +27,9 @@ vi.mock('../src/features/acquisition/AcquisitionPanel', () => ({
 }));
 vi.mock('../src/features/intake/IntakePanel', () => ({ IntakePanel: () => <div>intake panel</div> }));
 vi.mock('../src/features/importReview/ImportReviewPage', () => ({ ImportReviewPage: () => <div>review panel</div> }));
+vi.mock('../src/features/playlists/PlaylistsPanel', () => ({
+  PlaylistsPanel: ({ selected, view }: { selected: string; view?: string }) => <div>{`playlists panel ${selected}|${view ?? ''}`}</div>,
+}));
 
 import * as client from '../src/api/client';
 import { HistoryPanel } from '../src/features/history/HistoryPanel';
@@ -59,6 +62,23 @@ describe('Import tabs and history', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'pick wanted' }));
     await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('REPLACE ?tab=acquire&source=lidarr'));
+  });
+});
+
+// #1004 QA F3: leaving Playlists drops ?playlist/?view from the URL; coming back restores them.
+describe('Playlists tab remembers the open playlist across tab switches', () => {
+  it('restores ?playlist= and ?view= when returning to Playlists', async () => {
+    render(withQuery(
+      <MemoryRouter initialEntries={['/import?tab=playlists&playlist=Late%20Night&view=repair']}><Import /><LocationProbe /></MemoryRouter>,
+    ));
+    expect(await screen.findByText('playlists panel Late Night|repair')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Find Music/ }));
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('PUSH ?tab=acquire'));
+
+    fireEvent.click(screen.getByRole('tab', { name: /^Playlists/ }));
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('PUSH ?tab=playlists&playlist=Late+Night&view=repair'));
+    expect(screen.getByText('playlists panel Late Night|repair')).toBeTruthy();
   });
 });
 

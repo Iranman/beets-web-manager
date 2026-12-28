@@ -277,10 +277,12 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
   const [startingDownload, setStartingDownload] = useState(false);
   const [pipelineJobId, setPipelineJobId] = useState('');
   const [pipelineJob, setPipelineJob] = useState<JobResponse | null>(null);
-  // The playlist the last download was started for here (the status response carries no name).
+  // The playlist the followed download job belongs to (the status response carries no name).
+  // Set with every job followed here; empty only for a job rejoined from localStorage on load.
   const [downloadName, setDownloadName] = useState('');
 
-  const followDownloadJob = useCallback((jobId: string) => {
+  const followDownloadJob = useCallback((jobId: string, playlistName: string) => {
+    setDownloadName(playlistName);
     setDownloadJobId(jobId);
     setLastDownloadJobId(jobId);
     localStorage.setItem(PLAYLIST_JOB_STORAGE_KEY, jobId);
@@ -413,7 +415,6 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
 
   const startDownload = useCallback(async ({ name, tracks, allTracks, method }: StartDownloadInput) => {
     setStartingDownload(true);
-    setDownloadName(name);
     setDownloadError('');
     setNotice(null);
     setDownloadState({
@@ -435,7 +436,7 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
         methods: method === 'auto' ? undefined : [method],
         sync_after_import: true,
       });
-      followDownloadJob(started.job_id);
+      followDownloadJob(started.job_id, name);
       if (started.resumed) setNotice({ severity: 'info', message: 'Resumed the existing playlist download job.' });
       return true;
     } catch (err) {
@@ -446,7 +447,8 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
     }
   }, [followDownloadJob]);
 
-  /** Continue Missing: fetch what the last download job still lists as missing. */
+  /** Continue Missing: fetch what the followed download job still lists as missing, for that
+   * job's playlist. `fallbackName` (the open playlist) is used only for a job rejoined on load. */
   const retryMissing = useCallback((fallbackName: string) => {
     const missing = downloadState?.missing ?? [];
     const all = downloadState?.tracks?.length
