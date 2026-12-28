@@ -158,9 +158,6 @@ class ImportHoldTests(_Base):
         beets_config["directory"] = self.music
         self.addCleanup(lambda: beets_config["directory"].set(self._dir))
         WebManagerPlugin()
-        wm = mock.patch.object(canonical_path, "may_ask_musicbrainz", return_value=True)  # inside Web Manager
-        wm.start()
-        self.addCleanup(wm.stop)
         set_api_key(TOKEN)
         ops_mod.set_allowed_roots([self.music, self.downloads])
         ops_mod.set_import_roots([self.downloads])
@@ -205,16 +202,6 @@ class ImportHoldTests(_Base):
         self.assertEqual(body["skipped"], [])
         self.assertEqual(fetch.call_count, 1)  # once per album, not per item
         self.assertEqual({f.split("/")[0] for f in self._music_files()}, {f"2 Chainz ({CHAINZ})"})
-
-    def test_bare_beet_process_never_asks_musicbrainz(self):
-        src = os.path.join(self.downloads, "D")
-        _wav(src, "2 Chainz feat. Drake", "Album", CHAINZ)
-        with mock.patch.object(canonical_path, "may_ask_musicbrainz", return_value=False), \
-                mock.patch.object(ca, "_fetch_artist") as fetch:
-            row = self._post("/webmanager/import", paths=[src]).get_json()["skipped"][0]
-        fetch.assert_not_called()
-        self.assertEqual(row["reason_detail"], ca.NOT_CACHED)
-        self.assertEqual(self._music_files(), [])
 
     def test_custom_template_without_the_field_is_not_held(self):
         # confuse layers `paths:`, so every shipped key is overridden
@@ -276,6 +263,29 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(fh.read(), CONFIG)
         self.assertTrue(os.path.isfile(os.path.join(self.state, beets_embedded.PATH_MIGRATION_STATE)))
 
+    @unittest.skipIf(os.name == "nt", "symlinks need privileges on Windows")
+    def test_symlinked_config_is_never_written(self):
+        link = os.path.join(self.td, "linked.yaml")
+        os.symlink(self.cfg, link)
+        rep = beets_embedded.migrate_artist_path_template(link, self.state)
+        self.assertEqual((rep["rewritten"], rep.get("skipped")), ([], "symlink"))
+        self.assertEqual(self._text(), CONFIG)
+        self.assertFalse(os.path.exists(os.path.join(self.state, beets_embedded.PATH_MIGRATION_STATE)))
+
+    def test_chmod_failure_still_records_the_rewrite(self):
+        real_chmod = os.chmod
+
+        def chmod(path, *a, **kw):
+            if os.fspath(path) == self.cfg:
+                raise PermissionError(path)
+            return real_chmod(path, *a, **kw)
+
+        with mock.patch.object(beets_embedded.os, "chmod", chmod):
+            rep = beets_embedded.migrate_artist_path_template(self.cfg, self.state)
+        self.assertEqual(rep["rewritten"], ["default", "comp"])
+        self.assertTrue(rep["ran"])
+        self.assertTrue(os.path.isfile(os.path.join(self.state, beets_embedded.PATH_MIGRATION_STATE)))
+
     def test_idempotent_and_recorded(self):
         beets_embedded.migrate_artist_path_template(self.cfg, self.state)
         once = self._text()
@@ -318,26 +328,25 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(migrated, {k: v for k, v in _shipped_paths().items() if k in migrated})
 
 
-class ContextTests(unittest.TestCase):
-    def test_only_web_manager_with_secure_urllib_may_ask_musicbrainz(self):
-        import urllib.request
-        from backend import security
-        with mock.patch.object(urllib.request, security._INSTALLED_ATTR, False, create=True):
-            self.assertFalse(canonical_path.may_ask_musicbrainz())
-        with mock.patch.object(urllib.request, security._INSTALLED_ATTR, True, create=True):
-            self.assertTrue(canonical_path.may_ask_musicbrainz())
+class PublicSetupStatusTests(unittest.TestCase):
+    def test_path_formats_stay_out_of_the_public_setup_report(self):
+        import routes_setup
+        report = routes_setup._plugin_library_report({"path_formats": [["default", "$x"]]})
+        self.assertNotIn("path_formats", report)
 
-    def test_bare_beet_pre_check_is_cache_only(self):
-        import urllib.request
-        from backend import security
-        with tempfile.TemporaryDirectory() as td, \
-                mock.patch.object(ca, "_default_cache", ca.ArtistNameCache(Path(td) / "c.json")), \
-                mock.patch.object(urllib.request, security._INSTALLED_ATTR, False, create=True), \
+
+class NoDataDirTests(unittest.TestCase):
+    def test_unset_data_dir_holds_and_refuses_instead_of_crashing(self):
+        obj = {"mb_albumartistid": CHAINZ, "albumartist": "2 Chainz"}
+        with mock.patch.dict(os.environ), mock.patch.object(ca, "_default_cache", None), \
                 mock.patch.object(ca, "_fetch_artist") as fetch:
-            held = canonical_path.hold_reason({"mb_albumartistid": CHAINZ, "albumartist": "2 Chainz"},
-                                              singleton=False)
+            os.environ.pop("WEB_MANAGER_DATA_DIR", None)
+            held = canonical_path.hold_reason(obj, singleton=False)
+            with self.assertRaises(canonical_path.CanonicalArtistUnresolved) as raised:
+                canonical_path.folder_for(mock.Mock(get=obj.get, _db=None), False)
         fetch.assert_not_called()
-        self.assertEqual(held["reason"], ca.NOT_CACHED)
+        self.assertEqual(held["reason"], canonical_path.RESOLVER_UNAVAILABLE)
+        self.assertEqual(raised.exception.reason, canonical_path.RESOLVER_UNAVAILABLE)
 
 
 class StarterConfigTests(unittest.TestCase):

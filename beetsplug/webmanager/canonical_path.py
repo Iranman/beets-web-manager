@@ -9,12 +9,11 @@ Where a cache miss is resolved (the template itself never calls MusicBrainz):
 
 * Imports: ``import_task_created`` (as-is imports) and ``import_task_choice``
   (autotagged imports) run :func:`hold_reason` once per task, before Beets adds
-  anything or evaluates a destination. That is the only network lookup, and it
-  happens only inside Web Manager (see :func:`may_ask_musicbrainz`). A task
+  anything or evaluates a destination. That is the only network lookup (the
+  fixed MusicBrainz artist URL for a validated MBID, also in a bare ``beet``). A task
   that does not resolve is skipped (held) with ``task.webmanager_canonical_hold``,
   and Web Manager reports it as ``canonical_artist_unresolved`` and queues it for
-  Review. This covers Web Manager imports and a native ``beet import`` alike;
-  in a bare ``beet`` process a cache miss is held as ``not_cached``.
+  Review. This covers Web Manager imports and a native ``beet import`` alike.
 * Moves: the move, modify (with move), album relocation, replace-item-file and
   destination-preview operations call :func:`hold_reason` before any file moves
   and refuse with ``CANONICAL_ARTIST_UNRESOLVED``.
@@ -29,7 +28,6 @@ without it behaves exactly as before.
 
 from __future__ import annotations
 
-import urllib.request
 from typing import Any, Callable, Dict, Optional
 
 from beets.ui import UserError
@@ -37,6 +35,8 @@ from beets.ui import UserError
 FIELD = "canonical_artist"
 REFUSAL_CODE = "CANONICAL_ARTIST_UNRESOLVED"
 SKIP_REASON = "canonical_artist_unresolved"
+#: No name cache in this process (WEB_MANAGER_DATA_DIR unset): hold, never crash.
+RESOLVER_UNAVAILABLE = "resolver_unavailable"
 
 
 class CanonicalArtistUnresolved(UserError):
@@ -56,12 +56,12 @@ def _resolver():
     return canonical_artist
 
 
-def may_ask_musicbrainz() -> bool:
-    """True only inside Web Manager, where ``install_secure_urllib`` has pinned
-    outbound HTTP to the allowlist. A bare ``beet`` process never makes a network
-    call for this field: there a cache miss is NeedsReview ``not_cached``."""
-    from backend import security
-    return bool(getattr(urllib.request, security._INSTALLED_ATTR, False))
+def _cache(ca):
+    """The shared name cache, or None when this process has no data dir."""
+    try:
+        return ca.default_cache()
+    except RuntimeError:
+        return None
 
 
 def uses_field(lib) -> bool:
@@ -94,19 +94,22 @@ def path_settings(lib) -> Dict[str, Any]:
     return {"replacements": getattr(lib, "replacements", None) or None,
             "asciify": bool(config["asciify_paths"].get(bool)),
             "max_length": util.get_max_filename_length(),
-            "sep_replace": config["path_sep_replace"].as_str()}
+            "sep_replace": config["path_sep_replace"].as_str(),
+            "drive_sep_replace": config["drive_sep_replace"].as_str()}
 
 
 def hold_reason(obj, singleton: Optional[bool] = None, lib=None) -> Optional[Dict[str, Any]]:
     """None when ``obj`` (an Item, Album or field mapping) resolves to a
     canonical artist folder, else ``{"reason", "retryable", "detail"}``. May ask
-    MusicBrainz once (through provider_boundary, inside Web Manager only) and
-    caches the answer."""
+    MusicBrainz once (through provider_boundary) and caches the answer."""
     ca = _resolver()
+    cache = _cache(ca)
+    if cache is None:
+        return {"reason": RESOLVER_UNAVAILABLE, "retryable": False, "detail": {}}
     if singleton is None:
         singleton = _is_singleton(obj)
     ids, single, text = _owner(obj.get, singleton)
-    res = ca.resolve(ids, text, mb_albumartistid=single, cache_only=not may_ask_musicbrainz(),
+    res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache,
                      **path_settings(lib or getattr(obj, "_db", None)))
     if isinstance(res, ca.NeedsReview):
         return {"reason": res.reason, "retryable": res.retryable, "detail": dict(res.detail)}
@@ -116,8 +119,11 @@ def hold_reason(obj, singleton: Optional[bool] = None, lib=None) -> Optional[Dic
 def folder_for(obj, singleton: bool) -> str:
     """The template value: the cached canonical folder name, or a refusal."""
     ca = _resolver()
+    cache = _cache(ca)
+    if cache is None:
+        raise CanonicalArtistUnresolved(RESOLVER_UNAVAILABLE)
     ids, single, text = _owner(obj.get, singleton)
-    res = ca.resolve(ids, text, mb_albumartistid=single, cache_only=True,
+    res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache, cache_only=True,
                      **path_settings(getattr(obj, "_db", None)))
     if isinstance(res, ca.NeedsReview):
         raise CanonicalArtistUnresolved(res.reason, dict(res.detail))

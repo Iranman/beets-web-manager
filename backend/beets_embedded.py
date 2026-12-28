@@ -272,6 +272,8 @@ def migrate_artist_path_template(config_path: str, state_dir: Optional[str] = No
             return {**json.loads(state.read_text(encoding="utf-8")), "ran": False}
         if not os.path.isfile(config_path):
             return {"rewritten": [], "ran": False}
+        if os.path.islink(config_path):  # never write through a link; the self-test names the template
+            return {"rewritten": [], "ran": False, "skipped": "symlink"}
         with open(config_path, encoding="utf-8", newline="") as fh:
             text = fh.read()
         new_text, rewritten = _rewrite_paths_block(text)
@@ -293,7 +295,10 @@ def migrate_artist_path_template(config_path: str, state_dir: Optional[str] = No
                 Path(config_path).with_name(f"{os.path.basename(config_path)}.bak-canonical-artist-{stamp}"),
                 text, unique=True)
             replace_private_file(Path(config_path), new_text)
-            os.chmod(config_path, mode)
+            try:
+                os.chmod(config_path, mode)
+            except OSError as ex:  # the rewrite stands; record it either way
+                log.warning("Beets config %s: could not restore mode %o (%s)", config_path, mode, type(ex).__name__)
             report["backup"] = backup.name
             log.warning("Beets config %s: the artist folder of path format(s) %s now uses $canonical_artist "
                         "(backup: %s)", config_path, ", ".join(rewritten), backup.name)
@@ -521,7 +526,9 @@ class EmbeddedBeets:
                f"Beets' path format(s) {', '.join(legacy_paths)} name the artist folder from the tags' "
                "artist text, so each credit (\"A feat. B\", \"A & C\") gets its own folder. To keep one "
                "verified folder per artist, start them with $canonical_artist/ in config.yaml "
-               "(docs/CONFIGURATION.md, \"Artist folders\"). Web Manager does not change a custom template.",
+               "(docs/CONFIGURATION.md, \"Artist folders\"). Web Manager does not change a custom template"
+               + (", and did not migrate config.yaml because it is a symbolic link." if
+                  (getattr(self, "path_migration", None) or {}).get("skipped") == "symlink" else "."),
                severity="warning")
 
         existed = os.path.isfile(dbpath)
