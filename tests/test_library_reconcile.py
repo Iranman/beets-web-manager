@@ -86,6 +86,12 @@ class PathTests(_Base):
         self.assertEqual(rec.rebase("/musicx/a", "/music", "/d"), "")
         self.assertEqual(rec.rebase("/music", "/music/", "/d"), "/d")
         self.assertEqual(rec.rebase("", "/music", "/d"), "")
+        # Linux names may hold backslashes and trailing spaces: kept as is.
+        self.assertEqual(rec.rebase("/music/A\\B /x.flac", "/music", "/d"), "/d/A\\B /x.flac")
+
+    def test_relative_lidarr_root_is_refused(self):
+        with mock.patch.dict("os.environ", {"LIDARR_MUSIC_ROOT": "data/media/music"}):
+            self.assertEqual(rec.lidarr_music_root(), ("", "LIDARR_MUSIC_ROOT must be an absolute path"))
 
     def test_lidarr_root_from_env_wins(self):
         with mock.patch.dict("os.environ", {"LIDARR_MUSIC_ROOT": "/data/media/music/"}):
@@ -109,8 +115,8 @@ class LidarrSnapshotTests(_Base):
                                                  artist(3, "cccccccc-cccc-cccc-cccc-cccccccccccc", 0, 0, "/x")]})
         snap = rec.lidarr_snapshot([A1.upper(), 2, "dddddddd-dddd-dddd-dddd-dddddddddddd"])
         self.assertTrue(snap["ok"], snap)
-        self.assertEqual(sorted(snap["artists"]), [1, 2])
-        self.assertEqual(snap["artists"][1]["missing_count"], 2)
+        self.assertEqual(sorted(snap["artists"]), ["1", "2"])
+        self.assertEqual(snap["artists"]["1"]["missing_count"], 2)
         self.assertEqual(snap["not_in_lidarr"], ["dddddddd-dddd-dddd-dddd-dddddddddddd"])
 
     def test_failures_are_classified_not_raised(self):
@@ -126,7 +132,7 @@ class LidarrSnapshotTests(_Base):
                 snap = rec.lidarr_snapshot([A1])
                 self.assertFalse(snap["ok"])
                 self.assertEqual(snap["outcome"], outcome)
-                self.assertNotIn("unit-test-key", snap["error"])
+                self.assertNotIn("unit-test-key", json.dumps(snap))
 
     def test_bad_data(self):
         for body in (b"<html>", {"not": "a list"}, [artist(1, A1, -1, 3, "/p")],
@@ -177,6 +183,25 @@ class RescanTests(_Base):
                                   "addNewArtists": False,
                                   "folders": ["/data/media/music/One", "/data/media/music/One feat. X (a)"]}])
 
+    def test_before_survives_a_json_checkpoint(self):
+        self.lidarr([artist(1, A1, 12, 12, "/data/media/music/One")])
+        before = json.loads(json.dumps(rec.lidarr_snapshot([A1])))
+        res = self.run_rescan(before=before)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["regressions"], [])
+        self.assertEqual(json.loads(json.dumps(res))["artists"][0]["track_file_delta"], 4)
+
+    def test_int_keyed_before_still_works(self):
+        self.lidarr([artist(1, A1, 12, 12, "/data/media/music/One")])
+        snap = rec.lidarr_snapshot([A1])
+        snap["artists"] = {int(k): v for k, v in snap["artists"].items()}
+        self.assertTrue(self.run_rescan(before=snap)["ok"])
+
+    def test_unusable_before_is_refused(self):
+        self.route({})
+        res = self.run_rescan(before={"ok": True, "artists": {"x": {}}})
+        self.assertEqual(res["outcome"], "rejected")
+
     def test_regression_is_reported(self):
         self.lidarr([artist(1, A1, 7, 10, "/data/media/music/One")])
         res = self.run_rescan()
@@ -211,6 +236,7 @@ class RescanTests(_Base):
                 res = self.run_rescan()
                 self.assertFalse(res["ok"])
                 self.assertEqual(res["outcome"], outcome)
+                self.assertNotIn("unit-test-key", json.dumps(res))
 
     def test_unknown_command_status_is_bad_data(self):
         self.lidarr([], statuses=("weird",))
@@ -316,6 +342,37 @@ class PlexTests(_Base):
                 self.assertFalse(snap["ok"])
                 self.assertEqual(snap["outcome"], outcome)
                 self.assertNotIn("unit-test-token", json.dumps(snap))
+
+    def test_before_survives_a_json_checkpoint(self):
+        self.plex([ptrack("10", "/data/music/X feat. Y (m)/Album (2011) {r}/01.flac", 8, 3)],
+                  [ptrack("10", "/data/music/X (m)/Album (2011) {r}/01.flac", 8, 3)])
+        before = json.loads(json.dumps(rec.plex_snapshot(["/music/X feat. Y (m)"])))
+        self.assertTrue(rec.plex_rescan_folders({self.OLD: self.NEW}, before=before, sleep=lambda s: None)["ok"])
+
+    def test_non_numeric_section_key_is_refused(self):
+        router = self.route({("GET", "/library/sections"): {"MediaContainer": {"Directory": [
+            {"key": "../x", "type": "artist", "title": "Music"}]}}})
+        plex_service._PLEX_SECTION_CACHE.update({"at": 0.0, "key": None, "value": None})
+        self.addCleanup(plex_service._PLEX_SECTION_CACHE.update, {"at": 0.0, "key": None, "value": None})
+        self.assertEqual(rec.plex_snapshot(["/music/X"])["outcome"], "rejected")
+        before = {"ok": True, "section_key": "5/../1", "path_map": {"beets_root": "/music", "plex_root": "/m"},
+                  "tracks": {}}
+        res = rec.plex_rescan_folders({self.OLD: self.NEW}, before=before, sleep=lambda s: None)
+        self.assertEqual(res["outcome"], "rejected")
+        self.assertFalse([c for c in router.calls if "refresh" in c[1]])
+
+    def test_endless_paging_stops(self):
+        rows = [ptrack(str(i), f"/data/music/Z/{i}.flac") for i in range(100)]
+        self.route({
+            ("GET", "/library/sections"): {"MediaContainer": {"Directory": [{"key": "5", "type": "artist"}]}},
+            ("GET", "/library/sections/5"): {"MediaContainer": {"Location": [{"path": "/data/music"}]}},
+            ("GET", "/library/sections/5/all"): {"MediaContainer": {"Metadata": rows}},  # never ends
+        })
+        with mock.patch.object(app_runtime, "PLEX_INDEX_PAGE_SIZE", 100), \
+                mock.patch.object(rec, "PLEX_MAX_PAGES", 5):
+            snap = rec.plex_snapshot(["/music/Z"])
+        self.assertFalse(snap["ok"])
+        self.assertEqual(snap["outcome"], "transient_error")
 
     def test_not_configured_and_no_snapshot(self):
         with mock.patch.object(plex_service, "_plex_configured", return_value=False):

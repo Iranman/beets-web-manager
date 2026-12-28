@@ -42,6 +42,8 @@ LIDARR_RESCAN_TIMEOUT = 900.0  # a large artist folder on a slow NAS takes minut
 LIDARR_POLL_SECONDS = 3.0
 PLEX_RESCAN_TIMEOUT = 900.0
 PLEX_POLL_SECONDS = 5.0
+PLEX_READ_SECONDS = 600.0  # one whole paged track read
+PLEX_MAX_PAGES = 1000      # x PLEX_INDEX_PAGE_SIZE (500 by default) = 500k tracks
 #: Lidarr command states (CommandStatus) that end a command.
 _LIDARR_DONE = {"completed"}
 _LIDARR_FAILED = {"failed", "aborted", "cancelled", "orphaned"}
@@ -76,8 +78,11 @@ def _count(value: Any) -> int:
 # ── path translation ────────────────────────────────────────────────────────
 
 def _norm(path: Any) -> str:
-    raw = _s(path).strip().replace("\\", "/")
-    if not raw:
+    """A POSIX path, normalized. Backslashes and surrounding spaces are kept:
+    every path here is a Linux path (Web Manager, Lidarr and Plex run in
+    Linux containers), where both are legal in a file name."""
+    raw = _s(path)
+    if not raw.strip():
         return ""
     out = posixpath.normpath(raw)
     return "/" if out in ("/", "//") else out.rstrip("/")
@@ -105,8 +110,10 @@ def lidarr_music_root(*, timeout: float = 20.0) -> Tuple[str, str]:
     """(root, source): ``LIDARR_MUSIC_ROOT``, else Lidarr's only root folder.
     ("", reason) when it cannot be known; raises ProviderError when Lidarr
     cannot be asked."""
-    configured = _norm(os.environ.get("LIDARR_MUSIC_ROOT", ""))
+    configured = _norm(os.environ.get("LIDARR_MUSIC_ROOT", "").strip())
     if configured:
+        if not configured.startswith("/"):
+            return "", "LIDARR_MUSIC_ROOT must be an absolute path"
         return configured, "LIDARR_MUSIC_ROOT"
     folders = _lidarr_json("/api/v1/rootfolder", timeout=timeout)
     if not isinstance(folders, list):
@@ -172,12 +179,13 @@ def lidarr_snapshot(artists: Iterable[Any], *, timeout: float = 60.0) -> Dict[st
     Lidarr artist ids), from one ``GET /api/v1/artist``.
 
     -> {"ok", "outcome", "error", "taken_at",
-        "artists": {lidarr_id: {"lidarr_id", "mbid", "name", "path",
+        "artists": {str(lidarr_id): {"lidarr_id", "mbid", "name", "path",
                                 "track_file_count", "track_count",
                                 "missing_count", "size_on_disk"}},
         "not_in_lidarr": [requested keys Lidarr does not have]}
     ``missing_count`` = Lidarr's ``trackCount - trackFileCount`` (monitored
-    tracks without a file: what Lidarr would search for)."""
+    tracks without a file: what Lidarr would search for). Keys are strings
+    so the snapshot survives a JSON checkpoint unchanged."""
     wanted = [a for a in artists or ()]
     ids = {a for a in wanted if isinstance(a, int) and not isinstance(a, bool)}
     mbids = {_s(a).strip().lower() for a in wanted if isinstance(a, str) and _s(a).strip()}
@@ -186,18 +194,18 @@ def lidarr_snapshot(artists: Iterable[Any], *, timeout: float = 60.0) -> Dict[st
         rows = _lidarr_json("/api/v1/artist", timeout=timeout)
         if not isinstance(rows, list):
             raise _malformed("lidarr")
-        found: Dict[int, Dict[str, Any]] = {}
+        found: Dict[str, Dict[str, Any]] = {}
         for artist in rows:
             if not isinstance(artist, dict):
                 raise _malformed("lidarr")
             mbid = _s(artist.get("foreignArtistId")).strip().lower()
             if artist.get("id") in ids or mbid in mbids:
                 row = _artist_row(artist)
-                found[row["lidarr_id"]] = row
+                found[str(row["lidarr_id"])] = row
     except Exception as exc:
         base.update(_failure("lidarr", exc))
         return base
-    seen_ids = set(found)
+    seen_ids = {r["lidarr_id"] for r in found.values()}
     seen_mbids = {r["mbid"] for r in found.values()}
     base.update(ok=True, outcome=PO.CONFIRMED.value if found else PO.NO_RESULT.value, artists=found,
                 not_in_lidarr=sorted((ids - seen_ids), key=str) + sorted(mbids - seen_mbids))
@@ -253,7 +261,12 @@ def rescan_artists(artists: Iterable[Any], *, before: Optional[Dict[str, Any]] =
         out.update(outcome=before.get("outcome"), error=before.get("error"))
         return out
     out["not_in_lidarr"] = list(before.get("not_in_lidarr") or [])
-    prior: Dict[int, Dict[str, Any]] = dict(before.get("artists") or {})
+    # Keyed by int id; accepts str keys (the JSON form) and int keys alike.
+    try:
+        prior: Dict[int, Dict[str, Any]] = {int(k): v for k, v in dict(before.get("artists") or {}).items()}
+    except (TypeError, ValueError):
+        out.update(outcome=PO.REJECTED.value, error="The Lidarr snapshot from before the batch is not usable")
+        return out
     if not prior:
         out.update(ok=True, outcome=PO.NO_RESULT.value)
         return out
@@ -297,7 +310,7 @@ def rescan_artists(artists: Iterable[Any], *, before: Optional[Dict[str, Any]] =
         return out
     now = after.get("artists") or {}
     for aid in ids:
-        b, a = prior[aid], now.get(aid)
+        b, a = prior[aid], now.get(str(aid))
         if a is None:  # the artist vanished from Lidarr during the batch
             row = {**_identity(b), "before": _counts(b), "after": None,
                    "track_file_delta": None, "missing_delta": None, "regressed": True}
@@ -334,7 +347,14 @@ def _plex_section() -> Any:
     _, key, _ = plex_service._plex_find_music_section()
     if not key:
         raise provider_boundary.ProviderError(PO.NOT_CONFIGURED, "no music section", provider="plex")
-    return key
+    if not _section_key_ok(key):
+        raise provider_boundary.ProviderError(PO.REJECTED, "unexpected section key", provider="plex")
+    return str(key)
+
+
+def _section_key_ok(key: Any) -> bool:
+    """Plex section keys are numeric; anything else would go into a URL path."""
+    return isinstance(key, (str, int)) and not isinstance(key, bool) and str(key).isdigit()
 
 
 def _plex_container(answer: Any) -> Dict[str, Any]:
@@ -352,10 +372,12 @@ def _plex_tracks_under(section_key: Any, plex_folders: List[str], path_map: Dict
     """{web manager path: track row} for every Plex track part under the folders."""
     tracks: Dict[str, Any] = {}
     start, size = 0, int(app_runtime.PLEX_INDEX_PAGE_SIZE)
-    while True:
+    deadline = time.time() + PLEX_READ_SECONDS  # _plex_request takes a time.time() deadline
+    for _page in range(PLEX_MAX_PAGES):
         mc = _plex_container(plex_service._plex_request(
             f"/library/sections/{section_key}/all",
-            {"type": 10, "X-Plex-Container-Start": start, "X-Plex-Container-Size": size}, attempts=2))
+            {"type": 10, "X-Plex-Container-Start": start, "X-Plex-Container-Size": size}, attempts=2,
+            deadline=deadline))
         page = mc.get("Metadata") or []
         if not isinstance(page, list):
             raise _malformed("plex")
@@ -374,6 +396,7 @@ def _plex_tracks_under(section_key: Any, plex_folders: List[str], path_map: Dict
         total = mc.get("totalSize")
         if not page or (isinstance(total, int) and start >= total) or len(page) < size:
             return tracks
+    raise provider_boundary.ProviderError(PO.TRANSIENT_ERROR, "too many pages", provider="plex")
 
 
 def _plex_folders(folders: Iterable[str], path_map: Dict[str, str]) -> Tuple[List[str], List[str]]:
@@ -458,8 +481,11 @@ def plex_rescan_folders(moves: Mapping[str, str], *, before: Dict[str, Any],
         out.update(outcome=(before or {}).get("outcome") or PO.REJECTED.value,
                    error="No usable Plex snapshot from before the batch")
         return out
+    if not _section_key_ok(before.get("section_key")):
+        out.update(outcome=PO.REJECTED.value, error="The Plex snapshot from before the batch is not usable")
+        return out
     try:
-        key = before["section_key"]
+        key = str(before["section_key"])
         path_map = before["path_map"]
         dest, d_unmapped = _plex_folders({posixpath.dirname(_norm(n)) for n in moves.values()}, path_map)
         src, s_unmapped = _plex_folders({posixpath.dirname(_norm(o)) for o in moves}, path_map)
