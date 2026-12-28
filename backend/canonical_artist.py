@@ -25,13 +25,15 @@ import json
 import re
 import threading
 import time
+import unicodedata
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Pattern, Sequence, Tuple, Union
 
 import backend.provider_boundary as provider_boundary
-from backend.app_runtime import WEB_MANAGER_DATA_DIR, _MB_UUID_RE, _s, _split_beets_multi
+from backend.app_runtime import WEB_MANAGER_DATA_DIR, _MB_UUID_RE, _s
 from backend.json_state import atomic_write_json, load_json_object
 
 CACHE_FILENAME = "canonical_artist_names.json"
@@ -53,6 +55,26 @@ BEETS_DEFAULT_REPLACEMENTS: List[Tuple[Pattern[str], str]] = [
     )
 ]
 
+# beets.util.CHAR_REPLACE: what Beets falls back to when truncation fights the
+# user's replacements (legalize_path's last stage).
+BEETS_FALLBACK_REPLACEMENTS: List[Tuple[Pattern[str], str]] = [
+    (re.compile(p), r) for p, r in (
+        (r'[\\/]', '_'),
+        (r'^\.', '_'),
+        (r'[\x00-\x1f]', ''),
+        (r'[<>:"\?\*\|]', '_'),
+        (r'\.$', '_'),
+        (r'\s+$', ''),
+    )
+]
+# beets.util.MAX_FILENAME_LENGTH: Beets' cap when ``max_filename_length`` is 0.
+BEETS_MAX_FILENAME_LENGTH = 200
+
+# MusicBrainz asks for at most one request per second per client.
+MB_MIN_INTERVAL_SECONDS = 1.0
+_mb_pace_lock = threading.Lock()
+_mb_last_request = 0.0
+
 # Trailing " (mbid)" only: the artist-folder form. Album folders use {braces}.
 _FOLDER_RE = re.compile(r'^(?P<name>.*?)\s*\((?P<mbid>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
                         r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\)$')
@@ -65,6 +87,7 @@ FOLDER_MBID_CONFLICT = "folder_mbid_conflict"
 MBID_NOT_FOUND = "mbid_not_found"
 MBID_REDIRECTED = "mbid_redirected"
 MB_NAME_MISSING = "mb_name_missing"
+FOLDER_NAME_TOO_LONG = "folder_name_too_long"
 PROVIDER_UNAVAILABLE = "provider_unavailable"
 PROVIDER_RATE_LIMITED = "provider_rate_limited"
 RETRYABLE_REASONS = frozenset({PROVIDER_UNAVAILABLE, PROVIDER_RATE_LIMITED})
@@ -141,11 +164,35 @@ def sanitize_component(text: str, replacements: Optional[Sequence[Tuple[Pattern[
     return out
 
 
+def _truncate(text: str, max_length: int) -> str:
+    # beets.util.truncate_str: byte length; a split character is dropped.
+    return text.encode("utf-8")[:max_length].decode("utf-8", "ignore")
+
+
 def folder_name(canonical_name: str, mbid: str,
-                replacements: Optional[Sequence[Tuple[Pattern[str], str]]] = None) -> str:
-    """``<name> (<mbid>)`` sanitised as one component, as Beets sanitises the
-    evaluated template (so "R.E.M." keeps its final dot)."""
-    return sanitize_component(f"{_s(canonical_name).strip()} ({mbid.lower()})", replacements)
+                replacements: Optional[Sequence[Tuple[Pattern[str], str]]] = None, *,
+                asciify: bool = False, max_length: int = BEETS_MAX_FILENAME_LENGTH,
+                sep_replace: str = "_") -> str:
+    """``<name> (<mbid>)`` built the way Beets builds a directory component of
+    ``Item.destination``: ``asciify_paths`` (unidecode, separators ->
+    ``path_sep_replace``), then ``util.legalize_path`` (sanitise, truncate to
+    ``max_length`` bytes, re-sanitise; fall back to Beets' built-in replacements
+    when truncation fights the user's). The whole component is sanitised at
+    once, so "R.E.M." keeps its final dot.
+
+    Pass the user's settings: ``replacements=lib.replacements``,
+    ``asciify=config['asciify_paths']``, ``max_length=util.get_max_filename_length()``,
+    ``sep_replace=config['path_sep_replace']``. Every caller must pass the same
+    values, or two callers build different folders and moves churn."""
+    text = f"{_s(canonical_name)} ({_s(mbid).lower()})"
+    if asciify:
+        from unidecode import unidecode  # Beets' own dependency
+        text = unidecode(unicodedata.normalize("NFC", text)).replace("/", sep_replace).replace("\\", sep_replace)
+    first = _truncate(sanitize_component(text, replacements), max_length)
+    second = sanitize_component(first, replacements)
+    if _truncate(second, max_length) == second:
+        return second
+    return _truncate(sanitize_component(first, BEETS_FALLBACK_REPLACEMENTS), max_length)
 
 
 def parse_folder_name(name: str) -> Optional[Tuple[str, str]]:
@@ -171,28 +218,64 @@ def group_folders_by_mbid(names: Iterable[str]) -> Tuple[Dict[str, List[str]], L
     return groups, unparsed
 
 
-def _mbid_list(value: Any) -> Tuple[List[str], bool]:
-    """(valid MBIDs in credit order, True when something non-empty was invalid)."""
-    parts = value if isinstance(value, (list, tuple)) else [value]
+def _mbid_list(value: Any) -> Tuple[List[str], Optional[str]]:
+    """(MBIDs in credit order, problem reason or None).
+
+    A completely empty field is ``([], None)``. Otherwise every position must
+    hold a UUID: a blank first position is ``missing_mbid`` (the owner is
+    unknown, and the second artist must never inherit the album) and any other
+    blank or non-UUID position is ``invalid_mbid``. Empty parts are kept, unlike
+    ``_split_beets_multi``, so positions never shift."""
+    if isinstance(value, (list, tuple)):
+        parts = [_s(p).strip() for p in value]
+    else:
+        text = _s(value).strip()
+        sep = "\0" if "\0" in text else (";" if ";" in text else None)
+        parts = [p.strip() for p in text.split(sep)] if sep else [text]
+    if not any(parts):
+        return [], None
     ids: List[str] = []
-    invalid = False
-    for part in parts:
-        for text in _split_beets_multi(_s(part)):
-            if _MB_UUID_RE.match(text):
-                ids.append(text.lower())
-            else:
-                invalid = True
-    return ids, invalid
+    for index, part in enumerate(parts):
+        if not part:
+            return [], MISSING_MBID if index == 0 else INVALID_MBID
+        if not _MB_UUID_RE.match(part):
+            return [], INVALID_MBID
+        ids.append(part.lower())
+    return ids, None
+
+
+def _pace_musicbrainz() -> None:
+    """Hold this process to MB_MIN_INTERVAL_SECONDS between resolver requests."""
+    global _mb_last_request
+    with _mb_pace_lock:
+        wait = _mb_last_request + MB_MIN_INTERVAL_SECONDS - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _mb_last_request = time.monotonic()
+
+
+def _is_mb_rate_limit_503(exc: BaseException) -> bool:
+    # MusicBrainz throttles with 503 and a body naming the rate limit.
+    if not (isinstance(exc, urllib.error.HTTPError) and exc.code == 503):
+        return False
+    try:
+        return b"rate limit" in (exc.read(4096) or b"").lower()
+    except Exception:
+        return False
 
 
 def _fetch_artist(mbid: str) -> Dict[str, Any]:
     """The MusicBrainz artist JSON. Raises provider_boundary.ProviderError."""
     req = urllib.request.Request(f"https://musicbrainz.org/ws/2/artist/{mbid}?fmt=json",
                                  headers={"User-Agent": "BeetsWebControl/1.0 (beets-webcontrol)"})
+    _pace_musicbrainz()
     try:
         with provider_boundary.opened("musicbrainz", req, timeout=8) as resp:
             data = json.loads(resp.read())
     except Exception as exc:
+        if _is_mb_rate_limit_503(exc):
+            raise provider_boundary.ProviderError(provider_boundary.ProviderOutcome.RATE_LIMITED,
+                                                  "MusicBrainz rate limit", status_code=503) from exc
         raise provider_boundary.classify_exception(exc) from exc
     if not isinstance(data, dict):
         raise provider_boundary.ProviderError(provider_boundary.ProviderOutcome.TRANSIENT_ERROR, "malformed response")
@@ -232,7 +315,8 @@ def lookup_name(mbid: str, *, refresh: bool = False, cache: Optional[ArtistNameC
 
 def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: str = "",
             folder_mbid: str = "", refresh: bool = False, cache: Optional[ArtistNameCache] = None,
-            replacements: Optional[Sequence[Tuple[Pattern[str], str]]] = None) -> Result:
+            replacements: Optional[Sequence[Tuple[Pattern[str], str]]] = None, asciify: bool = False,
+            max_length: int = BEETS_MAX_FILENAME_LENGTH, sep_replace: str = "_") -> Result:
     """Resolve the canonical artist folder for one album.
 
     ``mb_albumartistids``: Beets' multi-value field (list, or a ``\\0``/``;``
@@ -241,13 +325,14 @@ def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: 
     credit text, used only as review context. ``folder_mbid``: the MBID parsed
     from the folder the album currently sits in (Clean All); a different MBID
     there is a conflict. ``refresh`` re-asks MusicBrainz (rename detection);
-    a failed refresh is NeedsReview, never the stale name."""
+    a failed refresh is NeedsReview, never the stale name. ``replacements``,
+    ``asciify``, ``max_length`` and ``sep_replace`` go to ``folder_name``."""
     context = {"albumartist": _s(albumartist)}
-    ids, invalid = _mbid_list(mb_albumartistids)
-    single, single_invalid = _mbid_list(mb_albumartistid)
-    if invalid or single_invalid:
-        return NeedsReview(INVALID_MBID, {**context, "mb_albumartistids": _s(mb_albumartistids),
-                                          "mb_albumartistid": _s(mb_albumartistid)})
+    ids, problem = _mbid_list(mb_albumartistids)
+    single, single_problem = _mbid_list(mb_albumartistid)
+    if problem or single_problem:
+        return NeedsReview(problem or single_problem, {**context, "mb_albumartistids": _s(mb_albumartistids),
+                                                       "mb_albumartistid": _s(mb_albumartistid)})
     if not ids:
         ids = single
     if not ids:
@@ -255,11 +340,16 @@ def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: 
     mbid = ids[0]
     if single and single[0] != mbid:
         return NeedsReview(CONFLICTING_MBIDS, {**context, "mb_albumartistid": single[0], "first_credited": mbid})
-    folder_ids, folder_invalid = _mbid_list(folder_mbid)
-    if folder_invalid or (folder_ids and folder_ids[0] != mbid):
+    folder_ids, folder_problem = _mbid_list(folder_mbid)
+    if folder_problem or (folder_ids and folder_ids[0] != mbid):
         return NeedsReview(FOLDER_MBID_CONFLICT, {**context, "folder_mbid": _s(folder_mbid), "album_mbid": mbid})
     found = lookup_name(mbid, refresh=refresh, cache=cache)
     if isinstance(found, NeedsReview):
         return NeedsReview(found.reason, {**context, **found.detail})
     name, source = found
-    return Resolved(mbid=mbid, canonical_name=name, folder_name=folder_name(name, mbid, replacements), source=source)
+    built = folder_name(name, mbid, replacements, asciify=asciify, max_length=max_length, sep_replace=sep_replace)
+    parsed = parse_folder_name(built)
+    if not parsed or parsed[1] != mbid:
+        # Truncation cut the MBID off: the folder would lose its ownership key.
+        return NeedsReview(FOLDER_NAME_TOO_LONG, {**context, "mbid": mbid, "max_length": max_length})
+    return Resolved(mbid=mbid, canonical_name=name, folder_name=built, source=source)

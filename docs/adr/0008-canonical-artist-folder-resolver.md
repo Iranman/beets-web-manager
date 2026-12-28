@@ -45,14 +45,19 @@ Module `backend.canonical_artist` sits in the domain layer: it imports only
 
 ```python
 resolve(mb_albumartistids, albumartist="", *, mb_albumartistid="", folder_mbid="",
-        refresh=False, cache=None, replacements=None) -> Resolved | NeedsReview
+        refresh=False, cache=None, replacements=None, asciify=False,
+        max_length=200, sep_replace="_") -> Resolved | NeedsReview
 ```
 
 - `mb_albumartistids`: Beets' multi-value field, in credit order, as a list or a
-  `\0`/`;`-joined string. Element 0 is the owner.
+  `\0`/`;`-joined string. Element 0 is the owner. Positions are kept as given and
+  never compacted, so a blank or `None` entry cannot shift the owner. A blank first
+  entry gives `missing_mbid`, even when later entries are valid: the second artist
+  never inherits the album. A blank or non-UUID later entry gives `invalid_mbid`.
 - `mb_albumartistid`: Beets' single-value field. It is optional. When both fields are
-  given, it must equal element 0 of `mb_albumartistids`. When the multi-value field is
-  empty, this field alone is used.
+  given, it must equal element 0 of `mb_albumartistids`. This field is used alone only
+  when the multi-value field is completely empty (every entry blank); a field with a
+  blank first entry and valid later entries is `missing_mbid`, not a fall-through.
 - `albumartist`: the credit text. It is used only as review context, never to name a folder.
 - `folder_mbid`: the MBID parsed from the folder the album sits in now (Clean All).
   When it is non-empty and different from the album's owner MBID, the result is `NeedsReview`.
@@ -62,14 +67,28 @@ resolve(mb_albumartistids, albumartist="", *, mb_albumartistid="", folder_mbid="
 - `replacements`: a list of `(compiled regex, replacement)` pairs. Pass Beets'
   `lib.replacements` to honour the user's `replace:` config. The default is Beets 2.14.1's
   `config_default.yaml` list (`BEETS_DEFAULT_REPLACEMENTS`).
+- `asciify`, `max_length`, `sep_replace`: Beets' `asciify_paths`, effective maximum
+  filename length and `path_sep_replace`. Defaults are Beets' defaults (`False`, 200 =
+  `beets.util.MAX_FILENAME_LENGTH`, `"_"`). These, and `replacements`, are passed to
+  `folder_name`.
+
+**Every caller that builds or compares a folder must pass the user's Beets settings**:
+`replacements=lib.replacements`, `asciify=bool(config["asciify_paths"])`,
+`max_length=beets.util.get_max_filename_length()`,
+`sep_replace=config["path_sep_replace"].as_str()`. The `$canonical_artist` path field
+and Clean All must pass identical values, or they build different folder names and
+albums move back and forth.
 
 `Resolved(mbid, canonical_name, folder_name, source)`:
 
 - `mbid`: the lower-case owner MBID.
 - `canonical_name`: the current MusicBrainz name, unsanitised, for display.
-- `folder_name`: the whole component `"<name> (<mbid>)"`, sanitised the way Beets'
-  `util.sanitize_path` sanitises an evaluated template. Sanitising the whole component
-  means "R.E.M. (…)" keeps its dot.
+- `folder_name`: the whole component `"<name> (<mbid>)"`, built exactly as Beets 2.14.1
+  builds a directory component of `Item.destination`: `asciify_path` when `asciify`,
+  then `util.legalize_path` (sanitise, truncate to `max_length` UTF-8 bytes, re-sanitise,
+  and fall back to `beets.util.CHAR_REPLACE` when truncation fights the user's
+  replacements). Sanitising the whole component means "R.E.M. (…)" keeps its dot.
+  A test compares it with the real `beets.util.legalize_path`.
 - `source`: `"cache"` or `"musicbrainz"`.
 
 `NeedsReview(reason, detail)` has a `retryable` property, which is True only for
@@ -85,7 +104,8 @@ provider failures. The reason codes are stable:
 | `mbid_redirected` | MusicBrainz merged the MBID into another (`detail.redirected_to`) | no |
 | `mb_name_missing` | MusicBrainz answered with no name | no |
 | `provider_unavailable` | MusicBrainz was down, timed out, refused or sent a malformed response | yes |
-| `provider_rate_limited` | MusicBrainz answered 429 | yes |
+| `provider_rate_limited` | MusicBrainz answered 429, or 503 with its rate-limit body | yes |
+| `folder_name_too_long` | truncation to `max_length` cut the `(mbid)` off the folder name | no |
 
 Every `detail` carries `albumartist` plus the fields that explain the reason. It
 holds no secrets.
@@ -96,9 +116,13 @@ Helpers:
   `" (<uuid>)"`. The album form `{uuid}` and names without an MBID give `None`.
 - `group_folders_by_mbid(names) -> ({mbid: [names]}, [names without MBID])` groups by
   identical MBID only.
-- `folder_name(canonical_name, mbid, replacements=None)` and
-  `sanitize_component(text, replacements=None)`.
+- `folder_name(canonical_name, mbid, replacements=None, *, asciify=False,
+  max_length=200, sep_replace="_")` and `sanitize_component(text, replacements=None)`.
 - `lookup_name(mbid, *, refresh=False, cache=None) -> (name, source) | NeedsReview`.
+
+MusicBrainz pacing: the resolver spaces its own requests at least
+`MB_MIN_INTERVAL_SECONDS` (1.0) apart per process, so callers need not pace. Cache hits
+make no request. Other MusicBrainz callers in the process are not counted against it.
 
 ### Obligations on callers
 

@@ -79,6 +79,23 @@ class ResolverTests(unittest.TestCase):
         self.assertFalse(r.retryable)
         self.fetch.assert_not_called()
 
+    def test_blank_first_credit_never_falls_to_second_artist(self):
+        self.resolve([CHAINZ], "")   # both artists cached: only the blank decides
+        self.resolve([LUDACRIS], "")
+        for value in (["", LUDACRIS], "\0" + LUDACRIS, ";" + LUDACRIS, [None, LUDACRIS], [" ", LUDACRIS]):
+            r = self.resolve(value, "2 Chainz & Ludacris")
+            self.assertIsInstance(r, ca.NeedsReview, repr(value))
+            self.assertEqual(r.reason, ca.MISSING_MBID, repr(value))
+
+    def test_blank_later_credit_is_invalid(self):
+        for value in ([CHAINZ, ""], CHAINZ + "\0", CHAINZ + ";;" + LUDACRIS, [CHAINZ, None, LUDACRIS]):
+            self.assertEqual(self.resolve(value, "x").reason, ca.INVALID_MBID, repr(value))
+
+    def test_blank_first_credit_does_not_fall_through_to_single_field(self):
+        r = self.resolve(["", LUDACRIS], "x", mb_albumartistid=CHAINZ)
+        self.assertEqual(r.reason, ca.MISSING_MBID)
+        self.assertEqual(self.resolve(["", ""], "x", mb_albumartistid=CHAINZ).mbid, CHAINZ)   # wholly empty
+
     def test_invalid_mbid_is_review(self):
         self.assertEqual(self.resolve(f"{CHAINZ};not-an-mbid", "x").reason, ca.INVALID_MBID)
 
@@ -142,6 +159,75 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(ca.folder_name("-x", CHAINZ), f"_x ({CHAINZ})")
 
 
+    def test_truncation_that_cuts_the_mbid_is_review(self):
+        r = self.resolve([CHAINZ], "", max_length=30)
+        self.assertEqual(r.reason, ca.FOLDER_NAME_TOO_LONG)
+
+    def test_beets_path_options_pass_through(self):
+        r = self.resolve([CHAINZ], "", asciify=True, max_length=255)
+        self.assertEqual(r.folder_name, f"2 Chainz ({CHAINZ})")
+
+
+class PacingTests(unittest.TestCase):
+    def test_requests_are_spaced_one_second_apart(self):
+        clock = [100.0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(round(seconds, 3))
+            clock[0] += seconds
+
+        with mock.patch.object(ca.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(ca.time, "sleep", side_effect=sleep), \
+                mock.patch.object(ca, "_mb_last_request", 0.0):
+            ca._pace_musicbrainz()
+            clock[0] += 0.25
+            ca._pace_musicbrainz()
+        self.assertEqual(sleeps, [0.75])
+
+
+class BeetsParityTests(unittest.TestCase):
+    """folder_name builds the same directory component Beets 2.14.1 does."""
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        import re
+
+        import beets
+        import beets.util as bu
+        import yaml
+        default = os.path.join(os.path.dirname(beets.__file__), "config_default.yaml")
+        with open(default, encoding="utf-8") as fh:
+            cls.config_replace = [(re.compile(k), v) for k, v in yaml.safe_load(fh)["replace"].items()]
+        cls.bu = bu
+
+    def beets_component(self, text, max_length=200, asciify=False):
+        with mock.patch.object(self.bu, "get_max_filename_length", return_value=max_length):
+            if asciify:
+                text = self.bu.asciify_path(text)
+            path, _ = self.bu.legalize_path(f"{text}/01 Track", self.config_replace, ".mp3")
+        return path.replace("\\", "/").split("/")[0]
+
+    def test_default_replacements_match_beets_config(self):
+        self.assertEqual([(r.pattern, v) for r, v in ca.BEETS_DEFAULT_REPLACEMENTS],
+                         [(r.pattern, v) for r, v in self.config_replace])
+        self.assertEqual([(r.pattern, v) for r, v in ca.BEETS_FALLBACK_REPLACEMENTS],
+                         [(r.pattern, v) for r, v in self.bu.CHAR_REPLACE])
+        self.assertEqual(ca.BEETS_MAX_FILENAME_LENGTH, self.bu.MAX_FILENAME_LENGTH)
+
+    def test_components_match_beets_legalize_path(self):
+        names = ["2 Chainz", "R.E.M.", ".hack", "-x", "AC:DC?", 'Say "Hi"', "  Pad  ", "Sigur Rós",
+                 "Tab\tName", "Name.", "坂本龍一", "x" * 300, "é" * 150]
+        for name in names:
+            text = f"{name} ({CHAINZ})"
+            for max_length in (200, 60, 41):
+                self.assertEqual(ca.folder_name(name, CHAINZ, self.config_replace, max_length=max_length),
+                                 self.beets_component(text, max_length), (name, max_length))
+            self.assertEqual(ca.folder_name(name, CHAINZ, self.config_replace, asciify=True),
+                             self.beets_component(text, asciify=True), name)
+
+
 class FolderNameTests(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(ca.parse_folder_name(f"2 Chainz ({CHAINZ.upper()})"), ("2 Chainz", CHAINZ))
@@ -166,19 +252,22 @@ class DefaultFetcherTests(unittest.TestCase):
     def setUp(self):
         pb.reset_provider_health()
         self.addCleanup(pb.reset_provider_health)
-        for p in (mock.patch.dict("os.environ", {"PROVIDER_MAX_ATTEMPTS": "1"}),):
+        for p in (mock.patch.dict("os.environ", {"PROVIDER_MAX_ATTEMPTS": "1"}),
+                  mock.patch.object(ca, "MB_MIN_INTERVAL_SECONDS", 0.0)):
             p.start()
             self.addCleanup(p.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.cache = ca.ArtistNameCache(Path(tmp.name) / ca.CACHE_FILENAME)
 
-    def _http_error(self, code):
-        return urllib.error.HTTPError("https://musicbrainz.org/ws/2/artist/x", code, "err", {}, io.BytesIO(b""))
+    def _http_error(self, code, body=b""):
+        return urllib.error.HTTPError("https://musicbrainz.org/ws/2/artist/x", code, "err", {}, io.BytesIO(body))
 
     def test_rate_limit_and_down_route_to_review(self):
         for exc, reason in ((self._http_error(429), ca.PROVIDER_RATE_LIMITED),
                             (self._http_error(503), ca.PROVIDER_UNAVAILABLE),
+                            (self._http_error(503, b"Your requests are exceeding the allowable rate limit."),
+                             ca.PROVIDER_RATE_LIMITED),
                             (urllib.error.URLError("no route"), ca.PROVIDER_UNAVAILABLE)):
             with mock.patch.object(urllib.request, "urlopen", side_effect=exc):
                 self.assertEqual(ca.resolve([CHAINZ], "", cache=self.cache).reason, reason)
