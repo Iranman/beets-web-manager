@@ -129,6 +129,11 @@ def run_replace_item_file():
     # deleted) only when the caller names it by content hash -- after its
     # own review proved the audio identical -- and it is still untracked
     # and unchanged. Checked before anything is mutated.
+    from . import canonical_path
+    held = canonical_path.check(lib, target)
+    if held:  # ADR 0008: Beets would place the file under an unverified artist folder
+        return fail(f"No verified artist folder for this track ({held['reason']}); nothing was changed.",
+                    canonical_path.REFUSAL_CODE, 409)
     destination = _planned_destination(target, source_path)
     occupant = ""
     if os.path.exists(destination) and not os.path.samefile(destination, source_path) \

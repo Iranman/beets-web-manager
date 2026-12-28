@@ -4470,6 +4470,9 @@ _RELOCATION_REFUSALS = {
     "BLANK_IDENTITY": "The album has no artist or album name to place it under; fix its tags first. "
                       "Nothing was moved.",
     "UNDONE": "Beets could not finish and put every file back; nothing was changed.",
+    "CANONICAL_ARTIST_UNRESOLVED": "The album has no verified artist folder (a valid MusicBrainz artist ID that "
+                                   "MusicBrainz confirms). Fix its artist ID, or retry once MusicBrainz "
+                                   "answers. Nothing was moved.",
     "BEETS_NOT_FOUND": "This image's webmanager plugin is older than 1.16.0; use the published Web Manager image; nothing was changed.",
     "INVALID_REQUEST": "Beets refused the request as malformed; nothing was changed.",
     "SOURCE_CHANGED": "A torrent original is gone or changed since the album was linked into the library "

@@ -161,6 +161,14 @@ all, should call with `cache_only=True`.
 - **Beets path field (`$canonical_artist`, beets-integration).** Return
   `Resolved.folder_name` for the artist component. On `NeedsReview`, do not emit a
   credit-based folder. Refuse or hold the import and route it to Review with the reason code.
+  Implemented in `beetsplug/webmanager/canonical_path.py`: the field is cache-only and
+  raises `CanonicalArtistUnresolved` (a Beets `UserError`) on a miss or `NeedsReview`.
+  Misses are resolved once per album before anything is placed: at `import_task_created`
+  (as-is) and `import_task_choice` (autotagged), which skip (hold) an unresolved task as
+  `canonical_artist_unresolved` so Web Manager queues it for Review, and before the
+  move, modify-with-move, relocation, replace-item-file and destination-preview
+  operations, which refuse with `CANONICAL_ARTIST_UNRESOLVED`. Every call passes the live
+  `replacements`, `asciify_paths`, `path_sep_replace` and maximum filename length.
 - **Clean All consolidation (library-transaction).** Group folders with
   `group_folders_by_mbid`. A folder name's MBID is a claim, so call `resolve(...,
   folder_mbid=<that MBID>)` with the album's own tags before moving it. Move only
