@@ -4,33 +4,7 @@ import unittest
 from unittest import mock
 
 from backend import library_service as ls
-from backend import maintenance_service as ms
 from tests.test_artist_folder_honest_preview import A, B, ROOT
-
-CANDIDATE = {"path": str(B), "name": B.name, "new_name": A.name, "new_path": str(A),
-             "target_exists": True, "album_count": 1, "match_ratio": 1.0, "same_mbid_duplicate": True}
-
-
-def _step(plan_res):
-    log = []
-    with mock.patch.object(ms, "_stamp_artist_folder_scan",
-                           return_value={"ok": True, "candidates": [CANDIDATE], "skipped": []}), \
-            mock.patch.object(ms.composite_workflows, "plan_artist_folder_reconcile", return_value=plan_res):
-        return ms._maintenance_artist_folder_merge_step(log, None, str(ROOT)), log
-
-
-class RefusalPathTests(unittest.TestCase):
-    def test_other_refusals_are_still_logged(self):
-        result, log = _step({"ok": False, "error": "folder changed since scan", "code": "stale_plan"})
-        self.assertFalse(result["ok"])
-        self.assertIn("Refusing to operate: folder changed since scan", log)
-        self.assertNotIn("Stamping MB IDs", "\n".join(log))
-
-    def test_successful_plan_still_logs_stamping(self):
-        result, log = _step({"ok": True, "operation_id": "", "message": "nothing to move"})
-        self.assertTrue(result["ok"])
-        self.assertTrue(any(line.startswith("Stamping MB IDs on 1 artist folder") for line in log))
-
 
 class SupportedMergeDryRunTests(unittest.TestCase):
     def test_per_file_lines_return_when_changes_are_supported(self):

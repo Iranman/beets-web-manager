@@ -76,24 +76,13 @@ class ArtistFolderJobsTests(unittest.TestCase):
         self.assertIn('"skipped_total": len(skipped)', stamp_route)
         self.assertIn('_append_stamp_candidate_log(log, candidates)', stamp_route)
         self.assertIn('_append_stamp_skipped_log(log, skipped)', stamp_route)
-        self.assertIn('_append_stamp_skipped_log(log, skipped, include_examples=False)', stamp_route)
         self.assertIn('def _artist_folder_canonical_name', app_source)
         self.assertIn('return f"{base} ({mbid})"', app_source)
         self.assertIn("Example: 'Celia Cruz' -> 'Celia Cruz (7b8e1188-...)'", stamp_route)
         self.assertIn('compact_log = bool(payload.get("compact_log", False))', stamp_route)
-        self.assertIn('composite_workflows.plan_artist_folder_reconcile', stamp_route)
-        # Hotfix v0.1.17 (BUG-4): the apply step is now routed through the
-        # shared resilient helper (poll-on-lost-response instead of a bare
-        # apply call) rather than calling beets_client.apply_artist_folder_reconcile
-        # directly here -- confirm the route delegates to it, and
-        # separately confirm that helper itself still reaches the engine
-        # via beets_client (no local fallback introduced).
-        self.assertIn('_apply_artist_folder_reconcile_resilient', stamp_route)
-        helper_source = app_source[
-            app_source.index("def _apply_artist_folder_reconcile_resilient("):
-            app_source.index("def _run_artist_folder_reconcile_for_alias_merge(")
-        ]
-        self.assertIn('composite_workflows.apply_artist_folder_reconcile', helper_source)
+        # The stamp apply job is the shared Clean All step, which only
+        # previews artist_consolidation (nothing is applied from it).
+        self.assertIn("artist_consolidation.preview(", stamp_route)
         self.assertNotIn("Skip (target exists)", stamp_route)
 
         self.assertIn("Promise<JobStartResponse>", client_scan)

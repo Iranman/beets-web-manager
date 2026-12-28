@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import app as app_module
+from backend import artist_consolidation
 try:  # ARCH-001: patch app.py and the modules extracted from it
     from _app_family import patch_app_family  # noqa: E402
 except ImportError:  # pragma: no cover
@@ -149,6 +150,13 @@ def _checkpoint_with_first_four_complete(path: Path):
     path.write_text(json.dumps(report), encoding="utf-8")
 
 
+def _preview(operation_ids=()):
+    """An artist_consolidation.preview() answer with ``operation_ids`` batches."""
+    report = {"artists_audited": 0, "duplicate_folders": {"total": 0}, "album_moves": len(operation_ids)}
+    return {"ok": True, "report": report, "unresolved": [],
+            "batches": [{"operation_id": op} for op in operation_ids]}
+
+
 def _last_run(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))["last_run"]
 
@@ -228,7 +236,7 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
         missing_files = self._patch(patch_app_family(app_module, "_maintenance_remove_missing_file_rows", side_effect=AssertionError("missing files reran")))
         root_repair = self._patch(patch_app_family(app_module, "_maintenance_root_folder_repair", side_effect=AssertionError("root repair reran")))
         artist_alias = self._patch(patch_app_family(app_module, "_artist_id_alias_groups", side_effect=AssertionError("artist alias reran")))
-        self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan", side_effect=self._artist_scan_success))
+        self._patch(mock.patch.object(artist_consolidation, "preview", side_effect=self._artist_scan_success))
 
         parent, data = self._post_clean_all()
 
@@ -248,7 +256,7 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
         # spawning a child "stamp-mbid-folders" job via the HTTP route, so
         # it can persist the engine operation_id to the Clean All checkpoint
         # itself and detect/reattach to it on a later resume. No child job
-        # of that type is expected anymore; _stamp_artist_folder_scan() (the
+        # of that type is expected anymore; artist_consolidation.preview() (the
         # mocked call this test asserts on) is still invoked exactly once,
         # confirmed by self.call_order above.
         stamp_jobs = [job for job in self.store.started if job.metadata.get("type") == "stamp-mbid-folders"]
@@ -286,7 +294,7 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
         self.checkpoint.write_text(json.dumps(report), encoding="utf-8")
         # Earlier phases are complete too; none should re-run. If the skip were
         # missing, _scan_folder_name_placeholders would re-append "folder_scan".
-        self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan", side_effect=self._artist_scan_success))
+        self._patch(mock.patch.object(artist_consolidation, "preview", side_effect=self._artist_scan_success))
 
         parent, data = self._post_clean_all()
 
@@ -303,7 +311,7 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
         self._patch(patch_app_family(app_module, "_maintenance_remove_missing_file_rows", return_value=_task_results()["missing_files"]))
         self._patch(patch_app_family(app_module, "_maintenance_root_folder_repair", return_value=_task_results()["root_folder_repair"]))
         self._patch(patch_app_family(app_module, "_artist_id_alias_groups", return_value=[]))
-        self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan", side_effect=self._artist_scan_success))
+        self._patch(mock.patch.object(artist_consolidation, "preview", side_effect=self._artist_scan_success))
 
         parent, data = self._post_clean_all(force_fresh=True)
 
@@ -327,12 +335,9 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
             artist_scan_attempts.append(1)
             if len(artist_scan_attempts) == 1:
                 raise RuntimeError("artist folder merge boom")
-            return {"candidates": [], "skipped": []}
+            return _preview()
 
-        scan = self._patch(patch_app_family(app_module,
-            "_stamp_artist_folder_scan",
-            side_effect=fail_once_then_succeed,
-        ))
+        scan = self._patch(mock.patch.object(artist_consolidation, "preview", side_effect=fail_once_then_succeed))
 
         failed_parent, _data = self._post_clean_all()
         failed_last_run = _last_run(self.checkpoint)
@@ -367,7 +372,7 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
         root_repair = self._patch(patch_app_family(app_module, "_maintenance_root_folder_repair",
                                                    side_effect=RuntimeError("folder stuck: permission denied")))
         self._patch(patch_app_family(app_module, "_artist_id_alias_groups", return_value=[]))
-        self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan", side_effect=self._artist_scan_success))
+        self._patch(mock.patch.object(artist_consolidation, "preview", side_effect=self._artist_scan_success))
 
         parent, _data = self._post_clean_all(force_fresh=True)
 
@@ -434,211 +439,49 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
 
         self._patch(patch_app_family(app_module, "_maintenance_root_folder_repair", return_value=_task_results()["root_folder_repair"]))
         self._patch(patch_app_family(app_module, "_artist_id_alias_groups", return_value=[]))
-        self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan", side_effect=self._artist_scan_success))
+        self._patch(mock.patch.object(artist_consolidation, "preview", side_effect=self._artist_scan_success))
         _parent, data = self._post_clean_all()
         self.assertTrue(data["resumed"], data)
         self.assertEqual(data["resume"]["previous_status"], "cancelled", data)
 
     def _artist_scan_success(self, *args, **kwargs):
         self.call_order.append("artist_folder_merge")
-        return {"candidates": [], "skipped": []}
+        return _preview()
 
     def _completed_ids(self, tasks):
         return {task["id"] for task in tasks if task.get("status") == "complete"}
 
-    def test_artist_folder_merge_survives_interrupted_apply_and_resumes_via_operation_id(self):
-        """hotfix v0.1.17 follow-up (requirement #3, exact 13-step spec):
-
-        1. Clean All starts.
-        2. Artist-folder Plan produces op-123.
-        3. Apply starts.
-        4. Web Manager loses the Apply HTTP response.
-        5. Engine transaction remains Running.
-        6. First job exits/is interrupted (Web Manager's own bounded poll
-           gives up locally while the engine is still Running).
-        7. Resume Clean All from persisted checkpoint.
-        8. Resume finds op-123.
-        9. Resume polls op-123.
-        10. It does NOT create another Apply.
-        11. op-123 becomes Completed.
-        12. Clean All marks the task complete and proceeds.
-        13. Apply call count == 1 across BOTH executions.
-
-        This is distinct from test_resume_from_artist_folder_merge_checkpoint_does_not_reference_undefined_root_str
-        above (PR #118's `root_str` regression, a different bug: an
-        undefined-variable crash on resume) -- that test proves the
-        interrupted run's SECOND invocation of the step doesn't crash. This
-        test proves it doesn't create a REDUNDANT engine operation/Apply
-        call for work a prior, interrupted run already started.
-        """
+    def test_saved_legacy_operation_is_not_resumed_and_the_preview_runs(self):
+        """Clean All's Artist Folder Merge only previews now
+        (backend/artist_consolidation.py): a checkpoint holding an
+        operation id from the retired reconcile is not polled, re-planned or
+        applied. The preview runs, the task completes and lists the Preview
+        transactions awaiting approval."""
         _checkpoint_with_first_four_complete(self.checkpoint)
-        self._patch(patch_app_family(app_module, "_library_health_payload", side_effect=AssertionError("library health reran")))
-        self._patch(patch_app_family(app_module, "_maintenance_remove_missing_file_rows", side_effect=AssertionError("missing files reran")))
-        self._patch(patch_app_family(app_module, "_maintenance_root_folder_repair", side_effect=AssertionError("root repair reran")))
+        report = json.loads(self.checkpoint.read_text(encoding="utf-8"))
+        for task in report["last_run"]["tasks"]:
+            if task["id"] == "artist_folder_merge":
+                task.update(status="running", operation_id="op-123")
+        self.checkpoint.write_text(json.dumps(report), encoding="utf-8")
         self._patch(patch_app_family(app_module, "_artist_id_alias_groups", side_effect=AssertionError("artist alias reran")))
-        self._patch(patch_app_family(app_module, "BEETS_LONG_OPERATION_POLL_SECONDS", 0.01))
-        self._patch(patch_app_family(app_module, "BEETS_LONG_OPERATION_MAX_SECONDS", 0.05))
-        self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan",
-            return_value={"candidates": [{"source_path": "/x", "target_path": "/y"}], "skipped": []},
-        ))
-        plan_mock = self._patch(mock.patch.object(
-            app_module.composite_workflows, "plan_artist_folder_reconcile",
-            return_value={"ok": True, "operation_id": "op-123"},
-        ))
-        apply_mock = self._patch(mock.patch.object(
-            app_module.composite_workflows, "apply_artist_folder_reconcile",
-            side_effect=app_module.BeetsUnavailableError("Timed out communicating with Beets Control Agent"),
-        ))
-        tx_status = {"value": "Running"}
-        get_tx_mock = self._patch(mock.patch.object(
-            app_module.composite_workflows, "get_transaction",
-            side_effect=lambda op_id: {"ok": True, "transaction": {"status": tx_status["value"], "operation_id": op_id}},
-        ))
+        legacy = [self._patch(mock.patch.object(app_module.composite_workflows, name,
+                                                side_effect=AssertionError(f"{name} called")))
+                  for name in ("plan_artist_folder_reconcile", "apply_artist_folder_reconcile", "get_transaction")]
+        self._patch(mock.patch.object(artist_consolidation, "preview", side_effect=lambda *a, **k: (
+            self.call_order.append("artist_folder_merge"), _preview(["txn_1_aaaaaaaaaaaa"]))[1]))
 
-        # Steps 1-6: Plan produces op-123, Apply's response is lost, the
-        # engine transaction stays Running, and the bounded poll deadline
-        # is reached while it is still Running -- this run gives up locally
-        # (does not fabricate success or failure) and ends "partial".
-        first_parent, _first_data = self._post_clean_all()
-        first_last_run = _last_run(self.checkpoint)
+        parent, data = self._post_clean_all()
 
-        self.assertEqual(first_parent.returncode, 0, first_parent.log)
-        self.assertTrue(first_parent.result.get("partial"), first_parent.result)
-        self.assertEqual(first_last_run["status"], "partial")
-        first_tasks = {task["id"]: task for task in first_last_run["tasks"]}
-        self.assertEqual(first_tasks["artist_folder_merge"]["status"], "running")
-        self.assertEqual(first_tasks["artist_folder_merge"].get("operation_id"), "op-123")
-        plan_mock.assert_called_once()
-        apply_mock.assert_called_once()
-
-        # Steps 7-11: resume finds op-123 (from the persisted checkpoint)
-        # and polls its authoritative status instead of creating a new Plan
-        # or calling Apply again. This time the engine reports Completed.
-        tx_status["value"] = "Completed"
-        self.call_order.clear()
-        second_parent, second_data = self._post_clean_all()
-        second_last_run = _last_run(self.checkpoint)
-
-        # Steps 12-13: the task is marked complete and Clean All proceeds;
-        # Apply (and Plan) were called exactly once across BOTH executions.
-        self.assertEqual(second_parent.returncode, 0, second_parent.log)
-        self.assertTrue(second_data.get("resumed"), second_data)
-        self.assertEqual(second_last_run["status"], "complete")
-        second_tasks = {task["id"]: task for task in second_last_run["tasks"]}
-        self.assertEqual(second_tasks["artist_folder_merge"]["status"], "complete")
-        self.assertNotIn("operation_id", second_tasks["artist_folder_merge"])
-        self.assertEqual(plan_mock.call_count, 1, "Plan must not be re-created for an already-planned operation")
-        self.assertEqual(apply_mock.call_count, 1, "Apply must never be called a second time for op-123")
-        self.assertGreaterEqual(get_tx_mock.call_count, 2, "resume must have polled op-123's authoritative status")
-        self.assertEqual(self.call_order[:3], ["release_group_merge", "duplicates", "folder_scan"])
-
-    def test_saved_operation_survives_a_transaction_lookup_failure_on_resume(self):
-        """Independent review follow-up: a saved Clean All operation must
-        never be discarded just because a resume's own status lookup
-        failed.
-
-        1. First execution persists op-123 (Plan succeeds, Apply's response
-           is lost, engine transaction is Running).
-        2. Process is interrupted (first run ends "partial", running).
-        3. Second execution resumes with op-123 -- but
-           beets_client.get_transaction(op-123) itself raises
-           BeetsUnavailableError (a transport failure, not a definitive
-           answer).
-        4. Assert: Plan call count remains 1, Apply call count remains 1 --
-           the lookup failure must NOT be treated as "the operation is gone,
-           start fresh".
-        5. Assert: the checkpoint still contains op-123, and the task
-           remains running/unresolved (not complete, not failed, not
-           silently dropped).
-        6. Third execution resumes again; this time get_transaction(op-123)
-           succeeds and reports Completed.
-        7. Assert: the task completes, still without a second Plan or a
-           second Apply call across all three executions.
-        """
-        _checkpoint_with_first_four_complete(self.checkpoint)
-        self._patch(patch_app_family(app_module, "_library_health_payload", side_effect=AssertionError("library health reran")))
-        self._patch(patch_app_family(app_module, "_maintenance_remove_missing_file_rows", side_effect=AssertionError("missing files reran")))
-        self._patch(patch_app_family(app_module, "_maintenance_root_folder_repair", side_effect=AssertionError("root repair reran")))
-        self._patch(patch_app_family(app_module, "_artist_id_alias_groups", side_effect=AssertionError("artist alias reran")))
-        self._patch(patch_app_family(app_module, "BEETS_LONG_OPERATION_POLL_SECONDS", 0.01))
-        self._patch(patch_app_family(app_module, "BEETS_LONG_OPERATION_MAX_SECONDS", 0.05))
-        self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan",
-            return_value={"ok": True, "candidates": [{"source_path": "/x", "target_path": "/y"}], "skipped": []},
-        ))
-        plan_mock = self._patch(mock.patch.object(
-            app_module.composite_workflows, "plan_artist_folder_reconcile",
-            return_value={"ok": True, "operation_id": "op-123"},
-        ))
-        apply_mock = self._patch(mock.patch.object(
-            app_module.composite_workflows, "apply_artist_folder_reconcile",
-            side_effect=app_module.BeetsUnavailableError("Timed out communicating with Beets Control Agent"),
-        ))
-
-        # Execution 1: Plan -> op-123, Apply's response lost, engine stays
-        # Running until the bounded poll deadline -- ends "partial".
-        get_tx_patcher = mock.patch.object(
-            app_module.composite_workflows, "get_transaction",
-            return_value={"ok": True, "transaction": {"status": "Running", "operation_id": "op-123"}},
-        )
-        get_tx_patcher.start()
-        first_parent, _first_data = self._post_clean_all()
-        first_last_run = _last_run(self.checkpoint)
-        self.assertEqual(first_parent.returncode, 0, first_parent.log)
-        self.assertTrue(first_parent.result.get("partial"), first_parent.result)
-        first_tasks = {task["id"]: task for task in first_last_run["tasks"]}
-        self.assertEqual(first_tasks["artist_folder_merge"]["status"], "running")
-        self.assertEqual(first_tasks["artist_folder_merge"].get("operation_id"), "op-123")
-        plan_mock.assert_called_once()
-        apply_mock.assert_called_once()
-        get_tx_patcher.stop()
-
-        # Execution 2: resume finds op-123, but the status lookup itself
-        # fails (transport uncertainty, not a definitive answer). Must NOT
-        # create a new Plan or call Apply again; must NOT drop op-123.
-        get_tx_patcher = mock.patch.object(
-            app_module.composite_workflows, "get_transaction",
-            side_effect=app_module.BeetsUnavailableError("Timed out communicating with Beets Control Agent"),
-        )
-        get_tx_patcher.start()
-        second_parent, second_data = self._post_clean_all()
-        second_last_run = _last_run(self.checkpoint)
-
-        self.assertEqual(second_parent.returncode, 0, second_parent.log)
-        self.assertTrue(second_data.get("resumed"), second_data)
-        self.assertEqual(second_last_run["status"], "partial")
-        second_tasks = {task["id"]: task for task in second_last_run["tasks"]}
-        self.assertEqual(
-            second_tasks["artist_folder_merge"]["status"], "running",
-            "a failed status lookup must leave the task running/unresolved, not failed or complete",
-        )
-        self.assertEqual(
-            second_tasks["artist_folder_merge"].get("operation_id"), "op-123",
-            "a failed status lookup must never discard the saved operation_id",
-        )
-        self.assertEqual(plan_mock.call_count, 1, "a lookup failure must never trigger a second Plan")
-        self.assertEqual(apply_mock.call_count, 1, "a lookup failure must never trigger a second Apply")
-        get_tx_patcher.stop()
-
-        # Execution 3: resume finds op-123 again, and this time the status
-        # lookup succeeds and reports Completed.
-        get_tx_completed = self._patch(mock.patch.object(
-            app_module.composite_workflows, "get_transaction",
-            return_value={"ok": True, "transaction": {"status": "Completed", "operation_id": "op-123"}},
-        ))
-        self.call_order.clear()
-        third_parent, third_data = self._post_clean_all()
-        third_last_run = _last_run(self.checkpoint)
-
-        self.assertEqual(third_parent.returncode, 0, third_parent.log)
-        self.assertTrue(third_data.get("resumed"), third_data)
-        self.assertEqual(third_last_run["status"], "complete")
-        third_tasks = {task["id"]: task for task in third_last_run["tasks"]}
-        self.assertEqual(third_tasks["artist_folder_merge"]["status"], "complete")
-        self.assertNotIn("operation_id", third_tasks["artist_folder_merge"])
-        self.assertEqual(plan_mock.call_count, 1, "Plan must still have been called exactly once across all three executions")
-        self.assertEqual(apply_mock.call_count, 1, "Apply must still have been called exactly once across all three executions")
-        get_tx_completed.assert_called()
-
+        self.assertEqual(parent.returncode, 0, parent.log)
+        self.assertTrue(data.get("resumed"), data)
+        task = {t["id"]: t for t in _last_run(self.checkpoint)["tasks"]}["artist_folder_merge"]
+        self.assertEqual(task["status"], "complete")
+        self.assertNotIn("operation_id", task)
+        self.assertIn("1 batch(es) await approval", task["detail"])
+        self.assertIn("Nothing was moved", task["detail"])
+        self.assertEqual(self.call_order[:2], ["artist_folder_merge", "release_group_merge"])
+        for m in legacy:
+            m.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, Optional
 from flask import Response, jsonify, request
 from backend.beets_adapter import BeetsError, BeetsUnavailableError
 import backend.composite_workflows as composite_workflows
+from backend import artist_consolidation
 import backend.duplicate_cleanup as duplicate_cleanup
 import backend.album_row_merge as album_row_merge
 import backend.untracked_recovery_service as untracked_recovery
@@ -520,7 +521,7 @@ def _clean_all_artist_folder_merge(run, root_repair_error: str) -> None:
                  "Not run: root folder repair failed; retried on the next run")
         return
     resume_op_id = _s(tasks[task_index["artist_folder_merge"]].get("operation_id")).strip()
-    set_task("artist_folder_merge", "running", "Merging safe MusicBrainz artist folder variants")
+    set_task("artist_folder_merge", "running", "Previewing artist folder consolidation by Artist MBID")
     if not resume_op_id and _running_job_of_type({"artist-folder-merge", "stamp-mbid-folders"}):
         set_task("artist_folder_merge", "skipped", "Artist folder merge already running")
         return
@@ -559,6 +560,15 @@ def _clean_all_record_artist_folder_merge(run, result) -> None:
         log.append(f"[Artist Folder Merge] {lead}{reason}")
         set_task("artist_folder_merge", "skipped", reason,
                  {"error_code": result["error_code"], "reason": reason})
+    elif isinstance(result, dict) and result.get("ok") and result.get("preview_only"):
+        tasks[task_index["artist_folder_merge"]].pop("operation_id", None)
+        report = result.get("report") or {}
+        ops = result.get("operation_ids") or []
+        detail = (f"Preview: {report.get('album_moves', 0)} album move(s) in {len(ops)} batch(es) await approval; "
+                  f"{len(result.get('unresolved') or [])} unresolved. Nothing was moved.")
+        log.append(f"[Artist Folder Merge] {detail}")
+        set_task("artist_folder_merge", "complete", detail,
+                 {"preview_only": True, "operation_ids": ops, "report": report})
     elif (result or {}).get("ok", True):
         tasks[task_index["artist_folder_merge"]].pop("operation_id", None)
         set_task(
@@ -1372,6 +1382,16 @@ def rollback_eligibility(tx: Dict[str, Any]) -> Dict[str, Any]:
         if status not in ("Completed", "Running", "Recovery Required", "Partially Rolled Back"):
             return refused("not_completed", f"Only an applied transaction can be rolled back (status is {status}).")
         return {"allowed": True, "code": "allowed", "reason": ""}
+    if meta.get("mutation_family") == artist_consolidation.FAMILY:
+        # Steps are journaled one by one (metadata.done); rollback undoes them
+        # in reverse, so a part-way apply (Failed / Recovery Required) is eligible.
+        if not meta.get("done"):
+            return refused("not_applied", "Nothing was applied, so there is nothing to roll back.")
+        if status == "Rolled Back":
+            return refused("already_rolled_back", "This transaction is already rolled back.")
+        if status not in artist_consolidation.ROLLBACK_FROM:
+            return refused("not_completed", f"Only an applied transaction can be rolled back (status is {status}).")
+        return {"allowed": True, "code": "allowed", "reason": ""}
     if meta.get("mutation_family") == FOLDER_CLEANUP_FAMILY:
         if not meta.get("engine_result"):
             return refused("not_applied", "Nothing was applied, so there is nothing to roll back.")
@@ -1592,6 +1612,12 @@ def api_transaction_rollback(transaction_id):
             return jsonify(body), 200
         refused_codes = {"recover_rollback_already", "rollback_not_eligible", "recover_rollback_unavailable"}
         return jsonify(body), 409 if res.get("code") in refused_codes else 400
+    if family == artist_consolidation.FAMILY:
+        verdict = rollback_eligibility(tx)
+        if not verdict["allowed"]:
+            return jsonify({"ok": False, "code": verdict["code"], "error": verdict["reason"],
+                            "status": tx.get("status"), "mutated": False, "rollback_available": False}), 409
+        return jsonify(artist_consolidation.start_rollback_job(transaction_id)), 202
     if family == FOLDER_CLEANUP_FAMILY:
         # Its apply/rollback steps run in Beets through the plugin; the
         # engine claims Completed/Failed -> Running (CAS) first (D3). An

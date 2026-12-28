@@ -1,0 +1,551 @@
+"""Clean All artist-folder consolidation (backend/artist_consolidation.py)
+against a real Beets library, real files and the real webmanager plugin.
+
+Lidarr, Plex, MusicBrainz and AcoustID are fakes at their module boundary;
+every filesystem and Beets change goes through the plugin exactly as in
+production. The apply/rollback tests need pinned directory descriptors
+(Linux, like CI); the planning tests run everywhere.
+"""
+
+import hashlib
+import os
+import shutil
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from beets import config as beets_config
+from beets.library import Item, Library
+from beetsplug.web import app as beets_web_app
+from mediafile import MediaFile
+
+import backend.app_runtime as app_runtime
+import backend.artist_consolidation as ac
+import backend.canonical_artist as canonical_artist
+import backend.transaction_recovery as recovery
+import beetsplug.webmanager.operations as ops_mod
+from backend import resource_locks
+from backend.beets_adapter import BeetsAdapter, BeetsAdapterError
+from backend.transaction_engine import TransactionStore
+from beetsplug.webmanager import WebManagerPlugin, pinned_fs
+from beetsplug.webmanager.auth import set_api_key
+from beetsplug.webmanager.engine_common import set_quarantine_root
+
+TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+if not getattr(beets_config, "_materialized", True):
+    beets_config.read(user=False, defaults=True)  # Beets' defaults when this module runs alone
+needs_pinned_fs = unittest.skipUnless(pinned_fs.supported(), "needs dir_fd (Linux, the supported platform)")
+
+CHAINZ = "dff0d392-4cd5-4052-9fbb-f485df3891e5"
+WAYNE = "ac9a487a-d9d2-4f27-bb23-0f4686488345"
+BACH = "24f1766e-9635-4d58-a4d4-9413f9f98a4c"
+GOULD = "4b13a0c5-ae45-4bda-9b1b-0a36aa96d7d2"
+MARLEY = "ed2ac1e9-d51d-4eff-a2c2-85e81abd6360"
+WAILERS = "c296e10c-110a-4103-9e77-47bfebb7fb2e"
+JOE1 = "d6864f27-532d-4912-af81-d710d58b1f01"
+JOE2 = "11111111-532d-4912-af81-d710d58b1f01"
+NAMES = {CHAINZ: "2 Chainz", BACH: "Johann Sebastian Bach", MARLEY: "Bob Marley", WAILERS: "Bob Marley & The Wailers",
+         JOE1: "Joe", JOE2: "Joe"}
+
+
+def rg(n):
+    return f"00000000-0000-0000-0000-{n:012d}"
+
+
+def rec(n):
+    return f"10000000-0000-0000-0000-{n:012d}"
+
+
+def write_flac(path, *, track=1, mbid_ids=(CHAINZ,), credit="2 Chainz", rgid=rg(1), trackid=None, samples=44100,
+               single=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    packed = (44100 << 44) | (1 << 41) | (15 << 36) | samples
+    info = struct.pack(">HH", 4096, 4096) + b"\x00" * 6 + packed.to_bytes(8, "big") + b"\x00" * 16
+    with open(path, "wb") as f:
+        f.write(b"fLaC" + bytes([0x80]) + len(info).to_bytes(3, "big") + info)
+    mf = MediaFile(path)
+    mf.title, mf.track, mf.disc = f"Track {track}", track, 1
+    mf.albumartist, mf.artist, mf.album = credit, credit, "Album"
+    mf.mb_releasegroupid = rgid
+    mf.mb_trackid = trackid or rec(track)
+    if mbid_ids:
+        mf.mb_albumartistids = list(mbid_ids)
+        mf.mb_albumartistid = single if single is not None else mbid_ids[0]
+    mf.save()
+
+
+def sha(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def tree(root):
+    out = {}
+    for cur, _dirs, files in os.walk(root):
+        for name in files:
+            p = os.path.join(cur, name)
+            out[os.path.relpath(p, root)] = sha(p)
+    return out
+
+
+class _Bridge(BeetsAdapter):
+    """The real BeetsAdapter wire path over Flask's test client."""
+
+    def __init__(self, client):
+        super().__init__()
+        self._client = client
+
+    def _request(self, method, path, params=None, json_data=None, headers=None, timeout=None):
+        response = self._client.open(path, method=method, json=json_data, query_string=params,
+                                     headers={"Authorization": f"Bearer {TOKEN}", **(headers or {})})
+        body = response.get_json(silent=True)
+        if response.status_code >= 400:
+            raise BeetsAdapterError(f"{response.status_code} {body}", error_code=(body or {}).get("error_code") or "BEETS_ERROR",
+                                    status_code=response.status_code)
+        return body
+
+
+class Library_(unittest.TestCase):
+    """A disposable library shaped like the 2 Chainz inventory."""
+
+    def setUp(self):
+        self.td = tempfile.mkdtemp(prefix="artist_consolidation_")
+        self.music = os.path.join(self.td, "music")
+        os.makedirs(self.music)
+        self._old_dir = beets_config["directory"].get()
+        beets_config["directory"] = self.music
+        self.lib = Library(os.path.join(self.td, "library.blb"), directory=self.music)
+        self.plugin = WebManagerPlugin()
+        set_api_key(TOKEN)
+        ops_mod.set_allowed_roots([self.music])
+        set_quarantine_root(os.path.join(self.td, "quarantine"))
+        beets_web_app.config["lib"] = self.lib
+        beets_web_app.config["TESTING"] = True
+        self._old_paths = beets_web_app.config.get("INCLUDE_PATHS", False)
+        beets_web_app.config["INCLUDE_PATHS"] = True
+        self.adapter = _Bridge(beets_web_app.test_client())
+        self.store = TransactionStore(os.path.join(self.td, "transactions"))
+        resource_locks.set_locks(resource_locks.ResourceLocks(Path(self.td) / "locks"))
+        self.cache = canonical_artist.ArtistNameCache(Path(self.td) / "names.json")
+        patches = [
+            mock.patch.object(app_runtime, "MUSIC_ROOT", self.music),
+            mock.patch.object(canonical_artist, "_fetch_artist", side_effect=lambda m: {"id": m, "name": NAMES[m]}),
+            mock.patch.object(canonical_artist, "default_cache", return_value=self.cache),
+            mock.patch.object(canonical_artist, "_pace_musicbrainz", lambda: None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.proofs = {}      # basename -> proven
+        self.lidarr_calls = []
+        self.plex_calls = []
+        self.lidarr_result = {"ok": True, "outcome": "confirmed"}
+        self.plex_result = {"ok": True, "outcome": "confirmed", "stale_old_paths": []}
+        self._build()
+
+    def tearDown(self):
+        beets_config["directory"] = self._old_dir
+        beets_web_app.config["INCLUDE_PATHS"] = self._old_paths
+        ops_mod.set_allowed_roots(None)
+        set_quarantine_root(None)
+        set_api_key(None)
+        resource_locks.set_locks(None)
+        try:
+            self.lib._connection().close()
+        except Exception:
+            pass
+        shutil.rmtree(self.td, ignore_errors=True)
+
+    # -- fixture -----------------------------------------------------------
+    def p(self, *parts):
+        return os.path.join(self.music, *parts)
+
+    def add_tracked(self, paths):
+        items = [Item.from_path(p) for p in paths]
+        album = self.lib.add_album(items)
+        self.lib._connection().commit()
+        return album
+
+    def _build(self):
+        canon = f"2 Chainz ({CHAINZ})"
+        # Lidarr's canonical folder: an untracked "It's a Vibe" and "Long Story Short".
+        write_flac(self.p(canon, f"It's a Vibe (2017) {{{rg(1)}}}", "01 - Vibe.flac"), track=1, rgid=rg(1))
+        write_flac(self.p(canon, f"Long Story Short (2023) {{{rg(2)}}}", "01 - Long.flac"), track=1, rgid=rg(2),
+                   samples=40000)
+        with open(self.p(canon, f"Long Story Short (2023) {{{rg(2)}}}", "cover.jpg"), "wb") as f:
+            f.write(b"canonical cover")
+        # 1. Byte-identical duplicate, tracked by Beets in a feat. credit folder -> repoint + quarantine.
+        vibe_dir = self.p(f"2 Chainz feat. Ty Dolla $ign ({CHAINZ})", f"It's a Vibe (2017) {{{rg(1)}}}")
+        os.makedirs(vibe_dir)
+        shutil.copy2(self.p(canon, f"It's a Vibe (2017) {{{rg(1)}}}", "01 - Vibe.flac"),
+                     os.path.join(vibe_dir, "01 Vibe.flac"))
+        self.vibe_album = self.add_tracked([os.path.join(vibe_dir, "01 Vibe.flac")])
+        # 2. Genuine collaboration (2 Chainz & Lil Wayne), same RG, different bytes, no proof -> review.
+        lss = self.p(f"2 Chainz & Lil Wayne ({CHAINZ})", f"Long Story Short (2023) {{{rg(2)}}}")
+        write_flac(os.path.join(lss, "01 Long.flac"), track=1, rgid=rg(2), mbid_ids=(CHAINZ, WAYNE),
+                   credit="2 Chainz & Lil Wayne")
+        self.add_tracked([os.path.join(lss, "01 Long.flac")])
+        # 3. A whole tracked album with a disc folder and cover art -> moved file by file.
+        fut = self.p(f"2 Chainz & Future ({CHAINZ})", f"Collab (2016) {{{rg(3)}}}")
+        write_flac(os.path.join(fut, "01 One.flac"), track=1, rgid=rg(3), credit="2 Chainz & Future")
+        write_flac(os.path.join(fut, "CD2", "01 Two.flac"), track=2, rgid=rg(3), credit="2 Chainz & Future")
+        with open(os.path.join(fut, "cover.jpg"), "wb") as f:
+            f.write(b"future cover")
+        self.future_album = self.add_tracked([os.path.join(fut, "01 One.flac"), os.path.join(fut, "CD2", "01 Two.flac")])
+        self.future_album.artpath = os.fsencode(os.path.join(fut, "cover.jpg"))
+        self.future_album.store()
+        # 4. An untracked Lidarr-style album in a credit folder -> one folder rename.
+        write_flac(self.p(f"2 Chainz feat. Ye ({CHAINZ})", f"Untracked (2019) {{{rg(4)}}}", "01.flac"),
+                   track=1, rgid=rg(4), credit="2 Chainz feat. Ye")
+        # 5. Missing MBID tags in a credit folder -> review, folder kept.
+        write_flac(self.p(f"2 Chainz feat. Drake ({CHAINZ})", f"No Ids (2020) {{{rg(5)}}}", "01.flac"),
+                   track=1, rgid=rg(5), mbid_ids=())
+        # 6. Composer-first classical credit -> the composer's folder (created).
+        write_flac(self.p(f"Johann Sebastian Bach; Glenn Gould ({BACH})", f"Inventions (1964) {{{rg(6)}}}", "01.flac"),
+                   track=1, rgid=rg(6), mbid_ids=(BACH, GOULD), credit="Johann Sebastian Bach; Glenn Gould")
+        # 7. Cross-artist album in another MBID's folder -> folder_mbid_conflict.
+        write_flac(self.p(f"Bob Marley ({MARLEY})", f"Legend (1984) {{{rg(7)}}}", "01.flac"),
+                   track=1, rgid=rg(7), mbid_ids=(WAILERS,), credit="Bob Marley & The Wailers")
+        # 8. Same name, different MBIDs: never grouped, never merged.
+        write_flac(self.p(f"Joe ({JOE1})", f"A (2000) {{{rg(8)}}}", "01.flac"), track=1, rgid=rg(8),
+                   mbid_ids=(JOE1,), credit="Joe")
+        write_flac(self.p(f"Joe ({JOE2})", f"B (2001) {{{rg(9)}}}", "01.flac"), track=1, rgid=rg(9),
+                   mbid_ids=(JOE2,), credit="Joe")
+        # 9. No MBID in the folder name.
+        write_flac(self.p("tpain", "Loose (2009)", "01.flac"), track=1, rgid=rg(10), mbid_ids=())
+        self.canon = self.p(canon)
+
+    # -- fakes -------------------------------------------------------------
+    def kw(self):
+        return dict(adapter=self.adapter, store=self.store,
+                    lidarr_snapshot=self.fake_lidarr_snapshot, lidarr_rescan=self.fake_rescan,
+                    plex_snapshot=self.fake_plex_snapshot, plex_rescan=self.fake_plex_rescan)
+
+    def preview(self, **extra):
+        return ac.preview(self.music, adapter=self.adapter, store=self.store,
+                          lidarr_snapshot=self.fake_lidarr_snapshot,
+                          lidarr_root=lambda: ("/data/media/music", "LIDARR_MUSIC_ROOT"),
+                          proof=lambda drop, keep, rid: {"proven": self.proofs.get(os.path.basename(drop), False),
+                                                         "kind": "acoustid", "reason": "test"}, **extra)
+
+    def fake_lidarr_snapshot(self, artists):
+        return {"ok": True, "outcome": "confirmed", "artists": {"7": {
+            "lidarr_id": 7, "mbid": CHAINZ, "name": "2 Chainz", "path": f"/data/media/music/2 Chainz ({CHAINZ})",
+            "track_file_count": 2, "track_count": 2, "missing_count": 0, "size_on_disk": 1}}, "not_in_lidarr": []}
+
+    def fake_rescan(self, artists, *, before, extra_folders=()):
+        self.lidarr_calls.append({"artists": list(artists), "before": before, "extra_folders": list(extra_folders)})
+        return dict(self.lidarr_result)
+
+    def fake_plex_snapshot(self, folders):
+        return {"ok": True, "outcome": "confirmed", "folders": list(folders), "tracks": {}, "section_key": "1",
+                "path_map": {}}
+
+    def fake_plex_rescan(self, moves, *, before):
+        self.plex_calls.append({"moves": dict(moves), "before": before})
+        return dict(self.plex_result)
+
+
+class PlanTests(Library_):
+    def test_preview_changes_nothing_and_classifies_every_folder(self):
+        before = tree(self.music)
+        res = self.preview()
+        self.assertEqual(tree(self.music), before)
+        self.assertEqual(res["report"]["artist_folders"], 11)
+        self.assertEqual(res["report"]["managers"]["lidarr"], 1)  # only Lidarr's own artist path
+        by_name = {f["name"]: f for f in res["folders"]}
+        self.assertEqual(by_name[f"2 Chainz feat. Ty Dolla $ign ({CHAINZ})"]["manager"], "beets")
+        self.assertEqual(by_name[f"2 Chainz feat. Ye ({CHAINZ})"]["manager"], "none")
+        self.assertEqual(res["report"]["duplicate_folders"]["total"], 6)
+        reasons = {os.path.relpath(u["path"], self.music): u["reason"] for u in res["unresolved"]}
+        self.assertEqual(reasons["tpain"], ac.NO_FOLDER_MBID)
+        self.assertEqual(reasons[os.path.join(f"Bob Marley ({MARLEY})", f"Legend (1984) {{{rg(7)}}}")],
+                         canonical_artist.FOLDER_MBID_CONFLICT)
+        self.assertEqual(reasons[os.path.join(f"2 Chainz feat. Drake ({CHAINZ})", f"No Ids (2020) {{{rg(5)}}}")],
+                         canonical_artist.MISSING_MBID)
+        self.assertEqual(reasons[os.path.join(f"2 Chainz & Lil Wayne ({CHAINZ})", f"Long Story Short (2023) {{{rg(2)}}}")],
+                         ac.DUPLICATE_UNPROVEN)
+
+    def test_batches_only_by_mbid_and_same_name_artists_stay_apart(self):
+        res = self.preview()
+        self.assertEqual(sorted(b["mbid"] for b in res["batches"]), sorted([CHAINZ, BACH]))
+        self.assertFalse(any(b["mbid"] in (JOE1, JOE2) for b in res["batches"]))
+        chainz = next(b for b in res["batches"] if b["mbid"] == CHAINZ)
+        self.assertEqual(chainz["canonical_folder"], self.canon)
+        moves = {os.path.basename(os.path.dirname(m["source"])): m for m in chainz["moves"]}
+        self.assertEqual(set(moves), {f"2 Chainz feat. Ty Dolla $ign ({CHAINZ})", f"2 Chainz & Future ({CHAINZ})",
+                                      f"2 Chainz feat. Ye ({CHAINZ})"})
+        vibe = moves[f"2 Chainz feat. Ty Dolla $ign ({CHAINZ})"]
+        self.assertEqual(vibe["collision"]["rg"], rg(1))
+        self.assertEqual(vibe["verified_mbid"], CHAINZ)
+        self.assertTrue(vibe["tracked"])
+        self.assertEqual([c["action"] for c in chainz["collisions"]], ["quarantine"])
+        self.assertEqual(chainz["collisions"][0]["proof"], "bytes")
+        self.assertFalse(moves[f"2 Chainz feat. Ye ({CHAINZ})"]["tracked"])
+        # Folders whose albums all left are removed; the review ones are kept.
+        removed = {os.path.basename(p) for p in chainz["folders_removed"]}
+        self.assertIn(f"2 Chainz & Future ({CHAINZ})", removed)
+        self.assertNotIn(f"2 Chainz & Lil Wayne ({CHAINZ})", removed)
+        self.assertNotIn(f"2 Chainz feat. Drake ({CHAINZ})", removed)
+        bach = next(b for b in res["batches"] if b["mbid"] == BACH)
+        self.assertEqual(os.path.basename(bach["canonical_folder"]), f"Johann Sebastian Bach ({BACH})")
+        self.assertFalse(bach["canonical_folder_exists"])
+
+    def test_pilot_scope_and_preview_only(self):
+        res = self.preview(artist_mbid=CHAINZ, create_transactions=False)
+        self.assertEqual([b["mbid"] for b in res["batches"]], [CHAINZ])
+        self.assertNotIn("operation_id", res["batches"][0])
+        self.assertEqual(self.store.list()[1], 0)
+
+    def test_acoustid_proof_quarantines_and_lidarr_path_mismatch_refuses(self):
+        self.proofs["01 Long.flac"] = True
+        res = self.preview(artist_mbid=CHAINZ)
+        chainz = res["batches"][0]
+        self.assertIn("acoustid", [c.get("proof") for c in chainz["collisions"]])
+        # Lidarr keeps the artist somewhere else: nothing for this MBID moves.
+        with mock.patch.object(self, "fake_lidarr_snapshot", lambda a: {"ok": True, "artists": {"7": {
+                "lidarr_id": 7, "mbid": CHAINZ, "path": "/data/media/music/Two Chainz"}}}):
+            res = self.preview(artist_mbid=CHAINZ)
+        self.assertEqual(res["batches"], [])
+        self.assertTrue(any(u["reason"] == ac.LIDARR_PATH_DIFFERS for u in res["unresolved"]))
+
+    def test_lidarr_unreadable_refuses_the_preview(self):
+        with mock.patch.object(self, "fake_lidarr_snapshot", lambda a: {"ok": False, "outcome": "unavailable"}):
+            with self.assertRaises(ac.ConsolidationError) as ctx:
+                self.preview()
+        self.assertEqual(ctx.exception.code, "lidarr_unavailable")
+
+    def test_artwork_name_collision_is_kept_not_overwritten(self):
+        self.proofs["01 Long.flac"] = True
+        lss = self.p(f"2 Chainz & Lil Wayne ({CHAINZ})", f"Long Story Short (2023) {{{rg(2)}}}")
+        with open(os.path.join(lss, "cover.jpg"), "wb") as f:
+            f.write(b"a different cover")
+        chainz = self.preview(artist_mbid=CHAINZ)["batches"][0]
+        self.assertIn({"path": os.path.join(lss, "cover.jpg"), "reason": "artwork_name_collision",
+                       "existing": os.path.join(self.canon, f"Long Story Short (2023) {{{rg(2)}}}", "cover.jpg")},
+                      chainz["leftovers"])
+        self.assertNotIn(os.path.dirname(lss), chainz["folders_removed"])
+
+    def test_conflicting_mbids_and_audio_name_collision_go_to_review(self):
+        odd = self.p(f"2 Chainz feat. Ye ({CHAINZ})", f"Odd (2021) {{{rg(11)}}}", "01.flac")
+        write_flac(odd, track=1, rgid=rg(11))
+        item = next(iter(self.add_tracked([odd]).items()))
+        item.mb_albumartistid = WAYNE  # the Beets row disagrees with its own multi-value field
+        item.mb_albumartistids = [CHAINZ]
+        item.store()
+        # Same RG folder in the canonical folder, same file name, a different track number: never overwritten.
+        write_flac(self.p(f"2 Chainz ({CHAINZ})", f"Untracked (2019) {{{rg(4)}}}", "01.flac"), track=9, rgid=rg(4))
+        res = self.preview(artist_mbid=CHAINZ)
+        reasons = {os.path.basename(u["path"]): u["reason"] for u in res["unresolved"]}
+        self.assertEqual(reasons[f"Odd (2021) {{{rg(11)}}}"], canonical_artist.CONFLICTING_MBIDS)
+        self.assertEqual(reasons[f"Untracked (2019) {{{rg(4)}}}"], ac.FILE_NAME_COLLISION)
+
+    def test_import_after_consolidation_resolves_to_the_canonical_folder(self):
+        # Stub for the $canonical_artist path field: the same resolver call an
+        # import makes for a feat. credit gives the consolidated folder.
+        res = canonical_artist.resolve([CHAINZ], "2 Chainz feat. Drake", mb_albumartistid=CHAINZ,
+                                       **ac.resolver_settings(self.adapter))
+        self.assertEqual(os.path.join(self.music, res.folder_name), self.canon)
+
+
+@needs_pinned_fs
+class ApplyTests(Library_):
+    def _apply_chainz(self, **kw):
+        res = self.preview(artist_mbid=CHAINZ)
+        op = res["batches"][0]["operation_id"]
+        return op, ac.apply_batch(op, **{**self.kw(), **kw})
+
+    def test_apply_moves_tracked_and_untracked_and_reconciles(self):
+        vibe_item = next(iter(self.vibe_album.items()))
+        vibe_tags = dict(MediaFile(os.fsdecode(vibe_item.path)).as_dict())
+        op, res = self._apply_chainz()
+        self.assertTrue(res["ok"], res)
+        # Tracked album moved file by file; DB paths and artpath follow.
+        fut_new = os.path.join(self.canon, f"Collab (2016) {{{rg(3)}}}")
+        rows = {os.path.basename(os.fsdecode(i.path)): os.fsdecode(i.path) for i in self.lib.get_album(self.future_album.id).items()}
+        self.assertEqual(rows, {"01 One.flac": os.path.join(fut_new, "01 One.flac"),
+                                "01 Two.flac": os.path.join(fut_new, "CD2", "01 Two.flac")})
+        self.assertEqual(os.fsdecode(self.lib.get_album(self.future_album.id).artpath), os.path.join(fut_new, "cover.jpg"))
+        # Untracked Lidarr-style album renamed as one folder.
+        self.assertTrue(os.path.isfile(os.path.join(self.canon, f"Untracked (2019) {{{rg(4)}}}", "01.flac")))
+        # Byte-identical duplicate: the row points at Lidarr's file; the copy is quarantined, not deleted.
+        kept = os.path.join(self.canon, f"It's a Vibe (2017) {{{rg(1)}}}", "01 - Vibe.flac")
+        self.assertEqual(os.fsdecode(self.lib.get_item(vibe_item.id).path), kept)
+        quarantined = [p for p in Path(self.td, "quarantine").rglob("*01 Vibe.flac")]
+        self.assertEqual(len(quarantined), 1)
+        self.assertEqual(MediaFile(kept).as_dict()["mb_albumartistids"], vibe_tags["mb_albumartistids"])
+        # Emptied credit folders are gone; the review folders stay.
+        self.assertFalse(os.path.exists(self.p(f"2 Chainz & Future ({CHAINZ})")))
+        self.assertFalse(os.path.exists(self.p(f"2 Chainz feat. Ty Dolla $ign ({CHAINZ})")))
+        self.assertTrue(os.path.isdir(self.p(f"2 Chainz & Lil Wayne ({CHAINZ})")))
+        # Lidarr rescan covers the emptied source folders; Plex got the moved audio.
+        self.assertEqual(self.lidarr_calls[0]["artists"], [CHAINZ])
+        self.assertIn(self.p(f"2 Chainz & Future ({CHAINZ})"), self.lidarr_calls[0]["extra_folders"])
+        moves = self.plex_calls[0]["moves"]
+        self.assertEqual(moves[os.path.join(self.p(f"2 Chainz feat. Ty Dolla $ign ({CHAINZ})"),
+                                            f"It's a Vibe (2017) {{{rg(1)}}}", "01 Vibe.flac")], kept)
+        before_folders = self.plex_calls[0]["before"]["folders"]
+        self.assertTrue(all(os.path.dirname(old) in before_folders for old in moves))
+        self.assertEqual(self.store.get(op)["status"], "Completed")
+
+    def test_second_run_is_idempotent(self):
+        self._apply_chainz()
+        again = self.preview(artist_mbid=CHAINZ)
+        self.assertEqual(again["batches"], [])
+        reasons = sorted(u["reason"] for u in again["unresolved"])
+        self.assertEqual(reasons, sorted([canonical_artist.MISSING_MBID, ac.DUPLICATE_UNPROVEN]))
+
+    def test_rollback_restores_every_path_byte_and_row(self):
+        before_tree = tree(self.music)
+        before_rows = sorted((i.id, os.fsdecode(i.path)) for i in self.lib.items())
+        before_art = os.fsdecode(self.lib.get_album(self.future_album.id).artpath)
+        op, res = self._apply_chainz()
+        self.assertTrue(res["ok"])
+        out = ac.rollback(op, **self.kw())
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(tree(self.music), before_tree)
+        self.assertEqual(sorted((i.id, os.fsdecode(i.path)) for i in self.lib.items()), before_rows)
+        self.assertEqual(os.fsdecode(self.lib.get_album(self.future_album.id).artpath), before_art)
+        self.assertEqual(self.store.get(op)["status"], "Rolled Back")
+
+    def test_interrupted_apply_resumes_after_restart(self):
+        res = self.preview(artist_mbid=CHAINZ)
+        op = res["batches"][0]["operation_id"]
+        real = ac._run_step
+        calls = []
+
+        class Stop(BaseException):
+            pass
+
+        def crash(ad, key, step):
+            calls.append(key)
+            if len(calls) == 4:
+                raise Stop()
+            return real(ad, key, step)
+        with mock.patch.object(ac, "_run_step", crash):
+            with self.assertRaises(Stop):
+                ac.apply_batch(op, **self.kw())
+        self.assertEqual(self.store.get(op)["status"], "Running")
+        recovery.sweep(adapter=self.adapter, store=self.store, before=10 ** 12)
+        self.assertEqual(self.store.get(op)["status"], "Recovery Required")
+        out = ac.apply_batch(op, **self.kw())
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(os.path.isfile(os.path.join(self.canon, f"Collab (2016) {{{rg(3)}}}", "01 One.flac")))
+        self.assertEqual(ac.apply_batch(op, **self.kw())["idempotent"], True)
+
+    def test_rejected_lidarr_rescan_stops_the_run(self):
+        self.lidarr_result = {"ok": False, "outcome": "rejected", "error": "Lidarr refused the request"}
+        ops = [b["operation_id"] for b in self.preview()["batches"]]
+        self.assertEqual(len(ops), 2)
+        out = ac.apply_batches(ops, [], **self.kw())
+        self.assertFalse(out["ok"])
+        self.assertEqual(len(out["batches"]), 1)  # the second batch never ran
+        self.assertEqual(out["stopped"]["stops"][0], {"integration": "lidarr", "outcome": "rejected",
+                                                      "error": "Lidarr refused the request"})
+        self.assertEqual(self.store.get(ops[1])["status"], "Preview")
+        # A retry reruns only the reconcile, never the moves.
+        self.lidarr_result = {"ok": True, "outcome": "confirmed"}
+        retry = ac.apply_batch(out["batches"][0]["operation_id"], **self.kw())
+        self.assertTrue(retry["ok"])
+
+    def test_plex_stale_old_paths_after_recheck_stop(self):
+        self.plex_result = {"ok": True, "outcome": "confirmed", "stale_old_paths": ["/old"]}
+        op, res = self._apply_chainz()
+        self.assertFalse(res["ok"])
+        self.assertEqual(len(self.plex_calls), 2)  # one re-check
+        self.assertEqual(res["stops"][0]["outcome"], "stale_old_paths")
+
+    def test_snapshot_failure_moves_nothing(self):
+        before = tree(self.music)
+        op, res = self._apply_chainz(lidarr_snapshot=lambda a: {"ok": False, "outcome": "unavailable"})
+        self.assertFalse(res["ok"])
+        self.assertFalse(res["mutated"])
+        self.assertEqual(tree(self.music), before)
+
+    def test_unconfigured_integrations_are_skipped(self):
+        op, res = self._apply_chainz(lidarr_snapshot=lambda a: {"ok": False, "outcome": "not_configured"},
+                                     plex_snapshot=lambda f: {"ok": False, "outcome": "not_configured"})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(self.lidarr_calls, [])
+        self.assertEqual(self.plex_calls, [])
+
+    def test_changed_file_refuses_the_step(self):
+        res = self.preview(artist_mbid=CHAINZ)
+        op = res["batches"][0]["operation_id"]
+        with open(self.p(f"2 Chainz & Future ({CHAINZ})", f"Collab (2016) {{{rg(3)}}}", "01 One.flac"), "ab") as f:
+            f.write(b"changed")
+        out = ac.apply_batch(op, **self.kw())
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "step_failed")
+        self.assertEqual(self.store.get(op)["status"], "Failed")
+        undo = ac.rollback(op, **self.kw())
+        self.assertTrue(undo["ok"], undo)
+        self.assertFalse(os.path.exists(os.path.join(self.canon, f"Collab (2016) {{{rg(3)}}}")))
+
+
+
+class RouteTests(unittest.TestCase):
+    """The HTTP entry points validate before any job starts."""
+
+    @classmethod
+    def setUpClass(cls):
+        import app as app_module
+        try:
+            from tests._app_family import patch_app_family
+        except ImportError:  # pragma: no cover
+            from _app_family import patch_app_family
+        cls.app_module = app_module
+        cls.patcher = patch_app_family(app_module, "_security_auth_disabled", return_value=True)
+        cls.patcher.start()
+        cls.client = app_module.app.test_client()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patcher.stop()
+
+    def post(self, url, body):
+        return self.client.post(url, json=body, headers={"X-Beets-CSRF": "1"})
+
+    def test_apply_refuses_ids_of_another_family(self):
+        import routes_cleanup
+        with mock.patch.object(routes_cleanup.transactions, "get",
+                               return_value={"metadata": {"mutation_family": "folder_cleanup_v1"}}), \
+                mock.patch.object(routes_cleanup.jobs, "start_python") as start:
+            res = self.post("/api/clean/artist-consolidation/apply", {"operation_ids": ["txn_1_aaaaaaaaaaaa"]})
+        self.assertEqual(res.status_code, 400)
+        start.assert_not_called()
+        self.assertEqual(self.post("/api/clean/artist-consolidation/apply", {"operation_ids": []}).status_code, 400)
+
+    def test_preview_and_alias_confirm_need_an_mbid_not_a_name(self):
+        self.assertEqual(self.post("/api/clean/artist-consolidation/preview", {"artist_mbid": "2 Chainz"}).status_code, 400)
+        res = self.post("/api/library/confirm-artist-alias", {"source_artist": "Tity Boi", "canonical_artist": "2 Chainz"})
+        self.assertEqual(res.status_code, 400)
+
+    def test_rollback_eligibility(self):
+        from routes_maintenance import rollback_eligibility
+        meta = {"mutation_family": ac.FAMILY, "done": [0]}
+        self.assertTrue(rollback_eligibility({"status": "Recovery Required", "metadata": meta})["allowed"])
+        self.assertTrue(rollback_eligibility({"status": "Completed", "metadata": meta})["allowed"])
+        self.assertEqual(rollback_eligibility({"status": "Completed", "metadata": {**meta, "done": []}})["code"],
+                         "not_applied")
+        self.assertEqual(rollback_eligibility({"status": "Rolled Back", "metadata": meta})["code"],
+                         "already_rolled_back")
+        self.assertEqual(rollback_eligibility({"status": "Preview", "metadata": meta})["code"], "not_completed")
+
+    def test_artist_id_groups_groups_only_by_mbid(self):
+        import routes_library
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        for name in (f"2 Chainz ({CHAINZ})", f"2 Chainz & Future ({CHAINZ})", f"Joe ({JOE1})", f"Joe ({JOE2})", "Joe"):
+            os.makedirs(os.path.join(root, name, "Album"))
+        with mock.patch.object(routes_library, "MUSIC_ROOT", root):
+            data = self.client.get("/api/library/artist-id-groups").get_json()
+        self.assertEqual([g["mb_artistid"] for g in data["groups"]], [CHAINZ])
+        self.assertEqual(sorted(n["folder"] for n in data["groups"][0]["names"]),
+                         sorted([f"2 Chainz ({CHAINZ})", f"2 Chainz & Future ({CHAINZ})"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
