@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from backend.ai_batch_state_store import AiBatchStateStore
 from backend.recovery_carrier import RecoveryCarrierStore
@@ -106,6 +107,71 @@ class RecoveryCarrierStoreWalAnchorTest(_WalAnchorCases, unittest.TestCase):
     def assert_all_written(self, store):
         for i in (0, *range(100, 120), *range(200, 220)):
             self.assertIsNotNone(store.get(f"c{i}"))
+
+
+class ServiceEntryPointsTest(unittest.TestCase):
+    """Drive the real entry points that run without a user action -- the
+    Jobs list / Now Working bar poll (routes_jobs._present_job_row ->
+    _ai_batch_find_state), Library > Missing IDs, review-queue prune
+    (_record_ai_review_decision), batch writes, and the recovery advancer's
+    scheduled sweep -- through the process-wide store registries."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self._tmp.name)
+        self.ai_dir = root / "ai_batch_jobs"
+        self.rc_dir = root / "recovery_carriers"
+        env = mock.patch.dict(os.environ, {
+            "AI_BATCH_STATE_DIR": str(self.ai_dir),
+            "RECOVERY_CARRIER_STATE_DIR": str(self.rc_dir),
+            "RECOVERY_ADVANCE_CACHE_DIR": str(root / "advance_cache"),
+        })
+        env.start()
+        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(env.stop)
+        self.addCleanup(self._drop_stores)
+
+    def _drop_stores(self):
+        from backend import ai_batch_state_service as abs_
+        from backend import recovery_carrier as rc
+        prefix = os.path.normpath(self._tmp.name)
+        for registry in (abs_._ai_batch_store_registry, rc._store_registry):
+            for key in [k for k in registry if k.startswith(prefix)]:
+                registry.pop(key).close()
+
+    def test_background_and_polling_paths_leave_ai_batch_dir_unchanged(self):
+        from backend import ai_batch_state_service as abs_
+        from backend import ai_service
+        from backend.pending_review_store import _record_ai_review_decision
+        import routes_jobs
+
+        abs_._ai_batch_write_state({"batch_job_id": "b1", "status": "running"})
+        job = mock.Mock()
+        job.to_dict.return_value = {"job_id": "j1", "status": "running",
+                                    "metadata": {"type": "ai-batch-import", "batch_job_id": "b1"}}
+        routes_jobs._present_job_row(job)
+        before = _snapshot(self.ai_dir)
+        self.assertIn("ai_batch_state.db-wal", dict(before))
+        for i in range(20):
+            routes_jobs._present_job_row(job)
+            ai_service._ai_batch_latest_state()
+            abs_._load_album_mb_suggestions()
+            _record_ai_review_decision("auto_resolved", f"/x/{i}", {}, {})
+            abs_._ai_batch_write_state({"batch_job_id": f"w{i}", "status": "queued"})
+            self.assertEqual(_snapshot(self.ai_dir), before)
+
+    def test_recovery_advancer_sweep_leaves_carrier_dir_unchanged(self):
+        from backend import recovery_carrier as rc
+        from backend import recovery_service
+
+        rc.get_carrier("none")  # opens the store, as startup / the first sweep does
+        recovery_service.run_advance_sweep(log=[], trigger="scheduled")
+        before = _snapshot(self.rc_dir)
+        self.assertIn("recovery_carriers.db-wal", dict(before))
+        for _ in range(10):
+            recovery_service.run_advance_sweep(log=[], trigger="scheduled")
+            rc.list_carriers_by_state(["created", "review_required"])
+            self.assertEqual(_snapshot(self.rc_dir), before)
 
 
 if __name__ == "__main__":
