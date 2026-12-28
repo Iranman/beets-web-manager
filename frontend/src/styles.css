@@ -3244,12 +3244,12 @@ body {
     overflow-wrap: anywhere;
     hyphens: auto;
     text-wrap: balance;
-    font-size: clamp(0.625rem, 13cqi, 3.25rem);
+    font-size: clamp(0.625rem, 11cqi, 2.75rem);
   }
   .art-ph-title[data-scale="xs"] { font-size: clamp(0.75rem, 27cqi, 6rem); line-height: 1; letter-spacing: -0.02em; }
-  .art-ph-title[data-scale="s"] { font-size: clamp(0.7rem, 18cqi, 4.25rem); }
-  .art-ph-title[data-scale="l"] { font-size: clamp(0.625rem, 10cqi, 2.5rem); }
-  .art-ph-title[data-scale="xl"] { font-size: clamp(0.625rem, 8cqi, 2rem); -webkit-line-clamp: 5; line-clamp: 5; }
+  .art-ph-title[data-scale="s"] { font-size: clamp(0.7rem, 15cqi, 3.75rem); }
+  .art-ph-title[data-scale="l"] { font-size: clamp(0.625rem, 9cqi, 2.25rem); }
+  .art-ph-title[data-scale="xl"] { font-size: clamp(0.625rem, 7.5cqi, 1.875rem); -webkit-line-clamp: 5; line-clamp: 5; }
   /* The artist under an album title: the body face, smaller and quieter, one line. */
   .art-ph-by {
     max-width: 100%;
