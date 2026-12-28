@@ -36,9 +36,11 @@ and folder names below the artist folder are never changed.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 import re
+import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import backend.canonical_artist as canonical_artist
@@ -58,7 +60,7 @@ AUDIO_EXTS = frozenset({".mp3", ".flac", ".m4a", ".ogg", ".oga", ".opus", ".wav"
                         ".wma", ".ape", ".alac", ".wv", ".mpc", ".dsf", ".dff"})
 _RG_SUFFIX_RE = re.compile(r"\{([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\}\s*$")
 _ITEM_FIELDS = ("id", "path", "album_id", "albumartist", "mb_albumartistid", "mb_albumartistids",
-                "mb_releasegroupid", "mb_trackid", "disc", "track")
+                "mb_releasegroupid", "mb_trackid", "disc", "track", "format", "bitrate")
 _ALBUM_FIELDS = ("id", "artpath")
 #: Reconcile outcomes that mean "this integration is not set up": skipped, not a stop.
 SKIPPED_OUTCOMES = frozenset({"not_configured"})
@@ -80,6 +82,10 @@ FILE_NAME_COLLISION = "file_name_collision"
 LOOSE_AUDIO = "loose_audio_in_artist_folder"
 SYMLINK = "symlink"
 UNREADABLE = "unreadable"
+LIDARR_PATH_UNMAPPED = "lidarr_path_unmapped"
+#: A cached canonical name older than this is re-checked against MusicBrainz
+#: (rename detection); a fresher one is used as is, so a rerun makes no lookups.
+NAME_REFRESH_SECONDS = 30 * 86400
 #: resolve() answers these before it looks the MBID up, so the per-run refresh is still owed.
 _NO_LOOKUP_REASONS = frozenset({canonical_artist.MISSING_MBID, canonical_artist.INVALID_MBID,
                                 canonical_artist.CONFLICTING_MBIDS, canonical_artist.FOLDER_MBID_CONFLICT})
@@ -116,6 +122,15 @@ def _under(path: str, folder: str) -> bool:
 
 
 def _sha256(path: str) -> str:
+    st = os.stat(path)
+    return _sha256_of(path, st.st_size, st.st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=100_000)
+def _sha256_of(path: str, _size: int, _mtime_ns: int) -> str:
+    """Keyed on size and mtime, so an unchanged file is hashed once per
+    process. The plugin re-hashes every file before it moves it, so a stale
+    entry can only cause a refusal, never a wrong move."""
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -164,7 +179,8 @@ def _read_tags(path: str) -> Dict[str, Any]:
     mf = MediaFile(path)
     return {"mb_albumartistids": list(mf.mb_albumartistids or []), "mb_albumartistid": _s(mf.mb_albumartistid),
             "albumartist": _s(mf.albumartist), "mb_releasegroupid": _s(mf.mb_releasegroupid).lower(),
-            "mb_trackid": _s(mf.mb_trackid).lower(), "disc": int(mf.disc or 1), "track": int(mf.track or 0)}
+            "mb_trackid": _s(mf.mb_trackid).lower(), "disc": int(mf.disc or 1), "track": int(mf.track or 0),
+            "format": _s(mf.format), "bitrate": int(mf.bitrate or 0)}
 
 
 def _multi(value: Any) -> Tuple[str, ...]:
@@ -177,29 +193,43 @@ def _multi(value: Any) -> Tuple[str, ...]:
 
 # ---------------------------------------------------------------- inventory
 
-def _lidarr_paths(mbids: List[str], lidarr_snapshot: Callable, lidarr_root: Callable) -> Tuple[Dict[str, Dict[str, Any]], str]:
-    """({wm artist folder key: lidarr row}, status). status "" = ok."""
+def _lidarr_paths(mbids: List[str], lidarr_snapshot: Callable,
+                  lidarr_root: Callable) -> Tuple[Dict[str, Dict[str, Any]], str, Dict[str, str]]:
+    """({wm artist folder key: lidarr row}, status, {mbid: unmapped lidarr path}).
+    status "" = ok. Fails closed: a Lidarr artist whose path does not map
+    onto the music root is returned as unmapped (its MBID gets no batch),
+    and when no Lidarr path maps at all the whole preview is refused."""
     snap = lidarr_snapshot(mbids)
     if not snap.get("ok"):
         if snap.get("outcome") in SKIPPED_OUTCOMES:
-            return {}, "not_configured"
+            return {}, "not_configured", {}
         raise ConsolidationError("lidarr_unavailable",
                                  f"Lidarr could not be read ({snap.get('outcome')}); folders cannot be classified safely")
     rows = list((snap.get("artists") or {}).values())
     if not rows:
-        return {}, ""
+        return {}, "", {}
     try:
         root, why = lidarr_root()
     except Exception as exc:
         raise ConsolidationError("lidarr_unavailable", "Lidarr's music root could not be read") from exc
     if not root:
         raise ConsolidationError("lidarr_root_unknown", why or "set LIDARR_MUSIC_ROOT")
-    out = {}
+    out: Dict[str, Dict[str, Any]] = {}
+    unmapped: Dict[str, str] = {}
     for row in rows:
-        wm = library_reconcile.from_lidarr_path(row.get("path"), root)
+        try:
+            wm = library_reconcile.from_lidarr_path(row.get("path"), root)
+        except Exception:
+            wm = ""
         if wm:
             out[_key(wm)] = row
-    return out, ""
+        else:
+            unmapped[_s(row.get("mbid")).strip().lower()] = _s(row.get("path"))
+    if unmapped and not out:
+        raise ConsolidationError(LIDARR_PATH_UNMAPPED,
+                                 f"None of Lidarr's {len(rows)} artist path(s) lie under its music root "
+                                 f"{root}; check LIDARR_MUSIC_ROOT")
+    return out, "", unmapped
 
 
 def _album_identity(folder: str, files: List[str], tracked: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
@@ -254,6 +284,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
             lidarr_snapshot: Callable = library_reconcile.lidarr_snapshot,
             lidarr_root: Callable = library_reconcile.lidarr_music_root,
             proof: Optional[Callable] = None, create_transactions: bool = True,
+            name_fetched_at: Optional[Callable[[str], Optional[float]]] = None,
             log: Optional[List[str]] = None) -> Dict[str, Any]:
     """Inventory, resolve and plan. Returns the preview (see module doc and
     docs/ARCHITECTURE.md "Artist-folder consolidation"). ``artist_mbid``
@@ -270,6 +301,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
         raise ConsolidationError("music_root_missing", "the music root is not a folder")
     settings = resolver_settings(ad)
     proof = proof or same_audio_proof
+    fetched_at = name_fetched_at or _cached_name_fetched_at
 
     items = ad.get_fields("item", _ITEM_FIELDS)
     if any(not r.get("path") for r in items):
@@ -288,7 +320,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
     if scope:
         groups = {m: v for m, v in groups.items() if m == scope}
         unparsed = []
-    lidarr_by_path, lidarr_status = _lidarr_paths(sorted(groups), lidarr_snapshot, lidarr_root)
+    lidarr_by_path, lidarr_status, lidarr_unmapped = _lidarr_paths(sorted(groups), lidarr_snapshot, lidarr_root)
 
     root_key = _key(root) + os.sep
     tracked_tops = {k[len(root_key):].split(os.sep, 1)[0] for k in tracked if k.startswith(root_key)}
@@ -313,8 +345,16 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
             mgr, beets = manager(path)
             group_folders.append({"name": name, "path": path, "mbid": mbid, "manager": mgr, "tracked": beets})
         folders.extend(group_folders)
+        if mbid in lidarr_unmapped:
+            # Lidarr manages this artist somewhere Web Manager cannot see:
+            # moving any of its folders could move files out from under Lidarr.
+            for f in group_folders:
+                unresolved.append({"path": f["path"], "reason": LIDARR_PATH_UNMAPPED,
+                                   "detail": {"lidarr_path": lidarr_unmapped[mbid]}})
+            continue
+        refresh = _name_is_stale(fetched_at, mbid)
         batch = _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, settings,
-                             resolve=resolve, proof=proof, unresolved=unresolved, log=log)
+                             resolve=resolve, proof=proof, unresolved=unresolved, log=log, refresh=refresh)
         if batch and batch["steps"]:
             batches.append(batch)
 
@@ -323,6 +363,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
         st = _store(store)
         for batch in batches:
             batch["operation_id"] = _save_batch(st, root, batch)
+        report["superseded"] = _supersede(st, set(groups), {b["operation_id"] for b in batches})
     log.append(f"Artist folders: {report['artist_folders']} ({report['artists_audited']} artist MBIDs audited); "
                f"{len(batches)} artist(s) to consolidate; {report['unresolved']} unresolved.")
     return {"ok": True, "root": root, "scope": {"artist_mbid": scope or None}, "lidarr": lidarr_status or "ok",
@@ -357,10 +398,58 @@ def _report(folders, groups, batches, unresolved) -> Dict[str, Any]:
     }
 
 
+def _cached_name_fetched_at(mbid: str) -> Optional[float]:
+    try:
+        entry = canonical_artist.default_cache().get(mbid)
+    except Exception:
+        return None
+    return float(entry.get("fetched_at") or 0) if entry else None
+
+
+def _name_is_stale(fetched_at: Callable[[str], Optional[float]], mbid: str) -> bool:
+    """Refresh from MusicBrainz only when the cached name is old. A miss
+    needs no refresh flag: resolve() looks a missing name up anyway."""
+    when = fetched_at(mbid)
+    return when is not None and time.time() - when > NAME_REFRESH_SECONDS
+
+
+def _supersede(st: TransactionStore, mbids: set, keep: set) -> List[str]:
+    """Cancel older Preview batches for the artists this preview audited, so
+    only the newest plan for an artist can be applied."""
+    out: List[str] = []
+    offset = 0
+    while True:
+        rows, total = st.list(offset=offset, limit=500, status="Preview", operation="Merge Artist")
+        for row in rows:
+            if row["id"] in keep:
+                continue
+            try:
+                meta = st.get(row["id"]).get("metadata") or {}
+            except KeyError:
+                continue
+            if meta.get("mutation_family") == FAMILY and _s(meta.get("mbid")).lower() in mbids:
+                if st.transition(row["id"], "Preview", "Cancelled", metadata={"superseded": True},
+                                 append_logs=["Superseded by a newer preview; apply the newest one."]):
+                    out.append(row["id"])
+        offset += len(rows)
+        if not rows or offset >= total:
+            return out
+
+
+def _audio_info(path: str, tracked: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Format and bitrate, for the person comparing two copies."""
+    row = tracked.get(_key(path))
+    try:
+        tags = row if row else _read_tags(path)
+    except Exception:
+        return {"format": "", "bitrate": 0}
+    return {"format": _s(tags.get("format")), "bitrate": int(tags.get("bitrate") or 0)}
+
+
 def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, settings, *,
-                 resolve, proof, unresolved, log) -> Optional[Dict[str, Any]]:
+                 resolve, proof, unresolved, log, refresh=False) -> Optional[Dict[str, Any]]:
     """One batch for one artist MBID (all its folders)."""
-    first = [True]
+    first = [refresh]
     resolved_name: Dict[str, str] = {}
     review: List[Dict[str, Any]] = []
     albums: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []  # (folder, album dir, identity)
@@ -397,7 +486,7 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
             res = resolve(ident["mb_albumartistids"], ident["albumartist"], mb_albumartistid=ident["mb_albumartistid"],
                           folder_mbid=mbid, refresh=first[0], **settings)
             if isinstance(res, canonical_artist.Resolved) or res.reason not in _NO_LOOKUP_REASONS:
-                first[0] = False  # MusicBrainz was asked (or the cache answered): refresh once per MBID
+                first[0] = False  # MusicBrainz was asked (or the cache answered): refresh at most once per MBID
             if isinstance(res, canonical_artist.NeedsReview):
                 flag(entry.path, res.reason, dict(res.detail), retryable=res.retryable)
                 continue
@@ -423,6 +512,12 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
                 flag(path, LIDARR_PATH_DIFFERS, {"lidarr_path": lid_wm, "canonical_folder": dest})
             batch["moves"] = []
             return batch
+    if os.path.islink(dest) or (os.path.lexists(dest) and not os.path.isdir(dest)):
+        # Never move into a link (it could point anywhere) or onto a file.
+        for _f, path, _i in albums:
+            flag(path, SYMLINK, {"canonical_folder": dest})
+        batch["moves"] = []
+        return batch
     steps = batch["steps"]
     if not os.path.isdir(dest):
         steps.append({"op": "create_dir", "path": dest})
@@ -457,6 +552,9 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
                 flag(album_dir, planned["review"], planned.get("detail"), collision=True)
                 continue
         else:
+            if os.path.islink(target_new):
+                flag(album_dir, SYMLINK, {"existing": target_new})
+                continue
             if os.path.lexists(target_new):
                 flag(album_dir, DESTINATION_NAME_TAKEN, {"existing": target_new}, collision=True)
                 continue
@@ -523,8 +621,10 @@ def _plan_extra_file(path: str, target: str) -> Optional[Dict[str, Any]]:
     if not os.path.lexists(target):
         st = os.stat(path)
         return {"op": "move_untracked", "source": path, "target": target, "size": st.st_size}
-    if os.path.isfile(target) and _sha256(path) == _sha256(target):
-        return {"op": "quarantine", "path": path, "sha256": _sha256(path), "kept": target, "proof": "bytes"}
+    if os.path.isfile(target) and not os.path.islink(target) and _sha256(path) == _sha256(target):
+        sha = _sha256(path)
+        return {"op": "quarantine", "path": path, "sha256": sha, "kept": target, "kept_sha256": sha,
+                "proof": "bytes"}
     return None
 
 
@@ -623,9 +723,10 @@ def _plan_collision(album_dir, existing, ident, tracked, artpaths, proof) -> Dic
                           "target": keep["path"], "target_sha256": keep_sha, "proof": evidence.get("kind")})
         else:
             steps.append({"op": "quarantine", "path": f, "sha256": sha, "kept": keep["path"],
-                          "proof": evidence.get("kind")})
+                          "kept_sha256": keep_sha, "proof": evidence.get("kind")})
         collisions.append({"path": f, "existing": keep["path"], "action": "quarantine",
-                           "proof": evidence.get("kind"), "tracked": src["tracked"]})
+                           "proof": evidence.get("kind"), "tracked": src["tracked"],
+                           "copy": _audio_info(f, tracked), "kept_copy": _audio_info(keep["path"], tracked)})
     pre = [{"op": "create_dir", "path": d} for d in sorted(new_dirs, key=lambda d: (d.count(os.sep), d))]
     tail = [] if leftovers else ([{"op": "remove_empty_dir", "path": d} for d in dirs]
                                  + [{"op": "remove_empty_dir", "path": album_dir}])
@@ -738,12 +839,17 @@ def _run_step(ad, key: str, step: Dict[str, Any]) -> Tuple[Optional[str], Dict[s
                 return "REPOINT_FAILED", {}
             return None, {"record_id": res.get("record_id")}
         if op == "quarantine":
-            res = ad.untracked_quarantine([{"path": step["path"], "sha256": step["sha256"]}], idempotency_key=key)
+            entry = {"path": step["path"], "sha256": step["sha256"]}
+            if step.get("kept_sha256"):  # the plugin checks the kept copy is still there, unchanged
+                entry.update(keep_path=step["kept"], keep_sha256=step["kept_sha256"])
+            res = ad.untracked_quarantine([entry], idempotency_key=key)
             if not _ok(res):
                 return "QUARANTINE_FAILED", {}
             return None, {"record_id": res.get("record_id")}
         if op == "set_artpath":
-            ad.modify({"artpath": step["new"]}, album_ids=[int(step["album_id"])], write=False, move=False)
+            res = ad.modify({"artpath": step["new"]}, album_ids=[int(step["album_id"])], write=False, move=False)
+            if not _ok(res) or int((res or {}).get("modified_albums") or 0) != 1:
+                return "ARTPATH_NOT_SET", {}
             return None, {}
     except Exception as exc:
         return _s(getattr(exc, "error_code", "") or type(exc).__name__), {}
@@ -808,11 +914,21 @@ def apply_batch(operation_id: str, *, adapter: Any = None, store: Optional[Trans
             return {"ok": False, "code": "family_mismatch", "operation_id": operation_id}
         status = tx.get("status")
         state = dict(meta.get("batch_state") or {})
+        if meta.get("rollback_started"):
+            # A rollback began (and may have been cut short): only finishing
+            # the rollback is safe, never running the moves again.
+            return {"ok": False, "code": "rollback_in_progress", "operation_id": operation_id, "status": status,
+                    "error": "This consolidation is being rolled back; roll it back again to finish."}
+        if meta.get("superseded"):
+            return {"ok": False, "code": "superseded", "operation_id": operation_id, "status": status,
+                    "error": "A newer preview replaced this one; apply the newest preview."}
         if status == "Completed" and state.get("phase") == "done":
             return {"ok": True, "operation_id": operation_id, "status": status, "idempotent": True,
                     "reconcile": state.get("reconcile")}
         if status == "Preview":
-            st.transition(operation_id, "Preview", "Approved", append_logs=["Approved by the apply request."])
+            if st.transition(operation_id, "Preview", "Approved", append_logs=["Approved by the apply request."]) is None:
+                return {"ok": False, "code": "not_applicable", "operation_id": operation_id,
+                        "error": "The preview changed (superseded or cancelled) before it could be approved."}
             status = "Approved"
         if status not in ("Approved", "Running", "Recovery Required", "Completed"):
             return {"ok": False, "code": "not_applicable", "operation_id": operation_id, "status": status,
@@ -921,8 +1037,8 @@ def _undo_step(ad, key: str, step: Dict[str, Any], result: Dict[str, Any]) -> Op
             res = ad.untracked_rollback(rid, idempotency_key=key)
             return None if _ok(res) or (res or {}).get("replayed") else "UNDO_FAILED"
         if op == "set_artpath":
-            ad.modify({"artpath": step["old"]}, album_ids=[int(step["album_id"])], write=False, move=False)
-            return None
+            res = ad.modify({"artpath": step["old"]}, album_ids=[int(step["album_id"])], write=False, move=False)
+            return None if _ok(res) and int((res or {}).get("modified_albums") or 0) == 1 else "ARTPATH_NOT_RESTORED"
     except Exception as exc:
         return _s(getattr(exc, "error_code", "") or type(exc).__name__)
     return "UNKNOWN_STEP"
@@ -955,7 +1071,7 @@ def rollback(operation_id: str, *, adapter: Any = None, store: Optional[Transact
         if status not in ROLLBACK_FROM or not done:
             return {"ok": False, "code": "rollback_not_eligible", "operation_id": operation_id, "status": status,
                     "mutated": False, "error": "Nothing applied to roll back."}
-        if st.transition(operation_id, status, "Running") is None:
+        if st.transition(operation_id, status, "Running", metadata={"rollback_started": True}) is None:
             return {"ok": False, "code": "rollback_not_eligible", "operation_id": operation_id, "mutated": False}
         steps, results = meta.get("steps") or [], meta.get("step_results") or {}
         reverse = {v: k for k, v in _moves_map(steps, done).items()}

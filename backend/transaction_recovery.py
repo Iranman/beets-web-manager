@@ -256,9 +256,12 @@ def sweep(*, adapter: Optional[BeetsAdapter] = None, store: Optional[Transaction
             if meta.get("mutation_family") == "artist_consolidation_v1":
                 # Its steps are journaled one by one with per-step idempotency
                 # keys: re-applying resumes, rolling back undoes what landed.
-                out = st.transition(tx["id"], "Running", "Recovery Required", append_logs=[
-                    "Recovered after restart: the consolidation was interrupted between steps; apply it again "
-                    "to resume from the recorded steps, or roll it back."])
+                note = ("Recovered after restart: the rollback was interrupted between steps; roll it back "
+                        "again to finish (applying it again is refused)."
+                        if meta.get("rollback_started") else
+                        "Recovered after restart: the consolidation was interrupted between steps; apply it again "
+                        "to resume from the recorded steps, or roll it back.")
+                out = st.transition(tx["id"], "Running", "Recovery Required", append_logs=[note])
                 results.append({"operation_id": tx["id"], "action": "Recovery Required" if out else "skipped"})
             elif meta.get("engine_operation_id") and meta.get("mutation_family"):
                 results.append(_orphaned(st, tx))

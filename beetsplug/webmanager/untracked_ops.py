@@ -21,10 +21,13 @@ POST /webmanager/untracked/attach-album
     removes the item rows and the album row again (files untouched).
 
 POST /webmanager/untracked/quarantine
-    {"files": [{"path", "sha256"}, ...]}
+    {"files": [{"path", "sha256", "keep_path"?, "keep_sha256"?}, ...]}
     Moves untracked files whose content still hashes to the reviewed SHA-256
     into the engine quarantine (never deleted). Refuses the whole request if
     any file is tracked, missing, outside the allowed roots or changed.
+    ``keep_path`` + ``keep_sha256`` (plugin 1.34.0) name the copy that stays:
+    the request is refused unless it still exists with those bytes. These
+    checks run under the mutation lock, right before the move.
     Rollback moves every file back; it refuses (never half-succeeds) when a
     quarantined file is missing or an original path is occupied.
 
@@ -363,16 +366,27 @@ def run_untracked_quarantine():
             return fail("sha256 required for every file", "INVALID_SHA256")
         if not os.path.isfile(path):
             return fail(f"{path} not found", "FILE_NOT_FOUND", 404)
-        if _is_tracked(lib, path):
-            return fail(f"{path} is tracked", "FILE_IS_TRACKED", 409)
-        if _sha256_file(path) != sha:
-            return fail(f"{path} changed since review", "CONTENT_DRIFT", 409)
-        plan.append({"path": path, "sha256": sha})
+        keep, keep_sha = None, None
+        if isinstance(entry, dict) and ("keep_path" in entry or "keep_sha256" in entry):
+            keep, keep_sha = _safe_audio_path(entry.get("keep_path")), entry.get("keep_sha256")
+            if keep is None or keep == path:
+                return fail("keep_path must be another file inside the allowed roots", "PATH_INVALID")
+            if not isinstance(keep_sha, str) or not _SHA256.fullmatch(keep_sha):
+                return fail("keep_sha256 required with keep_path", "INVALID_SHA256")
+        plan.append({"path": path, "sha256": sha, "keep_path": keep, "keep_sha256": keep_sha})
 
     folder = _record_dir(record_id)
     manifest = {"record_id": record_id, "kind": "quarantine", "operation_id": op_id, "status": "applying", "files": []}
     try:
         with ops.mutation_lock:
+            for step in plan:  # under the lock, right before anything moves
+                if _is_tracked(lib, step["path"]):
+                    return fail(f"{step['path']} is tracked", "FILE_IS_TRACKED", 409)
+                if _sha256_file(step["path"]) != step["sha256"]:
+                    return fail(f"{step['path']} changed since review", "CONTENT_DRIFT", 409)
+                if step["keep_path"] and (not os.path.isfile(step["keep_path"])
+                                          or _sha256_file(step["keep_path"]) != step["keep_sha256"]):
+                    return fail(f"the kept copy {step['keep_path']} is gone or changed", "KEEP_DRIFT", 409)
             _save(manifest)
             os.makedirs(os.path.join(folder, "files"), exist_ok=True)
             for index, step in enumerate(plan):
@@ -478,12 +492,15 @@ def run_untracked_repoint():
               and recorded.get("item_id") == item.id and recorded.get("quarantine_path"))
     if resume and not os.path.exists(path) and os.path.isfile(recorded["quarantine_path"]):
         # A crash after the quarantine move and before the row store.
-        if os.path.realpath(_fspath(item.path)) != path:
-            return fail("the item changed since the interrupted repoint", "ITEM_DRIFT", 409)
-        if _sha256_file(recorded["quarantine_path"]) != sha or _sha256_file(target) != target_sha:
-            return fail("a file changed since review", "CONTENT_DRIFT", 409)
         try:
             with ops.mutation_lock:
+                item = lib.get_item(item.id)
+                if item is None or os.path.realpath(_fspath(item.path)) != path:
+                    return fail("the item changed since the interrupted repoint", "ITEM_DRIFT", 409)
+                if _sha256_file(recorded["quarantine_path"]) != sha or _sha256_file(target) != target_sha:
+                    return fail("a file changed since review", "CONTENT_DRIFT", 409)
+                if _is_tracked(lib, target):
+                    return fail("target is tracked", "FILE_IS_TRACKED", 409)
                 result = _finish_repoint(lib, item, recorded)
         except Exception:
             ops.log.exception("untracked repoint resume failed")
@@ -491,24 +508,27 @@ def run_untracked_repoint():
         ops.update_operation(op_id, "succeeded", result=result)
         return jsonify({"operation_id": op_id, "resumed": True, **result})
 
-    if os.path.realpath(_fspath(item.path)) != path:
-        return fail("the item no longer points at path", "ITEM_DRIFT", 409)
-    for p in (path, target):
-        if not os.path.isfile(p):
-            return fail(f"{p} not found", "FILE_NOT_FOUND", 404)
-    if _is_tracked(lib, target):
-        return fail("target is tracked", "FILE_IS_TRACKED", 409)
-    if _sha256_file(path) != sha or _sha256_file(target) != target_sha:
-        return fail("a file changed since review", "CONTENT_DRIFT", 409)
-
     folder = _record_dir(record_id)
     qpath = os.path.join(folder, "files", f"000_{os.path.basename(path)}")
-    manifest = {"record_id": record_id, "kind": "repoint", "operation_id": op_id, "status": "applying",
-                "item_id": item.id, "path": path, "sha256": sha, "target": target, "target_sha256": target_sha,
-                "quarantine_path": qpath, "before": {f: _jsonable(item.get(f)) for f in REPOINT_AUDIO_FIELDS}}
-    moved = False
+    moved, manifest = False, None
     try:
         with ops.mutation_lock:
+            # Re-checked under the lock, so no other writer can track the
+            # target or change either file between the check and the move.
+            item = lib.get_item(item.id)
+            if item is None or os.path.realpath(_fspath(item.path)) != path:
+                return fail("the item no longer points at path", "ITEM_DRIFT", 409)
+            for p in (path, target):
+                if not os.path.isfile(p):
+                    return fail(f"{p} not found", "FILE_NOT_FOUND", 404)
+            if _is_tracked(lib, target):
+                return fail("target is tracked", "FILE_IS_TRACKED", 409)
+            if _sha256_file(path) != sha or _sha256_file(target) != target_sha:
+                return fail("a file changed since review", "CONTENT_DRIFT", 409)
+            manifest = {"record_id": record_id, "kind": "repoint", "operation_id": op_id, "status": "applying",
+                        "item_id": item.id, "path": path, "sha256": sha, "target": target,
+                        "target_sha256": target_sha, "quarantine_path": qpath,
+                        "before": {f: _jsonable(item.get(f)) for f in REPOINT_AUDIO_FIELDS}}
             _save(manifest)  # before the move: a crash leaves a record a retry can finish
             os.makedirs(os.path.dirname(qpath), exist_ok=True)
             shutil.move(path, qpath)
@@ -520,15 +540,16 @@ def run_untracked_repoint():
         ops.log.exception("untracked repoint failed; restoring")
         try:
             with ops.mutation_lock:
-                if moved and os.path.exists(qpath) and not os.path.exists(path):
-                    shutil.move(qpath, path)
-                fresh = lib.get_item(item.id)
-                if fresh is not None and _fspath(fresh.path) != path:
-                    fresh.update(manifest["before"])
-                    fresh.path = os.fsencode(path)
-                    fresh.store()
-                manifest.update(status="compensated")
-                _save(manifest)
+                if manifest is not None:  # None: failed before anything was recorded or moved
+                    if moved and os.path.exists(qpath) and not os.path.exists(path):
+                        shutil.move(qpath, path)
+                    fresh = lib.get_item(manifest["item_id"])
+                    if fresh is not None and _fspath(fresh.path) != path:
+                        fresh.update(manifest["before"])
+                        fresh.path = os.fsencode(path)
+                        fresh.store()
+                    manifest.update(status="compensated")
+                    _save(manifest)
         except Exception:
             ops.log.exception("untracked repoint compensation failed")
         ops.update_operation(op_id, "failed", error="Repoint failed", error_code="REPOINT_FAILED")

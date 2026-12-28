@@ -519,6 +519,11 @@ class RouteTests(unittest.TestCase):
         start.assert_not_called()
         self.assertEqual(self.post("/api/clean/artist-consolidation/apply", {"operation_ids": []}).status_code, 400)
 
+    def test_unknown_or_invalid_id_is_400_not_500(self):
+        for bad in ("txn_1_aaaaaaaaaaaa", "../../etc/passwd", "x"):
+            res = self.post("/api/clean/artist-consolidation/apply", {"operation_ids": [bad]})
+            self.assertEqual(res.status_code, 400, bad)
+
     def test_preview_and_alias_confirm_need_an_mbid_not_a_name(self):
         self.assertEqual(self.post("/api/clean/artist-consolidation/preview", {"artist_mbid": "2 Chainz"}).status_code, 400)
         res = self.post("/api/library/confirm-artist-alias", {"source_artist": "Tity Boi", "canonical_artist": "2 Chainz"})
@@ -546,6 +551,168 @@ class RouteTests(unittest.TestCase):
         self.assertEqual([g["mb_artistid"] for g in data["groups"]], [CHAINZ])
         self.assertEqual(sorted(n["folder"] for n in data["groups"][0]["names"]),
                          sorted([f"2 Chainz ({CHAINZ})", f"2 Chainz & Future ({CHAINZ})"]))
+
+
+
+def _symlink_or_skip(test, target, link):
+    try:
+        os.symlink(target, link, target_is_directory=os.path.isdir(target))
+    except (OSError, NotImplementedError):
+        test.skipTest("symlinks are not available here")
+
+
+class FailClosedTests(Library_):
+    """QA round 2 on #1007: refusals that must hold."""
+
+    def _lidarr(self, rows):
+        return lambda a: {"ok": True, "outcome": "confirmed", "not_in_lidarr": [],
+                          "artists": {str(i): r for i, r in enumerate(rows)}}
+
+    def test_lidarr_path_off_the_music_root_plans_nothing(self):
+        # QA probe: Lidarr keeps 2 Chainz in a source folder, and
+        # LIDARR_MUSIC_ROOT does not match Lidarr's paths.
+        lid = self._lidarr([{"lidarr_id": 7, "mbid": CHAINZ, "path": f"/data/media/music/2 Chainz & Future ({CHAINZ})"}])
+        with mock.patch.object(self, "fake_lidarr_snapshot", lid):
+            good = self.preview(artist_mbid=CHAINZ, create_transactions=False)
+            self.assertEqual(good["batches"], [])
+            self.assertIn(ac.LIDARR_PATH_DIFFERS, {u["reason"] for u in good["unresolved"]})
+            with mock.patch.object(ac.library_reconcile, "lidarr_music_root", lambda: ("/wrong/root", "x")):
+                with self.assertRaises(ac.ConsolidationError) as ctx:
+                    ac.preview(self.music, adapter=self.adapter, store=self.store, artist_mbid=CHAINZ,
+                               create_transactions=False, lidarr_snapshot=lid,
+                               lidarr_root=lambda: ("/wrong/root", "x"))
+        self.assertEqual(ctx.exception.code, ac.LIDARR_PATH_UNMAPPED)
+
+    def test_one_unmapped_lidarr_artist_gets_no_batch(self):
+        lid = self._lidarr([
+            {"lidarr_id": 7, "mbid": CHAINZ, "path": "/somewhere/else/2 Chainz"},
+            {"lidarr_id": 8, "mbid": BACH, "path": f"/data/media/music/Johann Sebastian Bach ({BACH})"}])
+        with mock.patch.object(self, "fake_lidarr_snapshot", lid):
+            res = self.preview(create_transactions=False)
+        self.assertNotIn(CHAINZ, [b["mbid"] for b in res["batches"]])
+        self.assertIn(BACH, [b["mbid"] for b in res["batches"]])
+        unmapped = {u["path"] for u in res["unresolved"] if u["reason"] == ac.LIDARR_PATH_UNMAPPED}
+        self.assertEqual(unmapped, {f["path"] for f in res["folders"] if f["mbid"] == CHAINZ})
+
+    def test_symlinked_or_file_canonical_folder_is_refused(self):
+        dest = self.p(f"Johann Sebastian Bach ({BACH})")
+        elsewhere = os.path.join(self.td, "elsewhere")
+        os.makedirs(elsewhere)
+        _symlink_or_skip(self, elsewhere, dest)
+        res = self.preview(artist_mbid=BACH, create_transactions=False)
+        self.assertEqual(res["batches"], [])
+        self.assertEqual({u["reason"] for u in res["unresolved"]}, {ac.SYMLINK})
+        self.assertIn(self.p(f"Johann Sebastian Bach; Glenn Gould ({BACH})", f"Inventions (1964) {{{rg(6)}}}"),
+                      [u["path"] for u in res["unresolved"]])
+        os.unlink(dest)
+        with open(dest, "w") as f:
+            f.write("not a folder")
+        res = self.preview(artist_mbid=BACH, create_transactions=False)
+        self.assertEqual({u["reason"] for u in res["unresolved"]}, {ac.SYMLINK})
+        self.assertIn(self.p(f"Johann Sebastian Bach; Glenn Gould ({BACH})", f"Inventions (1964) {{{rg(6)}}}"),
+                      [u["path"] for u in res["unresolved"]])
+        self.assertEqual(os.listdir(elsewhere), [])
+
+    def test_symlinked_album_target_is_refused(self):
+        dest = self.p(f"Johann Sebastian Bach ({BACH})")
+        os.makedirs(dest)
+        elsewhere = os.path.join(self.td, "elsewhere")
+        os.makedirs(elsewhere)
+        _symlink_or_skip(self, elsewhere, os.path.join(dest, f"Inventions (1964) {{{rg(6)}}}"))
+        res = self.preview(artist_mbid=BACH, create_transactions=False)
+        self.assertEqual(res["batches"], [])
+        self.assertEqual({u["reason"] for u in res["unresolved"]}, {ac.SYMLINK})
+        self.assertIn(self.p(f"Johann Sebastian Bach; Glenn Gould ({BACH})", f"Inventions (1964) {{{rg(6)}}}"),
+                      [u["path"] for u in res["unresolved"]])
+
+    def test_a_new_preview_supersedes_the_old_one(self):
+        first = self.preview(artist_mbid=CHAINZ)["batches"][0]["operation_id"]
+        second = self.preview(artist_mbid=CHAINZ)
+        self.assertEqual(second["report"]["superseded"], [first])
+        old = self.store.get(first)
+        self.assertEqual(old["status"], "Cancelled")
+        self.assertEqual(ac.apply_batch(first, **self.kw())["code"], "superseded")
+        self.assertEqual(self.store.get(second["batches"][0]["operation_id"])["status"], "Preview")
+        # A preview of another artist leaves this one alone.
+        self.preview(artist_mbid=BACH)
+        self.assertEqual(self.store.get(second["batches"][0]["operation_id"])["status"], "Preview")
+
+    def test_collision_preview_shows_both_copies(self):
+        self.proofs["01 Long.flac"] = True
+        res = self.preview(artist_mbid=CHAINZ, create_transactions=False)
+        pairs = [c for c in res["batches"][0]["collisions"] if c["action"] == "quarantine"]
+        self.assertTrue(pairs)
+        for c in pairs:
+            self.assertEqual(c["copy"]["format"], "FLAC")
+            self.assertEqual(c["kept_copy"]["format"], "FLAC")
+            self.assertIn("bitrate", c["kept_copy"])
+
+    def test_names_are_refreshed_only_when_stale(self):
+        seen = []
+
+        def spy(*a, **kw):
+            seen.append(kw["refresh"])
+            return canonical_artist.resolve(*a, **kw)
+        self.preview(artist_mbid=CHAINZ, create_transactions=False, resolve=spy, name_fetched_at=lambda m: None)
+        self.assertNotIn(True, seen)  # a miss: resolve() fetches without a forced refresh
+        seen.clear()
+        self.preview(artist_mbid=CHAINZ, create_transactions=False, resolve=spy,
+                     name_fetched_at=lambda m: __import__("time").time())
+        self.assertNotIn(True, seen)
+        seen.clear()
+        self.preview(artist_mbid=CHAINZ, create_transactions=False, resolve=spy, name_fetched_at=lambda m: 1.0)
+        self.assertEqual(seen.count(True), 1)  # stale: once per MBID per run
+        with mock.patch.object(canonical_artist, "_fetch_artist", side_effect=AssertionError("no lookup")):
+            self.preview(artist_mbid=CHAINZ, create_transactions=False)  # cached and fresh: no MusicBrainz call
+
+    def test_failed_artpath_write_is_not_recorded_as_done(self):
+        class Ad:
+            def modify(self, *a, **kw):
+                return {"success": True, "modified_items": 0, "modified_albums": 0}
+        step = {"op": "set_artpath", "album_id": 99, "old": "/a.jpg", "new": "/b.jpg"}
+        self.assertEqual(ac._run_step(Ad(), "k", step)[0], "ARTPATH_NOT_SET")
+        self.assertEqual(ac._undo_step(Ad(), "k", step, {}), "ARTPATH_NOT_RESTORED")
+
+
+@needs_pinned_fs
+class FailClosedApplyTests(Library_):
+    def test_interrupted_rollback_cannot_be_resumed_as_an_apply(self):
+        op = self.preview(artist_mbid=CHAINZ)["batches"][0]["operation_id"]
+        self.assertTrue(ac.apply_batch(op, **self.kw())["ok"])
+
+        class Stop(BaseException):
+            pass
+        real, calls = ac._undo_step, []
+
+        def crash(ad, key, step, result):
+            calls.append(key)
+            if len(calls) == 2:
+                raise Stop()
+            return real(ad, key, step, result)
+        with mock.patch.object(ac, "_undo_step", crash):
+            with self.assertRaises(Stop):
+                ac.rollback(op, **self.kw())
+        recovery.sweep(adapter=self.adapter, store=self.store, before=10 ** 12)
+        tx = self.store.get(op)
+        self.assertEqual(tx["status"], "Recovery Required")
+        self.assertIn("roll it back again", tx["logs"][-1])
+        self.assertEqual(ac.apply_batch(op, **self.kw())["code"], "rollback_in_progress")
+        self.assertTrue(ac.rollback(op, **self.kw())["ok"])
+        self.assertEqual(self.store.get(op)["status"], "Rolled Back")
+
+    def test_quarantine_refuses_when_the_kept_copy_changed(self):
+        drop = self.p(f"2 Chainz feat. Ye ({CHAINZ})", f"Untracked (2019) {{{rg(4)}}}", "01.flac")
+        keep = self.p(f"2 Chainz ({CHAINZ})", f"It's a Vibe (2017) {{{rg(1)}}}", "01 - Vibe.flac")
+        entry = {"path": drop, "sha256": sha(drop), "keep_path": keep, "keep_sha256": "0" * 64}
+        with self.assertRaises(BeetsAdapterError):
+            self.adapter.untracked_quarantine([entry], idempotency_key="qa3-drift")
+        self.assertTrue(os.path.isfile(drop))
+        entry["keep_sha256"] = sha(keep)
+        res = self.adapter.untracked_quarantine([entry], idempotency_key="qa3-ok")
+        self.assertTrue(res["success"])
+        self.assertFalse(os.path.exists(drop))
+        self.assertTrue(os.path.isfile(keep))
+
 
 
 if __name__ == "__main__":

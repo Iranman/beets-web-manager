@@ -2150,7 +2150,10 @@ def clean_artist_consolidation_apply():
     if not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, str) and i for i in ids):
         return jsonify({"ok": False, "error": "operation_ids must be a non-empty list of transaction ids"}), 400
     for op_id in ids:
-        tx = transactions.get(op_id) if op_id else None
+        try:
+            tx = transactions.get(op_id)
+        except (KeyError, ValueError):
+            tx = None  # unknown or malformed id
         if not tx or (tx.get("metadata") or {}).get("mutation_family") != artist_consolidation.FAMILY:
             return jsonify({"ok": False, "error": "every id must be an artist folder consolidation transaction"}), 400
     if _running_job_of_type(_ARTIST_CONSOLIDATION_JOBS):
