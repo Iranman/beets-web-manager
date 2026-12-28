@@ -254,7 +254,8 @@ describe('Library Cover Flow', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'One, back cover' })).toBeNull(), { timeout: 2000 });
     expect(screen.getByRole('region', { name: 'Albums' })).toBeTruthy();
     expect(centred('Albums')).toBe('Album One by Gamma Ray, 1 of 2');
-    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Albums' }));
+    // Focus comes back in the effect after the back face unmounts.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Albums' })));
   });
 
   it('after clicking a side sleeve, focus survives the sleeve leaving the window', () => {
