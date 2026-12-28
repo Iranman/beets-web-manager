@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Jobs: cancelling Clean All shows "Cancelling…" at once and stops within one album folder during Release Group Merge.** The Release Group Merge scan checked for a cancel only between artist folders. For a folder Beets does not track it reads the embedded tags of every album in that artist folder, so on a large library a cancel could wait many minutes, and the Jobs page showed nothing in the meantime. The scan now checks before every album folder. The apply still stops only between duplicate groups: a group whose merge has started finishes whole, so no group is left half merged. `POST /api/jobs/<id>/kill` returns at once with `{status, cancelling, already_requested}`, and every job row carries `cancelling: true` and `cancel_requested_at` from the request until the job stops. The Jobs page shows **Cancelling…** in the status chip and on a disabled Stop/Cancel button, so a second click no longer looks as if nothing happened. A repeat request, or a cancel of a finished job, changes nothing and logs no extra `[cancel requested]` line. Resume behaviour is unchanged: a cancelled Clean All still leaves a checkpoint, and the next start resumes from it unless **Discard checkpoint and start fresh** is chosen.
+
 ## v0.23.0 - 2026-12-28
 
 ### Changed

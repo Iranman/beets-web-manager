@@ -30,6 +30,7 @@ import {
 } from '../api/client';
 import { apiDelete, apiGet, apiPost, formatTransportErrorMessage } from '../lib/api';
 import {
+  CANCELLING_LABEL,
   JOB_FEED_PHASE_ORDER,
   buildJobFeed,
   cleanJobLogLine,
@@ -322,6 +323,7 @@ function isMaintenanceRunnerJob(job: Job) {
 
 function maintenanceStatusLabel(job: Job | null) {
   if (!job) return 'Idle';
+  if (job.cancelling) return CANCELLING_LABEL;
   const state = structuredState(job);
   const raw = String(state?.maintenance_status || '').toLowerCase();
   if (raw === 'complete') return 'Complete';
@@ -1380,6 +1382,7 @@ function MaintenanceRunnerBar({
     setError('');
     try {
       await apiPost<ApiOkResponse>(`/api/jobs/${currentJob.job_id}/kill`);
+      setNotice('Cancel requested. Clean All stops at the next safe point; work already applied stays applied.');
       await onStarted();
     } catch (err) {
       setError(formatTransportErrorMessage(err));
@@ -1438,8 +1441,8 @@ function MaintenanceRunnerBar({
               {busy && !running ? (checkpointResumable ? 'Resuming…' : 'Starting…') : checkpointResumable ? 'Resume Clean All' : 'Clean All'}
             </Button>
             {running ? (
-              <Button color="error" disabled={busy} size="small" variant="outlined" onClick={() => void stop()}>
-                Stop
+              <Button color="error" disabled={busy || Boolean(currentJob?.cancelling)} size="small" variant="outlined" onClick={() => void stop()}>
+                {currentJob?.cancelling ? CANCELLING_LABEL : 'Stop'}
               </Button>
             ) : null}
             <Button href="/import?tab=review" size="small" variant="outlined">
@@ -2242,7 +2245,9 @@ function JobSummaryHeader({
           </div>
         </div>
         {canCancel ? (
-          <Button color="warning" size="small" variant="outlined" onClick={onCancel}>Cancel job</Button>
+          <Button color="warning" disabled={Boolean(job.cancelling)} size="small" variant="outlined" onClick={onCancel}>
+            {job.cancelling ? CANCELLING_LABEL : 'Cancel job'}
+          </Button>
         ) : null}
         {canRetry ? (
           <Button color="primary" size="small" variant="contained" onClick={onRetry}>Retry</Button>
@@ -2660,7 +2665,9 @@ function RunningJobCard({
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {canCancel ? (
-              <Button color="warning" size="small" variant="outlined" onClick={() => onAction({ kind: 'kill', job })}>Cancel</Button>
+              <Button color="warning" disabled={Boolean(job.cancelling)} size="small" variant="outlined" onClick={() => onAction({ kind: 'kill', job })}>
+                {job.cancelling ? CANCELLING_LABEL : 'Cancel'}
+              </Button>
             ) : null}
             {canRetry ? (
               <Button size="small" variant="contained" onClick={() => onRetry(job)}>Retry</Button>
