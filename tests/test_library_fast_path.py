@@ -246,15 +246,30 @@ class ReconcileStormTests(unittest.TestCase):
         return sched, payload
 
     def test_polls_after_a_long_walk_do_not_restart_it(self):
-        for age in (181, 600, 35 * 60, 4 * 35 * 60 - 5):
+        for age in (181, 600, 15 * 60 - 5):
             sched, payload = self.poll(age)
             sched.assert_not_called()
             self.assertIs(payload["reconciling"], False)
 
-    def test_reconciles_again_once_the_walk_sized_window_passes(self):
-        sched, payload = self.poll(4 * 35 * 60 + 5)
+    def test_reconciles_again_once_the_capped_window_passes(self):
+        # 4 x 35 min would be 140 min; the cap keeps disk-only changes (Lidarr imports) within 15 min.
+        sched, payload = self.poll(15 * 60 + 5)
         sched.assert_called_once_with("stale-cache")
         self.assertIs(payload["reconciling"], True)
+
+    def test_walk_sized_window_below_the_cap(self):
+        with mock.patch.object(ls, "_last_library_build_seconds", 120.0):
+            self.poll(8 * 60 - 5)[0].assert_not_called()
+            self.poll(8 * 60 + 5)[0].assert_called_once_with("stale-cache")
+
+    def test_reconciling_while_a_walk_runs(self):
+        with mock.patch.object(ls.jobs, "find_duplicate", return_value=mock.Mock()) as find:
+            sched, payload = self.poll(60)
+        sched.assert_not_called()
+        self.assertIs(payload["reconciling"], True)
+        find.assert_called_with({"dedupe_key": "library-reconcile"})
+        with mock.patch.object(ls.jobs, "find_duplicate", side_effect=RuntimeError("x")):
+            self.assertIs(self.poll(60)[1]["reconciling"], False)
 
     def test_short_walk_keeps_the_ttl(self):
         with mock.patch.object(ls, "_last_library_build_seconds", 7.0):

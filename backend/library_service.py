@@ -1687,16 +1687,26 @@ _SINGLES_ENTRY = object()  # _build_library_payload's walk entry for that bucket
 
 _LIB_CACHE_TTL = 180.0  # comfortably longer than _auto_scan_loop's 2-min proactive rebuild tick, so a page visit essentially never has to pay for a synchronous rebuild
 # A page load reconciles a stale cache in the background at most once per
-# max(_LIB_CACHE_TTL, this x the last walk's duration) after that walk
-# finished: a 35-minute walk on a large NFS library otherwise restarted 3
+# max(_LIB_CACHE_TTL, min(this x the last walk's duration, the cap)) after that
+# walk finished: a 35-minute walk on a large NFS library otherwise restarted 3
 # minutes after it ended while a Library tab polled (production v0.24.0:
-# 102 of 200 jobs). A library change still invalidates the cache at once.
+# 102 of 200 jobs). The cap bounds how late a disk-only change (a Lidarr
+# import) shows up. A library change still invalidates the cache at once.
 _LIB_RECONCILE_WALK_FACTOR = 4.0
+_LIB_RECONCILE_MAX_STALE = 15 * 60.0
 _last_library_build_seconds = 0.0
 
 
 def _library_reconcile_stale_after() -> float:
-    return max(_LIB_CACHE_TTL, _LIB_RECONCILE_WALK_FACTOR * _last_library_build_seconds)
+    return max(_LIB_CACHE_TTL, min(_LIB_RECONCILE_WALK_FACTOR * _last_library_build_seconds,
+                                   _LIB_RECONCILE_MAX_STALE))
+
+
+def _library_reconcile_running() -> bool:
+    try:
+        return jobs.find_duplicate({"dedupe_key": "library-reconcile"}) is not None
+    except Exception:  # a status hint only; never breaks a page load
+        return False
 
 
 def _library_no_mb_album_matches_folder(album_id: int, folder_path: str) -> bool:
@@ -2307,7 +2317,8 @@ def _get_library_payload(*, force: bool = False, include_tracks: bool = False,
             _schedule_library_reconcile("refresh" if force else "stale-cache")
         out = _library_payload_for_response(cached_payload, include_tracks, include_disk_only)
         out["reconciled"] = True
-        out["reconciling"] = bool(force or stale)
+        # True while a walk runs too, so a polling page waits for its result.
+        out["reconciling"] = bool(force or stale or _library_reconcile_running())
         return out
     # Cold cache: build the engine-only tree FIRST, then schedule the disk
     # reconcile. If the engine is offline the fast build raises (-> 503), so we
