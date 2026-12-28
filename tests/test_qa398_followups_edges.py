@@ -14,7 +14,7 @@ from unittest import mock
 import backend.import_identity as ii
 import backend.library_service as ls
 import tests.test_acquisition_queue_cache as base
-from backend.beets_adapter import RemoteItem
+from backend.beets_adapter import RemoteAlbum, RemoteItem
 from tests.test_acquisition_queue_cache import _CacheCase, _wanted
 from tests.test_import_folder_identity import _FolderFixture
 
@@ -154,12 +154,14 @@ class LibraryCoverArtNames(unittest.TestCase):
                     os.symlink("/nonexistent/front.jpg", d / art)
                 else:
                     (d / art).write_bytes(b"")
-                items.append({"id": n, "album_id": 0, "path": f"Art/{album} (2000)/01.flac", "title": "t",
+                items.append({"id": n, "album_id": n, "path": f"Art/{album} (2000)/01.flac", "title": "t",
                               "track": 1, "disc": 1, "albumartist": "Art", "artist": "Art", "album": album,
                               "year": 2000})
             fake = mock.Mock()
             fake.items.side_effect = lambda q=None, fields=None: [RemoteItem(dict(r)) for r in items]
-            fake.albums.side_effect = lambda q=None, fields=None: []
+            # Real Beets albums: an album_id 0 item is a singleton and joins the singles bucket.
+            albums = [{"id": it["id"], "albumartist": "Art", "album": it["album"]} for it in items]
+            fake.albums.side_effect = lambda q=None, fields=None: [RemoteAlbum(dict(r), adapter=object()) for r in albums]
             with mock.patch.object(ls, "MUSIC_ROOT", root), mock.patch.object(ls, "lib", fake), \
                     mock.patch.object(ls, "_load_pending_reviews", return_value=[]):
                 payload = ls._build_library_payload()

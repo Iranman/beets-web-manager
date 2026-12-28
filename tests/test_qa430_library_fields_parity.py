@@ -193,7 +193,7 @@ class LibraryFieldsParityTests(unittest.TestCase):
         self.assertEqual(albums[("Alpha", "Plain")]["mb_releasegroupid"], "11111111-0000-0000-0000-0000000000a1")
         self.assertEqual(sorted(t["disc"] for t in albums[("Alpha", "Double")]["tracks"]), [1, 1, 2, 2])
         self.assertIn("ep", albums[("Various Artists", "Comp")]["albumtypes"])
-        self.assertIn(("Epsilon", "Unknown Album"), albums)
+        self.assertIs(albums[("Epsilon", ls.SINGLES_BUCKET_LABEL)]["singles_bucket"], True)  # a missing singleton
         thin = next(al for (_, name), al in albums.items() if name == "Thin")
         self.assertEqual(thin["albumartist"], "Theta")  # F1
         self.assertEqual(json.dumps(fields, sort_keys=True, default=str),

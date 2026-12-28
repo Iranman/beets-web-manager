@@ -101,9 +101,9 @@ class LibraryTreeFragmentTests(unittest.TestCase):
         self.assertEqual(seen_albums, {r["id"] for r in self.albums})
         stats = ls._library_stats_for_artists(self.payload["artists"])
         # Engine-down fallback counts: fragment track 3 is not counted twice (items 1-4
-        # plus the two Ghost singletons; the Israel Vibration folder holds a never-imported
-        # file, so its card is disk-only and its two missing items stay out, as before).
-        self.assertEqual((stats["albums"], stats["tracks"]), (3, 6))
+        # plus the four singletons: the two Ghost ones and the two missing Israel
+        # Vibration ones, which sit in their artist's singles bucket, not the folder card).
+        self.assertEqual((stats["albums"], stats["tracks"]), (3, 8))
 
     def test_artist_totals_do_not_count_fragment_tracks_twice(self):
         # Folder "Part III (2001)": 3 Beets items (one of them album 2038's) + 1 never-imported file.
