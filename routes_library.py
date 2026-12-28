@@ -1101,10 +1101,12 @@ def release_art_api():
 
 
 # name/mbid -> (Artist MBID, local cover URL); the Beets scan is not repeated per card.
-# ponytail: unbounded dict with a TTL, bounded by the Library's artist count.
+# Bounded: only names that map to something are kept, expired entries are swept
+# on every insert, and the whole memo is dropped past _ARTIST_IDENTITY_MAX.
 _artist_identity_cache: Dict[Tuple[str, str], Tuple[float, Tuple[str, str]]] = {}
 _artist_identity_cache_lock = threading.Lock()
 _ARTIST_IDENTITY_TTL = 600
+_ARTIST_IDENTITY_MAX = 5000
 
 
 @app.get("/api/artist-image-url")
@@ -1130,8 +1132,13 @@ def artist_image_url_api():
             mbid, local_url = hit[1]
         else:
             mbid, local_url = _artist_library_identity(artist, raw_mbid)
-            with _artist_identity_cache_lock:
-                _artist_identity_cache[key] = (now, (mbid, local_url))
+            if mbid or local_url:  # a caller-chosen name that maps to nothing is not kept
+                with _artist_identity_cache_lock:
+                    for stale in [k for k, v in _artist_identity_cache.items() if now - v[0] >= _ARTIST_IDENTITY_TTL]:
+                        del _artist_identity_cache[stale]
+                    if len(_artist_identity_cache) >= _ARTIST_IDENTITY_MAX:
+                        _artist_identity_cache.clear()
+                    _artist_identity_cache[key] = (now, (mbid, local_url))
         if mbid and not raw_mbid:
             info = _fetch_verified_artist_photo(mbid)
         if not info:

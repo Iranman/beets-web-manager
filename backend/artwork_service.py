@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 from backend import config_layers
+from backend.build_info import build_info
 from backend.json_state import atomic_write_json, load_json_object
 
 import backend.provider_boundary as provider_boundary
@@ -87,6 +88,32 @@ _ARTIST_PHOTO_RETRY_TTL = 3600           # provider down / rate limited: retry i
 _ARTIST_PHOTO_INTERVALS = {"musicbrainz.org": 1.1, "www.wikidata.org": 6.5,
                            "commons.wikimedia.org": 6.5, "upload.wikimedia.org": 6.5}
 _ARTIST_PHOTO_UA = {"User-Agent": "BeetsWebControl/1.0 (beets-webcontrol)"}
+_WIKIMEDIA_HOSTS = frozenset({"www.wikidata.org", "commons.wikimedia.org", "upload.wikimedia.org"})
+# WIKIMEDIA_CONTACT: optional operator contact (URL or email) sent to Wikimedia
+# only. Printable ASCII, no "(" or ")", at most 200 characters; anything else
+# is ignored, so the value can never add a header or break the UA syntax.
+_WIKIMEDIA_CONTACT_RE = re.compile(r"\A[\x20-\x27\x2a-\x7e]{1,200}\Z")
+_WIKIMEDIA_CONTACT_INTERVAL = 0.5        # identified clients get ~200 requests/minute
+_wikimedia_contact_warned = [False]
+
+
+def _wikimedia_contact() -> str:
+    """The validated WIKIMEDIA_CONTACT, read live (no restart), or ""."""
+    raw = config_layers.legacy_env_value("WIKIMEDIA_CONTACT").strip()
+    if raw and not _WIKIMEDIA_CONTACT_RE.match(raw):
+        if not _wikimedia_contact_warned[0]:
+            _wikimedia_contact_warned[0] = True
+            _app_logger.warning("WIKIMEDIA_CONTACT is ignored: use at most 200 printable characters, "
+                                "without parentheses or line breaks")
+        return ""
+    return raw
+
+
+def _wikimedia_user_agent() -> str:
+    """One User-Agent for every Wikimedia host (Wikidata, Commons, upload)."""
+    base = f"BeetsWebControl/{build_info().get('version') or 'unknown'}"
+    contact = _wikimedia_contact()
+    return f"{base} ({contact})" if contact else base
 _ARTIST_PHOTO_MIME = {".jpg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
 # ponytail: one global lock serialises photo lookups (and spaces MB calls);
 # per-MBID locks if cold-library resolution ever needs to be faster.
@@ -113,7 +140,12 @@ def _host_in(*hosts: str):
 
     def ok(url: str) -> bool:
         parsed = _up.urlparse(url or "")
-        return parsed.scheme == "https" and (parsed.hostname or "").lower() in allowed and not parsed.username
+        try:
+            port = parsed.port
+        except ValueError:
+            return False
+        return (parsed.scheme == "https" and (parsed.hostname or "").lower() in allowed
+                and not parsed.username and not parsed.password and port in (None, 443))
     return ok
 
 
@@ -196,7 +228,10 @@ def _artist_photo_transient(exc: BaseException) -> bool:
 
 def _artist_photo_throttle(host: str) -> None:
     """Space requests to ``host`` (called under _artist_photo_lock)."""
-    wait = _ARTIST_PHOTO_INTERVALS.get(host, 0) - (time.monotonic() - _artist_photo_last.get(host, -1e9))
+    interval = _ARTIST_PHOTO_INTERVALS.get(host, 0)
+    if host in _WIKIMEDIA_HOSTS and _wikimedia_contact():
+        interval = min(interval, _WIKIMEDIA_CONTACT_INTERVAL)
+    wait = interval - (time.monotonic() - _artist_photo_last.get(host, -1e9))
     if wait > 0:
         time.sleep(wait)
     _artist_photo_last[host] = time.monotonic()
@@ -204,7 +239,8 @@ def _artist_photo_throttle(host: str) -> None:
 
 def _artist_photo_json(provider: str, url: str, host: str, headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     _artist_photo_throttle(host)
-    kw = dict(timeout=10, headers={**_ARTIST_PHOTO_UA, **(headers or {})},
+    ua = {"User-Agent": _wikimedia_user_agent()} if host in _WIKIMEDIA_HOSTS else _ARTIST_PHOTO_UA
+    kw = dict(timeout=10, headers={**ua, **(headers or {})},
               max_bytes=_ARTIST_PHOTO_JSON_MAX_BYTES, allow_url=_host_in(host))
     # Provider names stay literal at the call (tests/test_provider_boundary_opened.py).
     if provider == "musicbrainz":
@@ -312,8 +348,9 @@ def _artist_image_cache_download(mbid: str, hit: Dict[str, str]) -> bool:
     host answered without a usable image; raises when it could not be asked."""
     image_host = "upload.wikimedia.org" if hit.get("source") == "wikimedia" else "i.discogs.com"
     _artist_photo_throttle(image_host)
+    headers = {"User-Agent": _wikimedia_user_agent()} if image_host in _WIKIMEDIA_HOSTS else _IMAGE_FETCH_HEADERS
     try:
-        with provider_boundary.opened_public("artwork", hit["image_url"], timeout=15, headers=_IMAGE_FETCH_HEADERS,
+        with provider_boundary.opened_public("artwork", hit["image_url"], timeout=15, headers=headers,
                                              max_bytes=_ARTIST_IMAGE_MAX_BYTES + 1,
                                              allow_url=_host_in(image_host)) as r:
             blob = r.read(_ARTIST_IMAGE_MAX_BYTES + 1)

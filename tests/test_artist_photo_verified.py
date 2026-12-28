@@ -345,6 +345,85 @@ class ArtistPhotoRouteTests(unittest.TestCase):
             self.assertEqual((entry["mb_artistid"], entry["image_url"]), ("", ""), entry["name"])
         self.assertEqual(artists[4]["mb_artistid"], MBID)
 
+    def test_identity_memo_is_bounded(self):
+        routes_library._artist_identity_cache.clear()
+        with mock.patch.object(routes_library, "_fetch_verified_artist_photo", return_value={}), \
+                mock.patch.object(routes_library, "_artist_library_identity", return_value=("", "")):
+            for i in range(50):
+                self._get(f"/api/artist-image-url?artist=nobody-{i}")
+        self.assertEqual(routes_library._artist_identity_cache, {})  # unmapped names are not kept
+        old = time.time() - routes_library._ARTIST_IDENTITY_TTL - 1
+        routes_library._artist_identity_cache[("stale", "")] = (old, (MBID, ""))
+        with mock.patch.object(routes_library, "_fetch_verified_artist_photo", return_value={}), \
+                mock.patch.object(routes_library, "_artist_library_identity", return_value=(MBID, "")), \
+                mock.patch.object(routes_library, "_ARTIST_IDENTITY_MAX", 3):
+            for i in range(10):
+                self._get(f"/api/artist-image-url?artist=real-{i}")
+            self.assertNotIn(("stale", ""), routes_library._artist_identity_cache)  # swept on insert
+            self.assertLessEqual(len(routes_library._artist_identity_cache), 3)
+
+
+class WikimediaUserAgentTests(unittest.TestCase):
+    def _ua(self, contact):
+        # Patched at the settings read so values os.environ cannot hold (NUL) are covered too.
+        with mock.patch.object(aws.config_layers, "legacy_env_value",
+                               lambda key, **kw: contact if key == "WIKIMEDIA_CONTACT" else ""):
+            return aws._wikimedia_user_agent()
+
+    def test_empty_sends_nothing_identifying(self):
+        version = aws.build_info()["version"]
+        self.assertEqual(self._ua(""), f"BeetsWebControl/{version}")
+
+    def test_contact_is_added(self):
+        version = aws.build_info()["version"]
+        self.assertEqual(self._ua(" https://example.org/me "), f"BeetsWebControl/{version} (https://example.org/me)")
+
+    def test_header_injection_and_bad_values_are_ignored(self):
+        version = aws.build_info()["version"]
+        for bad in ("x\r\nX-Evil: 1", "a\nb", "a\rb", "tab\there", "nul\x00", "close) (open", "é@example.org",
+                    "x" * 201, "\x7f"):
+            with self.subTest(bad=bad):
+                self.assertEqual(self._ua(bad), f"BeetsWebControl/{version}")
+
+    def test_one_user_agent_on_every_wikimedia_host_and_none_elsewhere(self):
+        t = VerifiedArtistPhotoTests("test_cached_photo_needs_no_request")
+        t.setUp()
+        try:
+            t._route(claims=_CLAIMS)
+            with mock.patch.dict(os.environ, {"WIKIMEDIA_CONTACT": "ops@example.org"}):
+                t._resolve()
+            uas = {url.split("/")[2]: h.get("User-Agent", "") for _, url, h in t.calls}
+            want = f"BeetsWebControl/{aws.build_info()['version']} (ops@example.org)"
+            for host in ("www.wikidata.org", "commons.wikimedia.org", "upload.wikimedia.org"):
+                self.assertEqual(uas[host], want, host)
+            self.assertNotIn("ops@example.org", uas["musicbrainz.org"])
+        finally:
+            t.doCleanups()
+
+    def test_contact_shortens_the_wikimedia_spacing_only(self):
+        intervals = {"www.wikidata.org": 6.5, "musicbrainz.org": 1.1}
+        with mock.patch.object(aws, "_ARTIST_PHOTO_INTERVALS", intervals), \
+                mock.patch.object(aws, "_artist_photo_last", {"www.wikidata.org": 1e9, "musicbrainz.org": 1e9}), \
+                mock.patch.object(aws.time, "monotonic", return_value=1e9), \
+                mock.patch.object(aws.time, "sleep") as sleep, \
+                mock.patch.dict(os.environ, {"WIKIMEDIA_CONTACT": "ops@example.org"}):
+            aws._artist_photo_throttle("www.wikidata.org")
+            aws._artist_photo_throttle("musicbrainz.org")
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [aws._WIKIMEDIA_CONTACT_INTERVAL, 1.1])
+
+
+class HostAllowTests(unittest.TestCase):
+    def test_host_in(self):
+        ok = aws._host_in("upload.wikimedia.org")
+        self.assertTrue(ok("https://upload.wikimedia.org/a.jpg"))
+        self.assertTrue(ok("https://upload.wikimedia.org:443/a.jpg"))
+        for bad in ("http://upload.wikimedia.org/a.jpg", "https://upload.wikimedia.org:8443/a.jpg",
+                    "https://u:p@upload.wikimedia.org/a.jpg", "https://:p@upload.wikimedia.org/a.jpg",
+                    "https://upload.wikimedia.org:abc/a.jpg", "https://evil.example/a.jpg",
+                    "https://upload.wikimedia.org.evil.example/a.jpg", ""):
+            with self.subTest(bad=bad):
+                self.assertFalse(ok(bad))
+
 
 if __name__ == "__main__":
     unittest.main()
