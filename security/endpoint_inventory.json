@@ -3267,7 +3267,7 @@
       "route": "/api/jobs",
       "endpoint": "clear_jobs",
       "source_file": "routes_jobs.py",
-      "line": 273,
+      "line": 276,
       "auth_required": true,
       "public_pre_setup_only": false,
       "changes_state": true,
@@ -3292,7 +3292,7 @@
       "route": "/api/providers/health",
       "endpoint": "providers_health",
       "source_file": "routes_jobs.py",
-      "line": 279,
+      "line": 282,
       "auth_required": true,
       "public_pre_setup_only": false,
       "changes_state": false,
@@ -7677,5 +7677,5 @@
       ]
     }
   ],
-  "generated_at": "2026-12-26"
+  "generated_at": "2026-12-27"
 }
