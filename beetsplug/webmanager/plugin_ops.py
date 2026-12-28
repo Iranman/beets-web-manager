@@ -154,7 +154,9 @@ def run_mbsync(
         # file before writing or storing it. Under checked_moves the field
         # resolves the artist the release assigns (one lookup per artist) at
         # that move, and an unresolved one raises before anything is moved,
-        # written or stored.
+        # written or stored. The stored artist (the common case) is resolved
+        # before mbsync opens its transaction, so that lookup does not hold
+        # Beets' DB lock; only an artist the release changes is looked up inside.
         with canonical_path.checked_moves():
             for iid in item_ids or []:
                 target = f"item {int(iid)}"
@@ -169,6 +171,8 @@ def run_mbsync(
 
                 # Capture baseline values to accurately detect changes
                 before_vals = {k: item[k] for k in ("title", "artist", "album", "year", "track", "mb_trackid") if k in item}
+                if move:  # warm the stored artist outside mbsync's DB transaction (lock)
+                    canonical_path.check(lib, item)
                 plugin.singletons(lib, [f"id:{int(iid)}"], move, pretend, write)
                 processed_items += 1
 
@@ -191,6 +195,8 @@ def run_mbsync(
 
                 # Capture baseline album values
                 before_vals = {k: album[k] for k in ("album", "albumartist", "year", "mb_albumid") if k in album}
+                if move:  # warm the stored artist outside mbsync's DB transaction (lock)
+                    canonical_path.check(lib, album)
                 plugin.albums(lib, [f"id:{int(aid)}"], move, pretend, write)
                 processed_albums += 1
 

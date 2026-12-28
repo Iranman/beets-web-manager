@@ -326,6 +326,18 @@ class MbsyncMoveTests(ImportHoldTests):
         self.assertIn(f"2 Chainz ({CHAINZ})", os.fsdecode(synced.path).split(os.sep))
         self.assertTrue(os.path.isfile(os.fsdecode(synced.path)))
 
+    def test_stored_artist_is_looked_up_before_the_db_lock_is_taken(self):
+        album, item, dest = self._placed("2 Chainz", [CHAINZ])
+        held = []
+
+        def fetch(mbid):
+            held.append(self.lib._db_lock.locked())
+            return {"id": mbid, "name": "2 Chainz"}
+
+        res, _f = self._sync(album, item, "2 Chainz", CHAINZ, {"side_effect": fetch})
+        self.assertNotIsInstance(res, Exception, getattr(res, "reason", None))
+        self.assertEqual(held, [False])  # one lookup, outside mbsync's lib.transaction()
+
     def test_artist_changed_by_musicbrainz_resolves_and_moves(self):
         album, item, dest = self._placed("2 Chainz", [CHAINZ])
         names = {CHAINZ: "2 Chainz", self.NEW: "Tity Boi"}
