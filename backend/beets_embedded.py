@@ -320,6 +320,9 @@ def legacy_artist_path_formats(path_formats: List[Tuple[str, str]]) -> List[str]
 
 _init_lock = threading.Lock()
 _engine: Optional["EmbeddedBeets"] = None
+#: Beets' config sources before an engine first read the user's config.yaml;
+#: reset() restores them so a test's config cannot leak into the next test.
+_config_sources_before: Optional[list] = None
 _failed_status: Optional[Dict[str, Any]] = None
 _lock_fd: Optional[int] = None
 _probe_cache: Dict[str, Any] = {"at": None, "url": ""}
@@ -412,6 +415,9 @@ class EmbeddedBeets:
         try:
             config_path = os.fsdecode(config.user_config_path())
             self.path_migration = migrate_artist_path_template(config_path)  # ADR 0008, before Beets reads it
+            global _config_sources_before
+            if _config_sources_before is None:
+                _config_sources_before = [list(config.sources), getattr(config, "_materialized", True)]
             config.read(user=True, defaults=True)
             if not os.path.isfile(config_path):
                 # Fresh install: the layout the stock Beets container created
@@ -853,9 +859,15 @@ def public_status() -> Dict[str, Any]:
 
 def reset() -> None:
     """Forget the engine (tests; a restart does the same in production)."""
-    global _engine, _failed_status, _lock_fd
+    global _engine, _failed_status, _lock_fd, _config_sources_before
     with _init_lock:
         _engine = None
+        if _config_sources_before is not None:
+            from beets import config
+            config.sources[:], materialized = _config_sources_before
+            if hasattr(config, "_materialized"):
+                config._materialized = materialized
+            _config_sources_before = None
         _failed_status = None
         _probe_cache.update(at=None, url="")
         if _lock_fd is not None:
