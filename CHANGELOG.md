@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Added
+
+- **Lidarr and Plex reconciliation for artist-folder consolidation (`backend/library_reconcile.py`).** This is the building block Clean All's consolidation will call after each batch of moves. Nothing calls it yet, and it moves no files. `lidarr_snapshot` and `rescan_artists` record each affected artist's track-file and missing-track counts in Lidarr, send one `RescanFolders` command for those artists' folders only (not `RefreshArtist`, which would also re-read metadata), wait for it to finish, read the counts back, and report any artist that lost track files or gained missing tracks. `plex_snapshot` and `plex_rescan_folders` partial-scan only the affected Plex folders (destination first), then check that every moved file is in Plex with the same `ratingKey` (playlist membership), rating, play count and skip count. All calls go through the provider boundary. Timeouts, an unreachable service, rejected credentials, rate limiting and malformed answers come back as a classified outcome with a fixed message, never an exception or a key. New optional setting `LIDARR_MUSIC_ROOT`: the music root as Lidarr sees it; leave it blank to use Lidarr's only root folder. Contract: "Lidarr and Plex reconciliation after consolidation moves" in `docs/ARCHITECTURE.md`. Tests: `tests/test_library_reconcile.py`.
+
 ## v0.22.0 - 2026-12-27
 
 ### Added
