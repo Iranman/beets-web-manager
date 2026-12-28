@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Added
+
+- **Canonical artist-folder resolver (`backend/canonical_artist.py`, ADR 0008).** One shared rule for which artist folder an album belongs in: `<current MusicBrainz name> (<artist MBID>)` for the first credited album artist, so "2 Chainz feat. Ludacris", "2 Chainz & Lil Wayne" and "Tity Boi" credits all resolve to `2 Chainz (<mbid>)`, and classical composer-first credits resolve to the composer. A missing, invalid or conflicting MBID, an album sitting in another artist's MBID folder, an MBID MusicBrainz merged or does not know, and a MusicBrainz outage or rate limit each return a review reason instead of a folder. There is no fallback to the credit text. Names are fetched through the provider boundary and cached in `canonical_artist_names.json` in the Web Manager data directory, with no Beets DB change. A blank first artist ID never hands the album to the second credited artist. Folder names are built exactly as Beets 2.14.1 builds them (replacements, `asciify_paths`, maximum filename length), and a name that truncation would cut the MBID from goes to review. The folder name is always a single path component, never `..`, even when your `replace:` config has no separator rule. Importing the module has no side effects, so the `beet` process can load it, and `cache_only=True` answers from the cache alone. MusicBrainz requests are spaced one second apart, and MusicBrainz's rate-limit 503 counts as rate-limited. This adds the module and its contract only: imports, the Beets path field and Clean All do not use it yet. Tests: `tests/test_canonical_artist.py`.
+
 ## v0.23.0 - 2026-12-28
 
 ### Changed
