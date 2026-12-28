@@ -170,7 +170,7 @@ export function PlaylistsPanel({
         jobs.stopFollowing();
         jobs.setNotice({ severity: 'info', message: `Playlist pipeline ${action === 'pause' ? 'paused at its checkpoint' : 'stopped'}.` });
       } else if (action === 'download-missing' || action === 'run-full' || action === 'resume') {
-        if (started.job_id) jobs.followDownloadJob(started.job_id);
+        if (started.job_id) jobs.followDownloadJob(started.job_id, name);
       } else if (started.jobs_job_id || started.job_id) {
         jobs.followPipelineJob(started.jobs_job_id || started.job_id || '');
       }
@@ -261,8 +261,8 @@ export function PlaylistsPanel({
           downloadState={jobs.downloadState}
           downloadError={jobs.downloadError}
           onClear={jobs.clearDownloadPanel}
-          onRetryMissing={() => jobs.retryMissing(openName)}
-          canRetryMissing={Boolean((jobs.downloadState?.missing?.length ?? 0) > 0 && !jobs.downloadRunning)}
+          onRetryMissing={jobs.retryMissing}
+          canRetryMissing={Boolean((jobs.downloadState?.missing?.length ?? 0) > 0 && !jobs.downloadRunning && jobs.downloadPlaylistName)}
         />
 
         {openName ? (

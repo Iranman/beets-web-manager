@@ -225,7 +225,7 @@ export function OpenPlaylist({
       const result = await applyPlaylistTrackAction(name, action, track);
       setDetail(() => result.playlist);
       setHasMore({});
-      if (result.job?.job_id && action === 'retry_download') jobs.followDownloadJob(result.job.job_id);
+      if (result.job?.job_id && action === 'retry_download') jobs.followDownloadJob(result.job.job_id, name);
       else if (result.job?.jobs_job_id) jobs.followPipelineJob(result.job.jobs_job_id);
       setNotice({
         severity: result.retry_error ? 'error' : 'success',
