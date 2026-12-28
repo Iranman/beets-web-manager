@@ -168,6 +168,42 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(r.folder_name, f"2 Chainz ({CHAINZ})")
 
 
+    def test_cache_only_never_asks_musicbrainz(self):
+        r = self.resolve([CHAINZ], "2 Chainz", cache_only=True)
+        self.assertEqual(r.reason, ca.NOT_CACHED)
+        self.assertTrue(r.retryable)
+        self.fetch.assert_not_called()
+        self.resolve([CHAINZ], "")
+        self.assertEqual(self.resolve([CHAINZ], "", cache_only=True).source, "cache")
+        with self.assertRaises(ValueError):
+            self.resolve([CHAINZ], "", cache_only=True, refresh=True)
+
+
+class ImportIsolationTests(unittest.TestCase):
+    """The $canonical_artist path field imports this module inside `beet`."""
+
+    def test_import_has_no_side_effects(self):
+        import os
+        import subprocess
+        import sys
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = ("import sys, threading; sys.path.insert(0, sys.argv[1]); import backend.canonical_artist; "
+                "bad = sorted(m for m in sys.modules if m in ('app', 'flask', 'job_engine', 'beets', 'beets.library') "
+                "or m == 'backend.app_runtime' or m.endswith('_service')); "
+                "print(repr((bad, threading.active_count())))")
+        env = {k: v for k, v in os.environ.items() if k != "WEB_MANAGER_DATA_DIR"}
+        out = subprocess.run([sys.executable, "-I", "-c", code, root], capture_output=True, text=True,
+                             env=env, timeout=60, check=True).stdout.strip().splitlines()[-1]
+        self.assertEqual(out, repr(([], 1)))
+
+    def test_local_primitives_match_app_runtime(self):
+        from backend import app_runtime
+        for value in (CHAINZ, CHAINZ.upper(), "x", "", CHAINZ + " "):
+            self.assertEqual(bool(ca._MB_UUID_RE.match(value)), bool(app_runtime._MB_UUID_RE.match(value)), value)
+        for value in (None, b"caf\xc3\xa9", "x", 0, b"\xff"):
+            self.assertEqual(ca._s(value), app_runtime._s(value), value)
+
+
 class PacingTests(unittest.TestCase):
     def test_requests_are_spaced_one_second_apart(self):
         clock = [100.0]

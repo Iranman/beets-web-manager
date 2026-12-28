@@ -40,13 +40,18 @@ the catalog all call it. Nothing else builds an artist folder name from tags.
 
 ## Interface contract
 
-Module `backend.canonical_artist` sits in the domain layer: it imports only
-`app_runtime`, `json_state` and `provider_boundary`, and never imports Flask.
+Module `backend.canonical_artist` sits in the domain layer: it imports only the
+standard library, `json_state` and `provider_boundary` (which pulls in `security`), and
+never imports Flask or `backend.app_runtime`. Importing it has no side effects: no
+JobStore, no threads, no app config load. That makes it safe to load inside a native
+`beet` process for the `$canonical_artist` path field. A test checks this in a fresh
+interpreter. `WEB_MANAGER_DATA_DIR` is read from the environment only when the default
+cache is first used, and `RuntimeError` is raised then if it is unset; pass `cache=` to avoid it.
 
 ```python
 resolve(mb_albumartistids, albumartist="", *, mb_albumartistid="", folder_mbid="",
-        refresh=False, cache=None, replacements=None, asciify=False,
-        max_length=200, sep_replace="_") -> Resolved | NeedsReview
+        refresh=False, cache=None, cache_only=False, replacements=None,
+        asciify=False, max_length=200, sep_replace="_") -> Resolved | NeedsReview
 ```
 
 - `mb_albumartistids`: Beets' multi-value field, in credit order, as a list or a
@@ -63,6 +68,8 @@ resolve(mb_albumartistids, albumartist="", *, mb_albumartistid="", folder_mbid="
   When it is non-empty and different from the album's owner MBID, the result is `NeedsReview`.
 - `refresh=True`: asks MusicBrainz again even on a cache hit, to detect a rename.
   A failed refresh returns `NeedsReview`, never the stale name.
+- `cache_only=True`: never asks MusicBrainz. A cache miss returns `not_cached`.
+  Combining it with `refresh=True` raises `ValueError`.
 - `cache`: an `ArtistNameCache`. The default is the process-wide cache in `WEB_MANAGER_DATA_DIR`.
 - `replacements`: a list of `(compiled regex, replacement)` pairs. Pass Beets'
   `lib.replacements` to honour the user's `replace:` config. The default is Beets 2.14.1's
@@ -105,6 +112,7 @@ provider failures. The reason codes are stable:
 | `mb_name_missing` | MusicBrainz answered with no name | no |
 | `provider_unavailable` | MusicBrainz was down, timed out, refused or sent a malformed response | yes |
 | `provider_rate_limited` | MusicBrainz answered 429, or 503 with its rate-limit body | yes |
+| `not_cached` | `cache_only=True` and the MBID is not in the cache | yes |
 | `folder_name_too_long` | truncation to `max_length` cut the `(mbid)` off the folder name | no |
 
 Every `detail` carries `albumartist` plus the fields that explain the reason. It
@@ -118,11 +126,18 @@ Helpers:
   identical MBID only.
 - `folder_name(canonical_name, mbid, replacements=None, *, asciify=False,
   max_length=200, sep_replace="_")` and `sanitize_component(text, replacements=None)`.
-- `lookup_name(mbid, *, refresh=False, cache=None) -> (name, source) | NeedsReview`.
+- `lookup_name(mbid, *, refresh=False, cache=None, cache_only=False) -> (name, source) | NeedsReview`.
 
 MusicBrainz pacing: the resolver spaces its own requests at least
 `MB_MIN_INTERVAL_SECONDS` (1.0) apart per process, so callers need not pace. Cache hits
 make no request. Other MusicBrainz callers in the process are not counted against it.
+
+Outbound policy: inside Web Manager, `backend.security.install_secure_urllib()` has
+already replaced `urllib.request.urlopen`. In a bare `beet` process nothing installs it,
+so `provider_boundary` falls back to the stdlib `urlopen`. The only URL the resolver
+fetches is the fixed `https://musicbrainz.org/ws/2/artist/<uuid>`, with the UUID
+validated first. A path-field caller that wants the pinned connector, or no network at
+all, should call with `cache_only=True`.
 
 ### Obligations on callers
 

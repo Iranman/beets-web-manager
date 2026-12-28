@@ -22,6 +22,7 @@ never cached and never guessed around.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -33,8 +34,19 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Pattern, Sequence, Tuple, Union
 
 import backend.provider_boundary as provider_boundary
-from backend.app_runtime import WEB_MANAGER_DATA_DIR, _MB_UUID_RE, _s
+# No backend.app_runtime import: this module also loads inside a native `beet`
+# process (the $canonical_artist path field), where app_runtime's import-time
+# JobStore recovery would disturb the server's jobs. Importing this module has no
+# side effects (tests/test_canonical_artist.py checks it in a fresh interpreter).
 from backend.json_state import atomic_write_json, load_json_object
+
+_MB_UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
+
+
+def _s(v: Any) -> str:
+    # Same coercion as app_runtime._s.
+    return v.decode("utf-8", errors="replace") if isinstance(v, bytes) else str(v or "")
+
 
 CACHE_FILENAME = "canonical_artist_names.json"
 CACHE_VERSION = 1
@@ -90,7 +102,8 @@ MB_NAME_MISSING = "mb_name_missing"
 FOLDER_NAME_TOO_LONG = "folder_name_too_long"
 PROVIDER_UNAVAILABLE = "provider_unavailable"
 PROVIDER_RATE_LIMITED = "provider_rate_limited"
-RETRYABLE_REASONS = frozenset({PROVIDER_UNAVAILABLE, PROVIDER_RATE_LIMITED})
+NOT_CACHED = "not_cached"
+RETRYABLE_REASONS = frozenset({PROVIDER_UNAVAILABLE, PROVIDER_RATE_LIMITED, NOT_CACHED})
 
 
 @dataclass(frozen=True)
@@ -152,7 +165,10 @@ def default_cache() -> ArtistNameCache:
     global _default_cache
     with _default_cache_lock:
         if _default_cache is None:
-            _default_cache = ArtistNameCache(Path(WEB_MANAGER_DATA_DIR) / CACHE_FILENAME)
+            data_dir = os.environ.get("WEB_MANAGER_DATA_DIR", "").strip()
+            if not data_dir:
+                raise RuntimeError("WEB_MANAGER_DATA_DIR is not set; pass cache= explicitly")
+            _default_cache = ArtistNameCache(Path(data_dir) / CACHE_FILENAME)
         return _default_cache
 
 
@@ -290,13 +306,19 @@ def _provider_review(exc: provider_boundary.ProviderError, mbid: str) -> NeedsRe
     return NeedsReview(reason, {"mbid": mbid, "outcome": outcome.value, "status_code": exc.status_code})
 
 
-def lookup_name(mbid: str, *, refresh: bool = False, cache: Optional[ArtistNameCache] = None) -> Union[Tuple[str, str], NeedsReview]:
-    """``(current MB name, "cache"|"musicbrainz")`` for a valid MBID, or NeedsReview."""
+def lookup_name(mbid: str, *, refresh: bool = False, cache: Optional[ArtistNameCache] = None,
+                cache_only: bool = False) -> Union[Tuple[str, str], NeedsReview]:
+    """``(current MB name, "cache"|"musicbrainz")`` for a valid MBID, or NeedsReview.
+    ``cache_only`` never asks MusicBrainz: a miss is NeedsReview ``not_cached``."""
+    if cache_only and refresh:
+        raise ValueError("cache_only and refresh cannot both be set")
     cache = cache or default_cache()
     if not refresh:
         hit = cache.get(mbid)
         if hit:
             return hit["name"], "cache"
+    if cache_only:
+        return NeedsReview(NOT_CACHED, {"mbid": mbid})
     try:
         data = _fetch_artist(mbid)
     except provider_boundary.ProviderError as exc:
@@ -315,6 +337,7 @@ def lookup_name(mbid: str, *, refresh: bool = False, cache: Optional[ArtistNameC
 
 def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: str = "",
             folder_mbid: str = "", refresh: bool = False, cache: Optional[ArtistNameCache] = None,
+            cache_only: bool = False,
             replacements: Optional[Sequence[Tuple[Pattern[str], str]]] = None, asciify: bool = False,
             max_length: int = BEETS_MAX_FILENAME_LENGTH, sep_replace: str = "_") -> Result:
     """Resolve the canonical artist folder for one album.
@@ -325,7 +348,8 @@ def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: 
     credit text, used only as review context. ``folder_mbid``: the MBID parsed
     from the folder the album currently sits in (Clean All); a different MBID
     there is a conflict. ``refresh`` re-asks MusicBrainz (rename detection);
-    a failed refresh is NeedsReview, never the stale name. ``replacements``,
+    a failed refresh is NeedsReview, never the stale name. ``cache_only`` never
+    asks MusicBrainz (a miss is ``not_cached``). ``replacements``,
     ``asciify``, ``max_length`` and ``sep_replace`` go to ``folder_name``."""
     context = {"albumartist": _s(albumartist)}
     ids, problem = _mbid_list(mb_albumartistids)
@@ -343,7 +367,7 @@ def resolve(mb_albumartistids: Any, albumartist: str = "", *, mb_albumartistid: 
     folder_ids, folder_problem = _mbid_list(folder_mbid)
     if folder_problem or (folder_ids and folder_ids[0] != mbid):
         return NeedsReview(FOLDER_MBID_CONFLICT, {**context, "folder_mbid": _s(folder_mbid), "album_mbid": mbid})
-    found = lookup_name(mbid, refresh=refresh, cache=cache)
+    found = lookup_name(mbid, refresh=refresh, cache=cache, cache_only=cache_only)
     if isinstance(found, NeedsReview):
         return NeedsReview(found.reason, {**context, **found.detail})
     name, source = found
