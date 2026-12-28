@@ -212,8 +212,8 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
         self.call_order.append("final_verification")
         return {"ok": True, "final_summary": {"manual_review_items": 0, "submission_queue_items": 0}}
 
-    def _post_clean_all(self, force_fresh=False):
-        payload = {"force_fresh": True} if force_fresh else {}
+    def _post_clean_all(self, force_fresh=False, resume=False):
+        payload = {"force_fresh": True} if force_fresh else {"resume": True} if resume else {}
         response = self.client.post("/api/jobs/maintenance-runner", headers={"X-Beets-CSRF": "1"}, json=payload)
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         data = response.get_json()
@@ -435,8 +435,12 @@ class CleanAllResumeRuntimeTests(unittest.TestCase):
         self._patch(patch_app_family(app_module, "_maintenance_root_folder_repair", return_value=_task_results()["root_folder_repair"]))
         self._patch(patch_app_family(app_module, "_artist_id_alias_groups", return_value=[]))
         self._patch(patch_app_family(app_module, "_stamp_artist_folder_scan", side_effect=self._artist_scan_success))
-        _parent, data = self._post_clean_all()
+        # Owner 2026-12-28: a plain start never resumes a cancelled run; it must be asked for.
+        plain = self.client.post("/api/jobs/maintenance-runner", headers={"X-Beets-CSRF": "1"}, json={})
+        self.assertEqual((plain.status_code, plain.get_json()["code"]), (409, "cancelled_checkpoint"))
+        _parent, data = self._post_clean_all(resume=True)
         self.assertTrue(data["resumed"], data)
+        self.assertEqual(data["start_mode"], "resume-cancelled", data)
         self.assertEqual(data["resume"]["previous_status"], "cancelled", data)
 
     def _artist_scan_success(self, *args, **kwargs):

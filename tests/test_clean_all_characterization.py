@@ -164,7 +164,9 @@ class _World:
         if key.endswith("_at") or key == "at":
             return value if value in (NOW, None) or not isinstance(value, float) else "<wall-clock>"
         if isinstance(value, dict):
-            return {str(k): self.clean(v, str(k)) for k, v in value.items()}
+            # Additive start-audit fields (owner 2026-12-28) are pinned by
+            # tests/test_clean_all_resume_choice.py, not by these traces.
+            return {str(k): self.clean(v, str(k)) for k, v in value.items() if k not in ("started_by", "start_mode")}
         if isinstance(value, (list, tuple)):
             if value == PIPELINE:
                 return "<pipeline>"

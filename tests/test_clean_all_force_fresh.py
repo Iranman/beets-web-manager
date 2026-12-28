@@ -34,7 +34,8 @@ class BackendForceFreshTests(unittest.TestCase):
         )
 
     def test_force_fresh_flag_read_from_request_body(self):
-        self.assertIn('force_fresh = bool((request.get_json(silent=True) or {}).get("force_fresh"))', self._fn)
+        self.assertIn('body = request.get_json(silent=True) or {}', self._fn)
+        self.assertIn('force_fresh = bool(body.get("force_fresh"))', self._fn)
 
     def test_force_fresh_skips_the_resume_lookup_entirely(self):
         self.assertIn('resume_snapshot = {} if force_fresh else _maintenance_resume_from_report(', self._fn)
@@ -49,7 +50,7 @@ class BackendForceFreshTests(unittest.TestCase):
 class FrontendForceFreshTests(unittest.TestCase):
     def test_client_wrapper_sends_force_fresh(self):
         fn = _function_source(CLIENT_SOURCE, "export function startMaintenanceRunner(", "export function startCleanAll(")
-        self.assertIn("options?.forceFresh ? { force_fresh: true } : undefined", fn)
+        self.assertIn("options?.forceFresh ? { force_fresh: true } : options?.resume ? { resume: true } : undefined", fn)
 
     def test_ui_offers_explicit_start_fresh_action_next_to_resume(self):
         self.assertIn("Discard checkpoint and start fresh instead.", JOBS_SOURCE)

@@ -28,8 +28,10 @@ test('Stop cancels and leaves a resumable checkpoint at the next task', async ({
   await page.goto('/jobs');
   const panel = cleanAllPanel(page);
   await panel.getByRole('button', { name: 'Stop' }).click();
-  await expect(panel.getByRole('button', { name: 'Resume Clean All' })).toBeVisible({ timeout: 30_000 });
-  await expect(panel).toContainText('Resume checkpoint ready. Next phase: Root Folder Repair.');
+  // A cancelled run is never resumed silently: Start fresh is primary, resume is an explicit choice.
+  await expect(panel.getByRole('button', { name: 'Resume from Root Folder Repair' })).toBeVisible({ timeout: 30_000 });
+  await expect(panel.getByRole('button', { name: 'Start fresh', exact: true })).toBeVisible();
+  await expect(panel).toContainText('The last run was cancelled');
 
   const report = await resumeInfo(page);
   expect(report.resumable).toBe(true);
@@ -42,8 +44,8 @@ test('Resume skips the checkpointed tasks and runs to the end without losing dat
 
   await page.goto('/jobs');
   const panel = cleanAllPanel(page);
-  await panel.getByRole('button', { name: 'Resume Clean All' }).click();
-  await confirmCleanAll(page, 'Resume Clean All');
+  await panel.getByRole('button', { name: 'Resume from Root Folder Repair' }).click();
+  await confirmCleanAll(page, 'Resume from Root Folder Repair');
   const activity = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Current activity' }) });
   await expect(activity).toContainText('Resuming from checkpoint: 2 completed task(s); next: Root Folder Repair');
   await expect(activity).toContainText('Library DB Health Check already complete');
