@@ -62,6 +62,16 @@ describe('Recently Imported ledger', () => {
     expect(imgs[0].getAttribute('src')).toBe('/api/albums/5/art');
   });
 
+  it('an older entry whose albums have differing art loads its folder cover through /api/disk-art', async () => {
+    const cover = '/music/Bob Marley/Songs of Freedom/albumart.jpg';
+    const amb = { album: 'Amb', artist: 'A', year: 2000, mb_albumid: 'z', imported_at: now, art_disk_path: cover };
+    mocked.getRecentImports.mockResolvedValue({ imports: [amb] } as never);
+    const { container } = renderPanel();
+    await screen.findByText('Amb');
+    expect(container.querySelector('img.ops-sleeve-img')?.getAttribute('src'))
+      .toBe(`/api/disk-art?path=${encodeURIComponent(cover)}`);
+  });
+
   it('shows the first page only, then reveals more on request', async () => {
     const many = Array.from({ length: 60 }, (_, i) => entry(i, now - i));
     mocked.getRecentImports.mockResolvedValue({ imports: many } as never);

@@ -437,17 +437,22 @@ def _shared_art_album_id(match: List[Tuple[int, str]]) -> Optional[int]:
 
 def _entry_folder_cover(entry: Dict[str, Any]) -> str:
     """The cover file in the row's own album folder (``aldir``), for GET
-    /api/disk-art; "" when there is none. That route re-checks the roots."""
+    /api/disk-art; "" when there is none, it resolves (symlinks included)
+    outside ``MUSIC_ROOT``, or the folder cannot be read. That route re-checks
+    the roots."""
     aldir = _s(entry.get("aldir")).strip()
-    if not aldir:
+    if not aldir or not os.path.isabs(aldir):
         return ""
-    folder = Path(aldir)
-    if not _path_is_under(folder, MUSIC_ROOT):
+    try:
+        folder = Path(aldir)
+        if not _path_is_under(folder, MUSIC_ROOT):
+            return ""
+        for name in _ALBUM_ART_NAMES:
+            p = folder / name
+            if p.is_file() and _path_is_under(p, MUSIC_ROOT):  # resolves symlinks
+                return str(p)
+    except OSError:  # unreadable folder: no cover, never a failed History read
         return ""
-    for name in _ALBUM_ART_NAMES:
-        p = folder / name
-        if p.is_file():
-            return str(p)
     return ""
 
 
