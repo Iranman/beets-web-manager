@@ -216,6 +216,10 @@ See `fpcalc_missing` in [Embedded Beets self-test codes](#embedded-beets-self-te
 * **Check**: `docker exec beets-web-manager deno --version`.
 * **Fix**: unset `YTDLP_JS_RUNTIMES` (default `deno,node,quickjs`) or point it at a working executable (`deno:/usr/local/bin/deno`), and recreate the container. The challenge solver scripts come from the bundled `yt-dlp-ejs` package; leave `YTDLP_REMOTE_COMPONENTS` empty so nothing is downloaded at runtime.
 
+### 16e. A Lidarr import (or another change made outside Web Manager) is not in the Library yet
+
+The Library page serves a cached tree and checks the files on disk in a background "Library disk reconciliation" job. Changes Web Manager makes itself (imports, moves, tag edits) refresh the Library at once. A change made by another program, such as a Lidarr import into the music folder, appears after the next disk walk. A page load starts that walk once the cached tree is older than the longer of 3 minutes and four times the last walk's duration, capped at 15 minutes. On a large library whose walk takes 35 minutes, such a change can therefore take up to about 50 minutes to appear. The trade-off is deliberate: without this window an open Library tab restarted the full walk every 3 minutes, which kept the disk busy and got in the way of backups and deploys. To see a change sooner, request `/api/library?refresh=1`, which starts a walk at once. Each walk's job records `metadata.trigger` (`cold-cache`, `stale-cache` or `refresh`) and `metadata.started_by`.
+
 ### Check Container Health
 ```bash
 docker compose ps beets-web-manager

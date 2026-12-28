@@ -87,7 +87,7 @@ class LibraryPayloadExtractionTests(unittest.TestCase):
         # _build_library_payload()/_refresh_library_cache() on this path was the
         # confirmed cause of the ~120s /api/library load on NFS.
         fn = _function_source(APP_SOURCE, "def get_library_payload(", "\n\ndef _refresh_library_cache")
-        self.assertIn("_schedule_library_reconcile()", fn)
+        self.assertIn("_schedule_library_reconcile(", fn)
         self.assertIn("library_cache.fast_tree(_build_library_payload_fast)", fn)
         # It must not contain the inline disk-walk build logic.
         self.assertNotIn("path_to_id:   Dict[str, int] = {}", fn)
@@ -98,7 +98,7 @@ class LibraryPayloadExtractionTests(unittest.TestCase):
 
     def test_reconcile_runs_as_a_deduped_background_job(self):
         fn = _function_source(
-            APP_SOURCE, "def _schedule_library_reconcile() -> None:", "\n\ndef _build_library_payload_fast"
+            APP_SOURCE, "def _schedule_library_reconcile(trigger: str) -> None:", "\n\ndef _build_library_payload_fast"
         )
         self.assertIn("jobs.start_python(", fn)
         self.assertIn('"dedupe_key": "library-reconcile"', fn)
