@@ -492,6 +492,24 @@ def run_acceptance() -> None:
         if stop.returncode != 0:
             _fail(f"docker compose stop failed: {stop.stderr}")
             return
+        # The starter config files albums under $canonical_artist (ADR 0008):
+        # an album needs a verified artist MBID or it is held. Tag the track
+        # with one and seed the shared name cache, so the run does not depend
+        # on MusicBrainz being reachable from CI.
+        acceptance_artistid = "22222222-2222-2222-2222-222222222222"
+        tag_exec = stack.compose(
+            "run", "--rm", "-T", "--no-deps", "beets-web-manager", "python", "-c",
+            "import os, sys, mediafile; from pathlib import Path; "
+            "from backend.canonical_artist import ArtistNameCache, CACHE_FILENAME; "
+            "f = mediafile.MediaFile(sys.argv[1]); f.artist = f.albumartist = 'Acceptance Artist'; "
+            "f.album = 'Acceptance Album'; f.title = 'Acceptance Track'; f.track = 1; "
+            "f.mb_artistid = f.mb_albumartistid = sys.argv[2]; f.save(); "
+            "ArtistNameCache(Path(os.environ['WEB_MANAGER_DATA_DIR']) / CACHE_FILENAME)"
+            ".put(sys.argv[2], 'Acceptance Artist')",
+            "/downloads/Acceptance Artist/Acceptance Album/01 - Acceptance Track.wav", acceptance_artistid)
+        if tag_exec.returncode != 0:
+            _fail(f"Tagging the acceptance track failed:\n{tag_exec.stderr}\n{tag_exec.stdout}")
+            return
         import_exec = stack.compose(
             "run", "--rm", "-T", "--no-deps", "beets-web-manager",
             "beet", "-l", "/config/musiclibrary.blb", "-d", "/music",
@@ -499,7 +517,12 @@ def run_acceptance() -> None:
         if import_exec.returncode != 0:
             _fail(f"Beets import failed:\n{import_exec.stderr}\n{import_exec.stdout}")
             return
-        _ok("Imported with the image's `beet` (as PUID:PGID)")
+        canonical_dir = stack.music_dir / f"Acceptance Artist ({acceptance_artistid})"
+        if not canonical_dir.is_dir():
+            _fail(f"`beet import` did not file the album under {canonical_dir.name}: "
+                  f"{sorted(p.name for p in stack.music_dir.iterdir())}\n{import_exec.stdout}")
+            return
+        _ok(f"Imported with the image's `beet` (as PUID:PGID) into {canonical_dir.name}/")
         stack.up()
         if not stack.wait_healthy(timeout=90):
             _fail("Web Manager did not become healthy after the import")

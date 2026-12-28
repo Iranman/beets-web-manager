@@ -2552,7 +2552,6 @@ def _plugin_library_report(plugin_status: Dict[str, Any]) -> Dict[str, Any]:
         "allowed_roots": _field("allowed_roots"),
         "import_roots": _field("import_roots"),
         "web_include_paths": _field("web_include_paths"),
-        "path_formats": _field("path_formats"),
     }
 
 

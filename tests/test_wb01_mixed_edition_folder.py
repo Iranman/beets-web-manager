@@ -90,7 +90,7 @@ class _PartIII(unittest.TestCase):
     DL_NAME = "downloads"  # the approved downloads root's folder name
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="bwm_wb01_edition_", dir=os.getcwd())).resolve()
+        self.tmp = Path(tempfile.mkdtemp(prefix="bwm_wb01_edition_")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.dl = self.tmp / self.DL_NAME
         self.music = self.tmp / "music"
