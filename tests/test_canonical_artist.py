@@ -310,6 +310,16 @@ class FolderNameSafetyTests(unittest.TestCase):
                     self.assertNotIn(out.strip(), ("", ".", ".."))
                     self.assertTrue(out.endswith(f"({CHAINZ})"), (name, out))
 
+    def test_never_starts_with_a_drive(self):
+        drive = re.compile(r"^[a-zA-Z]:")
+        cases = [("\uff23\uff1aReal", None, True),             # fullwidth "C:" -> "C:" after asciify
+                 ("qReal", [(re.compile("^q"), "C:")], False),    # a replace: rule writes a drive
+                 ("C:3PO", None, False)]
+        for name, replacements, asciify in cases:
+            out = ca.folder_name(name, CHAINZ, replacements, asciify=asciify)
+            self.assertIsNone(drive.match(out), (name, out))
+            self.assertTrue(out.endswith(f"({CHAINZ})"), (name, out))
+
     def test_degenerate_truncation_raises_and_resolve_reviews(self):
         keep_dots = [(re.compile("x"), "y")]
         with self.assertRaises(ValueError):
