@@ -10,6 +10,18 @@ The project uses Semantic Versioning.
 
 - **Canonical artist-folder resolver (`backend/canonical_artist.py`, ADR 0008).** One shared rule for which artist folder an album belongs in: `<current MusicBrainz name> (<artist MBID>)` for the first credited album artist, so "2 Chainz feat. Ludacris", "2 Chainz & Lil Wayne" and "Tity Boi" credits all resolve to `2 Chainz (<mbid>)`, and classical composer-first credits resolve to the composer. A missing, invalid or conflicting MBID, an album sitting in another artist's MBID folder, an MBID MusicBrainz merged or does not know, and a MusicBrainz outage or rate limit each return a review reason instead of a folder. There is no fallback to the credit text. Names are fetched through the provider boundary and cached in `canonical_artist_names.json` in the Web Manager data directory, with no Beets DB change. A blank first artist ID never hands the album to the second credited artist. Folder names are built exactly as Beets 2.14.1 builds them (replacements, `asciify_paths`, maximum filename length), and a name that truncation would cut the MBID from goes to review. The folder name is always a single path component, never `..`, even when your `replace:` config has no separator rule. Importing the module has no side effects, so the `beet` process can load it, and `cache_only=True` answers from the cache alone. MusicBrainz requests are spaced one second apart, and MusicBrainz's rate-limit 503 counts as rate-limited. This adds the module and its contract only: imports, the Beets path field and Clean All do not use it yet. Tests: `tests/test_canonical_artist.py`.
 
+### Changed
+
+- **Playlists now live in one place: Workbench > Playlists.** The separate Playlists page, the Workbench "Playlist Downloads" tab and Jobs' "Playlist Review Rows" drawer are merged into one Workbench tab, renamed "Playlists". From it you can make or import a playlist (link, M3U file or track list), preview its matches and then choose Save Playlist or Save & Download Missing (with a Download Source picker and a confirmation), open a saved playlist to run or resume its pipeline, download and import missing tracks, work through the six track-state tabs, repair review rows, and sync one playlist or all of them to Plex. The Playlists nav entry is gone. Old links still work: `/playlists` (keeping `?playlist=`) and `/jobs?tab=playlist-repair[&playlist=]` redirect to the tab. Saved playlists, manifests, checkpoints, job history and staging data are untouched, and no API changed.
+  - Duplicate controls are removed: "Scan Affected Plex Folders" (Sync to Plex covers it), the two Reconcile labels (now one "Reconcile Playlist"), and the second Sync to Plex in a saved playlist's menu when the row button already offers it.
+  - Clear Checkpoint now asks for confirmation first, because Resume Pipeline cannot continue a cleared checkpoint. Delete Playlist, Delete Staged Download and the review-row repair keep their confirmation text.
+  - The auto-sync settings are shown as a status line with a link to System, where `PLAYLIST_AUTO_SYNC` and `PLAYLIST_AUTO_SYNC_INTERVAL` are set.
+
+### Fixed
+
+- **The saved-playlists help no longer says playlists are kept under the music folder.** They are kept in the Web Manager data folder (M3U files, manifests and resumable checkpoints).
+- **System > Environment variables now says `PLAYLIST_AUTO_SYNC` and `PLAYLIST_AUTO_SYNC_INTERVAL` need a restart**, as the settings loader already treats them. The static setting metadata said they applied live.
+
 ## v0.23.0 - 2026-12-28
 
 ### Changed

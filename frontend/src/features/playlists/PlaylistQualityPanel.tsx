@@ -1,17 +1,15 @@
-// Jobs & Cleanup > Playlist Review Rows: the one home for repairing and placing
-// playlist tracks that play but need album placement or metadata repair. Both
-// actions queue jobs; nothing changes until the job runs.
+// Workbench > Playlists, the Failed/Review tab's review-row drawer: repair and place the open
+// playlist's tracks that play but need album placement or metadata repair. Both actions queue
+// jobs; nothing changes until the job runs.
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import TextField from '@mui/material/TextField';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { cleanupPlaylistQuality, getPlaylistRows, getPlaylists, placePlaylistQuality } from '../../api/client';
-import type { PlaylistEntry, PlaylistMatchedTrack } from '../../api/types';
+import { useMemo, useState } from 'react';
+import { cleanupPlaylistQuality, placePlaylistQuality } from '../../api/client';
+import type { PlaylistMatchedTrack } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { durationLabel, qualityColor, type Notice } from './playlistShared';
-
-const PLAYLIST_ROW_PAGE_SIZE = 100;
 
 type QualityPlaceDraft = {
   itemId: number;
@@ -59,10 +57,6 @@ function qualityPlaceDraftForTrack(track: PlaylistMatchedTrack): QualityPlaceDra
   };
 }
 
-function reviewRowCount(playlist: PlaylistEntry): number {
-  return Math.max(0, Number(playlist.quality_review || 0)) + Math.max(0, Number(playlist.quality_bad || 0));
-}
-
 const PLACE_FIELDS: Array<{ field: keyof Omit<QualityPlaceDraft, 'itemId'>; label: string }> = [
   { field: 'artist', label: 'Artist' },
   { field: 'title', label: 'Title' },
@@ -83,80 +77,33 @@ const PLACE_ID_FIELDS: Array<{ field: keyof Omit<QualityPlaceDraft, 'itemId'>; l
 ];
 
 export function PlaylistQualityPanel({
-  initialPlaylist = '',
+  playlistName,
+  running,
+  rows,
+  hasMore,
+  loadingRows,
+  onLoadRows,
   onStarted,
 }: {
-  /** A ?playlist= deep link from Playlists: select that playlist. */
-  initialPlaylist?: string;
+  playlistName: string;
+  /** The playlist's pipeline runs: repair waits for it. */
+  running: boolean;
+  /** The open playlist's loaded Available rows (null before the first page). */
+  rows: PlaylistMatchedTrack[] | null;
+  hasMore: boolean;
+  loadingRows: boolean;
+  /** Load the first, or the next, page of Available rows. */
+  onLoadRows: () => void;
   onStarted?: () => Promise<void> | void;
 }) {
-  const [playlists, setPlaylists] = useState<PlaylistEntry[]>([]);
-  const [loadingPlaylists, setLoadingPlaylists] = useState(true);
-  const [playlistError, setPlaylistError] = useState('');
-  const [selectedName, setSelectedName] = useState(initialPlaylist);
-  const [rows, setRows] = useState<PlaylistMatchedTrack[] | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingRows, setLoadingRows] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [repairingQuality, setRepairingQuality] = useState(false);
   const [qualityPlaceDraft, setQualityPlaceDraft] = useState<QualityPlaceDraft | null>(null);
   const [placingQuality, setPlacingQuality] = useState(false);
+  const selectedName = playlistName;
 
-  const loadPlaylists = useCallback(async () => {
-    setLoadingPlaylists(true);
-    setPlaylistError('');
-    try {
-      const response = await getPlaylists();
-      setPlaylists(response.playlists ?? []);
-    } catch (err) {
-      setPlaylistError(errorMessage(err));
-    } finally {
-      setLoadingPlaylists(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadPlaylists();
-  }, [loadPlaylists]);
-
-  // Follow ?playlist= when the link changes while this drawer is open.
-  useEffect(() => {
-    setSelectedName(initialPlaylist);
-  }, [initialPlaylist]);
-
-  // With no deep link, start on the first playlist that has review rows.
-  useEffect(() => {
-    if (selectedName || !playlists.length) return;
-    const first = playlists.find((playlist) => reviewRowCount(playlist) > 0);
-    if (first) setSelectedName(first.name);
-  }, [playlists, selectedName]);
-
-  const loadRows = useCallback(async (name: string, offset: number) => {
-    if (!name) return;
-    setLoadingRows(true);
-    setNotice(null);
-    try {
-      const result = await getPlaylistRows(name, { group: 'available', offset, limit: PLAYLIST_ROW_PAGE_SIZE });
-      const page = (result.rows ?? []) as PlaylistMatchedTrack[];
-      setRows((current) => (offset ? [...(current ?? []), ...page] : page));
-      setHasMore(Boolean(result.has_more));
-    } catch (err) {
-      setNotice({ severity: 'error', message: `Rows for ${name} could not be loaded: ${errorMessage(err)}` });
-    } finally {
-      setLoadingRows(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    setRows(null);
-    setQualityPlaceDraft(null);
-    if (selectedName) void loadRows(selectedName, 0);
-  }, [selectedName, loadRows]);
-
-  const selectedPlaylist = playlists.find((playlist) => playlist.name === selectedName);
-  // No repair while the server reports this playlist's last_pipeline.status as 'running'
-  // (read from the saved-playlist list, refreshed after each queued job).
-  const downloadRunning = selectedPlaylist?.last_pipeline?.status === 'running';
+  // No repair while the server reports this playlist's pipeline as running.
+  const downloadRunning = running;
   const qualityRows = useMemo(
     () => (rows ?? []).filter((track) => track.quality && track.quality !== 'ok'),
     [rows],
@@ -197,7 +144,6 @@ export function PlaylistQualityPanel({
           message: 'No matching repair rows were queued. Refresh the playlist after current jobs finish.',
         });
       }
-      await loadPlaylists();
       await onStarted?.();
     } catch (err) {
       setNotice({ severity: 'error', message: errorMessage(err) });
@@ -242,7 +188,6 @@ export function PlaylistQualityPanel({
         severity: 'success',
         message: `Queued manual placement job ${result.job_id}. Track progress on Jobs; the playlist will sync after the file moves.`,
       });
-      await loadPlaylists();
       await onStarted?.();
     } catch (err) {
       setNotice({ severity: 'error', message: errorMessage(err) });
@@ -266,31 +211,13 @@ export function PlaylistQualityPanel({
       <p className="max-w-prose text-sm text-muted">
         Playlist tracks that play but need album placement or metadata repair. Repair and placement run as jobs and never delete playlist audio.
       </p>
-      <label className="flex max-w-md flex-col gap-1 text-sm text-zinc-300">
-        Playlist
-        <select
-          className="ops-field box-border w-full min-w-0"
-          style={{ boxSizing: 'border-box' }}
-          value={selectedName}
-          onChange={(event) => setSelectedName(event.target.value)}
-          disabled={loadingPlaylists}
-        >
-          <option value="">{loadingPlaylists ? 'Loading playlists…' : playlists.length ? 'Pick a saved playlist' : 'No saved playlists yet'}</option>
-          {playlists.map((playlist) => {
-            const count = reviewRowCount(playlist);
-            return (
-              <option key={playlist.name} value={playlist.name}>
-                {count ? `${playlist.name} (${count.toLocaleString()} to review)` : playlist.name}
-              </option>
-            );
-          })}
-        </select>
-      </label>
-      {playlistError ? (
-        <Alert severity="error">Saved playlists could not be loaded: {playlistError}. Use Refresh at the top of the page to try again.</Alert>
-      ) : null}
       {notice ? <Alert severity={notice.severity} onClose={() => setNotice(null)}>{notice.message}</Alert> : null}
 
+      {!rows ? (
+        <Button variant="outlined" size="small" disabled={loadingRows} onClick={onLoadRows}>
+          {loadingRows ? 'Loading Rows…' : 'Load Available Rows to Find Review Rows'}
+        </Button>
+      ) : null}
       {selectedName && rows ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -372,7 +299,7 @@ export function PlaylistQualityPanel({
             </ul>
           ) : null}
           {hasMore ? (
-            <Button variant="outlined" size="small" disabled={loadingRows} onClick={() => void loadRows(selectedName, rows.length)}>
+            <Button variant="outlined" size="small" disabled={loadingRows} onClick={onLoadRows}>
               {loadingRows ? 'Loading Rows…' : 'Load More Rows'}
             </Button>
           ) : null}

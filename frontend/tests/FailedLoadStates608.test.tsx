@@ -8,7 +8,7 @@ import { sentences } from '../src/lib/errors';
 import Jobs from '../src/views/Jobs';
 import Library from '../src/views/Library';
 import LibraryChanges from '../src/views/LibraryChanges';
-import Playlists from '../src/views/Playlists';
+import { PlaylistsPanel } from '../src/features/playlists/PlaylistsPanel';
 
 // #608: with the Beets engine down, every /api call answers 503 ENGINE_OFFLINE
 // (the backend's beets_offline_response shape).
@@ -67,7 +67,7 @@ describe('failed loads are not shown as real results (#608)', () => {
 
   it('Playlists disables Sync All to Plex while the engine is down', async () => {
     engineDown();
-    renderInShell('/playlists', <Playlists />);
+    renderInShell('/import', <PlaylistsPanel selected="" onSelect={() => undefined} />);
     await banner();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sync All to Plex' })).toHaveProperty('disabled', true));
     await waitFor(() => expect(engineAlerts()).toHaveLength(1));

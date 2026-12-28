@@ -8,10 +8,12 @@ except ImportError:  # pragma: no cover
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_SOURCE = app_family_source()
-PAGE_SOURCE = (ROOT / "frontend" / "src" / "views" / "Playlists.tsx").read_text(encoding="utf-8")
+# Workbench > Playlists is the one playlist UI (saved list, open playlist, pipeline actions).
+PAGE_SOURCE = PANEL_SOURCE = "\n".join(
+    path.read_text(encoding="utf-8")
+    for path in sorted((ROOT / "frontend" / "src" / "features" / "playlists").glob("*.tsx"))
+)
 TYPES_SOURCE = (ROOT / "frontend" / "src" / "api" / "types.ts").read_text(encoding="utf-8")
-# Run/Resume/Clear Checkpoint live on the Workbench's Playlist Downloads panel.
-PANEL_SOURCE = (ROOT / "frontend" / "src" / "features" / "playlists" / "PlaylistPipelinePanel.tsx").read_text(encoding="utf-8")
 
 
 class PlaylistSavedDiscoveryTests(unittest.TestCase):
@@ -39,8 +41,8 @@ class PlaylistSavedDiscoveryTests(unittest.TestCase):
         self.assertIn('"has_checkpoint"', APP_SOURCE)
         self.assertIn('checkpoint orphaned', APP_SOURCE)
         self.assertIn('Checkpoint only', PAGE_SOURCE)
-        self.assertIn('fallbackResumablePlaylist', PANEL_SOURCE)
-        self.assertIn("hasResumablePipeline ? 'resume' : 'run-full'", PANEL_SOURCE)
+        self.assertIn('playlistHasResumableCheckpoint(detail, entry)', PANEL_SOURCE)
+        self.assertIn("hasResumable ? 'resume' : 'run-full'", PANEL_SOURCE)
 
     def test_manifest_or_checkpoint_is_valid_for_details_and_pipeline(self):
         self.assertIn('def _playlist_saved_playlist_exists', APP_SOURCE)
@@ -68,19 +70,20 @@ class PlaylistSavedDiscoveryTests(unittest.TestCase):
         )
         self.assertIn('desired_source="checkpoint"', APP_SOURCE)
         self.assertIn('"duration_ms": duration_ms', APP_SOURCE)
-    def test_interrupted_rows_link_to_the_workbench_for_resume(self):
-        row_actions = PAGE_SOURCE[PAGE_SOURCE.index('const savedPlaylistRowActions'):PAGE_SOURCE.index('return (', PAGE_SOURCE.index('const savedPlaylistRowActions'))]
-        self.assertIn("label: 'Open in Workbench'", row_actions)
+    def test_interrupted_rows_open_the_playlist_for_resume(self):
+        # Resume and Clear Checkpoint belong to the open playlist, not the saved-list row menu.
+        row_actions = PAGE_SOURCE[PAGE_SOURCE.index('const rowActions'):PAGE_SOURCE.index('return (', PAGE_SOURCE.index('const rowActions'))]
+        self.assertIn("label: 'View Tracks'", row_actions)
         self.assertNotIn("label: 'Resume Pipeline'", row_actions)
         self.assertNotIn("label: 'Clear Checkpoint'", row_actions)
-        self.assertIn("hasResumablePipeline ? 'Resume Pipeline' : 'Run Pipeline'", PANEL_SOURCE)
+        self.assertIn("hasResumable ? 'Resume Pipeline' : 'Run Pipeline'", PANEL_SOURCE)
         self.assertIn('Clear Checkpoint', PANEL_SOURCE)
 
     def test_saved_playlist_filters_and_metrics_are_visible(self):
         self.assertIn('type SavedPlaylistFilter', PAGE_SOURCE)
         self.assertIn('SAVED_PLAYLIST_FILTERS', PAGE_SOURCE)
-        self.assertIn('savedPlaylistMetrics', PAGE_SOURCE)
-        self.assertIn('filteredSavedPlaylistRows', PAGE_SOURCE)
+        self.assertIn('SavedPlaylistMetrics', PAGE_SOURCE)
+        self.assertIn('filteredRows', PAGE_SOURCE)
         self.assertIn('Find playlist', PAGE_SOURCE)
         self.assertIn('No saved playlists match the current filters', PAGE_SOURCE)
 

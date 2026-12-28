@@ -2005,6 +2005,17 @@ class RoutesSetupConfigOverviewTests(unittest.TestCase):
         self.assertNotEqual(plex["value"], secret)
         self.assertEqual(plex["value"], self.module._SECRET_MASK)
 
+    def test_playlist_auto_sync_metadata_says_restart_like_config_layers(self):
+        # The auto-sync scheduler reads these at start-up (config_layers._RESTART_APP_KEYS);
+        # the static setting metadata must not claim they apply live.
+        from backend import config_layers
+        for key in ("PLAYLIST_AUTO_SYNC", "PLAYLIST_AUTO_SYNC_INTERVAL"):
+            self.assertIn(key, config_layers._RESTART_APP_KEYS)
+            self.assertTrue(self.module._SETTING_METADATA[key]["restart_required"], key)
+        _, rows = self._rows()
+        self.assertTrue(rows["PLAYLIST_AUTO_SYNC"]["restart_required"])
+        self.assertTrue(rows["PLAYLIST_AUTO_SYNC_INTERVAL"]["restart_required"])
+
     def test_config_overview_reports_source_restart_and_operator_flags(self):
         self.env_file.write_text("LIDARR_URL=http://lidarr:8686\n", encoding="utf-8")
         os.environ["AI_MODEL"] = "gpt-test"

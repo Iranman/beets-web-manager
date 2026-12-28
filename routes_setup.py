@@ -1273,7 +1273,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
         "description": "Enable automated background playlist acquisition and sync",
         "secret": False,
         "editable": True,
-        "restart_required": False,
+        "restart_required": True,
         "type": "boolean",
     },
     "PLAYLIST_AUTO_SYNC_INTERVAL": {
@@ -1282,7 +1282,7 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
         "description": "Background playlist synchronization interval in seconds",
         "secret": False,
         "editable": True,
-        "restart_required": False,
+        "restart_required": True,
         "type": "integer",
     },
     "PLAYLIST_DOWNLOAD_METHODS": {
