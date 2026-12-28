@@ -27,6 +27,7 @@ from backend.maintenance_service import _library_health_payload, _maintenance_ar
 from backend.transaction_service import CANCELLABLE_STATUSES, _start_metadata_apply_transaction, _sync_transactions_from_jobs, overlay_running_jobs, transaction_cancel_eligibility
 from backend.cleanup_service import album_cleanup_apply_response, controlled_apply_error, controlled_rollback_error
 from backend.playlist_service import playlist_sync_status_payload
+from backend.auth_service import request_audit_info
 from app import app  # noqa: E402  (route modules load after app.py defines app)
 
 # ── ARCH-001 extracted code ──
@@ -152,9 +153,26 @@ def start_maintenance_runner():
     # never be retried by resuming. Only a real fresh run re-attempts it,
     # so the UI needs an explicit way to bypass resume instead of always
     # being forced into it whenever a checkpoint happens to exist.
-    force_fresh = bool((request.get_json(silent=True) or {}).get("force_fresh"))
+    body = request.get_json(silent=True) or {}
+    force_fresh = bool(body.get("force_fresh"))
     resume_snapshot = {} if force_fresh else _maintenance_resume_from_report(_maintenance_load_last_report())
     resume_requested = bool(resume_snapshot.get("resumable"))
+    cancelled_checkpoint = resume_requested and resume_snapshot.get("previous_status") == "cancelled"
+    if cancelled_checkpoint and not body.get("resume"):
+        # The operator cancelled the last run. A plain start neither resumes it
+        # nor silently redoes the finished steps: nothing starts until the
+        # caller says which one it wants ({"resume": true} or {"force_fresh": true}).
+        return jsonify({"ok": False, "code": "cancelled_checkpoint",
+                        "error": "The last Clean All was cancelled. Choose Start fresh or Resume; nothing was started.",
+                        "resume": _maintenance_resume_summary({"last_run": {
+                            "status": "cancelled", "tasks": resume_snapshot.get("tasks") or [],
+                            "results": resume_snapshot.get("results") or {},
+                            "updated_at": resume_snapshot.get("updated_at")}})}), 409
+    if body.get("resume") and not force_fresh and not resume_requested:
+        return jsonify({"ok": False, "code": "nothing_to_resume",
+                        "error": "There is no Clean All checkpoint to resume any more; nothing was started."}), 409
+    start_mode = "fresh" if not resume_requested else ("resume-cancelled" if cancelled_checkpoint else "resume")
+    started_by = {**request_audit_info(), "start_mode": start_mode}
 
     def _run(
         log,
@@ -179,6 +197,7 @@ def start_maintenance_runner():
                                  fail_fast_in_process=True, wait_seconds=0),
             label="Clean All",
             metadata={"type": "maintenance-runner", "workflow": "clean-all", "category": "Cleanup", "resumed": resume_requested,
+                      "started_by": started_by,
                       "dedupe_key": "workflow:maintenance-runner",
                       **job_contract.contract_metadata("maintenance-runner")},
         )
@@ -197,6 +216,7 @@ def start_maintenance_runner():
         "ok": True,
         "job_id": job.job_id,
         "resumed": resume_requested,
+        "start_mode": start_mode,
         "resume": resume_payload,
     })
 
@@ -796,7 +816,10 @@ def _clean_all_handle_failure(run, exc: Exception) -> Dict[str, Any]:
     if completed_before_failure > 0:
         return finish_partial(failed_message, "cancelled" if cancelled else "partial")
     if update_state:
-        update_state(_clean_all_failed_payload(tasks, results, run.total, running_task, failed_message))
+        payload = _clean_all_failed_payload(tasks, results, run.total, running_task, failed_message)
+        if cancelled:  # cancelled before any task finished: not a failure
+            payload.update(maintenance_status="cancelled", current_task="Clean All cancelled")
+        update_state(payload)
     persist_checkpoint("cancelled" if cancelled else "failed", failed_message)
     log.append(f"Clean All failed: {failed_message}")
     raise

@@ -11270,14 +11270,14 @@
  "previous_status_cancelled": {
   "outcome": {
    "error": null,
-   "events": 130,
-   "http": 200,
-   "last_run_status": "complete",
-   "ok": true,
+   "events": 1,
+   "http": 409,
+   "last_run_status": "cancelled",
+   "ok": null,
    "status": null,
-   "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
+   "tasks": ""
   },
-  "sha256": "18734de73896ad2f2989dcc7f6bd6543cef4951920b2687048db9f8b405d20ee"
+  "sha256": "08732dbf6c998fd92145e8d1d24ab09c10d52e0f8b6f9650f5790599db50f68a"
  },
  "previous_status_complete": {
   "outcome": {
@@ -11457,7 +11457,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "8d0e330a84d27f162bb61c73f0eb1509635773f98f7a8c9028551880b68b5c76"
+  "sha256": "e464d4969eab532df9860efbb6276972a634867a10b7bd3199ad3de8eb13b773"
  },
  "raise_cancelled_missing_files": {
   "outcome": {
@@ -20484,7 +20484,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "5d7b319aaa17611ec3c6fb07e253325ac564bcb20b9fdaf67ab8c3ee28a55b14"
+  "sha256": "6e8fb78bfdabc9896418792ae38f552edd75ff4f5fe381ad5fa1f465b3415c1a"
  },
  "sweep_cancel_at_update_20": {
   "outcome": {
@@ -20616,7 +20616,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "5d7b319aaa17611ec3c6fb07e253325ac564bcb20b9fdaf67ab8c3ee28a55b14"
+  "sha256": "6e8fb78bfdabc9896418792ae38f552edd75ff4f5fe381ad5fa1f465b3415c1a"
  },
  "sweep_cancel_at_update_30": {
   "outcome": {
@@ -20748,7 +20748,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "5d7b319aaa17611ec3c6fb07e253325ac564bcb20b9fdaf67ab8c3ee28a55b14"
+  "sha256": "6e8fb78bfdabc9896418792ae38f552edd75ff4f5fe381ad5fa1f465b3415c1a"
  },
  "sweep_cancel_at_update_40": {
   "outcome": {
