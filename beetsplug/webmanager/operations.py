@@ -29,7 +29,7 @@ from .schemas import (
     DEFAULT_IMPORT_ROOTS,
 )
 from .version import PLUGIN_VERSION, PROTOCOL_VERSION
-from . import plugin_ops
+from . import canonical_path, plugin_ops
 
 # Not "beets.webmanager": BeetsPlugin.__init__ creates that name as a beets
 # BeetsLogger (str.format, %-style args dropped). A child beets never creates
@@ -1908,11 +1908,11 @@ def run_modify():
                         "error_code": "BLANK_IDENTITY",
                         "targets": blank,
                     }), 409
-                from . import canonical_path
-                held = {f"item {it.id}": h for it in (items_to_modify if item_fields else [])
-                        if (h := canonical_path.check(g.lib, it, item_fields))}
-                held.update({f"album {alb.id}": h for alb in (albums_to_modify if album_fields else [])
-                             if (h := canonical_path.check(g.lib, alb, album_fields))})
+                with canonical_path.checked_moves():  # one lookup per artist, however many targets
+                    held = {f"item {it.id}": h for it in (items_to_modify if item_fields else [])
+                            if (h := canonical_path.check(g.lib, it, item_fields))}
+                    held.update({f"album {alb.id}": h for alb in (albums_to_modify if album_fields else [])
+                                 if (h := canonical_path.check(g.lib, alb, album_fields))})
                 if held:
                     return jsonify(canonical_path.refusal(held)), 409
 
@@ -2131,14 +2131,14 @@ def run_move():
     missing_album_ids: List[int] = []
     blank_item_ids: List[int] = []
     blank_album_ids: List[int] = []
-    from . import canonical_path
     try:
         with mutation_lock:
             # ADR 0008: nothing moves when an artist folder does not resolve.
-            held = {f"item {i.id}": h for i in (lib.get_item(x) for x in item_ids)
-                    if i and (h := canonical_path.check(lib, i))}
-            held.update({f"album {a.id}": h for a in (lib.get_album(x) for x in album_ids)
-                         if a and (h := canonical_path.check(lib, a))})
+            with canonical_path.checked_moves():  # one lookup per artist, however many targets
+                held = {f"item {i.id}": h for i in (lib.get_item(x) for x in item_ids)
+                        if i and (h := canonical_path.check(lib, i))}
+                held.update({f"album {a.id}": h for a in (lib.get_album(x) for x in album_ids)
+                             if a and (h := canonical_path.check(lib, a))})
             if held:
                 body = canonical_path.refusal(held)
                 update_operation(op_id, "failed", error=body["error"], error_code=body["error_code"])
@@ -2182,6 +2182,11 @@ def run_move():
         return jsonify({"error": "Move failed", "error_code": "MOVE_FAILED"}), 500
 
 
+def _canonical_refusal(ex) -> Dict[str, Any]:
+    """The CANONICAL_ARTIST_UNRESOLVED body for a refusal raised inside a plugin call."""
+    return canonical_path.refusal({getattr(ex, "target", "") or "target": {"reason": ex.reason}})
+
+
 def _run_plugin_gated_operation(op_type: str, capability_name: str, validate_and_build_fn):
     """Shared async-capable transport for plugin-gated operations (mbsync,
     fetchart, embedart, lastgenre): request validation happens up front
@@ -2221,6 +2226,9 @@ def _run_plugin_gated_operation(op_type: str, capability_name: str, validate_and
             try:
                 result = _execute()
                 update_operation(op_id, "succeeded", result=result)
+            except canonical_path.CanonicalArtistUnresolved as ex:
+                body = _canonical_refusal(ex)
+                update_operation(op_id, "failed", error=body["error"], error_code=body["error_code"])
             except (plugin_ops.PluginCapabilityError, plugin_ops.PluginIncompatibleError) as ex:
                 update_operation(op_id, "failed", error=str(ex), error_code="CAPABILITY_UNAVAILABLE")
             except Exception:
@@ -2235,6 +2243,10 @@ def _run_plugin_gated_operation(op_type: str, capability_name: str, validate_and
         result = _execute()
         update_operation(op_id, "succeeded", result=result)
         return jsonify({"operation_id": op_id, "status": "succeeded", "result": result})
+    except canonical_path.CanonicalArtistUnresolved as ex:
+        body = _canonical_refusal(ex)
+        update_operation(op_id, "failed", error=body["error"], error_code=body["error_code"])
+        return jsonify(body), 409
     except (plugin_ops.PluginCapabilityError, plugin_ops.PluginIncompatibleError) as ex:
         update_operation(op_id, "failed", error=str(ex), error_code="CAPABILITY_UNAVAILABLE")
         return jsonify({"error": str(ex), "error_code": "CAPABILITY_UNAVAILABLE"}), 409

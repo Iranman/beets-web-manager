@@ -276,6 +276,103 @@ class ImportHoldTests(_Base):
         self.assertEqual(import_refusal_reason_code(msg), "beets_canonical_artist_unresolved")
 
 
+class MbsyncMoveTests(ImportHoldTests):
+    """QA B1: Beets' own mbsync with move=True (Match album to release, MB
+    track repair with write_tags) on albums whose artist was never cached."""
+    NEW = "aaaaaaaa-1111-4222-8333-444444444444"
+
+    def _placed(self, artist, ids):
+        album, item = self._album(artist, ids)
+        self.cache.put(ids[0], artist)
+        dest = os.fsdecode(item.destination())
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        Path(dest).write_bytes(b"x")
+        item.path = os.fsencode(dest)
+        item.mb_trackid = "cccccccc-1111-4222-8333-444444444444"
+        item.store()
+        album.mb_albumid = "bbbbbbbb-1111-4222-8333-444444444444"
+        album.store()
+        # an album from before the upgrade: in its folder, artist never cached
+        self.cache = ca.ArtistNameCache(Path(self.td) / "empty.json")
+        p = mock.patch.object(ca, "_default_cache", self.cache)
+        p.start()
+        self.addCleanup(p.stop)
+        return album, item, dest
+
+    def _sync(self, album, item, artist, artist_id, fetch):
+        from beets.autotag.hooks import AlbumInfo, TrackInfo
+        from beetsplug.mbsync import MBSyncPlugin
+        from beetsplug.webmanager import plugin_ops
+        info = AlbumInfo(tracks=[TrackInfo(title="No Lie (Remaster)", track_id=item.mb_trackid, index=1,
+                                           medium=1, medium_index=1)],
+                         album="Based on a T.R.U. Story", album_id=album.mb_albumid, artist=artist,
+                         artist_id=artist_id, artists_ids=[artist_id], releasegroup_id=RG, year=2012)
+        with mock.patch("beets.metadata_plugins.album_for_id", return_value=info), \
+                mock.patch.object(plugin_ops, "_require_plugin", return_value=MBSyncPlugin()), \
+                mock.patch.object(ca, "_fetch_artist", **fetch) as f:
+            try:
+                return plugin_ops.run_mbsync(self.lib, album_ids=[album.id], move=True, write=False), f
+            except canonical_path.CanonicalArtistUnresolved as ex:
+                return ex, f
+
+    def test_uncached_same_artist_syncs_with_one_lookup(self):
+        album, item, dest = self._placed("2 Chainz", [CHAINZ])
+        res, fetch = self._sync(album, item, "2 Chainz", CHAINZ,
+                                {"return_value": {"id": CHAINZ, "name": "2 Chainz"}})
+        self.assertEqual(res["processed_albums"], 1, res)
+        self.assertEqual(fetch.call_count, 1)
+        synced = self.lib.get_item(item.id)
+        self.assertEqual(synced.title, "No Lie (Remaster)")
+        self.assertIn(f"2 Chainz ({CHAINZ})", os.fsdecode(synced.path).split(os.sep))
+        self.assertTrue(os.path.isfile(os.fsdecode(synced.path)))
+
+    def test_artist_changed_by_musicbrainz_resolves_and_moves(self):
+        album, item, dest = self._placed("2 Chainz", [CHAINZ])
+        names = {CHAINZ: "2 Chainz", self.NEW: "Tity Boi"}
+        res, fetch = self._sync(album, item, "Tity Boi", self.NEW,
+                                {"side_effect": lambda mbid: {"id": mbid, "name": names[mbid]}})
+        self.assertNotIsInstance(res, Exception, getattr(res, "reason", None))
+        self.assertEqual(res["changed_albums"], 1, res)
+        # Beets places the items under the stored album first, then moves the
+        # album: both artists are resolved, each with one lookup.
+        self.assertEqual(sorted(c.args[0] for c in fetch.call_args_list), sorted(names))
+        moved = os.fsdecode(self.lib.get_item(item.id).path)
+        self.assertTrue(os.path.isfile(moved))
+        self.assertIn(f"Tity Boi ({self.NEW})", moved.split(os.sep))
+        self.assertFalse(os.path.exists(dest))
+
+    def test_musicbrainz_outage_refuses_cleanly_and_changes_nothing(self):
+        album, item, dest = self._placed("2 Chainz", [CHAINZ])
+        err = provider_boundary.ProviderError(provider_boundary.ProviderOutcome.TRANSIENT_ERROR, "down")
+        res, fetch = self._sync(album, item, "2 Chainz", CHAINZ, {"side_effect": err})
+        self.assertIsInstance(res, canonical_path.CanonicalArtistUnresolved)
+        self.assertEqual((res.reason, res.target), (ca.PROVIDER_UNAVAILABLE, f"album {album.id}"))
+        self.assertEqual(fetch.call_count, 1)  # asked once, not once per path evaluation
+        self.assertEqual(self.lib.get_item(item.id).title, "No Lie")
+        self.assertEqual(os.fsdecode(self.lib.get_item(item.id).path), dest)
+        self.assertTrue(os.path.isfile(dest))
+
+    def test_route_answers_the_refusal_not_capability_unavailable(self):
+        from beetsplug.webmanager import plugin_ops
+        album, item, dest = self._placed("2 Chainz", [CHAINZ])
+        ex = canonical_path.CanonicalArtistUnresolved(ca.PROVIDER_UNAVAILABLE)
+        ex.target = f"album {album.id}"
+        with mock.patch.object(plugin_ops, "is_capability_available", return_value=True), \
+                mock.patch.object(plugin_ops, "run_mbsync", side_effect=ex):
+            res = self._post("/webmanager/mbsync", album_ids=[album.id], move=True)
+        body = res.get_json()
+        self.assertEqual((res.status_code, body["error_code"]), (409, canonical_path.REFUSAL_CODE))
+        self.assertEqual(body["reasons"], {f"album {album.id}": ca.PROVIDER_UNAVAILABLE})
+
+    def test_modify_can_correct_the_artist_id_list(self):
+        album, item, dest = self._placed("2 Chainz", [CHAINZ])
+        with mock.patch.object(ca, "_fetch_artist", return_value={"id": self.NEW, "name": "Tity Boi"}):
+            res = self._post("/webmanager/modify", album_ids=[album.id], move=False, write=False,
+                             fields={"mb_albumartistid": self.NEW, "mb_albumartistids": [self.NEW]})
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertEqual(list(self.lib.get_album(album.id).mb_albumartistids), [self.NEW])
+
+
 OLD = beets_embedded.LEGACY_ARTIST_COMPONENT
 CONFIG = (
     "# my beets\r\n"
@@ -338,6 +435,21 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(rep["rewritten"], ["default", "comp"])
         self.assertTrue(rep["ran"])
         self.assertTrue(os.path.isfile(os.path.join(self.state, beets_embedded.PATH_MIGRATION_STATE)))
+
+    def test_failed_write_does_not_add_a_backup_on_every_start(self):
+        with mock.patch("backend.config_layers.replace_private_file", side_effect=PermissionError("ro")):
+            for _ in range(3):
+                self.assertFalse(beets_embedded.migrate_artist_path_template(self.cfg, self.state)["ran"])
+        backups = [n for n in os.listdir(self.td) if ".bak-canonical-artist-" in n]
+        self.assertEqual(len(backups), 1, backups)
+        self.assertEqual(self._text(), CONFIG)
+
+    def test_without_a_state_dir_config_is_left_alone(self):
+        with mock.patch.dict(os.environ, {"WEB_MANAGER_DATA_DIR": ""}):
+            rep = beets_embedded.migrate_artist_path_template(self.cfg)
+        self.assertEqual((rep["ran"], rep.get("skipped")), (False, "no_state_dir"))
+        self.assertEqual(self._text(), CONFIG)
+        self.assertEqual([n for n in os.listdir(self.td) if ".bak" in n], [])
 
     def test_idempotent_and_recorded(self):
         beets_embedded.migrate_artist_path_template(self.cfg, self.state)

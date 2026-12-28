@@ -16,7 +16,9 @@ Where a cache miss is resolved (the template itself never calls MusicBrainz):
   Review. This covers Web Manager imports and a native ``beet import`` alike.
 * Moves: the move, modify (with move), album relocation, replace-item-file and
   destination-preview operations call :func:`hold_reason` before any file moves
-  and refuse with ``CANONICAL_ARTIST_UNRESOLVED``.
+  and refuse with ``CANONICAL_ARTIST_UNRESOLVED``. mbsync with move learns the
+  new artist only inside Beets, so it runs under :func:`checked_moves`, where
+  the field itself resolves a miss (one lookup per artist) before the move.
 * The field itself is cache-only. On a miss, or an unresolved album, it raises
   :class:`CanonicalArtistUnresolved` (a Beets ``UserError``), so a path that was
   not checked first (``beet move`` on an artist never resolved, a plugin) refuses
@@ -28,6 +30,8 @@ without it behaves exactly as before.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 from typing import Any, Callable, Dict, Optional
 
 from beets.ui import UserError
@@ -37,6 +41,25 @@ REFUSAL_CODE = "CANONICAL_ARTIST_UNRESOLVED"
 SKIP_REASON = "canonical_artist_unresolved"
 #: No usable name cache (WEB_MANAGER_DATA_DIR unset or not writable): hold, never crash.
 RESOLVER_UNAVAILABLE = "resolver_unavailable"
+
+
+#: Within :func:`checked_moves`: owner -> hold_reason result, so one request asks
+#: MusicBrainz at most once per artist (an outage cannot hold the lock for long).
+_MEMO: contextvars.ContextVar[Optional[Dict[Any, Any]]] = contextvars.ContextVar("canonical_memo", default=None)
+
+
+@contextlib.contextmanager
+def checked_moves():
+    """Moves Web Manager has checked: :func:`hold_reason` answers each artist
+    once, and the field may resolve a cache miss (one lookup) instead of
+    refusing. Used where the new artist is only known inside Beets (mbsync
+    applies MusicBrainz's data, then moves before storing anything)."""
+    token = _MEMO.set({}) if _MEMO.get() is None else None
+    try:
+        yield
+    finally:
+        if token is not None:
+            _MEMO.reset(token)
 
 
 class CanonicalArtistUnresolved(UserError):
@@ -109,9 +132,19 @@ def hold_reason(obj, singleton: Optional[bool] = None, lib=None) -> Optional[Dic
     if singleton is None:
         singleton = _is_singleton(obj)
     ids, single, text = _owner(obj.get, singleton)
+    memo = _MEMO.get()
+    key = (repr(ids), single, text)
+    if memo is not None and key in memo:
+        return memo[key]
+    held = _hold_reason(ca, cache, ids, single, text, lib or getattr(obj, "_db", None))
+    if memo is not None:
+        memo[key] = held
+    return held
+
+
+def _hold_reason(ca, cache, ids, single, text, lib) -> Optional[Dict[str, Any]]:
     try:
-        res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache,
-                         **path_settings(lib or getattr(obj, "_db", None)))
+        res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache, **path_settings(lib))
     except OSError as ex:  # the name cache cannot be written (data dir not writable): hold, never crash
         return {"reason": RESOLVER_UNAVAILABLE, "retryable": True, "detail": {"error": type(ex).__name__}}
     if isinstance(res, ca.NeedsReview):
@@ -126,8 +159,13 @@ def folder_for(obj, singleton: bool) -> str:
     if cache is None:
         raise CanonicalArtistUnresolved(RESOLVER_UNAVAILABLE)
     ids, single, text = _owner(obj.get, singleton)
-    res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache, cache_only=True,
-                     **path_settings(getattr(obj, "_db", None)))
+    settings = path_settings(getattr(obj, "_db", None))
+    res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache, cache_only=True, **settings)
+    if isinstance(res, ca.NeedsReview) and _MEMO.get() is not None:  # checked: resolve the miss once
+        held = hold_reason(obj, singleton)
+        if held is not None:
+            raise CanonicalArtistUnresolved(held["reason"], held["detail"])
+        res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache, cache_only=True, **settings)
     if isinstance(res, ca.NeedsReview):
         raise CanonicalArtistUnresolved(res.reason, dict(res.detail))
     return res.folder_name

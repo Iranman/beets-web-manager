@@ -268,7 +268,9 @@ def migrate_artist_path_template(config_path: str, state_dir: Optional[str] = No
     state_dir = state_dir or os.environ.get("WEB_MANAGER_DATA_DIR") or ""
     state = Path(state_dir) / PATH_MIGRATION_STATE if state_dir else None
     try:
-        if state is not None and state.is_file():
+        if state is None:  # nowhere to record it, so it would re-run on every start: leave config.yaml alone
+            return {"rewritten": [], "ran": False, "skipped": "no_state_dir"}
+        if state.is_file():
             return {**json.loads(state.read_text(encoding="utf-8")), "ran": False}
         if not os.path.isfile(config_path):
             return {"rewritten": [], "ran": False}
@@ -290,10 +292,15 @@ def migrate_artist_path_template(config_path: str, state_dir: Optional[str] = No
                 log.warning("Beets path template migration skipped: the rewrite changed more than paths")
                 return {"rewritten": [], "ran": False, "error": "verify_failed"}
             mode = stat.S_IMODE(os.stat(config_path).st_mode)
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            backup = create_private_file(
-                Path(config_path).with_name(f"{os.path.basename(config_path)}.bak-canonical-artist-{stamp}"),
-                text, unique=True)
+            name = os.path.basename(config_path)
+            # A rewrite that failed on an earlier start left a backup of this same
+            # text: reuse it instead of adding another one on every start.
+            backup = next((p for p in sorted(Path(config_path).parent.glob(f"{name}.bak-canonical-artist-*"))
+                           if p.is_file() and p.read_bytes() == text.encode("utf-8")), None)
+            if backup is None:
+                backup = create_private_file(
+                    Path(config_path).with_name(f"{name}.bak-canonical-artist-{time.strftime('%Y%m%d-%H%M%S')}"),
+                    text, unique=True)
             replace_private_file(Path(config_path), new_text)
             try:
                 os.chmod(config_path, mode)
@@ -302,9 +309,8 @@ def migrate_artist_path_template(config_path: str, state_dir: Optional[str] = No
             report["backup"] = backup.name
             log.warning("Beets config %s: the artist folder of path format(s) %s now uses $canonical_artist "
                         "(backup: %s)", config_path, ", ".join(rewritten), backup.name)
-        if state is not None:
-            from backend.json_state import atomic_write_json
-            atomic_write_json(state, report)
+        from backend.json_state import atomic_write_json
+        atomic_write_json(state, report)
         return {**report, "ran": True}
     except Exception as ex:
         log.warning("Beets path template migration skipped (%s)", type(ex).__name__)
@@ -533,8 +539,9 @@ class EmbeddedBeets:
                "artist text, so each credit (\"A feat. B\", \"A & C\") gets its own folder. To keep one "
                "verified folder per artist, start them with $canonical_artist/ in config.yaml "
                "(docs/CONFIGURATION.md, \"Artist folders\"). Web Manager does not change a custom template"
-               + (", and did not migrate config.yaml because it is a symbolic link." if
-                  (getattr(self, "path_migration", None) or {}).get("skipped") == "symlink" else "."),
+               + {"symlink": ", and did not migrate config.yaml because it is a symbolic link.",
+                  "no_state_dir": ", and did not migrate config.yaml because WEB_MANAGER_DATA_DIR is not set.",
+                  }.get((getattr(self, "path_migration", None) or {}).get("skipped"), "."),
                severity="warning")
 
         existed = os.path.isfile(dbpath)
