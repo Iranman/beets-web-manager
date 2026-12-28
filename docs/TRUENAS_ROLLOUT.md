@@ -44,8 +44,11 @@ failed check is a failed backup: non-zero exit and no archive left behind.
 The temporary folder is removed on success and on failure. It never accepts
 tar's exit status 1 and never silences tar's file-changed warning (a CI test
 fails if either comes back): Web Manager's folder is copied file by file
-instead, so a busy instance (running jobs, lock heartbeats, WAL databases)
-backs up cleanly.
+instead (by `python3`, every folder and file opened relative to its parent
+without following links; links are skipped and counted, and an archive that
+would hold one fails), so a busy instance (running jobs, lock heartbeats, WAL
+databases) backs up cleanly. Peak disk use is about twice the uncompressed
+backup size (staging copy, archive and verification copy at once).
 
 A successful run ends with lines like:
 

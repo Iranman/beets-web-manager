@@ -61,6 +61,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "${BACKUP_FILE}" ] || { usage >&2; exit 1; }
+METADATA_CACHE_EXPLICIT="${METADATA_CACHE_HOST_DIR}"
 METADATA_CACHE_HOST_DIR="${METADATA_CACHE_HOST_DIR:-${BEETS_CONFIG_DIR}/.cache/metadata}"
 [ -f "${BACKUP_FILE}" ] || fail "backup file not found: ${BACKUP_FILE}"
 
@@ -265,6 +266,14 @@ fi
 # folder cleanups), back into the metadata cache.
 if [ -d "${EXTRACTED}/metadata-trash" ]; then
   mkdir -p "${METADATA_CACHE_HOST_DIR}"
+  if [ -z "${METADATA_CACHE_EXPLICIT}" ]; then
+    # The default lies below the Beets config folder, which the container can
+    # write: refuse it if a link there points somewhere else.
+    case "$(cd -- "${METADATA_CACHE_HOST_DIR}" && pwd -P)/" in
+      "$(cd -- "${BEETS_CONFIG_DIR}" && pwd -P)/"*) : ;;
+      *) fail "${METADATA_CACHE_HOST_DIR} leads outside ${BEETS_CONFIG_DIR} through a link -- pass --metadata-cache <dir> to restore the metadata trash folders there" ;;
+    esac
+  fi
   for t in album-art-rebuild-trash album-folder-cleanup-trash; do
     [ -d "${EXTRACTED}/metadata-trash/${t}" ] || continue
     owner="$(move_aside "${METADATA_CACHE_HOST_DIR}" "${t}")"
