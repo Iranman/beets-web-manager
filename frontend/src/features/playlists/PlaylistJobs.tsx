@@ -281,7 +281,10 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
   // rejoined from localStorage on load has none; its status's playlist_name names it instead.
   const [downloadName, setDownloadName] = useState('');
 
+  /** Follow a download job. The shown state is dropped until this job's first poll, so Continue
+   * Missing can never pair this job's playlist with another job's tracks. */
   const followDownloadJob = useCallback((jobId: string, playlistName: string) => {
+    setDownloadState(null);
     setDownloadName(playlistName);
     setDownloadJobId(jobId);
     setLastDownloadJobId(jobId);
@@ -417,7 +420,7 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
     setStartingDownload(true);
     setDownloadError('');
     setNotice(null);
-    setDownloadState({
+    const starting: PlaylistDownloadStatusResponse = {
       ok: true,
       status: 'running',
       phase: tracks.length ? 'download' : 'sync',
@@ -427,7 +430,8 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
       failed: 0,
       total: tracks.length,
       download_methods: method === 'auto' ? ['slskd', 'ytdlp', 'soundcloud'] : [method],
-    });
+    };
+    setDownloadState(starting);
     try {
       const started = await startPlaylistDownload({
         name,
@@ -437,6 +441,7 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
         sync_after_import: true,
       });
       followDownloadJob(started.job_id, name);
+      setDownloadState(starting); // carries no tracks, so Continue Missing stays off until the first poll
       if (started.resumed) setNotice({ severity: 'info', message: 'Resumed the existing playlist download job.' });
       return true;
     } catch (err) {
@@ -447,8 +452,9 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
     }
   }, [followDownloadJob]);
 
-  /** The playlist of the shown download job, never the open one: Continue Missing rebuilds it. */
-  const downloadPlaylistName = downloadName || downloadState?.playlist_name || '';
+  /** The playlist of the shown download job, never the open one: Continue Missing rebuilds it.
+   * The status that supplies the tracks names it first; the name recorded on follow is the fallback. */
+  const downloadPlaylistName = downloadState?.playlist_name || downloadName || '';
 
   /** Continue Missing: fetch what the shown download job still lists as missing, for its playlist. */
   const retryMissing = useCallback(() => {
