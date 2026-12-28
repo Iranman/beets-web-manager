@@ -239,8 +239,8 @@ class ArtistImageFetchThrottlingTests(unittest.TestCase):
     def test_use_artist_art_url_goes_through_the_throttle_not_direct(self):
         fn = _function_source(
             LIBRARY_TSX_SOURCE,
-            "function useArtistArtUrl(artist: LibraryArtist, libraryVersion?: number) {",
-            "\n\nfunction initials(",
+            "function useArtistArtUrl(artist: LibraryArtist, libraryVersion?: number, withCredit = false) {",
+            "\n\n// The photo credit",
         )
         self.assertIn("runArtistImageFetchThrottled(() => getArtistImageUrl(artistName))", fn)
         # The historical bug: calling getArtistImageUrl directly, once per
