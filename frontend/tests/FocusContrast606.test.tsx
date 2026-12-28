@@ -23,7 +23,7 @@ const surfaces = ['bw-bg', 'bw-surface', 'bw-surface-2', 'bw-surface-3'].map(tok
 
 describe('#606 focus and contrast tokens', () => {
   it('muted text is at least 4.5:1 on every app surface', () => {
-    expect(token('color-muted')).toBe('#d0c2ae');
+    expect(token('color-muted')).toBe('#ab9d8b');
     for (const s of surfaces) expect(contrast(token('color-muted'), s)).toBeGreaterThanOrEqual(4.5);
   });
 

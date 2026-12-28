@@ -121,7 +121,12 @@ export default function Shell({ username, onLogout }: ShellProps) {
   };
 
   return (
-    <div className="flex min-h-screen min-w-0 flex-col text-zinc-100">
+    // The archive backdrop (styles.css .archive-room): shelved records behind the content on Library
+    // pages only; elsewhere just the edge cabinets.
+    <div
+      className="archive-room flex min-h-screen min-w-0 flex-col text-zinc-100"
+      data-room={pathname === '/' || pathname.startsWith('/library') ? 'library' : 'ops'}
+    >
       {/* Bypass Blocks (WCAG 2.4.1): the first focusable element lets keyboard users jump the
           header's nav, job badges and System menu straight to the page. Off-screen until focused,
           then it surfaces top-left wearing the global 2px brass focus ring. */}

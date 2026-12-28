@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { coverOpacity } from '../src/components/CoverFlow';
 
-// A lit record store, not one after closing: the room is a warm mid walnut, text stays well above AA,
-// nothing darkens the page edges, and the covers show at full strength.
+// The private record archive: a near-black room, text well above AA on every surface, a floorboard
+// header, the archive backdrop as one decorative fixed layer, and genuine covers shown as they are.
 const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
 const token = (name: string) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1] ?? '';
 const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -15,19 +15,15 @@ const lum = (hex: string) => {
 const lstar = (hex: string) => { const y = lum(hex); return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y; };
 const contrast = (a: string, b: string) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
 
-describe('record store brightness', () => {
-  it('lights the room: L* 18-25, every surface step lighter than the one below it', () => {
-    const room = token('bw-bg');
-    expect(lstar(room)).toBeGreaterThanOrEqual(18);
-    expect(lstar(room)).toBeLessThanOrEqual(25);
+describe('record store archive', () => {
+  it('keeps the room near black, every surface step lighter than the one below it', () => {
+    expect(lstar(token('bw-bg'))).toBeLessThanOrEqual(10);
     const steps = ['bw-bg', 'bw-surface', 'bw-surface-2', 'bw-surface-3'].map((name) => lstar(token(name)));
     steps.slice(1).forEach((value, i) => expect(value).toBeGreaterThan(steps[i]));
-    expect(lstar(token('rs-wall'))).toBeGreaterThanOrEqual(18);
-    expect(lstar(token('ops-wood'))).toBeGreaterThanOrEqual(18);
   });
 
-  it('keeps body text at least 7:1 on the room and its first surface, the wall and the ops panels', () => {
-    for (const surface of ['bw-bg', 'bw-surface', 'rs-wall', 'ops-wood'].map(token)) {
+  it('keeps body text at least 7:1 on the room, its surfaces, the wall and the ops panels', () => {
+    for (const surface of ['bw-bg', 'bw-surface', 'bw-surface-2', 'bw-surface-3', 'rs-wall', 'ops-wood'].map(token)) {
       expect(contrast(token('bw-text'), surface)).toBeGreaterThanOrEqual(7);
       expect(contrast(token('color-zinc-300'), surface)).toBeGreaterThanOrEqual(7);
     }
@@ -35,8 +31,8 @@ describe('record store brightness', () => {
 
   it('keeps muted and state text at least 4.5:1 on every surface', () => {
     const surfaces = ['bw-bg', 'bw-surface', 'bw-surface-2', 'bw-surface-3'].map(token);
-    for (const text of ['color-zinc-400', 'bw-muted', 'bw-muted-2', 'color-danger-text', 'color-warning', 'color-info', 'color-success']) {
-      for (const surface of surfaces) expect(contrast(token(text), surface)).toBeGreaterThanOrEqual(4.5);
+    for (const text of ['color-zinc-400', 'bw-muted', 'bw-muted-2', 'color-muted', 'color-danger-text', 'color-warning', 'color-info', 'color-success', 'color-brass-300']) {
+      for (const surface of surfaces) expect(contrast(token(text), surface), text).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -87,10 +83,19 @@ describe('record store brightness', () => {
     expect(failures).toEqual([]);
   });
 
-  it('puts no vignette over the room and shows the header in the kit walnut, with no overlay', () => {
-    const body = css.match(/\nbody \{[^}]*\}/)![0];
-    expect(body).not.toMatch(/rgba\(8, 5, 3/);
-    expect(css).toMatch(/\.shop-fascia \{\s*background: var\(--color-walnut-800\) var\(--rs-wood\) center \/ cover no-repeat;\s*\}/);
+  it('lays the floorboards in the header only and the archive as one fixed decorative layer', () => {
+    expect(css).toMatch(/\.shop-fascia \{[^}]*var\(--rs-floorboards\)[^}]*\}/);
+    expect(css.match(/var\(--rs-floorboards\)/g)).toHaveLength(1);
+    const room = css.match(/\.archive-room::before \{[^}]*\}/)![0];
+    expect(room).toMatch(/position: fixed/);
+    expect(room).toMatch(/pointer-events: none/);
+    expect(room).toMatch(/var\(--rs-archive\)/);
+    // Outside the Library a near-black band hides the shelved records behind the content.
+    expect(css).toMatch(/\.archive-room:not\(\[data-room="library"\]\)::after \{[^}]*var\(--bw-bg\)/);
+  });
+
+  it('prints the paper grain on placeholder jackets only, never over a genuine cover', () => {
+    expect(css).toMatch(/\.sleeve-face:not\(:has\(\.art-ph\)\)::after \{\s*content: none;\s*\}/);
   });
 
   it('shows visible Cover Flow neighbours at full strength', () => {

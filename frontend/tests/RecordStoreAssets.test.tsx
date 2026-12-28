@@ -14,7 +14,7 @@ const shipped = (readdirSync(dir, { recursive: true, withFileTypes: true }) as i
 describe('record store assets', () => {
   it('ships each kit image byte for byte as listed in the provenance table', () => {
     const files = shipped.filter((name) => name.endsWith('.webp'));
-    expect(files.length).toBe(11);
+    expect(files.length).toBe(13);
     for (const name of files) {
       const sha = createHash('sha256').update(readFileSync(resolve(dir, name))).digest('hex');
       expect(readme).toContain(`\`${name}\``);

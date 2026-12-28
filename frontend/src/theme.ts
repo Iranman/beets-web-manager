@@ -2,17 +2,17 @@ import { alpha, createTheme } from '@mui/material/styles';
 
 // Record shelf palette: mirrors the tokens in styles.css (warm charcoal surfaces, brass accent).
 const graphite = {
-  bg: '#48372a',
-  surface: '#4e3c2d',
-  surface2: '#564334',
-  surface3: '#604a3a',
-  border: '#6c5442',
+  bg: '#171310',
+  surface: '#201a16',
+  surface2: '#2a231d',
+  surface3: '#342c25',
+  border: '#4b4137',
   // >= 3:1 against bg..surface-3 (#606).
-  fieldBorder: '#b3a08a',
+  fieldBorder: '#8f8170',
   borderSoft: 'rgba(246,222,180,0.13)',
   text: '#f6f0e7',
-  muted: '#dccdb7',
-  muted2: '#d3c4ae',
+  muted: '#c4b5a2',
+  muted2: '#a39481',
 };
 
 // Brass accent for brand, primary actions and active states. Dark text on it (>= 4.5:1).
@@ -29,15 +29,15 @@ const button = {
   primaryBg: brass.main,
   primaryHover: brass.hover,
   primaryText: brass.text,
-  secondaryBg: '#523f30',
-  secondaryHover: '#634d3c',
+  secondaryBg: '#241e19',
+  secondaryHover: '#342c25',
   secondaryText: '#f8f1e7',
-  secondaryBorder: '#cbb9a2',
+  secondaryBorder: '#b3a491',
   // Disabled (#610): recessed fill, soft border, muted label (>= 4.5:1 on its fill);
   // reads as unavailable, never as primary. Literal hex: tests/test_import_review_button_contrast.py parses these.
-  disabledBg: '#4e3c2d',
-  disabledText: '#c2b29c',
-  disabledBorder: '#6c5442',
+  disabledBg: '#201a16',
+  disabledText: '#a39481',
+  disabledBorder: '#4b4137',
   dangerBg: '#991b1b',
   dangerHover: '#dc2626',
   dangerText: '#ffffff',
@@ -55,8 +55,8 @@ const disabledButton = {
 };
 
 // Warm dark record-shelf theme with a brass accent for brand, primary actions, and active states.
-// State colours on the lit shelf (DESIGN.md Semantic), each at least 4.5:1 on surface2.
-const ALERT_EDGE = { info: '#93c5fd', success: '#86efac', warning: '#fbbf24', error: '#fdb4b4' } as const;
+// State colours on the shelf (DESIGN.md Semantic), each at least 4.5:1 on surface2.
+const ALERT_EDGE = { info: '#93c5fd', success: '#86efac', warning: '#fbbf24', error: '#fca5a5' } as const;
 
 export const theme = createTheme({
   palette: {
@@ -76,16 +76,16 @@ export const theme = createTheme({
       contrastText: graphite.bg,
     },
     error: {
-      main: '#fdb4b4',
+      main: '#f87171',
     },
     warning: {
-      main: '#fbbf24',
+      main: '#f59e0b',
     },
     success: {
       main: '#4ade80',
     },
     info: {
-      main: '#93c5fd',
+      main: '#60a5fa',
     },
     divider: graphite.border,
     text: {
@@ -128,9 +128,8 @@ export const theme = createTheme({
           borderRadius: 6,
           border: `1px solid ${graphite.borderSoft}`,
           backgroundImage: 'none',
-          // Every standard notice sits on the warm shelf surface (MUI's dark default darkens the
-          // state colour to near black); the state colour stays on the icon and the left edge, and
-          // the message beside it says what it is.
+          // Every standard notice sits on the shelf surface (MUI's dark default tints it with the state
+          // colour); the state colour stays on the icon and the left edge, beside the message.
           variants: (['info', 'success', 'warning', 'error'] as const).map((severity) => ({
             props: { variant: 'standard' as const, severity },
             style: {
@@ -248,7 +247,7 @@ export const theme = createTheme({
           },
           '&.MuiButton-outlinedError': {
             backgroundColor: alpha(button.dangerBg, 0.24),
-            borderColor: '#fdb4b4',
+            borderColor: '#fca5a5',
             color: '#fecaca',
             '&:hover': {
               backgroundColor: alpha(button.dangerBg, 0.38),

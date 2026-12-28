@@ -1,17 +1,17 @@
 ---
 name: Beets Web Manager
-description: Self-hosted operator console for a Beets music library, in the Record shelf theme: a warm, lit walnut record store.
+description: Self-hosted operator console for a Beets music library, in the warm-dark Record shelf theme.
 colors:
-  shelf-black: "#48372a"
-  shelf-walnut: "#4e3c2d"
-  shelf-oak: "#564334"
-  shelf-oak-raised: "#604a3a"
-  shelf-edge: "#6c5442"
-  field-border: "#b3a08a"
+  shelf-black: "#171310"
+  shelf-walnut: "#201a16"
+  shelf-oak: "#2a231d"
+  shelf-oak-raised: "#342c25"
+  shelf-edge: "#4b4137"
+  field-border: "#8f8170"
   label-cream: "#f6f0e7"
-  sleeve-muted: "#dccdb7"
-  sleeve-muted-2: "#d3c4ae"
-  muted-text: "#d0c2ae"
+  sleeve-muted: "#c4b5a2"
+  sleeve-muted-2: "#a39481"
+  muted-text: "#ab9d8b"
   brass: "#d39e3f"
   brass-bright: "#e2b25c"
   brass-deep: "#b5822b"
@@ -20,10 +20,10 @@ colors:
   brass-patina: "#8f6420"
   focus-brass: "#f0c46a"
   danger: "#991b1b"
-  danger-text: "#fdb4b4"
-  warning: "#fbbf24"
+  danger-text: "#f87171"
+  warning: "#f59e0b"
   success: "#4ade80"
-  info: "#93c5fd"
+  info: "#60a5fa"
 typography:
   wordmark:
     fontFamily: "Iowan Old Style, Palatino Linotype, Palatino, Book Antiqua, Georgia, serif"
@@ -125,11 +125,11 @@ Warm wood neutrals with a single brass accent and a conventional semantic set fo
 - **Focus Brass** (`focus-brass`): the 2px focus ring on every control.
 
 ### Neutral
-- **Shelf Black** (`shelf-black`): page background. Despite the name it is a lit walnut, L* 24.6 (`#48372a`): a record store during business hours, not after closing. The room never goes darker than this and nothing darkens its edges.
+- **Shelf Black** (`shelf-black`): page background.
 - **Walnut** (`shelf-walnut`): header bar, input fields, disabled buttons.
 - **Oak** (`shelf-oak`): cards, panels, menus.
 - **Raised Oak** (`shelf-oak-raised`): chips, hover rows, progress tracks.
-- **Shelf Edge** (`shelf-edge`): panel borders and dividers (decorative separators; a field or control edge uses Field Border, at least 3:1).
+- **Shelf Edge** (`shelf-edge`): panel borders and dividers.
 - **Field Border** (`field-border`): input outlines (at least 3:1 against every surface).
 - **Label Cream** (`label-cream`): primary text.
 - **Sleeve Muted** (`sleeve-muted`, `sleeve-muted-2`, `muted-text`): secondary text, hints and metadata (`muted-text` is the floor: at least 4.5:1 on every surface).
@@ -274,7 +274,9 @@ A bold evolution inside the Record shelf world, through an Operate-tool filter: 
 
 **Display serif for big counters too.** This direction extends the serif's reach from the wordmark/titles/names to the oversized liner-note counts (the stat band below). Body text, tables and dense data stay in the clean sans with tabular numerals; metadata gets a letterspaced small-caps label (`.liner-label`, used for format/bitrate/MBID). The display face is still the system serif stack (Iowan Old Style → Georgia): no web font is downloaded, so the no-download rule and the CSP are unchanged. (A downloadable display face is a possible later step, out of scope for this preview.)
 
-**Walnut texture and directional light.** The app background (`body`) carries a fine static grain (`--app-grain`, an inlined SVG at ~4% alpha, CSP-safe) and a warm brass light from the top (12%, a linear gradient, no radial glow, #612), fixed to the viewport, no animation. There is no vignette: no dark overlay, global brightness filter or black wash anywhere on the page. Shadows are warm (`rgb(40 22 10)`) and at most 0.45 alpha. The header is the shop fascia (`.shop-fascia`): the kit's `walnut-grain.webp` as supplied, with no overlay, and the neon sign feathers into it; it is the darkest band, so the tubes carry the light. Album art is never dimmed: no filter, opacity or blend mode on a visible cover, Cover Flow neighbours included. Panels and the crate sit on top as slightly lighter, hairline-edged surfaces; tables stay on a flat panel colour, never directly on texture.
+**Walnut texture and directional light.** The app background (`body`) carries a fine static grain (`--app-grain`, an inlined SVG at ~4% alpha, CSP-safe), a warm brass light from the top, and a soft side-and-floor vignette — all linear gradients (no radial glow, #612), fixed to the viewport, no animation. Panels and the crate sit on top as slightly lighter, hairline-edged surfaces; tables stay on a flat panel colour, never directly on texture.
+
+**The private record archive.** The room stays near black. Behind the app is one fixed, decorative layer (`.archive-room::before`, `private-record-archive-background.webp`, sized to the viewport height): recessed walnut cabinets of record spines at the outer edges and, on Library pages only, very faint shelved records behind the content. It reserves no width, never scrolls and never overflows. The cabinets show whole where the viewport leaves margin (about 1600px and wider), recede to a faint strip at laptop widths, and are absent on a phone. Outside the Library a near-black band covers the middle, so Workbench, Jobs, System, Settings and dialogs keep plain operational surfaces. The header is the only floorboard surface (`.shop-fascia`, `header-walnut-floorboards.webp`): dark walnut planks with visible seams and staggered butt joints, the neon's warm spill lying on the wood near the sign; the sign's own walnut feathers into the boards. `walnut-grain.webp` stays for rails and lips, never the header. Genuine covers are shown as they are: the paper tooth (`.sleeve-face::after`) prints on placeholder jackets only. The # and A–Z crates stand as physical bins with a 3px seam.
 
 **The record ring (signature mark).** `components/RecordRing.tsx` is one vinyl centre-hole ring — patina body, brass centre label, one bright glint — reused as the empty-shelf mark, the loading spinner and the selected dot. Always decorative (hidden from assistive tech, per #612); `spinning` turns it only under `prefers-reduced-motion: no-preference`.
 
