@@ -222,6 +222,14 @@ class RescanTests(_Base):
         self.assertEqual(res["command"]["status"], "timeout")
         self.assertEqual(res["outcome"], "transient_error")
 
+    def test_completed_but_unsuccessful_is_a_failure(self):
+        router = self.lidarr([artist(1, A1, 12, 12, "/data/media/music/One")])
+        router.routes[("GET", "/api/v1/command/77")] = {"id": 77, "status": "completed", "result": "unsuccessful"}
+        res = self.run_rescan()
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["outcome"], "unavailable")
+        self.assertIn("unsuccessful", res["error"])
+
     def test_command_failed(self):
         self.lidarr([], statuses=("failed",))
         res = self.run_rescan()
@@ -349,6 +357,19 @@ class PlexTests(_Base):
         before = json.loads(json.dumps(rec.plex_snapshot(["/music/X feat. Y (m)"])))
         self.assertTrue(rec.plex_rescan_folders({self.OLD: self.NEW}, before=before, sleep=lambda s: None)["ok"])
 
+    def test_snapshot_not_covering_sources_is_refused(self):
+        router = self.plex([ptrack("10", "/data/music/X feat. Y (m)/Album (2011) {r}/01.flac", 8, 3)],
+                           [ptrack("99", "/data/music/X (m)/Album (2011) {r}/01.flac")])
+        before = rec.plex_snapshot(["/music/Somewhere else"])
+        res = rec.plex_rescan_folders({self.OLD: self.NEW}, before=before, sleep=lambda s: None)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["outcome"], "rejected")
+        self.assertFalse([c for c in router.calls if c[1].endswith("/refresh")])
+        legacy = dict(rec.plex_snapshot(["/music/X feat. Y (m)"]))
+        legacy.pop("folders")  # a snapshot without the folder list proves nothing
+        self.assertEqual(rec.plex_rescan_folders({self.OLD: self.NEW}, before=legacy,
+                                                 sleep=lambda s: None)["outcome"], "rejected")
+
     def test_non_numeric_section_key_is_refused(self):
         router = self.route({("GET", "/library/sections"): {"MediaContainer": {"Directory": [
             {"key": "../x", "type": "artist", "title": "Music"}]}}})
@@ -356,7 +377,7 @@ class PlexTests(_Base):
         self.addCleanup(plex_service._PLEX_SECTION_CACHE.update, {"at": 0.0, "key": None, "value": None})
         self.assertEqual(rec.plex_snapshot(["/music/X"])["outcome"], "rejected")
         before = {"ok": True, "section_key": "5/../1", "path_map": {"beets_root": "/music", "plex_root": "/m"},
-                  "tracks": {}}
+                  "folders": ["/music"], "tracks": {}}
         res = rec.plex_rescan_folders({self.OLD: self.NEW}, before=before, sleep=lambda s: None)
         self.assertEqual(res["outcome"], "rejected")
         self.assertFalse([c for c in router.calls if "refresh" in c[1]])

@@ -299,6 +299,8 @@ def rescan_artists(artists: Iterable[Any], *, before: Optional[Dict[str, Any]] =
         out.update(_failure("lidarr", exc))
         return out
     status = out["command"]["status"]
+    if status == "completed" and out["command"]["result"] == "unsuccessful":
+        status = "unsuccessful"  # Lidarr finished the command but reports it failed
     if status != "completed":
         out.update(outcome=PO.TRANSIENT_ERROR.value if status == "timeout" else PO.UNAVAILABLE.value,
                    error=("Lidarr's rescan did not finish in time" if status == "timeout"
@@ -411,13 +413,15 @@ def plex_snapshot(folders: Iterable[str]) -> Dict[str, Any]:
     """Plex's tracks under the given Web Manager folders.
 
     -> {"ok", "outcome", "error", "taken_at", "section_key", "path_map",
-        "unmapped_folders": [...],
+        "folders": [the requested folders, normalized], "unmapped_folders": [...],
         "tracks": {web manager path: {"rating_key", "plex_path", "user_rating",
                                       "view_count", "skip_count", "last_viewed_at"}}}
     One paged read of the music section's tracks (filtered locally: Plex
     has no folder filter for tracks)."""
+    folders = sorted({_norm(f) for f in folders or () if _norm(f)})
     out: Dict[str, Any] = {"ok": False, "outcome": "", "error": "", "taken_at": time.time(),
-                           "section_key": None, "path_map": {}, "unmapped_folders": [], "tracks": {}}
+                           "section_key": None, "path_map": {}, "folders": folders,
+                           "unmapped_folders": [], "tracks": {}}
     if not plex_service._plex_configured():
         out.update(outcome=PO.NOT_CONFIGURED.value, error="Plex is not configured")
         return out
@@ -480,6 +484,13 @@ def plex_rescan_folders(moves: Mapping[str, str], *, before: Dict[str, Any],
     if not before or not before.get("ok"):
         out.update(outcome=(before or {}).get("outcome") or PO.REJECTED.value,
                    error="No usable Plex snapshot from before the batch")
+        return out
+    covered = [f for f in before.get("folders") or () if isinstance(f, str) and f]
+    if not all(_under_any(_norm(old), covered) for old in moves):
+        # Without the old paths in the snapshot a changed ratingKey or lost
+        # play count could not be seen, and the check would pass vacuously.
+        out.update(outcome=PO.REJECTED.value,
+                   error="The Plex snapshot from before the batch does not cover every moved file")
         return out
     if not _section_key_ok(before.get("section_key")):
         out.update(outcome=PO.REJECTED.value, error="The Plex snapshot from before the batch is not usable")
