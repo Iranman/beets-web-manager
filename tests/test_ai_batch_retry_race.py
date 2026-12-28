@@ -479,11 +479,6 @@ _BEHAVIORAL_ENV_OVERRIDES = {
     "BEETS_WEB_AUTH_DISABLED": "1",
 }
 (_BEHAVIORAL_TMP_ROOT / "config").mkdir(parents=True, exist_ok=True)
-# A config.yaml in this suite-wide BEETSDIR stops a first-run test from writing
-# the starter config here: its $canonical_artist paths would otherwise reach
-# Beets' global config in every later test of the same process.
-(_BEHAVIORAL_TMP_ROOT / "config" / "config.yaml").write_text(
-    "# test suite placeholder (tests/test_ai_batch_retry_race.py)\n", encoding="utf-8")
 _behavioral_env_patcher = mock.patch.dict(os.environ, _BEHAVIORAL_ENV_OVERRIDES, clear=False)
 _behavioral_env_patcher.start()
 atexit.register(_behavioral_env_patcher.stop)

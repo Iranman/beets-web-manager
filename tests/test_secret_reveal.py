@@ -258,9 +258,11 @@ class RevealAuthenticationTests(unittest.TestCase):
     hashing) -- the stub-app harness above has none of that registered."""
 
     def setUp(self):
-        self.tmpdir = tempfile.TemporaryDirectory()
+        self.tmpdir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: the engine's open library
         self.addCleanup(self.tmpdir.cleanup)
         self.data_dir = Path(self.tmpdir.name)
+        from backend import beets_embedded  # an engine built here reads this BEETSDIR; forget it and its config
+        self.addCleanup(beets_embedded.reset)
 
         import app as app_module
         import routes_setup
@@ -284,6 +286,7 @@ class RevealAuthenticationTests(unittest.TestCase):
                 "BEETS_WEB_AUTH_TOKEN": "valid_test_bearer_token_32_chars_minimum!",
                 "BEETS_WEB_AUTH_DISABLED": "0",
                 "WEB_MANAGER_DATA_DIR": str(self.data_dir),
+                "BEETSDIR": str(self.data_dir / "beets"),  # first-run writes the starter here
                 "OPENAI_API_KEY": "",
             },
             clear=False,

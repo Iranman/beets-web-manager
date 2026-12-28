@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover
 
 class AuthAndSetupTests(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.TemporaryDirectory()
+        self.tmpdir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: the engine's open library
         self.data_dir = Path(self.tmpdir.name)
 
         self.initial_pwd_file = self.data_dir / ".initial_admin_password"
@@ -49,6 +49,9 @@ class AuthAndSetupTests(unittest.TestCase):
                 "BEETS_WEB_AUTH_TOKEN": "valid_test_bearer_token_32_chars_minimum!",
                 "BEETS_WEB_AUTH_DISABLED": "0",
                 "WEB_MANAGER_DATA_DIR": str(self.data_dir),
+                # First-run writes the starter config.yaml into BEETSDIR; keep it
+                # out of the BEETSDIR another module set for the whole process.
+                "BEETSDIR": str(self.data_dir / "beets"),
             },
             clear=False,
         )
@@ -77,6 +80,8 @@ class AuthAndSetupTests(unittest.TestCase):
         for p in reversed(self.patches):
             p.stop()
         self.env_patch.stop()
+        from backend import beets_embedded  # an engine built here read this BEETSDIR; forget it and its config
+        beets_embedded.reset()
         self.tmpdir.cleanup()
 
     def test_first_run_setup_redirection_and_completion_flow(self):

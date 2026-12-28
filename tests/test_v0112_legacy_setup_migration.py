@@ -37,9 +37,11 @@ class LegacySetupCompleteMigrationTests(unittest.TestCase):
         self.app_module = app_module
         self.routes_setup = routes_setup
 
-        self.tempdir = tempfile.TemporaryDirectory()
+        self.tempdir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: the engine's open library
         self.addCleanup(self.tempdir.cleanup)
         root = Path(self.tempdir.name)
+        from backend import beets_embedded  # an engine built here reads this BEETSDIR; forget it and its config
+        self.addCleanup(beets_embedded.reset)
 
         self.marker = root / ".setup_complete"
         self.initial_pwd_file = root / ".initial_admin_password"
@@ -62,6 +64,7 @@ class LegacySetupCompleteMigrationTests(unittest.TestCase):
                 "BEETS_WEB_USERNAME": "",
                 "BEETS_WEB_AUTH_DISABLED": "0",
                 "WEB_MANAGER_DATA_DIR": str(root),
+                "BEETSDIR": str(root / "beets"),  # first-run writes the starter here
             },
             clear=False,
         )
