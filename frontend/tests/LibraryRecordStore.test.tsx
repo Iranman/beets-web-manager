@@ -5,7 +5,7 @@ import Library, { ArtistDividerCard } from '../src/views/Library';
 import { NeonSign } from '../src/components/layout/NeonSign';
 import CoverFlow, { flipGeometry } from '../src/components/CoverFlow';
 import { apiGet } from '../src/lib/api';
-import { getRecentAlbums } from '../src/api/client';
+import { getAlbumTracks, getRecentAlbums } from '../src/api/client';
 import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
@@ -277,6 +277,21 @@ describe('Record store Library: the in-place flip', () => {
     expect(phone.from).toBeCloseTo((122 * 1.5) / 270, 3);
   });
 
+  it('prints Disc headings only when Beets holds several discs', async () => {
+    vi.mocked(getAlbumTracks).mockResolvedValueOnce({ tracks: [
+      { id: 1, title: 'A1', track: 1, disc: 1, length: 60 },
+      { id: 2, title: 'B1', track: 1, disc: 2, length: 60 },
+      { id: 3, title: 'B2', track: 2, disc: 2, length: 60 },
+    ] } as never);
+    const albums = await openGamma();
+    fireEvent.keyDown(albums, { key: 'Enter' });
+    const back = await screen.findByRole('group', { name: 'One, back cover' });
+    const disc2 = await within(back).findByRole('heading', { name: 'Disc 2' });
+    expect(within(back).getByRole('heading', { name: 'Disc 1' })).toBeTruthy();
+    expect(within(disc2.closest('section')!).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1B11:00', '2B21:00']);
+    expect(within(back).queryByRole('heading', { name: /Side/ })).toBeNull();
+  });
+
   it('a bare CoverFlow without a flip renders no back cover', () => {
     render(<CoverFlow count={2} index={0} item={(i) => ({ key: `k${i}`, label: `Item ${i}`, title: `T${i}`, subtitle: '', art: null })} label="Bare" onActivate={() => {}} onIndexChange={() => {}} />);
     expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull();
@@ -301,8 +316,88 @@ describe('Neon sign', () => {
     expect(screen.queryByTestId('record-tonearm')).toBeNull();
   });
 
-  it('sets the tonearm down while a job runs', () => {
-    render(<NeonSign playing />);
-    expect(screen.getByTestId('record-tonearm')).toBeTruthy();
+});
+
+describe('Record store Library: Grid opens the album in Cover Flow', () => {
+  const scrollTo = vi.fn();
+  beforeEach(() => {
+    localStorage.setItem('library.view', 'grid');
+    window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
+    scrollTo.mockClear();
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+  });
+
+  async function gridWithState() {
+    await renderLibrary(['/library?artist=Gamma+Ray']);
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 't' } });
+    const scroller = screen.getByRole('button', { name: 'Open Two' }).closest('.overflow-y-auto') as HTMLElement;
+    scroller.scrollTop = 120;
+    Object.defineProperty(window, 'scrollY', { value: 300, configurable: true });
+    return scroller;
+  }
+  const gridTitles = () => screen.getAllByRole('article').map((a) => within(a).getByRole('heading').textContent);
+
+  it('a tile turns its album over in Cover Flow; Back to Grid restores scroll, search and the Grid', async () => {
+    await gridWithState();
+    expect(gridTitles()).toEqual(['Three', 'Two']);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Two' }));
+
+    const back = await screen.findByRole('group', { name: 'Two, back cover' });
+    expect(url()).toBe('/library?artist=Gamma+Ray&from=grid');
+    expect(screen.getByRole('region', { name: 'Albums' }).querySelector('[aria-current="true"]')?.getAttribute('aria-label')).toBe('Album Two by Gamma Ray, 2 of 2');
+    expect(document.activeElement).toBe(within(back).getByRole('heading', { name: 'Two' }));
+    const toggle = screen.getByRole('group', { name: 'Library view' });
+    expect(within(toggle).getByRole('button', { name: 'Cover Flow' }).getAttribute('aria-pressed')).toBe('true');
+    // The Grid stays the remembered view.
+    expect(localStorage.getItem('library.view')).toBe('grid');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to Grid/ }));
+    expect(url()).toBe('/library?artist=Gamma+Ray');
+    expect(gridTitles()).toEqual(['Three', 'Two']);
+    expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('t');
+    const scroller = screen.getByRole('button', { name: 'Open Two' }).closest('.overflow-y-auto') as HTMLElement;
+    expect(scroller.scrollTop).toBe(120);
+    expect(scrollTo).toHaveBeenCalledWith(0, 300);
+  });
+
+  it('browser Back, the Grid tab and Escape on the shelf also return to the Grid', async () => {
+    await gridWithState();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Two' }));
+    await screen.findByRole('group', { name: 'Two, back cover' });
+    fireEvent.click(screen.getByRole('button', { name: 'history back' }));
+    expect(url()).toBe('/library?artist=Gamma+Ray');
+    expect(screen.getByRole('button', { name: 'Open Two' })).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledWith(0, 300);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Three' }));
+    await screen.findByRole('group', { name: 'Three, back cover' });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Library view' })).getByRole('button', { name: 'Grid' }));
+    expect(url()).toBe('/library?artist=Gamma+Ray');
+    expect(screen.getByRole('button', { name: 'Open Three' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Three' }));
+    const albums = screen.getByRole('region', { name: 'Albums' });
+    await screen.findByRole('group', { name: 'Three, back cover' });
+    fireEvent.keyDown(albums, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull(), { timeout: 2000 });
+    fireEvent.keyDown(albums, { key: 'Escape' });
+    await waitFor(() => expect(url()).toBe('/library?artist=Gamma+Ray'));
+    expect(screen.getByRole('button', { name: 'Open Three' })).toBeTruthy();
+  });
+
+  it('choosing Cover Flow outright keeps it, and a reload on ?from=grid still offers the way back', async () => {
+    await renderLibrary(['/library?artist=Gamma+Ray&from=grid']);
+    expect(screen.getByRole('region', { name: 'Albums' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Back to Grid/ }));
+    expect(url()).toBe('/library?artist=Gamma+Ray');
+    fireEvent.click(screen.getByRole('button', { name: 'Open One' }));
+    await screen.findByRole('group', { name: 'One, back cover' });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Library view' })).getByRole('button', { name: 'Cover Flow' }));
+    expect(url()).toBe('/library?artist=Gamma+Ray');
+    expect(localStorage.getItem('library.view')).toBe('coverflow');
+    expect(screen.getByRole('button', { name: /All artists/ })).toBeTruthy();
   });
 });

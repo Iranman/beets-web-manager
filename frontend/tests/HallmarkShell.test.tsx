@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Shell from '../src/components/layout/Shell';
 
 // Hallmark shell redesign: the badge says what its colour means, failures stay
-// visible while a job runs, the record mark's tonearm marks a running job, and
+// visible while a job runs, the running and failed counts carry job state, and
 // the System menu reads as current on the pages it holds.
 afterEach(cleanup);
 
@@ -91,10 +91,11 @@ describe('Hallmark app shell', () => {
     expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(2 running\)\s*\(1 failed\)$/ })).toBeTruthy();
     expect(screen.getByText('2 running')).toBeTruthy();
     expect(screen.getByText('1 failed')).toBeTruthy();
-    expect(screen.getByTestId('record-tonearm')).toBeTruthy();
+    // The neon sign is the approved logo, with no tonearm: the counts carry the running state.
+    expect(screen.queryByTestId('record-tonearm')).toBeNull();
   });
 
-  it('lifts the tonearm and drops the badge when nothing runs', () => {
+  it('drops the badge when nothing runs', () => {
     jobs.running = 0;
     jobs.failed = 0;
     renderAt('/library');

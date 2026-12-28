@@ -1787,15 +1787,21 @@ body {
   .lib-liner {
     position: relative;
     overflow: hidden;
-    border-radius: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 1.25rem;
+    border-radius: 12px;
     border: 1px solid var(--bw-border);
     /* Solid fallback: a dark walnut, essentially opaque. */
     background-color: color-mix(in srgb, var(--bw-surface) 94%, #000);
     background-image: linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 42%), var(--app-grain);
     background-size: 100% 100%, 220px 220px;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.14), 0 18px 40px -28px #000;
-    padding: clamp(1.1rem, 0.8rem + 1.6vw, 2rem) clamp(1.1rem, 0.8rem + 1.6vw, 2.25rem);
-    transition: padding var(--dur-lift) var(--ease-out);
+    padding: 0.6rem clamp(0.9rem, 0.7rem + 0.8vw, 1.25rem);
+  }
+  .lib-liner .lib-title {
+    font-size: 1.25rem;
   }
   /* A hairline brass edge along the top: the lamp glancing off the frame. */
   .lib-liner::after {
@@ -1818,16 +1824,19 @@ body {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.4rem 2.25rem;
+  }
+  .lib-liner-figure + .lib-liner-figure::before {
+    content: "\00b7";
+    margin: 0 0.5rem;
+    color: var(--bw-muted);
   }
   /* Oversized, confident display counts (Framer-level type scale). Each count stays one text node
      ("N artists") so it reads as a unit; serif on big counters is allowed in this direction. */
   .lib-liner-figure {
     font-family: var(--font-display);
     font-weight: 600;
-    font-size: clamp(1.9rem, 1.2rem + 3.2vw, 3.1rem);
-    line-height: 1.02;
-    letter-spacing: -0.01em;
+    font-size: 1.0625rem;
+    line-height: 1.3;
     color: var(--bw-text);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -1839,8 +1848,8 @@ body {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    flex-basis: 100%;
     gap: 0.25rem 1rem;
-    margin-top: 0.5rem;
     font-size: 0.875rem;
     color: var(--bw-muted);
   }
@@ -1848,24 +1857,7 @@ body {
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem 1.25rem;
-    margin-top: 0.9rem;
-    transition: opacity var(--dur-hover) var(--ease-out), max-height var(--dur-lift) var(--ease-out);
-    max-height: 3rem;
-    overflow: hidden;
-  }
-  /* Collapsed (on scroll, or narrow): the band tightens and the metadata line folds away, leaving
-     the counts as one compact row. Scanability first. */
-  .lib-liner.is-collapsed {
-    padding-top: clamp(0.65rem, 0.5rem + 0.6vw, 0.9rem);
-    padding-bottom: clamp(0.65rem, 0.5rem + 0.6vw, 0.9rem);
-  }
-  .lib-liner.is-collapsed .lib-liner-figure {
-    font-size: clamp(1.35rem, 1.05rem + 1.2vw, 1.75rem);
-  }
-  .lib-liner.is-collapsed .lib-liner-meta {
-    max-height: 0;
-    margin-top: 0;
-    opacity: 0;
+    margin-left: auto;
   }
 
   /* Album art as hero (Library-scoped, so Playlists' .sleeve is untouched). A record-sleeve

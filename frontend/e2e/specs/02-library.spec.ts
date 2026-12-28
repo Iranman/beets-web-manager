@@ -46,13 +46,14 @@ test('album details show the tracks stored in Beets, with canonical release-grou
   await page.goto('/library');
   await page.getByRole('button', { name: /Synthetic Aurora artwork/ }).click();
   await page.getByRole('article').filter({ hasText: 'Glass Horizons' }).getByRole('button', { name: 'Open Glass Horizons' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Glass Horizons' });
+  const dialog = page.getByRole('group', { name: 'Glass Horizons, back cover' });
   await expect(dialog.getByText('3 tracks', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('heading', { name: 'Side A' })).toBeVisible();
+  // One disc: no invented Side A / Side B headings.
+  await expect(dialog.getByRole('heading', { name: /^Side / })).toHaveCount(0);
   for (const title of ['First Light', 'Paper Moons', 'Long Exposure']) {
     await expect(dialog.getByText(title)).toBeVisible();
   }
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await dialog.getByRole('button', { name: 'Flip to cover' }).click();
   await expect(dialog).toHaveCount(0);
 
   const album = (await libraryAlbums(page)).find((candidate) => candidate.album === 'Glass Horizons');
@@ -63,7 +64,7 @@ test('a track plays from the back cover through the item stream, one at a time',
   await page.goto('/library');
   await page.getByRole('button', { name: /Synthetic Aurora artwork/ }).click();
   await page.getByRole('article').filter({ hasText: 'Glass Horizons' }).getByRole('button', { name: 'Open Glass Horizons' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Glass Horizons' });
+  const dialog = page.getByRole('group', { name: 'Glass Horizons, back cover' });
   await expect(dialog.locator('audio')).toHaveCount(1);
   const stream = page.waitForResponse((res) => /\/api\/items\/\d+\/audio$/.test(new URL(res.url()).pathname));
   await dialog.getByRole('button', { name: 'Play First Light' }).click();
@@ -72,7 +73,7 @@ test('a track plays from the back cover through the item stream, one at a time',
   await expect.poll(() => dialog.locator('audio').evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0);
   await expect(dialog.getByRole('button', { name: 'Play First Light' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Play Paper Moons' })).toBeEnabled();
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await dialog.getByRole('button', { name: 'Flip to cover' }).click();
   await expect(dialog).toHaveCount(0);
 });
 
@@ -86,9 +87,9 @@ test('album without IDs shows no issue marker or fix link in Library, and appear
   await expect(tile).not.toContainText(/Needs IDs|review/);
   await expect(tile.getByRole('button')).toHaveCount(1);
   await tile.getByRole('button', { name: 'Open Untagged Sessions' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Untagged Sessions' });
+  const dialog = page.getByRole('group', { name: 'Untagged Sessions, back cover' });
   await expect(dialog).not.toContainText(/Manage on Import|Missing MusicBrainz IDs|Needs IDs|Review information/);
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await dialog.getByRole('button', { name: 'Flip to cover' }).click();
   await expect(dialog).toHaveCount(0);
   await page.goto('/import?tab=missing-ids');
   await expect(page.getByRole('main')).toContainText('Untagged Sessions');
@@ -135,5 +136,47 @@ test.describe('record store crates and Cover Flow (defaults)', () => {
     await page.keyboard.press('Escape');
     await expect(back).toHaveCount(0);
     await expect(albums).toBeVisible();
+  });
+});
+
+test.describe('Grid opens the album in Cover Flow, turned over', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('library.view', 'grid');
+      localStorage.setItem('library.browse', 'list');
+    });
+  });
+
+  test('Grid -> Cover Flow (flipped) -> Grid keeps the search, the sort and the scroll position', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto(`/library?artist=${encodeURIComponent('Synthetic Aurora')}`);
+    const search = page.getByRole('textbox', { name: 'Search' });
+    await search.fill('Glass');
+    const tile = page.getByRole('article').filter({ hasText: 'Glass Horizons' });
+    await expect(page.getByRole('article')).toHaveCount(1);
+    await tile.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 120));
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+
+    await tile.getByRole('button', { name: 'Open Glass Horizons' }).click();
+    const back = page.getByRole('group', { name: 'Glass Horizons, back cover' });
+    await expect(back.getByRole('region', { name: 'Tracklist' })).toBeVisible();
+    await expect(page).toHaveURL(/[?&]from=grid/);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Library view' }).getByRole('button', { name: 'Cover Flow' })).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByRole('button', { name: /Back to Grid/ }).click();
+    await expect(page).not.toHaveURL(/from=grid/);
+    await expect(search).toHaveValue('Glass');
+    await expect(page.getByRole('article')).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+
+    // Browser Back works the same way.
+    await tile.getByRole('button', { name: 'Open Glass Horizons' }).click();
+    await expect(back).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('button', { name: 'Open Glass Horizons' })).toBeVisible();
+    await expect(search).toHaveValue('Glass');
+    expect(await page.evaluate(() => localStorage.getItem('library.view'))).toBe('grid');
   });
 });

@@ -10,7 +10,8 @@ import { getAlbumTracks } from '../src/api/client';
 import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 
 // Hallmark Library redesign: crate browser, toggles that announce their state, the header shelf
-// kept decorative, and the sleeve flip on a dialog whose hidden face is inert.
+// kept decorative, and the sleeve flip whose hidden face is inert. A Grid tile opens its album in
+// Cover Flow, turned over in place (the back cover is a group named "<title>, back cover").
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
   getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
@@ -66,7 +67,7 @@ async function openAlbum(name: string) {
   const trigger = within(tile).getByRole('button', { name: `Open ${name}` });
   trigger.focus();
   fireEvent.click(trigger);
-  return { trigger, dialog: await screen.findByRole('dialog', { name }) };
+  return { trigger, dialog: await screen.findByRole('group', { name: `${name}, back cover` }) };
 }
 
 describe('Hallmark Library', () => {
@@ -119,37 +120,36 @@ describe('Hallmark Library', () => {
     const { dialog } = await openAlbum('OK Computer');
     expect(dialog.textContent).not.toMatch(REVIEW_TEXT);
     expect(within(dialog).queryByRole('button', { name: FIX_LINKS })).toBeNull();
-    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Flip to cover']);
   });
 
   it('flips the album open from its sleeve and back: focus lands on the title, the cover face is inert, focus returns', async () => {
     await renderLibrary();
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
-    const tile = screen.getAllByRole('article').find((t) => within(t).queryByText('OK Computer'))!;
-    expect(within(tile).getByRole('button', { name: 'Open OK Computer' }).getAttribute('aria-haspopup')).toBe('dialog');
-    const { trigger, dialog } = await openAlbum('OK Computer');
+    const { dialog } = await openAlbum('OK Computer');
+    expect(screen.queryByRole('dialog')).toBeNull();
     const heading = within(dialog).getByRole('heading', { name: 'OK Computer' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
     const front = dialog.querySelector('.flip-front')!;
     expect(front.getAttribute('aria-hidden')).toBe('true');
     expect(front.hasAttribute('inert')).toBe(true);
-    // Close turns the sleeve back over first, then the dialog goes and focus returns to the sleeve.
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    // Flip to cover turns the sleeve back over, then focus returns to the shelf.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Flip to cover' }));
     expect(dialog.querySelector('.flip-inner')!.classList.contains('is-closing')).toBe(true);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await waitFor(() => expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Albums' })));
   });
 
-  it('prints the tracklist as Side A and Side B, marking only missing tracks', async () => {
+  it('prints one disc as two unlabelled columns (no invented sides), marking only missing tracks', async () => {
     const track = (n: number, extra = {}) => ({ id: n, track: n, disc: 1, title: `Song ${n}`, length: 185, path: `/music/a/${n}.flac`, mb_trackid: '', ...extra });
     vi.mocked(getAlbumTracks).mockResolvedValueOnce({ ok: true, album_id: 5, tracks: [track(1), track(2), track(3, { missing: true, status: 'missing_file' }), track(4, { status: 'not_imported' }), track(5)] } as never);
     await renderLibrary();
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
     const { dialog } = await openAlbum('OK Computer');
-    const sideA = await within(dialog).findByRole('heading', { name: 'Side A' });
-    const sideB = within(dialog).getByRole('heading', { name: 'Side B' });
-    expect(within(sideA.closest('section')!).getAllByRole('listitem')).toHaveLength(3);
-    expect(within(sideB.closest('section')!).getAllByRole('listitem')).toHaveLength(2);
+    await within(dialog).findByText('Song 1');
+    expect(within(dialog).queryByRole('heading', { name: /Side|Disc/ })).toBeNull();
+    const columns = dialog.querySelectorAll('.sleeve-side');
+    expect([...columns].map((c) => within(c as HTMLElement).getAllByRole('listitem').length)).toEqual([3, 2]);
     const missing = within(dialog).getByText('Song 3').closest('li')!;
     expect(missing.classList.contains('is-missing')).toBe(true);
     expect(within(missing).getByText('missing')).toBeTruthy();
@@ -158,7 +158,7 @@ describe('Hallmark Library', () => {
     expect(within(dialog).getByText('Total time 15:25')).toBeTruthy();
   });
 
-  it('exposes no banner/contentinfo landmark inside the sleeve dialog (WCAG 1.3.1)', async () => {
+  it('exposes no banner/contentinfo landmark inside the back cover (WCAG 1.3.1)', async () => {
     await renderLibrary();
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
     const { dialog } = await openAlbum('OK Computer');
@@ -170,7 +170,7 @@ describe('Hallmark Library', () => {
     expect(dialog.querySelector('footer')).toBeNull();
     // The title, Close control and sleeve foot still render; only the landmark roles are dropped.
     expect(within(dialog).getByRole('heading', { name: 'OK Computer' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Flip to cover' })).toBeTruthy();
     expect(within(dialog).getByText('12 tracks', { exact: true })).toBeTruthy();
   });
 
@@ -198,8 +198,8 @@ describe('Hallmark Library', () => {
     expect(art.getAttribute('alt')).toBe('');
     fireEvent.error(art);
     expect(back.classList.contains('has-art')).toBe(false);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /Back to Grid/ }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull());
 
     ({ dialog } = await openAlbum('Loose Folder'));
     expect(dialog.querySelector('.flip-back')!.classList.contains('has-art')).toBe(false);

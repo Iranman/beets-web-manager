@@ -170,7 +170,8 @@ export default function CoverFlow({
   }, []);
 
   useEffect(() => {
-    if (autoFocus) stageRef.current?.focus();
+    // Opened already turned over (from the Grid): the back cover took focus; leave it there.
+    if (autoFocus && !flip) stageRef.current?.focus();
     // Mount only: a later prop change must not steal focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

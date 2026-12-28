@@ -1,15 +1,9 @@
 import { errorMessage, panelError } from '../lib/errors';
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogPanel,
-  DialogTitle,
-} from '@headlessui/react';
 import Alert from '@mui/material/Alert';
 import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
-import { useCallback, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { getAlbumTracks, getArtistImageUrl, getRecentAlbums, getStats } from '../api/client';
 import { apiGet } from '../lib/api';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -724,7 +718,6 @@ function AlbumCard({
     <article className="flex min-w-0 flex-col">
       {/* A sleeve standing in the crate; pulling it out flips it over to its back cover. */}
       <button
-        aria-haspopup="dialog"
         aria-label={`Open ${title}`}
         className="sleeve lib-sleeve block aspect-square w-full cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass-300"
         type="button"
@@ -756,6 +749,7 @@ function AlbumGrid({
   subtitle,
   libraryVersion,
   showArtist,
+  scrollRef,
   onDetails,
 }: {
   rows: AlbumRow[];
@@ -763,12 +757,13 @@ function AlbumGrid({
   subtitle: string;
   libraryVersion?: number;
   showArtist: boolean;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   onDetails: (row: AlbumRow) => void;
 }) {
   return (
     <section className="space-y-3">
       <SectionHeading title={title} meta={subtitle} />
-      <div className="crate max-h-[calc(100vh-22rem)] min-h-72 overflow-y-auto rounded-sm px-3 py-4">
+      <div ref={scrollRef} className="crate max-h-[calc(100vh-22rem)] min-h-72 overflow-y-auto rounded-sm px-3 py-4">
         {rows.length ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
             {rows.map((row) => (
@@ -911,9 +906,7 @@ function AlbumFlow({
             onClose: () => flipBack(),
             back: (
               <SleeveBack
-                closeLabel="Flip to cover"
                 error={details.error}
-                focusTitle
                 libraryVersion={libraryVersion}
                 loading={details.loading}
                 row={details.row}
@@ -944,6 +937,8 @@ function ArtistDetail({
   albumKey,
   autoFocus,
   crate,
+  fromGrid,
+  gridScrollRef,
   details,
   onAlbumKeyChange,
   onBack,
@@ -959,6 +954,9 @@ function ArtistDetail({
   albumKey: string;
   /** The crate the artist was opened from, if any: the way back names it. */
   crate: ArtistLetter | null;
+  /** Cover Flow was opened from a Grid tile: the way back returns to the Grid. */
+  fromGrid: boolean;
+  gridScrollRef: RefObject<HTMLDivElement | null>;
   details: SleeveDetails | null;
   onAlbumKeyChange: (key: string) => void;
   onBack: () => void;
@@ -1015,7 +1013,7 @@ function ArtistDetail({
       {view === 'coverflow' ? (
         <AlbumFlow
           autoFocus={autoFocus}
-          backLabel={crate ? `Crate ${crate}` : 'All artists'}
+          backLabel={fromGrid ? 'Back to Grid' : crate ? `Crate ${crate}` : 'All artists'}
           centerKey={albumKey}
           details={details}
           libraryVersion={libraryVersion}
@@ -1031,6 +1029,7 @@ function ArtistDetail({
           title="Albums"
           subtitle={`${numberFmt.format(rows.length)} visible for ${name}`}
           libraryVersion={libraryVersion}
+          scrollRef={gridScrollRef}
           showArtist={false}
           onDetails={onDetails}
         />
@@ -1062,21 +1061,20 @@ function SleeveSide({
   label,
   tracks,
   startIndex,
-  multiDisc,
   playback,
   onToggle,
 }: {
-  label: string;
+  /** "Disc N" when the release has several discs; no heading otherwise (no invented vinyl sides). */
+  label?: string;
   tracks: LibraryTrack[];
   startIndex: number;
-  multiDisc: boolean;
   playback: Playback;
   onToggle: (track: LibraryTrack, title: string) => void;
 }) {
   if (!tracks.length) return null;
   return (
     <section className="sleeve-side">
-      <h3 className="sleeve-side-title">{label}</h3>
+      {label ? <h3 className="sleeve-side-title">{label}</h3> : null}
       <ol>
         {tracks.map((track, offset) => {
           const index = startIndex + offset;
@@ -1086,7 +1084,7 @@ function SleeveSide({
           return (
             <li key={`${track.id || index}-${track.title}`} className={cx('sleeve-track', missing && 'is-missing', current && 'is-current')}>
               <SleevePlayButton missing={missing} playback={playback} title={name} track={track} onToggle={onToggle} />
-              <span className="sleeve-track-no">{multiDisc && track.disc ? `${track.disc}.` : ''}{track.track || index + 1}</span>
+              <span className="sleeve-track-no">{track.track || index + 1}</span>
               <span className="sleeve-track-title">
                 {name}
                 {missing ? <span className="sleeve-track-note">missing</span> : null}
@@ -1101,18 +1099,14 @@ function SleeveSide({
 }
 
 // The back cover: the tracklist printed on card stock (or over the blurred cover art), with the
-// listening controls and the small print. Shared by the in-place flip on the shelf and the Grid
-// view's dialog; `onClose` turns the sleeve back over (and then runs `after`, if given).
+// listening controls and the small print. The one back, turned up in place on the Cover Flow shelf
+// (the Grid opens its album there); `onClose` turns the sleeve back over (then runs `after`, if given).
 function SleeveBack({
   row,
   tracks,
   loading,
   error,
   libraryVersion,
-  closeLabel = 'Close',
-  titleAs = 'h3',
-  titleRef,
-  focusTitle = false,
   onClose,
   onCleanAlbum,
   onReplaceTrack,
@@ -1122,11 +1116,6 @@ function SleeveBack({
   loading: boolean;
   error: string;
   libraryVersion?: number;
-  closeLabel?: string;
-  titleAs?: ElementType;
-  titleRef?: RefObject<HTMLHeadingElement | null>;
-  /** Move focus to the title when the back turns up (the dialog does this itself). */
-  focusTitle?: boolean;
   onClose: (after?: () => void) => void;
   onCleanAlbum?: (row: AlbumRow) => void;
   onReplaceTrack?: (track: LibraryTrack) => void;
@@ -1137,8 +1126,7 @@ function SleeveBack({
   // The back cover is printed over the album's own art (the same URL as the front, so no new
   // fetch); when there is no art, or it fails, it falls back to plain aged paper.
   const [backArtFailures, setBackArtFailures] = useState(0);
-  const ownTitleRef = useRef<HTMLHeadingElement | null>(null);
-  const headingRef = titleRef ?? ownTitleRef;
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const player = useSleevePlayer();
   const resetPlayer = player.reset;
 
@@ -1148,7 +1136,7 @@ function SleeveBack({
   }, [row, resetPlayer]);
 
   useEffect(() => {
-    if (focusTitle) headingRef.current?.focus({ preventScroll: true });
+    headingRef.current?.focus({ preventScroll: true });
     // First render only: the back turning up is the one moment focus moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1161,7 +1149,6 @@ function SleeveBack({
   const totalSeconds = tracks.reduce((sum, track) => sum + (Number.isFinite(track.length) ? Number(track.length) : 0), 0);
   const catalog = catalogNumber(album);
   const replaceable = onReplaceTrack ? tracks.filter((track) => track.id && track.path && !track.missing) : [];
-  const Title = titleAs;
 
   return (
     <div className={cx('flip-face flip-back', backArt && 'has-art')}>
@@ -1179,9 +1166,9 @@ function SleeveBack({
       <div className="sleeve-head">
         <div className="min-w-0">
           <p className="sleeve-artist">{artistName}</p>
-          <Title ref={headingRef} className="sleeve-title focus:outline-none" tabIndex={-1}>
+          <h3 ref={headingRef} className="sleeve-title focus:outline-none" tabIndex={-1}>
             {title}
-          </Title>
+          </h3>
         </div>
         <div className="flex shrink-0 items-start gap-2">
           {album.album_id && onCleanAlbum ? (
@@ -1189,7 +1176,7 @@ function SleeveBack({
               Remove from Library…
             </button>
           ) : null}
-          <button className="sleeve-print-button" type="button" onClick={() => onClose()}>{closeLabel}</button>
+          <button className="sleeve-print-button" type="button" onClick={() => onClose()}>Flip to cover</button>
         </div>
       </div>
 
@@ -1203,8 +1190,17 @@ function SleeveBack({
         {!loading && !error && !tracks.length ? <p className="sleeve-small">No track rows loaded for this album.</p> : null}
         {!loading && tracks.length ? (
           <div className="sleeve-sides">
-            <SleeveSide label="Side A" tracks={tracks.slice(0, half)} startIndex={0} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
-            <SleeveSide label="Side B" tracks={tracks.slice(half)} startIndex={half} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
+            {/* One disc: the list in two columns, unlabelled. Several discs: one run per disc, as Beets numbers them. */}
+            {multiDisc
+              ? [...new Set(tracks.map((track) => Number(track.disc || 1)))].sort((a, b) => a - b).map((disc) => (
+                <SleeveSide key={disc} label={`Disc ${disc}`} tracks={tracks.filter((track) => Number(track.disc || 1) === disc)} startIndex={0} playback={player.playback} onToggle={player.toggle} />
+              ))
+              : (
+                <>
+                  <SleeveSide tracks={tracks.slice(0, half)} startIndex={0} playback={player.playback} onToggle={player.toggle} />
+                  <SleeveSide tracks={tracks.slice(half)} startIndex={half} playback={player.playback} onToggle={player.toggle} />
+                </>
+              )}
           </div>
         ) : null}
 
@@ -1237,101 +1233,10 @@ function SleeveBack({
   );
 }
 
-// Grid view: the sleeve is pulled out of the crate onto the table (a dialog) and turned over there.
-function AlbumDetailsDialog({
-  row,
-  tracks,
-  loading,
-  error,
-  libraryVersion,
-  onClose,
-  onCleanAlbum,
-  onReplaceTrack,
-}: {
-  row: AlbumRow | null;
-  tracks: LibraryTrack[];
-  loading: boolean;
-  error: string;
-  libraryVersion?: number;
-  onClose: () => void;
-  onCleanAlbum?: (row: AlbumRow) => void;
-  onReplaceTrack?: (track: LibraryTrack) => void;
-}) {
-  const album = row?.album ?? null;
-  const [closing, setClosing] = useState(false);
-  const titleRef = useRef<HTMLHeadingElement | null>(null);
-
-  useEffect(() => {
-    setClosing(false);
-  }, [row]);
-
-  // Esc, the Close control and a click on the table all turn the sleeve back over, then close.
-  function requestClose(after?: () => void) {
-    if (closing) return;
-    setClosing(true);
-    window.setTimeout(() => {
-      onClose();
-      after?.();
-    }, prefersReducedMotion() ? FADE_MS : FLIP_MS);
-  }
-
-  // Opening an album pulls its sleeve from the crate and turns it over: the front (the same cover as
-  // in the crate) rotates away and the back cover, printed with the tracklist, faces the listener.
-  return (
-    <Dialog className="relative z-50" initialFocus={titleRef} open={Boolean(row)} onClose={() => requestClose()}>
-      <DialogBackdrop className="sleeve-table fixed inset-0" />
-      <div className="fixed inset-0 overflow-y-auto p-3 sm:p-6">
-        <div className="flex min-h-full items-center justify-center">
-          <DialogPanel className="flip-card">
-            {row && album ? (
-              <div className={cx('flip-inner', closing && 'is-closing')}>
-                <div aria-hidden="true" className="flip-face flip-front" inert>
-                  <Artwork
-                    className="h-full w-full"
-                    fallback={<SleevePlaceholder />}
-                    label=""
-                    fallbackSrc={albumDiskArtFallbackUrl(album, libraryVersion)}
-                    src={albumArtUrl(album, libraryVersion)}
-                  />
-                </div>
-                <SleeveBack
-                  error={error}
-                  libraryVersion={libraryVersion}
-                  loading={loading}
-                  row={row}
-                  titleAs={DialogTitle}
-                  titleRef={titleRef}
-                  tracks={tracks}
-                  onCleanAlbum={onCleanAlbum}
-                  onClose={requestClose}
-                  onReplaceTrack={onReplaceTrack}
-                />
-              </div>
-            ) : null}
-          </DialogPanel>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
 function formatLength(seconds?: number) {
   if (!seconds || !Number.isFinite(seconds)) return '';
   const total = Math.round(seconds);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-// Scroll collapse for the liner-note stat header: once the reader scrolls a little, the band tightens
-// to one line so the list leads. Not sticky and never scroll-jacking; it only toggles a class.
-function useCollapseOnScroll(threshold = 96) {
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => {
-    const onScroll = () => setCollapsed(window.scrollY > threshold);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [threshold]);
-  return collapsed;
 }
 
 // Designed loading skeleton: cover squares and text lines under a warm shimmer, while the first
@@ -1415,8 +1320,6 @@ export default function Library() {
   const [detailsTracks, setDetailsTracks] = useState<LibraryTrack[]>([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
-  // The Grid view opens a back cover in a dialog; Cover Flow turns the sleeve over in place.
-  const [detailsMode, setDetailsMode] = useState<'dialog' | 'flip'>('dialog');
   const [view, setView] = useState<LibraryView>(() => readChoice<LibraryView>(LIBRARY_VIEW_KEY, 'grid', 'coverflow'));
   const [browseMode, setBrowseMode] = useState<BrowseMode>(() => readChoice<BrowseMode>(LIBRARY_BROWSE_KEY, 'list', 'crates'));
   // Recently Added: album ids newest first (null until read; [] when the read failed or found none).
@@ -1429,7 +1332,51 @@ export default function Library() {
   function resetFlows() {
     setAlbumKey('');
   }
+  // A Grid tile opens its album in Cover Flow, centred and turned over (?from=grid, its own history
+  // entry). The Grid stays the remembered view; Back or "Back to Grid" returns to it with its scroll,
+  // search, scope and sort as they were (the search state never left this page).
+  const fromGrid = searchParams.get('from') === 'grid';
+  const gridScrollRef = useRef<HTMLDivElement | null>(null);
+  const gridReturn = useRef<{ page: number; grid: number } | null>(null);
+  function openFromGrid(row: AlbumRow) {
+    gridReturn.current = { page: window.scrollY, grid: gridScrollRef.current?.scrollTop ?? 0 };
+    setAlbumKey(albumRowKey(row));
+    setDetailsRow(row);
+    setFlowFocus(true);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('from', 'grid');
+      return next;
+    }, { state: { libraryDrillIn: true } });
+  }
+  function leaveFromGrid() {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('from');
+      return next;
+    }, { replace: true });
+  }
+  function backToGrid() {
+    setDetailsRow(null);
+    if ((location.state as { libraryDrillIn?: boolean } | null)?.libraryDrillIn) navigate(-1);
+    else leaveFromGrid(); // a reload or a link: nothing of ours to pop
+  }
+  useLayoutEffect(() => {
+    if (fromGrid) return;
+    setDetailsRow(null);
+    const saved = gridReturn.current;
+    if (!saved) return;
+    gridReturn.current = null;
+    if (gridScrollRef.current) gridScrollRef.current.scrollTop = saved.grid;
+    window.scrollTo(0, saved.page);
+  }, [fromGrid]);
+  const shownView: LibraryView = fromGrid ? 'coverflow' : view;
   function changeView(next: LibraryView) {
+    if (fromGrid) {
+      if (next === 'grid') return backToGrid();
+      gridReturn.current = null;
+      leaveFromGrid(); // choosing Cover Flow outright keeps it
+    }
     setView(next);
     setDetailsRow(null);
     saveChoice(LIBRARY_VIEW_KEY, next);
@@ -1443,10 +1390,7 @@ export default function Library() {
       setCrateLetter(null, true);
     }
   }
-  function openDetails(row: AlbumRow, mode: 'dialog' | 'flip') {
-    setDetailsMode(mode);
-    setDetailsRow(row);
-  }
+
 
   // `background` fetches (disk-reconciliation polling) must not toggle the
   // blocking spinner or clear errors -- they silently swap in the richer tree.
@@ -1707,8 +1651,6 @@ export default function Library() {
   // A genuinely empty library (loaded, zero artists): the character empty state, not "No matching…".
   // Keyed on the rows shown, not stats.artists (the engine count, which excludes disk-only folders).
   const libraryEmpty = Boolean(data) && (data?.artists.length ?? 0) === 0;
-  // The liner-note stat header collapses to one line once the reader scrolls past the fold.
-  const headerCollapsed = useCollapseOnScroll();
   // The first loaded cover (no extra request) blurs behind the liner-note glass band.
   const shelfCovers = useMemo(() => {
     const urls: string[] = [];
@@ -1728,13 +1670,13 @@ export default function Library() {
 
   return (
     <div className="touch-controls space-y-4">
-      {/* Liner-note stat header: oversized display counts on a frosted-glass band, with the library's
-          own album art blurred behind it (the one measured "warm glass" moment; the lists below stay on
-          solid surfaces). Each count is one text node. The band collapses to one line once scrolled. */}
+      {/* Liner-note stat line: the title and the counts on one compact frosted-glass band, with the
+          library's own album art blurred behind it (the one "warm glass" moment; the lists below stay
+          on solid surfaces), so Recently added and the crates lead the page. Each count is one text node. */}
       <header className="relative isolate overflow-hidden rounded-2xl">
         {/* The art the glass sits over: a cover blurred and tinted, or the walnut ground when there is none. */}
         {selectedArtist ? null : <CoverBackdrop src={shelfCovers[0] ?? ''} />}
-        <div className={cx('lib-liner', headerCollapsed && 'is-collapsed')}>
+        <div className="lib-liner">
           <h1 className="lib-title">Browse music library</h1>
           <div className="lib-liner-figures">
             {/* Nothing read yet, or every read failed: counts are unknown, not zero. Approximate
@@ -1751,10 +1693,6 @@ export default function Library() {
               </button>
             </p>
           ) : null}
-          <div className="lib-liner-meta">
-            <span className="liner-label">{data?.tracks_included ? 'Track search loaded' : 'Fast library summary'}</span>
-            {libraryVersion ? <span className="liner-label">Catalog v{libraryVersion}</span> : null}
-          </div>
         </div>
       </header>
       {loading ? <LinearProgress sx={{ borderRadius: 1 }} /> : null}
@@ -1768,7 +1706,7 @@ export default function Library() {
         </span>
         {/* Album level: Cover Flow / Grid. Artist level: Crates / List (both remembered). */}
         {albumMode ? (
-          <ChoiceToggle label="Library view" options={[['coverflow', 'Cover Flow'], ['grid', 'Grid']]} value={view} onChange={changeView} />
+          <ChoiceToggle label="Library view" options={[['coverflow', 'Cover Flow'], ['grid', 'Grid']]} value={shownView} onChange={changeView} />
         ) : (
           <ChoiceToggle label="Browse artists as" options={[['crates', 'Crates'], ['list', 'List']]} value={browseMode} onChange={changeBrowseMode} />
         )}
@@ -1801,15 +1739,17 @@ export default function Library() {
           artist={selectedArtist}
           rows={selectedArtistRows}
           libraryVersion={libraryVersion}
-          view={view}
+          view={shownView}
           albumKey={albumKey}
           autoFocus={flowFocus}
           crate={browseMode === 'crates' ? crateLetter : null}
-          details={detailsRow && detailsMode === 'flip' ? { row: detailsRow, tracks: detailsTracks, loading: detailsLoading, error: detailsError } : null}
+          fromGrid={fromGrid}
+          gridScrollRef={gridScrollRef}
+          details={detailsRow ? { row: detailsRow, tracks: detailsTracks, loading: detailsLoading, error: detailsError } : null}
           onAlbumKeyChange={setAlbumKey}
-          onBack={backToArtists}
-          onDetails={(row) => openDetails(row, 'dialog')}
-          onFlip={(row) => openDetails(row, 'flip')}
+          onBack={fromGrid ? backToGrid : backToArtists}
+          onDetails={openFromGrid}
+          onFlip={setDetailsRow}
           onFlipClosed={() => setDetailsRow(null)}
         />
       ) : showCrate && crateLetter ? (
@@ -1839,16 +1779,8 @@ export default function Library() {
         />
       )}
 
-      <AlbumDetailsDialog
-        row={detailsMode === 'dialog' ? detailsRow : null}
-        tracks={detailsTracks}
-        loading={detailsLoading}
-        error={detailsError}
-        libraryVersion={libraryVersion}
-        onClose={() => setDetailsRow(null)}
-      />
-      {/* Remove from Library and per-track Replace (AlbumCleanupModal, TrackReplacementModal and the
-          dialog's onCleanAlbum/onReplaceTrack props) are deliberately not wired here: Library is
+      {/* Remove from Library and per-track Replace (AlbumCleanupModal, TrackReplacementModal and
+          SleeveBack's onCleanAlbum/onReplaceTrack props) are deliberately not wired here: Library is
           browse-only, and where they move is still undecided. */}
     </div>
   );

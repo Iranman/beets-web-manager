@@ -3,7 +3,8 @@ import { useId } from 'react';
 // The header's storefront sign: original inline SVG neon on a walnut plank strip (CSS, .neon-sign).
 // Hollow red-orange BEETS tubes, a bright warm-ivory WEB MANAGER and an amber record with one outer
 // circle, a centre hole and three short grooves at upper-left and lower-right. Steady glow, never
-// animated. The wrapper is the accessible name; the drawing is decorative. A phone shows the
+// animated, and the same whatever runs (the header's job counts carry that). The wrapper is the
+// accessible name; the drawing is decorative. A phone shows the
 // record alone (the wrapper clips the rest); the header height never changes.
 
 // Single-stroke tube paths, letter cap height 11..49.
@@ -44,7 +45,7 @@ function Glow({ id, tone }: { id: string; tone: 'red' | 'amber' }) {
   );
 }
 
-export function NeonSign({ playing = false }: { playing?: boolean }) {
+export function NeonSign() {
   const uid = useId().replace(/:/g, '');
   const red = `neon-red-${uid}`;
   const amber = `neon-amber-${uid}`;
@@ -78,13 +79,6 @@ export function NeonSign({ playing = false }: { playing?: boolean }) {
             {GROOVES.map((d) => <path key={d} d={d} />)}
           </g>
           <circle className="neon-dot" cx="30" cy="30" r="1.6" />
-          {/* The Tonearm Rule: while a job runs the arm rests on the grooves; still, never spinning. */}
-          {playing ? (
-            <g className="neon-core" data-testid="record-tonearm" strokeWidth="1.6">
-              <path d="M53 5 L43 21" />
-              <circle className="neon-dot" cx="53" cy="5" r="1.8" />
-            </g>
-          ) : null}
         </g>
         {/* Hollow glass tubes: a wide red stroke with a darker channel drawn down its middle. */}
         <g filter={`url(#${red})`} fill="none" strokeLinecap="round" strokeLinejoin="round">
