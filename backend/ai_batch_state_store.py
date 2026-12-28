@@ -62,11 +62,30 @@ def _check_supported_schema(entity: str, ident: str, schema_version: Any) -> Non
         )
 
 
+def _open_wal_anchor(db_path: Path) -> sqlite3.Connection:
+    """An idle connection held for the store's lifetime.
+
+    SQLite checkpoints and unlinks ``-wal``/``-shm`` when the LAST connection
+    to a WAL database closes. Every call here opens and closes its own
+    connection, so without this anchor each read created and deleted both
+    files, changing the directory under any backup (``tar: file changed as we
+    read it``). The anchor never opens a transaction, so it takes no locks
+    that readers or writers wait on and does not block checkpoints."""
+    conn = sqlite3.connect(str(db_path), timeout=10.0, check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL").close()
+    return conn
+
+
 class AiBatchStateStore:
     def __init__(self, db_path: Path | str) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
+        self._wal_anchor = _open_wal_anchor(self.db_path)
+
+    def close(self) -> None:
+        """Release the WAL anchor (tests; the app keeps it for its lifetime)."""
+        self._wal_anchor.close()
 
     @contextmanager
     def _get_conn(self) -> Iterator[sqlite3.Connection]:
