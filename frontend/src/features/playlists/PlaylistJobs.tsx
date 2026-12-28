@@ -277,8 +277,8 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
   const [startingDownload, setStartingDownload] = useState(false);
   const [pipelineJobId, setPipelineJobId] = useState('');
   const [pipelineJob, setPipelineJob] = useState<JobResponse | null>(null);
-  // The playlist the followed download job belongs to (the status response carries no name).
-  // Set with every job followed here; empty only for a job rejoined from localStorage on load.
+  // The playlist the followed download job belongs to, set with every job followed here. A job
+  // rejoined from localStorage on load has none; its status's playlist_name names it instead.
   const [downloadName, setDownloadName] = useState('');
 
   const followDownloadJob = useCallback((jobId: string, playlistName: string) => {
@@ -447,17 +447,18 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
     }
   }, [followDownloadJob]);
 
-  /** Continue Missing: fetch what the followed download job still lists as missing, for that
-   * job's playlist. `fallbackName` (the open playlist) is used only for a job rejoined on load. */
-  const retryMissing = useCallback((fallbackName: string) => {
+  /** The playlist of the shown download job, never the open one: Continue Missing rebuilds it. */
+  const downloadPlaylistName = downloadName || downloadState?.playlist_name || '';
+
+  /** Continue Missing: fetch what the shown download job still lists as missing, for its playlist. */
+  const retryMissing = useCallback(() => {
     const missing = downloadState?.missing ?? [];
     const all = downloadState?.tracks?.length
       ? downloadState.tracks
       : [...matchedAsTracks(downloadState?.matched ?? []), ...missing];
-    const name = downloadName || fallbackName;
-    if (!missing.length || !name) return;
-    void startDownload({ name, tracks: missing, allTracks: all, method: 'auto' });
-  }, [downloadName, downloadState, startDownload]);
+    if (!missing.length || !downloadPlaylistName) return;
+    void startDownload({ name: downloadPlaylistName, tracks: missing, allTracks: all, method: 'auto' });
+  }, [downloadPlaylistName, downloadState, startDownload]);
 
   const downloadRunning = Boolean(downloadJobId) || startingDownload;
   return {
@@ -477,6 +478,7 @@ export function usePlaylistJobs(onSettled: () => Promise<void> | void) {
     clearDownloadPanel,
     startDownload,
     retryMissing,
+    downloadPlaylistName,
   };
 }
 

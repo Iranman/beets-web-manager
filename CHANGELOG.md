@@ -15,7 +15,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- **Playlists: Continue Missing now continues the right playlist.** After you saved one playlist with Save & Download Missing and then ran Download Missing on another, Continue Missing sent the second playlist's missing tracks under the first playlist's name, which could rebuild the first playlist from the wrong tracks. Each followed download job now remembers its own playlist.
+- **Playlists: Continue Missing now continues the right playlist.** After you saved one playlist with Save & Download Missing and then ran Download Missing on another, Continue Missing sent the second playlist's missing tracks under the first playlist's name, which could rebuild the first playlist from the wrong tracks. Each followed download job now remembers its own playlist, and a job picked up again after a page reload uses the playlist name in its status. Continue Missing never falls back to the open playlist; when the job's playlist is unknown it is not offered.
 - **The saved-playlists help no longer says playlists are kept under the music folder.** They are kept in the Web Manager data folder (M3U files, manifests and resumable checkpoints).
 - **System > Environment variables now says `PLAYLIST_AUTO_SYNC` and `PLAYLIST_AUTO_SYNC_INTERVAL` need a restart**, as the settings loader already treats them. The static setting metadata said they applied live.
 

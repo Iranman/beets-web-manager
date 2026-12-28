@@ -2097,6 +2097,9 @@ export interface PlaylistDownloadStatusResponse extends ApiOkResponse {
   max_rounds?: number;
   current?: string;
   phase?: string;
+  /** The playlist this job downloads for (set by start_playlist_download). */
+  playlist_name?: string;
+  playlist_id?: string;
   playlist?: PlaylistCreateResponse | null;
   tracks?: PlaylistTrack[];
   matched?: PlaylistMatchedTrack[];

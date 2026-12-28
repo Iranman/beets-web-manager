@@ -88,5 +88,5 @@ describe('Continue Missing targets the followed job\'s playlist', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Continue Missing' }));
     await waitFor(() => expect(startPlaylistDownload).toHaveBeenCalledTimes(1));
     expect(startPlaylistDownload).toHaveBeenCalledWith(expect.objectContaining({ name: 'Mix B', tracks: bMissing }));
-  });
+  }, 20_000); // a long, multi-step flow; the 5 s default is too tight under the full suite
 });

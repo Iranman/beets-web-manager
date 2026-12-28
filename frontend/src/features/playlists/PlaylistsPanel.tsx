@@ -261,8 +261,8 @@ export function PlaylistsPanel({
           downloadState={jobs.downloadState}
           downloadError={jobs.downloadError}
           onClear={jobs.clearDownloadPanel}
-          onRetryMissing={() => jobs.retryMissing(openName)}
-          canRetryMissing={Boolean((jobs.downloadState?.missing?.length ?? 0) > 0 && !jobs.downloadRunning)}
+          onRetryMissing={jobs.retryMissing}
+          canRetryMissing={Boolean((jobs.downloadState?.missing?.length ?? 0) > 0 && !jobs.downloadRunning && jobs.downloadPlaylistName)}
         />
 
         {openName ? (
