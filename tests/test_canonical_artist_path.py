@@ -203,6 +203,59 @@ class ImportHoldTests(_Base):
         self.assertEqual(fetch.call_count, 1)  # once per album, not per item
         self.assertEqual({f.split("/")[0] for f in self._music_files()}, {f"2 Chainz ({CHAINZ})"})
 
+    def _use_starter_paths(self):
+        import yaml
+        body = beets_embedded._STARTER_CONFIG_TEMPLATE.format(directory_line=f"directory: {self.music}",
+                                                              library_line="library: lib.blb")
+        self._set_paths(yaml.safe_load(body)["paths"])
+
+    def test_fresh_install_starter_config_places_verified_and_holds_unverified(self):
+        # The fresh-install starter config itself (not config.yaml.example).
+        self._use_starter_paths()
+        good, bare = os.path.join(self.downloads, "good"), os.path.join(self.downloads, "bare")
+        _wav(good, "2 Chainz feat. Drake", "Album", CHAINZ)
+        _wav(bare, "Nobody Known", "Other Album")
+        with mock.patch.object(ca, "_fetch_artist", return_value={"id": CHAINZ, "name": "2 Chainz"}):
+            body = self._post("/webmanager/import", paths=[good, bare]).get_json()
+        self.assertEqual([(r["reason"], r["reason_detail"]) for r in body["skipped"]],
+                         [("canonical_artist_unresolved", ca.MISSING_MBID)])
+        self.assertEqual({f.split("/")[0] for f in self._music_files()}, {f"2 Chainz ({CHAINZ})"})
+        self.assertTrue(os.path.isfile(os.path.join(bare, "01.wav")))  # left in place for Review
+
+    def test_unwritable_name_cache_holds_instead_of_crashing(self):
+        src = os.path.join(self.downloads, "W")
+        _wav(src, "2 Chainz", "Album", CHAINZ)
+        with mock.patch.object(ca, "_fetch_artist", return_value={"id": CHAINZ, "name": "2 Chainz"}), \
+                mock.patch.object(self.cache, "put", side_effect=PermissionError("/web-manager-data")):
+            res = self._post("/webmanager/import", paths=[src])
+        self.assertEqual(res.status_code, 200)
+        row = res.get_json()["skipped"][0]
+        self.assertEqual(row["reason_detail"], canonical_path.RESOLVER_UNAVAILABLE)
+        self.assertEqual(self._music_files(), [])
+
+    def test_destination_preview_reports_an_unresolved_artist(self):
+        res = self._post("/webmanager/destination_preview",
+                         album={"album": "Album", "albumartist": "Nobody", "mb_albumartistid": "", "year": 2012},
+                         items=[{"title": "T", "track": 1, "ext": "mp3"}])
+        self.assertEqual(res.status_code, 200, res.get_json())
+        data = res.get_json()
+        self.assertFalse(data["reliable"])
+        self.assertTrue(any("$canonical_artist" in r for r in data["reasons"]), data["reasons"])
+
+    def test_replace_item_file_refuses_an_unresolved_album(self):
+        album, target = self._album("Nobody", [])
+        for name, item in (("t.mp3", target), ("s.flac", None)):
+            path = os.path.join(self.music, name)
+            Path(path).write_bytes(b"x")
+            if item is not None:
+                item.path = os.fsencode(path)
+                item.store()
+        source = Item(path=os.fsencode(os.path.join(self.music, "s.flac")), title="No Lie")
+        self.lib.add(source)
+        res = self._post("/webmanager/replace-item-file", target_item_id=target.id, source_item_id=source.id)
+        self.assertEqual((res.status_code, res.get_json()["error_code"]), (409, canonical_path.REFUSAL_CODE))
+        self.assertTrue(os.path.isfile(os.path.join(self.music, "t.mp3")))
+
     def test_custom_template_without_the_field_is_not_held(self):
         # confuse layers `paths:`, so every shipped key is overridden
         self._set_paths({k: "$albumartist/$album/$title" for k in _shipped_paths()})
