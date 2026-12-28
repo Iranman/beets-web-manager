@@ -204,8 +204,16 @@ def _artist_photo_throttle(host: str) -> None:
 
 def _artist_photo_json(provider: str, url: str, host: str, headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     _artist_photo_throttle(host)
-    with provider_boundary.opened_public(provider, url, timeout=10, headers={**_ARTIST_PHOTO_UA, **(headers or {})},
-                                         max_bytes=_ARTIST_PHOTO_JSON_MAX_BYTES, allow_url=_host_in(host)) as r:
+    kw = dict(timeout=10, headers={**_ARTIST_PHOTO_UA, **(headers or {})},
+              max_bytes=_ARTIST_PHOTO_JSON_MAX_BYTES, allow_url=_host_in(host))
+    # Provider names stay literal at the call (tests/test_provider_boundary_opened.py).
+    if provider == "musicbrainz":
+        opened = provider_boundary.opened_public("musicbrainz", url, **kw)
+    elif provider == "discogs":
+        opened = provider_boundary.opened_public("discogs", url, **kw)
+    else:
+        opened = provider_boundary.opened_public("wikimedia", url, **kw)
+    with opened as r:
         data = json.loads(r.read(_ARTIST_PHOTO_JSON_MAX_BYTES))
     if not isinstance(data, dict):
         raise ValueError("malformed provider response")

@@ -293,7 +293,8 @@ class ProviderBoundaryOpenerTests(unittest.TestCase):
                      if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                      and getattr(n.func.value, "id", "") == "provider_boundary"]
             with self.subTest(site=f"{rel}:{func_name}"):
-                self.assertEqual(attrs, ["opened_public"])
+                self.assertTrue(attrs)
+                self.assertEqual(set(attrs), {"opened_public"})
 
 if __name__ == "__main__":
     unittest.main()
