@@ -164,6 +164,12 @@ class ProductionAcceptanceStack:
             "  beets-web-manager:\n"
             f"    container_name: {self.project_name}-web-manager\n"
             f"    image: {IMAGE_TAG}\n"
+            # CI must not depend on live MusicBrainz: pin its name to
+            # loopback, which the outbound policy refuses at once (no
+            # connect, no retry). A lookup is then a fast, deterministic
+            # "could not verify", never a 15 s+ wait on the real service.
+            "    extra_hosts:\n"
+            "      - \"musicbrainz.org:127.0.0.1\"\n"
             + ("    environment:\n" + env if env else ""),
             encoding="utf-8")
 
