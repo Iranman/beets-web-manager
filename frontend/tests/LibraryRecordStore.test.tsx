@@ -174,6 +174,24 @@ describe('Record store Library: an open crate', () => {
     expect(url()).toBe('/library');
   });
 
+  it('filters the open crate by artist name only, and leaves the library search alone', async () => {
+    await renderLibrary();
+    fireEvent.click(crate(/^A: 2 artists$/));
+    // "shore" is one of Avalon's album titles, not a name: the crate filter does not match it.
+    fireEvent.change(screen.getByLabelText('Filter artists in A'), { target: { value: 'shore' } });
+    expect(screen.queryAllByTestId('artist-divider')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Filter artists in A'), { target: { value: 'alpha' } });
+    expect(screen.getAllByTestId('artist-divider').map((c) => c.textContent)).toEqual(['Alpha Band1 album · 3 tracks']);
+    fireEvent.click(screen.getByRole('button', { name: /All crates/ }));
+    // Home again: the crates and an empty library search, not a leftover filter.
+    expect(screen.getByRole('region', { name: 'Browse artists by initial' })).toBeTruthy();
+    expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('');
+    // Reopened, the crate starts unfiltered.
+    fireEvent.click(crate(/^A: 2 artists$/));
+    expect((screen.getByLabelText('Filter artists in A') as HTMLInputElement).value).toBe('');
+    expect(screen.getAllByTestId('artist-divider')).toHaveLength(2);
+  });
+
   it('sizes divider cards by their content, so the next card never covers a name or its counts', () => {
     const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
     const card = css.match(/  \.divider-card \{[^}]*\}/)![0];

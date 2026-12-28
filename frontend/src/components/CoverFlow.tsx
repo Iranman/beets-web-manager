@@ -75,6 +75,10 @@ export function coverTransform(offset: number, base: number, reduced: boolean) {
   return `translateX(${x}px) translateZ(${Math.round(-base * 0.25)}px) rotateY(${angle}deg) scale(${SIDE_SCALE})`;
 }
 
+/** Height kept below a turned sleeve: its 6px stage margins, the caption, the scrubber and a gap
+ * (measured: 83px from the sleeve foot to the scrubber's). */
+const FLIP_CAPTION = 100;
+
 /** Below this stage width the turned sleeve takes the whole stage (the arrows step aside). */
 export const NARROW_FLIP = 480;
 
@@ -156,9 +160,27 @@ export default function CoverFlow({
   const base = baseWidth(width);
   const sides = sideCount(width);
   const [start, end] = flowWindow(centre, count, windowRadius(width));
-  // Room under the 72px header for the sleeve and the caption below it.
-  const flipBox = flipGeometry(width, base, typeof window === 'undefined' ? Infinity : window.innerHeight - 72 - 120);
+  const [room, setRoom] = useState(Infinity);
+  const flipBox = flipGeometry(width, base, room);
   const hideArrows = Boolean(flip) && width < NARROW_FLIP;
+
+  // The room for a turned sleeve: from the stage's top to the job tray (or the window foot), less
+  // the caption and scrubber below the stage, so all three stay in view without scrolling.
+  const flipping = Boolean(flip);
+  useEffect(() => {
+    if (!flipping) return undefined;
+    const measure = () => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const tray = document.querySelector('[data-testid="now-working-bar"]');
+      const foot = tray ? tray.getBoundingClientRect().top : window.innerHeight;
+      const top = Math.max(0, stage.getBoundingClientRect().top);
+      setRoom(Math.floor(foot - top - FLIP_CAPTION - 12));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [flipping, width]);
 
   // Latest values for the native listeners below, so they are bound once.
   const live = useRef({ centre, count, onIndexChange });
@@ -390,6 +412,7 @@ export default function CoverFlow({
       <button
         aria-label="Previous"
         className="cf-nav is-prev"
+        style={{ top: Math.round(base * 1.075) }}
         disabled={centre <= 0}
         type="button"
         onClick={() => step(clampIndex(centre - 1, count))}
@@ -399,6 +422,7 @@ export default function CoverFlow({
       <button
         aria-label="Next"
         className="cf-nav is-next"
+        style={{ top: Math.round(base * 1.075) }}
         disabled={centre >= count - 1}
         type="button"
         onClick={() => step(clampIndex(centre + 1, count))}

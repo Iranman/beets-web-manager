@@ -126,6 +126,15 @@
     --bw-header-h: 4.5rem;
   }
 }
+  /* Under 360px the tabs tighten (12.5px type, 2px padding) so all four fit beside the
+     record and the System button at 320px; the row still scrolls if a label grows. */
+  @media (max-width: 22.49rem) {
+    [data-testid='primary-nav'] > a {
+      padding-inline: 0.125rem;
+      font-size: 0.78125rem;
+    }
+  }
+
 /* Backstop only (#607): overflowing elements are fixed at their source. `clip`
    (unlike `hidden`) creates no scroll container, so position: sticky still works. */
 html,
@@ -995,6 +1004,7 @@ body {
     font-size: 1.75rem;
     line-height: 1;
   }
+  /* The arrows stay on the shelf while a turned sleeve grows the stage (top is set inline). */
   .cf-nav.is-prev {
     left: 0.5rem;
   }
@@ -2595,7 +2605,7 @@ body {
     display: flex;
     align-items: center;
   }
-  /* Phone: the record at 40px, so every tab fits at 320px. Its right edge cuts a red glow: feathered. */
+  /* Phone: the record at 40px. Its right edge cuts a red glow: feathered. */
   .neon-sign-art {
     display: block;
     width: 2.5rem;

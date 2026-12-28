@@ -667,8 +667,6 @@ function CrateArtists({
   letter,
   artists,
   available,
-  query,
-  onQueryChange,
   onLetterChange,
   onAllCrates,
   onSelectArtist,
@@ -676,14 +674,16 @@ function CrateArtists({
   letter: ArtistLetter;
   artists: LibraryArtist[];
   available: Set<ArtistLetter>;
-  query: string;
-  onQueryChange: (value: string) => void;
   onLetterChange: (letter: ArtistLetter) => void;
   onAllCrates: () => void;
   onSelectArtist: (artist: LibraryArtist) => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, []);
+  // The crate's own filter: artist names in this crate only, never the library search.
+  const [filter, setFilter] = useState('');
+  const needle = normalized(filter.trim());
+  const shown = needle ? artists.filter((artist) => normalized(displayArtistName(artist)).includes(needle)) : artists;
   return (
     <section className="space-y-3">
       <nav aria-label="Breadcrumb" className="crate-crumbs">
@@ -694,24 +694,24 @@ function CrateArtists({
       <div className="crate-head">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 ref={headingRef} className="crate-title focus:outline-none" tabIndex={-1}>{`Artists — ${letter}`}</h2>
-          <p className="text-sm text-zinc-400 tabular-nums">{countLabel(artists.length, 'artist')}</p>
+          <p className="text-sm text-zinc-400 tabular-nums">{countLabel(shown.length, 'artist')}</p>
         </div>
         <TextField
           className="crate-filter"
           label={`Filter artists in ${letter}`}
           size="small"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
         />
         <button className="cf-back" type="button" onClick={onAllCrates}>
           <span aria-hidden="true">←</span> All crates
         </button>
       </div>
       <AlphabetIndex active={letter} available={available} letters={CRATE_LETTERS} strip onChange={onLetterChange} />
-      {artists.length ? (
+      {shown.length ? (
         // Two bins side by side from sm up (the first half of the run, then the rest), one below.
         <div className="divider-bins">
-          {(artists.length > 1 ? [artists.slice(0, Math.ceil(artists.length / 2)), artists.slice(Math.ceil(artists.length / 2))] : [artists]).map((bin, binIndex) => (
+          {(shown.length > 1 ? [shown.slice(0, Math.ceil(shown.length / 2)), shown.slice(Math.ceil(shown.length / 2))] : [shown]).map((bin, binIndex) => (
             <div key={binIndex} className="divider-bin">
               {bin.map((artist, index) => (
                 <ArtistDividerCard
@@ -1783,9 +1783,8 @@ export default function Library() {
         <CrateArtists
           artists={crateArtists}
           available={new Set(crateCounts.keys())}
+          key={crateLetter}
           letter={crateLetter}
-          query={query}
-          onQueryChange={(value) => { setQuery(value); resetFlows(); }}
           onAllCrates={backToCrates}
           onLetterChange={(letter) => setCrateLetter(letter, true)}
           onSelectArtist={handleSelectArtist}
