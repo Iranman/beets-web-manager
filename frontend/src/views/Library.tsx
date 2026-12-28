@@ -1079,15 +1079,20 @@ function SleeveSide({
         {tracks.map((track, offset) => {
           const index = startIndex + offset;
           const missing = trackIsMissing(track);
+          // A file in the album folder that Beets does not track (its title comes from the filename):
+          // said plainly, so the missing play button and length are explained.
+          const notInBeets = !missing && (Boolean(track.disk_only) || track.status === 'not_imported');
           const name = stripStamps(track.title) || 'Untitled track';
           const current = playback.trackId === track.id && playback.status !== 'idle';
           return (
             <li key={`${track.id || index}-${track.title}`} className={cx('sleeve-track', missing && 'is-missing', current && 'is-current')}>
               <SleevePlayButton missing={missing} playback={playback} title={name} track={track} onToggle={onToggle} />
-              <span className="sleeve-track-no">{track.track || index + 1}</span>
+              {/* Beets' own number only; a row Beets numbers 0 (or not at all) prints none, never a guess. */}
+              <span className="sleeve-track-no">{Number(track.track) > 0 ? track.track : ''}</span>
               <span className="sleeve-track-title">
                 {name}
                 {missing ? <span className="sleeve-track-note">missing</span> : null}
+                {notInBeets ? <span className="sleeve-track-note">Not in Beets</span> : null}
               </span>
               <span className="sleeve-track-time">{formatLength(track.length)}</span>
             </li>

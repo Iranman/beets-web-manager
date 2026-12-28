@@ -292,6 +292,25 @@ describe('Record store Library: the in-place flip', () => {
     expect(within(back).queryByRole('heading', { name: /Side/ })).toBeNull();
   });
 
+  it('prints Beets\' own track numbers only, and says plainly which rows Beets does not track', async () => {
+    vi.mocked(getAlbumTracks).mockResolvedValueOnce({ tracks: [
+      { id: 1, title: 'Intro', track: 0, length: 30, path: '/m/0.flac' },
+      { id: 2, title: 'Song', track: 2, length: 90, path: '/m/2.flac' },
+      { id: 0, title: '07 - loose file', track: 0, disk_only: true, status: 'not_imported' },
+    ] } as never);
+    const albums = await openGamma();
+    fireEvent.keyDown(albums, { key: 'Enter' });
+    const back = await screen.findByRole('group', { name: 'One, back cover' });
+    const intro = (await within(back).findByText('Intro')).closest('li')!;
+    expect(intro.querySelector('.sleeve-track-no')!.textContent).toBe('');
+    expect(within(back).getByText('Song').closest('li')!.querySelector('.sleeve-track-no')!.textContent).toBe('2');
+    const loose = within(back).getByText('07 - loose file').closest('li')!;
+    expect(within(loose).getByText('Not in Beets')).toBeTruthy();
+    expect(loose.querySelector('.sleeve-track-no')!.textContent).toBe('');
+    expect(within(loose).queryByRole('button')).toBeNull();
+    expect(within(back).getAllByText('Not in Beets')).toHaveLength(1);
+  });
+
   it('a bare CoverFlow without a flip renders no back cover', () => {
     render(<CoverFlow count={2} index={0} item={(i) => ({ key: `k${i}`, label: `Item ${i}`, title: `T${i}`, subtitle: '', art: null })} label="Bare" onActivate={() => {}} onIndexChange={() => {}} />);
     expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull();
