@@ -1550,6 +1550,17 @@ def _merge_same_name_artists(result: List[Dict[str, Any]]) -> None:
             bool(e.get("path")),
         )))
         primary["albums"] = [album for entry in entries for album in entry.get("albums", [])]
+        buckets = [album for album in primary["albums"] if album.get("singles_bucket")]
+        if len(buckets) > 1:  # one singles bucket per artist, also after a merge
+            rows = [t for album in buckets for t in album.get("tracks") or []]
+            expected = _expected_track_count_from_library_rows(rows)
+            missing = sum(int(album.get("missing") or 0) for album in buckets)
+            bucket = {**buckets[0], "tracks": rows, "track_count": len(rows), "expected_track_count": expected,
+                      "missing": missing,
+                      "not_imported": sum(int(album.get("not_imported") or 0) for album in buckets),
+                      "path_unavailable": sum(int(album.get("path_unavailable") or 0) for album in buckets)}
+            bucket.update(_fast_album_mb_health_fields(rows, expected, missing))
+            primary["albums"] = [album for album in primary["albums"] if not album.get("singles_bucket")] + [bucket]
         # Keep an empty stamped/duplicate folder's health signal after the merge.
         primary["empty_artist_folder"] = any(
             e.get("empty_artist_folder") or not e.get("albums") for e in entries)
@@ -1651,6 +1662,7 @@ def _apply_collaboration_album_views(result: List[Dict[str, Any]]) -> None:
 # Display name of the per-artist card that holds singletons and loose files. It is
 # not an album: the card carries "singles_bucket": True so the UI can say so.
 SINGLES_BUCKET_LABEL = "Singles & loose tracks"
+_SINGLES_ENTRY = object()  # _build_library_payload's walk entry for that bucket
 
 _LIB_CACHE_TTL = 180.0  # comfortably longer than _auto_scan_loop's 2-min proactive rebuild tick, so a page visit essentially never has to pay for a synchronous rebuild
 
@@ -1789,7 +1801,10 @@ def _library_album_is_disk_only(album: Dict[str, Any]) -> bool:
         album_id = int(album.get("album_id") or 0)
     except Exception:
         album_id = 0
-    return album_id <= 0 and int(album.get("not_imported") or 0) > 0
+    not_imported = int(album.get("not_imported") or 0)
+    if album.get("singles_bucket"):  # disk-only only when it holds no Beets singleton
+        return not_imported > 0 and not_imported >= int(album.get("track_count") or 0)
+    return album_id <= 0 and not_imported > 0
 
 
 def _library_recompute_artist_counts(artist: Dict[str, Any]) -> Dict[str, Any]:
@@ -1914,6 +1929,11 @@ def _library_stats_for_artists(artists: List[Dict[str, Any]]) -> Dict[str, int]:
                 # actual Beets item rows; extra not-imported files on disk
                 # must not inflate the track total for a real album.
                 tracks_total += track_count - not_imported
+            elif album.get("singles_bucket"):
+                # Never an album: Beets singletons count as tracks, loose files as disk-only tracks.
+                singleton_tracks += track_count - not_imported
+                tracks_total += track_count - not_imported
+                disk_only_tracks += not_imported
             elif not_imported > 0:
                 disk_only_albums += 1
                 disk_only_tracks += track_count
@@ -2462,8 +2482,11 @@ def _build_library_payload() -> dict:
         # makes the item count as missing instead of failing the whole build (QA #398 N3).
         if not os.path.exists(abs_p):
             artist = item.albumartist or item.artist or "Unknown Artist"
-            album  = item.album  or "Unknown Album"
-            year   = item.year   or 0
+            if int(getattr(item, "album_id", 0) or 0):
+                album = item.album or "Unknown Album"
+                year  = item.year  or 0
+            else:  # a singleton: its artist's singles bucket, never an album card
+                album, year = SINGLES_BUCKET_LABEL, 0
             missing_by_bucket[(artist, album, year)].append({
                 "id":         item.id,
                 "album_id":   int(getattr(item, "album_id", 0) or 0),
@@ -2530,11 +2553,20 @@ def _build_library_payload() -> dict:
             key=lambda f: f.name.lower()
         )
 
-        if loose_files:
-            album_dirs = [None] + list(album_dirs)
+        # Beets singletons (album_id 0) go to ONE per-artist singles bucket
+        # whatever folder they sit in (a path template can give each its own
+        # folder); they are never an album card (owner rule, community mission).
+        # A folder card keeps its other rows; a folder holding only singletons
+        # has no card. Loose files go last, then the bucket itself.
+        artist_singles: list = []
+        entries = list(album_dirs) + ([None] if loose_files else []) + [_SINGLES_ENTRY]
 
-        for aldir in (album_dirs if album_dirs else []):
-            if aldir is None:
+        for entry in entries:
+            singles_entry = entry is _SINGLES_ENTRY
+            aldir = None if singles_entry else entry
+            if singles_entry:
+                album_name, year, files = SINGLES_BUCKET_LABEL, 0, []
+            elif aldir is None:
                 album_name, year, files = SINGLES_BUCKET_LABEL, 0, loose_files
             else:
                 album_name = aldir.name
@@ -2653,6 +2685,16 @@ def _build_library_payload() -> dict:
             tracks.extend(missing_here)
             seen_buckets.add(bucket_key)
 
+            if singles_entry:
+                tracks.extend(artist_singles)
+            else:
+                artist_singles.extend(t for t in tracks if t.get("id") and not t.get("album_id"))
+                tracks = [t for t in tracks if not (t.get("id") and not t.get("album_id"))]
+                if aldir is None and not any(t.get("album_id") for t in tracks):
+                    # Loose files no Beets album owns join the singles bucket (#1000).
+                    artist_singles.extend(tracks)
+                    continue
+
             if not tracks:
                 continue
 
@@ -2730,8 +2772,8 @@ def _build_library_payload() -> dict:
                 tracks, expected_track_count, missing_cnt)
             # Loose files in the artist folder are the singles bucket only when no
             # Beets album owns them; a path template can put a real album there.
-            singles_bucket = aldir is None and not album_db_id
-            if aldir is None and album_db_id:
+            singles_bucket = singles_entry
+            if aldir is None and not singles_entry:
                 # Its own name; empty shows as "Untitled album", never the bucket label.
                 album_name = album_name_bare = _restore_time_colon_title(ba_info.get("album") or "")
             albums.append({
@@ -2925,6 +2967,7 @@ def _build_library_payload() -> dict:
                 "mb_albumartistid":     _ext_ba.get("mb_albumartistid", ""),
                 "mb_albumartistids":    _ext_ba.get("mb_albumartistids", ""),
                 "not_imported_is_extra": False,
+                **({"singles_bucket": True} if malb == SINGLES_BUCKET_LABEL and not ext_aid else {}),
             }
 
         album_entry = artist_extras[artist_key]["albums_by_key"][album_key]

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Library: a Beets singleton is never an album card, whatever folder it sits in.** The "Singles & loose tracks" bucket (v0.23.0) caught only files lying directly in the artist folder. A path template that gives each singleton its own sub-folder (`Artist/<title>/file`) still made one album card per folder (album id 0), and those cards counted as albums. Now every Beets item with no album (`album_id` 0) goes into its artist's one "Singles & loose tracks" card, including a singleton whose file is missing and one sitting inside a real album's folder. The rule uses Beets data, not folder shape: a folder card keeps its other rows, a folder holding only singletons has no card, and a folder of files Beets never imported stays an (untracked) album card. The bucket is never counted as an album or a disk-only album, and it stays visible with disk-only cards hidden while it holds a singleton. Read-only estimate on the live library: 432 single-folder album cards disappear and 19 mixed folder cards lose their singleton rows across 311 artists (618 singletons), and 28 real-album cards stop listing a singleton as one of their tracks. No operator action.
+
 ## v0.23.0 - 2026-12-28
 
 ### Changed
