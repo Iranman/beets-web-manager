@@ -61,13 +61,10 @@ describe('Bolder Shelf Library', () => {
     expect(screen.getByText('12 tracks', { exact: true })).toBeTruthy();
   });
 
-  it('keeps the frosted-glass moment to the liner band with a solid fallback', () => {
-    // Warm glass is a seasoning: the blur lives only on .lib-liner, behind an @supports guard with a
-    // near-opaque solid fallback. No backdrop-filter anywhere else (never behind the lists).
-    const blurs = styles.match(/backdrop-filter:[^;]+/g) ?? [];
-    expect(blurs.length).toBeGreaterThan(0);
-    expect(styles).toMatch(/@supports[^{]*backdrop-filter[\s\S]*?\.lib-liner\s*\{/);
-    expect(styles).toMatch(/\.lib-liner\s*\{[\s\S]*?background-color: color-mix\(in srgb, var\(--bw-surface\) 94%/);
+  it('keeps the page head plain type: no frosted card over the music', () => {
+    // The record store page head is a title and one quiet line of counts, so Recently added leads.
+    expect(styles).not.toMatch(/\.lib-liner\s*\{[^}]*backdrop-filter/);
+    expect(styles).not.toMatch(/\.lib-liner\s*\{[^}]*border-radius/);
   });
 
   it('prints the album initial in the display face on the no-art placeholder', async () => {

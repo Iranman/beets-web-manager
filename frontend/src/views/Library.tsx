@@ -292,22 +292,6 @@ function Artwork({
   );
 }
 
-// A sleeve blown up, blurred and tinted to sit behind a header. Decorative: the same cover is shown
-// sharp beside it. Without art (or when it fails) the walnut ground shows through.
-function CoverBackdrop({ src }: { src: string }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    setFailed(false);
-  }, [src]);
-  return (
-    <div aria-hidden="true" className="lib-backdrop">
-      {src && !failed ? (
-        <img alt="" decoding="async" height={64} loading="lazy" src={src} width={64} onError={() => setFailed(true)} />
-      ) : null}
-    </div>
-  );
-}
-
 // Accents fold to their letter (Édith -> E); digits and symbols file under #.
 function artistLetter(artist: LibraryArtist): ArtistLetter {
   const first = displayArtistName(artist).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()[0]?.toUpperCase() ?? '#';
@@ -367,7 +351,9 @@ function SearchRow({
   onScopeChange,
   onArtistSortChange,
   onAlbumSortChange,
+  trailing,
 }: {
+  trailing?: ReactNode;
   query: string;
   scope: SearchScope;
   artistSort: ArtistSort;
@@ -379,17 +365,32 @@ function SearchRow({
   onArtistSortChange: (value: ArtistSort) => void;
   onAlbumSortChange: (value: AlbumSort) => void;
 }) {
+  // Search leads; Scope and Sort are secondary, so on a phone they fold behind one Filters button.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   return (
-    <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_11rem_13rem]">
+    <div className={cx('lib-search', trailing ? 'has-trailing' : null)}>
       <TextField
+        className="lib-search-field"
         label="Search"
         placeholder="Artists, albums, tracks"
+        size="small"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
       />
+      <button
+        aria-controls="library-filters"
+        aria-expanded={filtersOpen}
+        className="lib-filters-toggle"
+        type="button"
+        onClick={() => setFiltersOpen((open) => !open)}
+      >
+        Filters
+      </button>
+      <div className="lib-filters" data-open={filtersOpen} id="library-filters">
       <TextField
         label="Scope"
         select
+        size="small"
         value={scope}
         onChange={(event) => onScopeChange(event.target.value as SearchScope)}
       >
@@ -401,6 +402,7 @@ function SearchRow({
       <TextField
         label="Sort"
         select
+        size="small"
         value={albumMode ? albumSort : artistSort}
         onChange={(event) => {
           if (albumMode) onAlbumSortChange(event.target.value as AlbumSort);
@@ -411,8 +413,10 @@ function SearchRow({
           <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
         ))}
       </TextField>
+      </div>
+      {trailing ? <div className="lib-search-trailing">{trailing}</div> : null}
       {trackSearchLoading ? (
-        <div className="lg:col-span-3">
+        <div className="lib-search-progress">
           <LinearProgress sx={{ borderRadius: 1 }} />
           <div className="mt-1 text-xs text-muted">Loading track rows for track search…</div>
         </div>
@@ -425,18 +429,21 @@ function AlphabetIndex({
   active,
   available,
   letters = ARTIST_LETTERS,
+  strip = false,
   onChange,
 }: {
   active: ArtistLetter;
   available: Set<ArtistLetter>;
   letters?: ArtistLetter[];
+  /** The open crate's letter strip: a printed row of initials between two rules. */
+  strip?: boolean;
   onChange: (letter: ArtistLetter) => void;
 }) {
   // Crate divider tabs standing on the bin's edge, one per initial: one scrolling row on a phone, wrapping from sm up.
   return (
     <div
       aria-label="Artists by initial"
-      className="crate-tabs flex gap-1 overflow-x-auto sm:flex-wrap sm:overflow-x-visible"
+      className={strip ? 'letter-strip' : 'crate-tabs flex gap-1 overflow-x-auto sm:flex-wrap sm:overflow-x-visible'}
       role="group"
     >
       {letters.map((letter) => {
@@ -446,7 +453,7 @@ function AlphabetIndex({
           <button
             key={letter}
             aria-pressed={selected}
-            className={cx(
+            className={strip ? 'letter-strip-key' : cx(
               'crate-tab h-10 min-w-10 shrink-0 px-2 text-sm transition-colors',
               selected ? 'font-semibold' : null,
             )}
@@ -588,7 +595,7 @@ function RecentWall({
     <section aria-label="Recently added" className="space-y-2">
       <SectionHeading title="Recently added" />
       <div className="recent-wall">
-        <ul className="recent-wall-row">
+        <ul className="recent-wall-row" tabIndex={-1}>
           {rows.map((row) => {
             const title = displayAlbumTitle(row.album);
             const artistName = displayArtistName(row.artist);
@@ -634,8 +641,8 @@ function CrateHome({ counts, onOpen }: { counts: Map<ArtistLetter, number>; onOp
                 type="button"
                 onClick={() => onOpen(letter)}
               >
-                <span aria-hidden="true" className="crate-bin-card">{letter}</span>
-                <span aria-hidden="true" className="crate-bin-count">{n ? numberFmt.format(n) : 'empty'}</span>
+                <span aria-hidden="true" className="crate-bin-letter">{letter}</span>
+                <span aria-hidden="true" className="crate-bin-count">{n ? countLabel(n, 'artist') : 'empty'}</span>
               </button>
             </li>
           );
@@ -673,21 +680,28 @@ function CrateArtists({
 }) {
   return (
     <section className="space-y-3">
-      <button className="cf-back" type="button" onClick={onAllCrates}>
-        <span aria-hidden="true">←</span> All crates
-      </button>
-      <AlphabetIndex active={letter} available={available} letters={CRATE_LETTERS} onChange={onLetterChange} />
-      <SectionHeading title={`Artists — ${letter}`} meta={countLabel(artists.length, 'artist')} />
+      <div className="crate-head">
+        <SectionHeading title={`Artists — ${letter}`} meta={countLabel(artists.length, 'artist')} />
+        <button className="cf-back" type="button" onClick={onAllCrates}>
+          <span aria-hidden="true">←</span> All crates
+        </button>
+      </div>
+      <AlphabetIndex active={letter} available={available} letters={CRATE_LETTERS} strip onChange={onLetterChange} />
       {artists.length ? (
-        <div className="divider-bin">
-          {artists.map((artist, index) => (
-            <ArtistDividerCard
-              key={`${artist.name}::${artist.path || index}`}
-              albums={albumCount(artist.albums)}
-              name={displayArtistName(artist)}
-              tracks={countTracks(artist)}
-              onSelect={() => onSelectArtist(artist)}
-            />
+        // Two bins side by side from sm up (the first half of the run, then the rest), one below.
+        <div className="divider-bins">
+          {(artists.length > 1 ? [artists.slice(0, Math.ceil(artists.length / 2)), artists.slice(Math.ceil(artists.length / 2))] : [artists]).map((bin, binIndex) => (
+            <div key={binIndex} className="divider-bin">
+              {bin.map((artist, index) => (
+                <ArtistDividerCard
+                  key={`${artist.name}::${artist.path || index}`}
+                  albums={albumCount(artist.albums)}
+                  name={displayArtistName(artist)}
+                  tracks={countTracks(artist)}
+                  onSelect={() => onSelectArtist(artist)}
+                />
+              ))}
+            </div>
           ))}
         </div>
       ) : (
@@ -763,7 +777,7 @@ function AlbumGrid({
   return (
     <section className="space-y-3">
       <SectionHeading title={title} meta={subtitle} />
-      <div ref={scrollRef} className="crate max-h-[calc(100vh-22rem)] min-h-72 overflow-y-auto rounded-sm px-3 py-4">
+      <div ref={scrollRef} className="crate lib-album-wall max-h-[calc(100vh-22rem)] min-h-72 overflow-y-auto rounded-sm px-3 py-4">
         {rows.length ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
             {rows.map((row) => (
@@ -892,11 +906,13 @@ function AlbumFlow({
 
   return (
     <section className="space-y-3">
-      {/* Navigation only: back to the artist flow, centred on this artist. Escape or Backspace on the flow does the same. */}
-      <button className="cf-back" type="button" onClick={onBack}>
-        <span aria-hidden="true">←</span> {backLabel}
-      </button>
-      <SectionHeading title="Albums" meta={countLabel(albumCount(rows.map((row) => row.album)), 'album')} />
+      <div className="crate-head">
+        <SectionHeading title="Albums" meta={countLabel(albumCount(rows.map((row) => row.album)), 'album')} />
+        {/* Navigation only: back to the artist flow, centred on this artist. Escape or Backspace on the flow does the same. */}
+        <button className="cf-back" type="button" onClick={onBack}>
+          <span aria-hidden="true">←</span> {backLabel}
+        </button>
+      </div>
       {n ? (
         <CoverFlow
           autoFocus={autoFocus}
@@ -978,17 +994,15 @@ function ArtistDetail({
         <span className="text-zinc-200">{name}</span>
       </div>
 
-      {/* The artist's own art, blown up behind the header and bleeding to the frame's edges. */}
-      {/* In Cover Flow the header is one compact row, so the flow sits high enough on a phone. */}
+      {/* In Cover Flow the header is one compact row, so the sleeves sit high on the page. */}
       <div
         className={cx(
-          'relative isolate -mx-3 flex overflow-hidden px-3 sm:-mx-4 sm:px-4',
-          flow ? 'flex-row items-center gap-3 py-3' : 'flex-col gap-4 py-6 sm:flex-row sm:items-end sm:py-8',
+          'flex',
+          flow ? 'flex-row items-center gap-3' : 'flex-col gap-4 py-2 sm:flex-row sm:items-end',
         )}
       >
-        <CoverBackdrop src={artUrl} />
         <Artwork
-          className={cx('rounded-sm ring-1 ring-black/40', flow ? 'h-14 w-14 sm:h-20 sm:w-20' : 'h-28 w-28 sm:h-36 sm:w-36')}
+          className={cx('rounded-sm ring-1 ring-black/40', flow ? 'h-12 w-12 sm:h-14 sm:w-14' : 'h-28 w-28 sm:h-36 sm:w-36')}
           fallback={initials(name) || 'A'}
           label={`${name} artwork`}
           src={artUrl}
@@ -1656,16 +1670,6 @@ export default function Library() {
   // A genuinely empty library (loaded, zero artists): the character empty state, not "No matching…".
   // Keyed on the rows shown, not stats.artists (the engine count, which excludes disk-only folders).
   const libraryEmpty = Boolean(data) && (data?.artists.length ?? 0) === 0;
-  // The first loaded cover (no extra request) blurs behind the liner-note glass band.
-  const shelfCovers = useMemo(() => {
-    const urls: string[] = [];
-    for (const row of allAlbumRows) {
-      const url = albumArtUrl(row.album, libraryVersion);
-      if (url && !urls.includes(url)) urls.push(url);
-      if (urls.length >= 1) break;
-    }
-    return urls;
-  }, [allAlbumRows, libraryVersion]);
   const shownError = panelError(error, engineOffline);
   // Exact Beets totals when the engine answered; else the folder-tree counts, marked approximate.
   const headerCounts = beetsCounts ?? (beetsCounts === null && data ? data.stats : null);
@@ -1675,47 +1679,38 @@ export default function Library() {
 
   return (
     <div className="touch-controls space-y-4">
-      {/* Liner-note stat line: the title and the counts on one compact frosted-glass band, with the
-          library's own album art blurred behind it (the one "warm glass" moment; the lists below stay
-          on solid surfaces), so Recently added and the crates lead the page. Each count is one text node. */}
-      <header className="relative isolate overflow-hidden rounded-2xl">
-        {/* The art the glass sits over: a cover blurred and tinted, or the walnut ground when there is none. */}
-        {selectedArtist ? null : <CoverBackdrop src={shelfCovers[0] ?? ''} />}
-        <div className="lib-liner">
+      {/* The page head: the title over one quiet line of real counts (unknown reads "—", folder
+          counts are marked ≈ with the reason), with the view switch beside it. No card, no
+          diagnostics: Recently added and the crates lead the page. Each count is one text node. */}
+      <header className={cx('lib-liner', albumMode && 'is-artist')}>
+        <div className="lib-liner-text">
           <h1 className="lib-title">Browse music library</h1>
-          <div className="lib-liner-figures">
-            {/* Nothing read yet, or every read failed: counts are unknown, not zero. Approximate
-                counts are muted and prefixed, never shown as exact. */}
+          <p className="lib-liner-figures">
             <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.artists, 'artist')}</span>
             <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.albums, 'album')}</span>
             <span className={cx('lib-liner-figure', (!headerCounts || countsApproximate) && 'is-unknown')}>{figure(headerCounts?.tracks, 'track')}</span>
-          </div>
-          {countsApproximate ? (
-            <p className="lib-liner-approx" data-testid="library-counts-approximate">
-              <span>Approximate: library engine unavailable. These counts come from the music folders and can differ from Beets.</span>
-              <button className="inline-flex min-h-11 min-w-11 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={() => { setCountsAttempt((n) => n + 1); void loadLibrary(Boolean(data?.tracks_included)); }}>
-                Retry
-              </button>
-            </p>
-          ) : null}
+            {/* The browse list counts folders and credits too, so it is labelled as its own scope. */}
+            {loadFailed || libraryEmpty || (loading && !data) ? null : (
+              <span className="lib-liner-scope">
+                {`${numberFmt.format(filteredArtists.length)} ${filteredArtists.length === 1 ? 'entry' : 'entries'} listed, including folders and credits`}
+              </span>
+            )}
+          </p>
         </div>
-      </header>
-      {loading ? <LinearProgress sx={{ borderRadius: 1 }} /> : null}
-
-      {/* What the list below is showing, as one plain line over the search fields. */}
-      {loadFailed || libraryEmpty || (loading && !data) ? null : <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className="font-semibold text-zinc-100">Browsing artists</span>
-        {selectedArtist ? <span className="text-zinc-200">{`Artist: ${displayArtistName(selectedArtist)}`}</span> : null}
-        <span className="text-muted">
-          {`${numberFmt.format(filteredArtists.length)} ${filteredArtists.length === 1 ? 'entry' : 'entries'} listed, including folders and credits`}
-        </span>
-        {/* Album level: Cover Flow / Grid. Artist level: Crates / List (both remembered). */}
-        {albumMode ? (
-          <ChoiceToggle label="Library view" options={[['coverflow', 'Cover Flow'], ['grid', 'Grid']]} value={shownView} onChange={changeView} />
-        ) : (
+        {/* Artist level: Crates / List (remembered). The album level's Cover Flow / Grid sits on the search row. */}
+        {loadFailed || libraryEmpty || (loading && !data) || albumMode ? null : (
           <ChoiceToggle label="Browse artists as" options={[['crates', 'Crates'], ['list', 'List']]} value={browseMode} onChange={changeBrowseMode} />
         )}
-      </div>}
+        {countsApproximate ? (
+          <p className="lib-liner-approx" data-testid="library-counts-approximate">
+            <span>Approximate: library engine unavailable. These counts come from the music folders and can differ from Beets.</span>
+            <button className="inline-flex min-h-11 min-w-11 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={() => { setCountsAttempt((n) => n + 1); void loadLibrary(Boolean(data?.tracks_included)); }}>
+              Retry
+            </button>
+          </p>
+        ) : null}
+      </header>
+      {loading ? <LinearProgress sx={{ borderRadius: 1 }} /> : null}
 
       {libraryEmpty ? null : <SearchRow
         query={query}
@@ -1728,6 +1723,9 @@ export default function Library() {
         onScopeChange={(value) => { setScope(value); resetFlows(); }}
         onArtistSortChange={(value) => { setArtistSort(value); resetFlows(); }}
         onAlbumSortChange={(value) => { setAlbumSort(value); setAlbumKey(''); }}
+        trailing={albumMode && !(loadFailed || (loading && !data)) ? (
+          <ChoiceToggle label="Library view" options={[['coverflow', 'Cover Flow'], ['grid', 'Grid']]} value={shownView} onChange={changeView} />
+        ) : undefined}
       />}
 
       {shownError ? <Alert severity="error">{shownError}</Alert> : null}

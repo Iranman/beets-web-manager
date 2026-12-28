@@ -34,14 +34,14 @@ function renderAt(path: string) {
 }
 
 describe('Hallmark app shell', () => {
-  it('on a phone the Jobs tab shows a short visible label; its accessible name stays whole (WB-01 Q1-D15)', () => {
+  it('below lg the Jobs tab shows a short visible label (the 72px sign takes the room); its accessible name stays whole (WB-01 Q1-D15)', () => {
     jobs.running = 0;
     jobs.failed = 0;
     renderAt('/library');
     const link = screen.getByRole('link', { name: /^Jobs & Cleanup$/ });
     const short = link.querySelector('[aria-hidden="true"]');
     expect(short?.textContent).toBe('Jobs');
-    expect(short?.className).toContain('sm:hidden');
+    expect(short?.className).toContain('lg:hidden');
   });
 
   it('on a phone the header running/failed text gives way to the nav; the Jobs badge keeps the counts (WB-01 Q1-D15)', () => {

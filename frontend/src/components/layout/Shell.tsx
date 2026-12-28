@@ -135,8 +135,8 @@ export default function Shell({ username, onLogout }: ShellProps) {
       {/* Flat walnut plank: a shelf-edge border, no shadow or blur (DESIGN.md, The Flat Shelf Rule). */}
       <header className="sticky top-0 z-20 border-b border-graphite-700 bg-graphite-900">
         <div className="mx-auto flex h-[var(--bw-header-h)] max-w-full items-center gap-x-1 px-3 sm:px-4 lg:max-w-screen-2xl">
-          {/* The wordmark sits in its own bay, closed by a divider like a record-bin card. */}
-          <span className="mr-1 flex h-full shrink-0 select-none items-center gap-2.5 sm:mr-3 sm:border-r sm:border-graphite-800 sm:pr-4">
+          {/* The neon sign: its walnut feathers into the header, so no divider or frame around it. */}
+          <span className="-ml-1 mr-1 flex h-full shrink-0 select-none items-center sm:-ml-2 sm:mr-2">
             <NeonSign />
           </span>
 
@@ -159,8 +159,8 @@ export default function Shell({ username, onLogout }: ShellProps) {
                 >
                   {short ? (
                     <>
-                      <span aria-hidden="true" className="sm:hidden">{short}</span>
-                      <span className="sr-only sm:not-sr-only">{label}</span>
+                      <span aria-hidden="true" className="lg:hidden">{short}</span>
+                      <span className="sr-only lg:not-sr-only">{label}</span>
                     </>
                   ) : label}
                   {isJobs && <JobsBadge running={running} failed={failed} />}

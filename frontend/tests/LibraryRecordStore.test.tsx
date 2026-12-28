@@ -1,4 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import Library, { ArtistDividerCard } from '../src/views/Library';
@@ -318,23 +320,26 @@ describe('Record store Library: the in-place flip', () => {
 });
 
 describe('Neon sign', () => {
-  it('is one image named Beets Web Manager, with partial grooves only and no frame', () => {
+  it('is the supplied sign: full 3:1 art from sm up, the record crop on a phone, one accessible name', () => {
     render(<NeonSign />);
     const sign = screen.getByRole('img', { name: 'Beets Web Manager' });
-    const svg = sign.querySelector('svg')!;
-    expect(svg.getAttribute('aria-hidden')).toBe('true');
-    // Record: the outer circle and the centre hole (drawn twice: tube and lit core), plus the dot.
-    expect(svg.querySelectorAll('.neon-record circle')).toHaveLength(2);
-    // Three short arcs upper-left and three lower-right, never full rings.
-    const grooves = [...svg.querySelectorAll('.neon-record path')];
-    expect(grooves).toHaveLength(6);
-    for (const g of grooves) expect(g.getAttribute('d')).toMatch(/^M[\d. ]+ A[\d.]+ [\d.]+ 0 0 1 [\d. ]+$/);
-    // No rect: no panel, border or plaque in the drawing.
-    expect(svg.querySelector('rect')).toBeNull();
-    expect(svg.textContent).toContain('WEB MANAGER');
+    const source = sign.querySelector('picture source')!;
+    expect(source.getAttribute('srcset')).toBe('/assets/record-store/neon-sign.webp');
+    expect(source.getAttribute('media')).toBe('(min-width: 40rem)');
+    expect([source.getAttribute('width'), source.getAttribute('height')]).toEqual(['1086', '362']);
+    const img = sign.querySelector('img')!;
+    expect(img.getAttribute('src')).toBe('/assets/record-store/neon-icon.webp');
+    // Decorative pixels: the wrapper alone is named, so the name is read once.
+    expect(img.getAttribute('alt')).toBe('');
     expect(screen.queryByTestId('record-tonearm')).toBeNull();
   });
 
+  it('keeps the sign at its native 3:1 inside a 72px header from sm up, 56px on a phone', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    expect(css).toMatch(/--bw-header-h: 3\.5rem;/);
+    expect(css).toMatch(/@media \(min-width: 40rem\) \{\s*:root \{\s*--bw-header-h: 4\.5rem;/);
+    expect(css).toMatch(/width: calc\(var\(--bw-header-h\) \* 1086 \/ 362\);\s*object-fit: contain;/);
+  });
 });
 
 describe('Record store Library: Grid opens the album in Cover Flow', () => {
