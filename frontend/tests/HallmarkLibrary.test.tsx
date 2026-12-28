@@ -63,7 +63,7 @@ const FIX_LINKS = /Manage on Import|Missing MusicBrainz IDs|Fix missing IDs|Acqu
 const REVIEW_TEXT = /to review|need review|Needs attention|with review items|No review issues|Recording IDs OK|Needs IDs|In review queue|Review information|\d+ missing\b|not imported|Art (local|missing|broken|repair)|Clean\b/;
 
 async function openAlbum(name: string) {
-  const tile = screen.getAllByRole('article').find((t) => within(t).queryByText(name))!;
+  const tile = screen.getAllByRole('article').find((t) => within(t).queryByRole('heading', { name }))!;
   const trigger = within(tile).getByRole('button', { name: `Open ${name}` });
   trigger.focus();
   fireEvent.click(trigger);
@@ -114,7 +114,7 @@ describe('Hallmark Library', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
     expect(document.body.textContent).not.toMatch(REVIEW_TEXT);
-    const tile = screen.getAllByRole('article').find((t) => within(t).queryByText('OK Computer'))!;
+    const tile = screen.getAllByRole('article').find((t) => within(t).queryByRole('heading', { name: 'OK Computer' }))!;
     expect(within(tile).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Open OK Computer']);
 
     const { dialog } = await openAlbum('OK Computer');

@@ -346,26 +346,6 @@ body {
     cursor: not-allowed;
   }
 
-  /* No artist portrait: initials on a record label ringed by grooves. */
-  .lib-groove {
-    border-radius: inherit;
-    /* Grooves drawn as concentric SVG rings (zinc-800 on zinc-950), not a gradient. */
-    background: var(--color-zinc-950) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%232e2721' stroke-width='1'%3E%3Ccircle cx='50' cy='50' r='10'/%3E%3Ccircle cx='50' cy='50' r='13'/%3E%3Ccircle cx='50' cy='50' r='16'/%3E%3Ccircle cx='50' cy='50' r='19'/%3E%3Ccircle cx='50' cy='50' r='22'/%3E%3Ccircle cx='50' cy='50' r='25'/%3E%3Ccircle cx='50' cy='50' r='28'/%3E%3Ccircle cx='50' cy='50' r='31'/%3E%3Ccircle cx='50' cy='50' r='34'/%3E%3Ccircle cx='50' cy='50' r='37'/%3E%3Ccircle cx='50' cy='50' r='40'/%3E%3Ccircle cx='50' cy='50' r='43'/%3E%3Ccircle cx='50' cy='50' r='46'/%3E%3Ccircle cx='50' cy='50' r='49'/%3E%3Ccircle cx='50' cy='50' r='52'/%3E%3Ccircle cx='50' cy='50' r='55'/%3E%3Ccircle cx='50' cy='50' r='58'/%3E%3Ccircle cx='50' cy='50' r='61'/%3E%3Ccircle cx='50' cy='50' r='64'/%3E%3Ccircle cx='50' cy='50' r='67'/%3E%3Ccircle cx='50' cy='50' r='70'/%3E%3C/g%3E%3C/svg%3E") center / cover no-repeat;
-  }
-  .lib-label {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 58%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: var(--color-brass-900);
-    color: var(--color-brass-200);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1;
-  }
-
   /* Sleeves have depth: two sleeves showing behind in the crate, paper tooth on the face. */
   .sleeve {
     position: relative;
@@ -1351,7 +1331,7 @@ body {
     box-shadow: inset 0 2px 0 var(--bw-accent);
   }
 
-  /* Sleeves: the album cover at a fixed size, or authored sleeve paper with a record half out. */
+  /* Sleeves: the album cover at a fixed size, or the ivory stock jacket (.art-ph) when there is none. */
   .ops-sleeve {
     position: relative;
     display: inline-flex;
@@ -1368,31 +1348,6 @@ body {
     height: 100%;
     object-fit: cover;
   }
-  .ops-sleeve-blank {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-  .ops-sleeve-blank .ops-vinyl {
-    fill: var(--ops-vinyl);
-  }
-  .ops-sleeve-blank .ops-groove {
-    fill: none;
-    stroke: var(--ops-groove);
-    stroke-width: 1;
-  }
-  .ops-sleeve-blank .ops-label {
-    fill: var(--bw-accent);
-  }
-  .ops-sleeve-blank .ops-paper {
-    fill: var(--ops-paper);
-  }
-  .ops-sleeve-blank .ops-print {
-    stroke: var(--ops-paper-ink);
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-
   /* The listening station: the page's one wooden surface, the running job on its platter. */
   .ops-station {
     padding: clamp(1.25rem, 1rem + 1.5vw, 2.25rem);
@@ -1490,7 +1445,7 @@ body {
     grid-area: 1 / 1;
     position: relative;
   }
-  .ops-record-label .ops-sleeve-blank {
+  .ops-record-label .art-ph {
     display: none;
   }
   .ops-spindle {
@@ -1818,21 +1773,6 @@ body {
       0 0 0 2px color-mix(in srgb, var(--bw-accent) 88%, transparent),
       0 18px 32px -12px #000,
       0 2px 0 var(--color-walnut-950);
-  }
-
-  /* Designed placeholder (no art): the blank sleeve keeps the album initial in the display serif. */
-  .lib-sleeve-initial {
-    position: absolute;
-    left: 10%;
-    bottom: 9%;
-    z-index: 3;
-    font-family: var(--font-display);
-    font-size: clamp(1.25rem, 0.9rem + 2.4vw, 2.5rem);
-    font-weight: 600;
-    line-height: 1;
-    color: var(--color-brass-200);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-    pointer-events: none;
   }
 
   /* Cover Flow: the centred sleeve wears the brass edge, so the active one reads as selected. */
@@ -3254,3 +3194,133 @@ body {
   }
 }
 /* ── end Record store Library ──────────────────────────────────────────────────────────────────── */
+
+/* Artwork stand-ins (record-store placeholder kit). One system for every album and artist frame:
+   the ivory stock jacket for a missing cover, the oxblood catalogue card for a missing artist photo,
+   with the real names printed as live text. The frame is the size container, so the type and the
+   texture follow the frame: the 256px textures on thumbnails, text hidden where it cannot be read.
+   Presentation only: these images are never written anywhere or counted as real art. */
+:root {
+  --art-ph-ink: #39271c;
+  --art-ph-ivory: #f3e8cf;
+}
+@layer components {
+  .art-ph {
+    container-type: inline-size;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .art-ph-face {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 13%;
+    overflow: hidden;
+    text-align: center;
+    background-position: center;
+    background-size: cover;
+  }
+  .art-ph-album .art-ph-face {
+    background-color: #eddbb4;
+    background-image: url("/assets/record-store/placeholders/album-placeholder-ivory.webp");
+    color: var(--art-ph-ink);
+  }
+  .art-ph-artist .art-ph-face {
+    background-color: #4a221c;
+    background-image: url("/assets/record-store/placeholders/artist-placeholder-oxblood.webp");
+    color: var(--art-ph-ivory);
+  }
+  .art-ph-print {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.55em;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .art-ph-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    max-width: 100%;
+    overflow: hidden;
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.005em;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+    text-wrap: balance;
+    font-size: clamp(0.625rem, 11cqi, 2.75rem);
+  }
+  .art-ph-title[data-scale="xs"] { font-size: clamp(0.75rem, 27cqi, 6rem); line-height: 1; letter-spacing: -0.02em; }
+  .art-ph-title[data-scale="s"] { font-size: clamp(0.7rem, 15cqi, 3.75rem); }
+  .art-ph-title[data-scale="l"] { font-size: clamp(0.625rem, 9cqi, 2.25rem); }
+  .art-ph-title[data-scale="xl"] { font-size: clamp(0.625rem, 7.5cqi, 1.875rem); -webkit-line-clamp: 5; line-clamp: 5; }
+  /* The artist under an album title: the body face, smaller and quieter, one line. */
+  .art-ph-by {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: clamp(0.625rem, 6.5cqi, 1.1rem);
+    line-height: 1.2;
+    opacity: 0.72;
+  }
+  /* The catalogue card's name sits over a short brass rule, like a typed index card. */
+  .art-ph-artist .art-ph-print::after {
+    content: "";
+    width: 2.25em;
+    height: 1px;
+    background: color-mix(in srgb, var(--color-brass-400) 80%, transparent);
+    font-size: clamp(0.625rem, 8cqi, 2rem);
+  }
+  @container (max-width: 9rem) {
+    .art-ph-by,
+    .art-ph-artist .art-ph-print::after {
+      display: none;
+    }
+    .art-ph-face {
+      padding: 11%;
+    }
+  }
+  @container (max-width: 8rem) {
+    .art-ph-album .art-ph-face {
+      background-image: url("/assets/record-store/placeholders/album-placeholder-ivory-small.webp");
+    }
+    .art-ph-artist .art-ph-face {
+      background-image: url("/assets/record-store/placeholders/artist-placeholder-oxblood-small.webp");
+    }
+    .art-ph-title {
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+    }
+  }
+  /* Thumbnails: the label beside the sleeve names it, so the jacket goes unprinted. */
+  @container (max-width: 3rem) {
+    .art-ph-print {
+      display: none;
+    }
+  }
+  /* The photo credit under an artist's name: small, quiet, there when someone looks for it. */
+  .lib-photo-credit {
+    margin-top: 0.25rem;
+    font-size: 0.6875rem;
+    line-height: 1.3;
+    color: var(--color-muted);
+    overflow-wrap: anywhere;
+  }
+  .lib-photo-credit a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--color-muted) 50%, transparent);
+    text-underline-offset: 2px;
+  }
+  .lib-photo-credit a:hover,
+  .lib-photo-credit a:focus-visible {
+    color: var(--color-brass-200);
+  }
+}

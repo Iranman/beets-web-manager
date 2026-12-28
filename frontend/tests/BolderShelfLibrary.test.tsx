@@ -9,7 +9,7 @@ import { getStats } from '../src/api/client';
 import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 
 // Bolder Shelf: the Library's deeper-walnut / bolder-brass evolution. Covers the new liner-note
-// stat band (counts still single text nodes), the designed placeholder initial, the loading
+// stat band (counts still single text nodes), the ivory no-art jacket, the loading
 // skeleton, and the character empty state with its onboarding way in.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
@@ -67,7 +67,7 @@ describe('Bolder Shelf Library', () => {
     expect(styles).not.toMatch(/\.lib-liner\s*\{[^}]*border-radius/);
   });
 
-  it('prints the album initial in the display face on the no-art placeholder', async () => {
+  it('prints the real album title and artist on the ivory jacket when there is no art', async () => {
     vi.mocked(apiGet).mockResolvedValue({
       ok: true,
       reconciled: true,
@@ -79,11 +79,13 @@ describe('Bolder Shelf Library', () => {
     await act(async () => {});
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
 
-    const tile = screen.getAllByRole('article').find((t) => within(t).queryByText('Loose Folder'))!;
+    const tile = screen.getAllByRole('article').find((t) => within(t).queryByRole('heading', { name: 'Loose Folder' }))!;
     const placeholder = within(tile).getByTestId('sleeve-placeholder');
-    const initial = placeholder.querySelector('.lib-sleeve-initial');
-    expect(initial?.textContent).toBe('L');
-    expect(initial?.getAttribute('aria-hidden')).toBe('true');
+    // The whole title, never a lone giant initial; decorative (the tile names the album).
+    expect(placeholder.querySelector('.art-ph-title')?.textContent).toBe('Loose Folder');
+    expect(placeholder.querySelector('.art-ph-by')?.textContent).toBe('Radiohead');
+    expect(placeholder.querySelector('.art-ph-print')?.getAttribute('aria-hidden')).toBe('true');
+    expect(placeholder.classList.contains('art-ph-album')).toBe(true);
     // Still the accessible "No cover art" name, and no action buttons on the tile.
     expect(within(tile).getByText('No cover art')).toBeTruthy();
     expect(within(tile).getAllByRole('button')).toHaveLength(1);

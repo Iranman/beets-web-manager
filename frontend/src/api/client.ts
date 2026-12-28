@@ -976,7 +976,15 @@ export function getJobResult<T>(jobResponse: { result?: unknown }): T | null {
   return (jobResponse.result as T) ?? null;
 }
 
-export function getArtistImageUrl(artist: string): Promise<{ ok: boolean; url?: string; source?: string }> {
+/** The artist's photo URL. `license`, `attribution` and `source_url` come with a photo whose source requires credit. */
+export function getArtistImageUrl(artist: string): Promise<{
+  ok: boolean;
+  url?: string;
+  source?: string;
+  license?: string;
+  attribution?: string;
+  source_url?: string;
+}> {
   return apiJson(`/api/artist-image-url?artist=${encodeURIComponent(artist)}`);
 }
 
