@@ -11,7 +11,7 @@ from beets import config  # noqa: E402
 
 def polluted():
     try:
-        return "canonical_artist" in str(config["paths"].get())
+        return any("canonical_artist" in str(v.get()) for _k, v in config["paths"].items())
     except Exception:
         return False
 
