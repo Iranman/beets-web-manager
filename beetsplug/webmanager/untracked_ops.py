@@ -28,6 +28,13 @@ POST /webmanager/untracked/quarantine
     Rollback moves every file back; it refuses (never half-succeeds) when a
     quarantined file is missing or an original path is occupied.
 
+POST /webmanager/untracked/repoint
+    {"item_id", "path", "sha256", "target", "target_sha256"}
+    Re-points a tracked item at an untracked copy of the same audio and
+    quarantines the item's own file (plugin 1.32.0, capability
+    ``untracked_repoint``; artist-folder consolidation collisions). Rollback
+    moves the file back and restores the row.
+
 POST /webmanager/untracked/rollback  {"record_id": "<32 hex>"}
 GET  /webmanager/untracked/<record_id>
 
@@ -49,7 +56,7 @@ from beets.library import Item
 from flask import g, jsonify, request
 
 from . import operations as ops
-from .engine_common import _SHA256, _error, _fspath, _quarantine_root, _sha256_file
+from .engine_common import _SHA256, _error, _fspath, _jsonable, _quarantine_root, _sha256_file
 
 _RECORD_ID = re.compile(r"[0-9a-f]{32}")
 
@@ -394,6 +401,140 @@ def run_untracked_quarantine():
         return _error("Quarantine failed; files were restored", "QUARANTINE_FAILED", 500)
 
 
+# Audio properties of the file itself; a repoint takes them from the kept
+# file so the row describes the bytes it now points at. Identity tags stay.
+REPOINT_AUDIO_FIELDS = ("length", "bitrate", "bitrate_mode", "encoder_info", "encoder_settings",
+                        "format", "samplerate", "bitdepth", "channels", "mtime")
+
+
+def _finish_repoint(lib, item, manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """Point the row at the kept file (the duplicate is already quarantined)."""
+    target = manifest["target"]
+    kept = Item.from_path(target)  # reads the kept file; nothing is written to it
+    for field in REPOINT_AUDIO_FIELDS:
+        if field == "mtime":
+            item.mtime = os.path.getmtime(target)
+        else:
+            item[field] = kept.get(field)
+    item.path = os.fsencode(target)
+    item.store()
+    fresh = lib.get_item(item.id)
+    if fresh is None or _fspath(fresh.path) != target:
+        raise RuntimeError("repoint postcondition failed")
+    result = {"success": True, "record_id": manifest["record_id"], "item_id": item.id,
+              "path": manifest["path"], "target": target, "quarantine_path": manifest["quarantine_path"]}
+    manifest.update(status="applied", result=result)
+    _save(manifest)
+    return result
+
+
+@ops.webmanager_bp.route("/untracked/repoint", methods=["POST"])
+def run_untracked_repoint():
+    """Re-point one tracked item at an untracked copy of the same audio and
+    quarantine the item's own file (never deleted).
+
+    ``{"item_id", "path", "sha256", "target", "target_sha256"}``: ``path`` is
+    the item's current file, ``target`` the untracked file it should use
+    instead (for example the copy another manager already keeps in the
+    canonical folder). Web Manager decides that both are the same audio
+    (byte or fingerprint proof); this op only checks that nothing changed
+    since: the row still points at ``path``, both hashes still match and
+    ``target`` is still untracked. The row keeps every identity tag; only
+    its path and the audio properties read from ``target`` change. Nothing
+    is written to either file. Rollback (``/untracked/rollback``) moves the
+    file back and restores the row. A retry of an apply a crash cut short
+    (file already quarantined, row not yet stored) finishes it."""
+    data = request.get_json(force=True, silent=True) or {}
+    lib = g.lib
+    record_id, recorded, early = _replay("repoint")
+    if early is not None:
+        return early
+    op_id, _fp, early = ops._idempotency_precheck("untracked_repoint", data)
+    if early is not None:
+        return early
+
+    def fail(message: str, code: str, status: int = 400):
+        ops.update_operation(op_id, "failed", error=message, error_code=code)
+        return _error(message, code, status)
+
+    try:
+        item = lib.get_item(int(data.get("item_id")))
+    except (TypeError, ValueError):
+        return fail("item_id must be an integer", "INVALID_ITEM_ID")
+    if item is None:
+        return fail("item not found", "ITEM_NOT_FOUND", 404)
+    path = _safe_audio_path(data.get("path"))
+    target = _safe_audio_path(data.get("target"))
+    if path is None or target is None:
+        return fail("a path is outside the allowed roots", "PATH_INVALID")
+    if path == target:
+        return fail("path and target are the same file", "SAME_FILE")
+    sha, target_sha = data.get("sha256"), data.get("target_sha256")
+    if not all(isinstance(v, str) and _SHA256.fullmatch(v) for v in (sha, target_sha)):
+        return fail("sha256 and target_sha256 are required", "INVALID_SHA256")
+
+    resume = (isinstance(recorded, dict) and recorded.get("status") == "applying"
+              and recorded.get("path") == path and recorded.get("target") == target
+              and recorded.get("item_id") == item.id and recorded.get("quarantine_path"))
+    if resume and not os.path.exists(path) and os.path.isfile(recorded["quarantine_path"]):
+        # A crash after the quarantine move and before the row store.
+        if os.path.realpath(_fspath(item.path)) != path:
+            return fail("the item changed since the interrupted repoint", "ITEM_DRIFT", 409)
+        if _sha256_file(recorded["quarantine_path"]) != sha or _sha256_file(target) != target_sha:
+            return fail("a file changed since review", "CONTENT_DRIFT", 409)
+        try:
+            with ops.mutation_lock:
+                result = _finish_repoint(lib, item, recorded)
+        except Exception:
+            ops.log.exception("untracked repoint resume failed")
+            return fail("Repoint could not be finished", "REPOINT_FAILED", 500)
+        ops.update_operation(op_id, "succeeded", result=result)
+        return jsonify({"operation_id": op_id, "resumed": True, **result})
+
+    if os.path.realpath(_fspath(item.path)) != path:
+        return fail("the item no longer points at path", "ITEM_DRIFT", 409)
+    for p in (path, target):
+        if not os.path.isfile(p):
+            return fail(f"{p} not found", "FILE_NOT_FOUND", 404)
+    if _is_tracked(lib, target):
+        return fail("target is tracked", "FILE_IS_TRACKED", 409)
+    if _sha256_file(path) != sha or _sha256_file(target) != target_sha:
+        return fail("a file changed since review", "CONTENT_DRIFT", 409)
+
+    folder = _record_dir(record_id)
+    qpath = os.path.join(folder, "files", f"000_{os.path.basename(path)}")
+    manifest = {"record_id": record_id, "kind": "repoint", "operation_id": op_id, "status": "applying",
+                "item_id": item.id, "path": path, "sha256": sha, "target": target, "target_sha256": target_sha,
+                "quarantine_path": qpath, "before": {f: _jsonable(item.get(f)) for f in REPOINT_AUDIO_FIELDS}}
+    moved = False
+    try:
+        with ops.mutation_lock:
+            _save(manifest)  # before the move: a crash leaves a record a retry can finish
+            os.makedirs(os.path.dirname(qpath), exist_ok=True)
+            shutil.move(path, qpath)
+            moved = True
+            result = _finish_repoint(lib, item, manifest)
+        ops.update_operation(op_id, "succeeded", result=result)
+        return jsonify({"operation_id": op_id, **result})
+    except Exception:
+        ops.log.exception("untracked repoint failed; restoring")
+        try:
+            with ops.mutation_lock:
+                if moved and os.path.exists(qpath) and not os.path.exists(path):
+                    shutil.move(qpath, path)
+                fresh = lib.get_item(item.id)
+                if fresh is not None and _fspath(fresh.path) != path:
+                    fresh.update(manifest["before"])
+                    fresh.path = os.fsencode(path)
+                    fresh.store()
+                manifest.update(status="compensated")
+                _save(manifest)
+        except Exception:
+            ops.log.exception("untracked repoint compensation failed")
+        ops.update_operation(op_id, "failed", error="Repoint failed", error_code="REPOINT_FAILED")
+        return _error("Repoint failed; the item and its file were restored", "REPOINT_FAILED", 500)
+
+
 @ops.webmanager_bp.route("/untracked/rollback", methods=["POST"])
 def run_untracked_rollback():
     data = request.get_json(force=True, silent=True) or {}
@@ -420,6 +561,14 @@ def run_untracked_rollback():
         expected = {int(f["item_id"]): f["path"] for f in manifest["files"]}
         if {i.id: _fspath(i.path) for i in album.items()} != expected:
             return _error("the album row no longer holds exactly the attached items", "ALBUM_DRIFT", 409)
+    elif manifest["kind"] == "repoint":
+        item = lib.get_item(int(manifest["item_id"]))
+        if item is None or _fspath(item.path) != manifest["target"]:
+            return _error("the re-pointed item changed or is gone", "ITEM_DRIFT", 409)
+        if not os.path.isfile(manifest["quarantine_path"]):
+            return _error("quarantined file missing", "QUARANTINE_FILE_MISSING", 409)
+        if os.path.exists(manifest["path"]):
+            return _error(f"{manifest['path']} is occupied", "ORIGINAL_PATH_OCCUPIED", 409)
     else:
         for rec in manifest["files"]:
             if not os.path.isfile(rec["quarantine_path"]):
@@ -445,6 +594,16 @@ def run_untracked_rollback():
                 result = {"success": True, "record_id": record_id, "removed_album_id": manifest["album_id"],
                           "removed_item_ids": [f["item_id"] for f in manifest["files"]],
                           "files_untouched": all(os.path.isfile(f["path"]) for f in manifest["files"])}
+            elif manifest["kind"] == "repoint":
+                os.makedirs(os.path.dirname(manifest["path"]), exist_ok=True)
+                shutil.move(manifest["quarantine_path"], manifest["path"])
+                restored.append(manifest["path"])
+                item = lib.get_item(int(manifest["item_id"]))
+                item.update(manifest.get("before") or {})
+                item.path = os.fsencode(manifest["path"])
+                item.store()
+                result = {"success": True, "record_id": record_id, "item_id": manifest["item_id"],
+                          "restored": restored, "target_untouched": os.path.isfile(manifest["target"])}
             else:
                 for rec in manifest["files"]:
                     os.makedirs(os.path.dirname(rec["original_path"]), exist_ok=True)
@@ -462,6 +621,8 @@ def run_untracked_rollback():
                 if manifest["kind"] == "attach_album":
                     # Rows cannot be half-removed silently: a human decides.
                     raise RuntimeError("attach-album rollback stopped part-way")
+                if manifest["kind"] == "repoint":
+                    raise RuntimeError("repoint rollback stopped part-way")
                 by_orig = {r["original_path"]: r for r in manifest.get("files") or []}
                 for orig in restored:
                     shutil.move(orig, by_orig[orig]["quarantine_path"])

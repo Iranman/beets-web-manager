@@ -313,3 +313,21 @@ def destination_preview():
         "library_directory": util.displayable_path(lib.directory),
         "items": out,
     })
+
+
+@ops.webmanager_bp.route("/path-settings", methods=["GET"])
+def path_settings():
+    """``GET /webmanager/path-settings`` (plugin 1.32.0, capability
+    ``path_settings``): the settings Beets uses to turn a name into a path
+    component, so Web Manager builds artist-folder names exactly as Beets
+    does (ADR 0008): ``replace`` (the user's ``replace:`` patterns, in
+    order, as ``[pattern, replacement]``), ``asciify_paths``,
+    ``max_filename_length`` (Beets' effective value) and
+    ``path_sep_replace``. Read-only."""
+    lib = g.lib
+    return jsonify({
+        "replace": [[regex.pattern, repl] for regex, repl in (getattr(lib, "replacements", None) or [])],
+        "asciify_paths": bool(beets_config["asciify_paths"].get(bool)),
+        "max_filename_length": int(util.get_max_filename_length()),
+        "path_sep_replace": beets_config["path_sep_replace"].as_str(),
+    })

@@ -1015,6 +1015,23 @@ class BeetsAdapter:
         return self._request("POST", "/webmanager/untracked/quarantine", json_data={"files": files},
                              headers={"Idempotency-Key": idempotency_key})
 
+    def untracked_repoint(self, item_id: int, path: str, sha256: str, target: str, target_sha256: str,
+                          idempotency_key: str) -> Dict[str, Any]:
+        """Point a tracked item at an untracked copy of the same audio and
+        quarantine its own file (plugin 1.32.0, ``untracked_repoint``). The
+        caller proved the two are the same audio; rollback is
+        ``untracked_rollback(record_id)``."""
+        payload = {"item_id": int(item_id), "path": path, "sha256": sha256,
+                   "target": target, "target_sha256": target_sha256}
+        return self._request("POST", "/webmanager/untracked/repoint", json_data=payload,
+                             headers={"Idempotency-Key": idempotency_key})
+
+    def path_settings(self) -> Dict[str, Any]:
+        """Beets' path-component settings (plugin 1.32.0, ``path_settings``):
+        ``replace`` ([pattern, replacement] pairs), ``asciify_paths``,
+        ``max_filename_length``, ``path_sep_replace``."""
+        return self._request("GET", "/webmanager/path-settings")
+
     def untracked_rollback(self, record_id: str, idempotency_key: Optional[str] = None) -> Dict[str, Any]:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         return self._request("POST", "/webmanager/untracked/rollback", json_data={"record_id": str(record_id or "")},
