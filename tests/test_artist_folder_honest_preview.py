@@ -115,13 +115,13 @@ class CleanAllPreviewTests(unittest.TestCase):
 
     def test_task_completes_with_the_preview_and_moves_nothing(self):
         from routes_maintenance import _clean_all_record_artist_folder_merge
-        log = []
+        log, cancel = [], object()
         preview = {"ok": True, "report": {"artists_audited": 3, "duplicate_folders": {"total": 2}, "album_moves": 4},
                    "unresolved": [{"path": "/m/x", "reason": "no_folder_mbid"}],
                    "batches": [{"operation_id": "txn_1_aaaaaaaaaaaa"}]}
         with mock.patch("backend.artist_consolidation.preview", return_value=preview) as prev:
-            result = ms._maintenance_artist_folder_merge_step(log, None, str(ROOT))
-        prev.assert_called_once_with(str(ROOT), artist_mbid="", log=log)
+            result = ms._maintenance_artist_folder_merge_step(log, cancel, str(ROOT))
+        prev.assert_called_once_with(str(ROOT), artist_mbid="", log=log, cancel_event=cancel)
         self.assertEqual(result["operation_ids"], ["txn_1_aaaaaaaaaaaa"])
         self.assertNotIn("error_code", result)
         run = mock.Mock(log=log, tasks=[{"id": "artist_folder_merge"}], task_index={"artist_folder_merge": 0})
