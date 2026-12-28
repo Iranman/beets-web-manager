@@ -32,6 +32,45 @@ Before any deploy that can touch the library, also take the database copy
 `scripts/backup.sh` makes (online SQLite backup of `musiclibrary.blb`): the
 rollout backup below deliberately never copies the library database.
 
+### `backup.sh` self-verification and pinned copies
+
+`backup.sh` verifies every archive it writes before it exits 0: it extracts
+the archive into a private `mktemp` folder next to it, checks every file
+against `MANIFEST.txt` (and that no file is missing or extra), compares the
+restored `web-manager-data` and metadata trash name lists with what was
+copied, and runs `PRAGMA integrity_check` on the restored `musiclibrary.blb`
+(with album/item counts) and on every restored Web Manager SQLite database. A
+failed check is a failed backup: non-zero exit and no archive left behind.
+The temporary folder is removed on success and on failure. It never accepts
+tar's exit status 1 and never silences tar's file-changed warning (a CI test
+fails if either comes back): Web Manager's folder is copied file by file
+instead (by `python3`, every folder and file opened relative to its parent
+without following links; links are skipped and counted, and an archive that
+would hold one fails), so a busy instance (running jobs, lock heartbeats, WAL
+databases) backs up cleanly. Peak disk use is about twice the uncompressed
+backup size (staging copy, archive and verification copy at once).
+
+A successful run ends with lines like:
+
+```
+verify beets/musiclibrary.blb: integrity_check ok albums=<n> items=<n>
+verify archive: sha256:<64 hex>
+verify beets/musiclibrary.blb copy: sha256:<64 hex>
+backup.sh script: sha256:<64 hex>
+verify: ok
+```
+
+If you run a pinned copy of `backup.sh` (for example from a restricted
+wrapper that checks a `sha256sum -c` list), update it after every release
+that changes `scripts/backup.sh`, and check drift on every run: the
+`backup.sh script: sha256:` line must equal
+`git show vX.Y.Z:scripts/backup.sh | sha256sum` for the release you run. Copy
+the exact blob of the tag (not a working-tree file), confirm its sha256
+before installing it, install it with `install -o root -g root -m 0644`, then
+regenerate the checksum list from the installed files and verify it with
+`sha256sum -c`. Never re-install an older `backup.sh` from an earlier note:
+the release blob is the only source.
+
 ## Which version to deploy
 
 Always deploy a tagged, published release of `beets-web-manager` (e.g. `0.1.5`, `0.1.6`, `1.0.0`).
