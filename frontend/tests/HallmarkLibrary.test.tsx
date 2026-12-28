@@ -13,6 +13,7 @@ import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 // kept decorative, and the sleeve flip on a dialog whose hidden face is inert.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => Promise.resolve({ tracks: [] })),
   getStats: vi.fn(() => new Promise(() => {})),
@@ -34,7 +35,11 @@ const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({
 const styles = readFileSync(join(__dirname, '../src/styles.css'), 'utf8');
 
 // These cover the crate grid, now the alternate view behind the Cover Flow / Grid toggle.
-beforeEach(() => localStorage.setItem('library.view', 'grid'));
+// These cover the artist grid (the List view); the record-store crates have their own tests.
+beforeEach(() => {
+  localStorage.setItem('library.view', 'grid');
+  localStorage.setItem('library.browse', 'list');
+});
 afterEach(cleanup);
 
 async function renderLibrary() {

@@ -1,8 +1,13 @@
 import { expect, libraryAlbums, test } from '../fixtures';
 
-// These specs walk the crate grid; Cover Flow is the default view, so pick Grid first.
+// These specs walk the artist List and the album Grid. Crates and Cover Flow are the defaults and
+// have their own walkthrough at the end of this file.
+test.describe('list and grid', () => {
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('library.view', 'grid'));
+  await page.addInitScript(() => {
+    localStorage.setItem('library.view', 'grid');
+    localStorage.setItem('library.browse', 'list');
+  });
 });
 
 test('search narrows artists; clearing brings them back', async ({ page }) => {
@@ -88,4 +93,47 @@ test('album without IDs shows no issue marker or fix link in Library, and appear
   await page.goto('/import?tab=missing-ids');
   await expect(page.getByRole('main')).toContainText('Untagged Sessions');
   await expect(page.getByRole('main')).not.toContainText('Glass Horizons');
+});
+});
+
+test.describe('record store crates and Cover Flow (defaults)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.removeItem('library.view');
+      localStorage.removeItem('library.browse');
+    });
+  });
+
+  test('crates open by initial, a divider card opens the artist, and Back returns to the crate', async ({ page }) => {
+    await page.goto('/library');
+    const crates = page.getByRole('region', { name: 'Browse artists by initial' });
+    await expect(crates.getByRole('button', { name: /^Q: no artists$/ })).toBeDisabled();
+    await crates.getByRole('button', { name: /^S: \d+ artists?$/ }).click();
+    await expect(page).toHaveURL(/[?&]letter=S/);
+    await expect(page.getByRole('heading', { name: 'Artists — S' })).toBeVisible();
+    await page.getByTestId('artist-divider').filter({ hasText: 'Synthetic Aurora' }).click();
+    await expect(page.getByRole('region', { name: 'Albums' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Artists — S' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Artists — S' })).toBeVisible();
+    await page.getByRole('button', { name: /All crates/ }).click();
+    await expect(crates).toBeVisible();
+  });
+
+  test('the centred sleeve turns over in place to its tracklist and lays face up again', async ({ page }) => {
+    await page.goto(`/library?artist=${encodeURIComponent('Synthetic Aurora')}`);
+    const albums = page.getByRole('region', { name: 'Albums' });
+    const centred = albums.locator('[aria-current="true"]');
+    const before = await centred.getAttribute('aria-label');
+    await albums.focus();
+    await page.keyboard.press('Enter');
+    const back = page.getByRole('group', { name: /, back cover$/ });
+    await expect(back.getByRole('region', { name: 'Tracklist' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(centred).toHaveAttribute('aria-label', before ?? '');
+    await page.keyboard.press('Escape');
+    await expect(back).toHaveCount(0);
+    await expect(albums).toBeVisible();
+  });
 });

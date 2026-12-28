@@ -13,6 +13,7 @@ import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 // skeleton, and the character empty state with its onboarding way in.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
   getStats: vi.fn(() => new Promise(() => {})),
@@ -33,7 +34,11 @@ const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({
 
 const styles = readFileSync(join(__dirname, '../src/styles.css'), 'utf8');
 
-beforeEach(() => localStorage.setItem('library.view', 'grid'));
+// These cover the artist grid (the List view); the record-store crates have their own tests.
+beforeEach(() => {
+  localStorage.setItem('library.view', 'grid');
+  localStorage.setItem('library.browse', 'list');
+});
 afterEach(cleanup);
 
 describe('Bolder Shelf Library', () => {

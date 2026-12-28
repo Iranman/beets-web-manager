@@ -155,6 +155,8 @@ export interface LibraryAlbum {
   folder_fragment_of?: number;
   /** The artist's "Singles & loose tracks" card: singletons and loose files, not an album. */
   singles_bucket?: boolean;
+  /** A collaboration card shown under a credited artist who does not own the album. */
+  virtual_appearance?: boolean;
   artpath?: string;
   disk_art?: string;
   tracks?: LibraryTrack[];

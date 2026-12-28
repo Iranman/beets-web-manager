@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import Library from '../src/views/Library';
@@ -18,6 +18,7 @@ import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => Promise.resolve({ tracks: [] })),
   getStats: vi.fn(() => new Promise(() => {})),
@@ -138,7 +139,11 @@ async function openGammaRay() {
   return screen.getByRole('region', { name: 'Albums' });
 }
 
-beforeEach(() => localStorage.clear());
+// The artist grid (the List view); the record-store crates have their own tests.
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem('library.browse', 'list');
+});
 afterEach(cleanup);
 
 describe('Library Cover Flow', () => {
@@ -179,14 +184,19 @@ describe('Library Cover Flow', () => {
     expect(screen.getByRole('button', { name: 'Album One by Gamma Ray, 1 of 2' }).getAttribute('aria-current')).toBe('true');
   });
 
-  it('Enter opens the centred album on its back cover', async () => {
+  it('Enter turns the centred album over in place, on the shelf, to its back cover', async () => {
     await renderLibrary();
     const albums = await openGammaRay();
     expect(screen.getByRole('button', { name: 'Album One by Gamma Ray, 1 of 2' })).toBeTruthy();
     fireEvent.keyDown(albums, { key: 'ArrowRight' });
     fireEvent.keyDown(albums, { key: 'Enter' });
     await act(async () => {});
-    expect(await screen.findByRole('dialog', { name: 'Two' })).toBeTruthy();
+    // No dialog: the back cover stands where the sleeve stood, and the carousel stays put.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const back = await screen.findByRole('group', { name: 'Two, back cover' });
+    expect(within(back).getByRole('heading', { name: 'Two' })).toBeTruthy();
+    expect(within(back).getByRole('region', { name: 'Tracklist' })).toBeTruthy();
+    expect(centred('Albums')).toBe('Album Two by Gamma Ray, 2 of 2');
   });
 
   it('remembers the album Grid choice in localStorage', async () => {
@@ -235,15 +245,16 @@ describe('Library Cover Flow', () => {
     expect(screen.getByRole('button', { name: /Beta Choir artwork/ })).toBeTruthy();
   });
 
-  it('Escape while the back cover is open closes only the dialog', async () => {
+  it('Escape on the turned sleeve only lays it face up again: the albums and the centred one stay', async () => {
     await renderLibrary();
     const albums = await openGammaRay();
     fireEvent.keyDown(albums, { key: 'Enter' });
-    const dialog = await screen.findByRole('dialog', { name: 'One' });
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 2000 });
+    const back = await screen.findByRole('group', { name: 'One, back cover' });
+    fireEvent.keyDown(within(back).getByRole('heading', { name: 'One' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'One, back cover' })).toBeNull(), { timeout: 2000 });
     expect(screen.getByRole('region', { name: 'Albums' })).toBeTruthy();
     expect(centred('Albums')).toBe('Album One by Gamma Ray, 1 of 2');
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Albums' }));
   });
 
   it('after clicking a side sleeve, focus survives the sleeve leaving the window', () => {

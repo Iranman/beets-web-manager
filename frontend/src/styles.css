@@ -905,15 +905,21 @@ body {
     background-image: var(--wood-grain);
     background-size: max(100%, 1200px) 240px;
   }
-  /* The shelf: a dark lacquered board under the sleeves; the reflections sit on its gloss. */
+  /* The shelf: a thin walnut plank under the sleeves, its lit top face and darker front edge
+     split by a seam, casting a soft shadow down the stage. */
   .cf-floor {
     position: absolute;
     right: 0;
-    bottom: 0;
     left: 0;
-    background: color-mix(in srgb, var(--color-zinc-950) 82%, transparent);
+    height: 1.375rem;
     border-top: 1px solid color-mix(in srgb, var(--color-brass-300) 22%, var(--color-walnut-700));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-zinc-50) 8%, transparent);
+    background:
+      linear-gradient(180deg, rgb(255 226 178 / 0.12), transparent 38%),
+      linear-gradient(180deg, transparent 44%, rgb(8 5 3 / 0.55) 44%, rgb(8 5 3 / 0.55) 50%, rgb(8 5 3 / 0.22) 50%),
+      var(--wood-grain),
+      var(--color-walnut-700);
+    background-size: 100% 100%, 100% 100%, max(100%, 1200px) 240px, auto;
+    box-shadow: 0 16px 24px -12px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 236 200 / 0.1);
   }
   /* Its own stacking context: the sleeves' and arrows' z-index never climb over a dialog. */
   .cf-frame {
@@ -965,7 +971,7 @@ body {
     margin-top: 2px;
     overflow: hidden;
     transform: scaleY(-1);
-    opacity: 0.32;
+    opacity: 0.18;
     pointer-events: none;
     mask-image: linear-gradient(to top, #000, transparent 45%);
   }
@@ -2665,3 +2671,382 @@ body {
   }
 }
 /* ── end Bolder Settings ─────────────────────────────────────────────────────────────────────── */
+
+/* ── Record store Library (DESIGN.md "Record store Library") ──────────────────────────────────────
+   The header's neon sign on walnut, the Recently Added wall, the # and A-Z crates, the artist divider
+   cards and the in-place sleeve flip on the Cover Flow shelf. Authored CSS over the walnut, brass and
+   paper tokens above; no image files. */
+@layer components {
+  /* Neon sign: the drawing glows by itself and throws its red and amber light onto the plank strip
+     behind it (both SVG filters, in NeonSign.tsx); the planks fade into the header on every side,
+     so they never read as a panel. */
+  .neon-sign {
+    --neon-h: 2rem;
+    /* Tube colours: red-orange glass for BEETS, amber for the record, warm ivory for WEB MANAGER. */
+    --neon-red: #ff5a2e;
+    --neon-red-glow: #ff3b14;
+    --neon-red-channel: #5c1208;
+    --neon-amber: #ffb53d;
+    --neon-amber-glow: #ffa21f;
+    --neon-core: #ffeec4;
+    --neon-ivory: #fff3d4;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    width: 2rem;
+    overflow: hidden;
+  }
+  .neon-sign-art {
+    flex: none;
+    overflow: visible;
+    width: calc(var(--neon-h) * 326 / 60);
+    height: var(--neon-h);
+    max-width: none;
+  }
+  .neon-flood-red { flood-color: var(--neon-red-glow); }
+  .neon-flood-amber { flood-color: var(--neon-amber-glow); }
+  .neon-spill-red { fill: var(--neon-red-glow); }
+  .neon-spill-amber { fill: var(--neon-amber-glow); }
+  .neon-spill-ivory { fill: var(--neon-amber); }
+  .neon-record { stroke: var(--neon-amber); }
+  .neon-core { stroke: var(--neon-core); }
+  .neon-dot { fill: var(--neon-core); }
+  .neon-tube { stroke: var(--neon-red); }
+  .neon-channel { stroke: var(--neon-red-channel); }
+  .neon-words {
+    fill: var(--neon-ivory);
+    font-family: "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
+  }
+  .neon-sign::before {
+    content: "";
+    position: absolute;
+    inset: 0 -0.75rem;
+    z-index: -1;
+    display: none;
+    background:
+      repeating-linear-gradient(180deg, transparent 0 13px, rgb(8 5 3 / 0.55) 13px 14px, rgb(255 222 176 / 0.05) 14px 15px),
+      var(--wood-grain),
+      var(--color-walnut-800);
+    background-size: 100% 100%, 600px 120px, auto;
+    mask-image: linear-gradient(90deg, transparent, #000 12%, #000 80%, transparent), linear-gradient(180deg, transparent, #000 18%, #000 82%, transparent);
+    mask-composite: intersect;
+  }
+  /* A phone shows the record alone: no plank and no spilled light, so nothing reads as a box. */
+  @media (max-width: 39.99rem) {
+    .neon-spill {
+      display: none;
+    }
+  }
+  @media (min-width: 40rem) {
+    .neon-sign {
+      width: auto;
+      overflow: visible;
+    }
+    .neon-sign::before {
+      display: block;
+    }
+  }
+  @media (min-width: 64rem) {
+    .neon-sign {
+      --neon-h: 2.5rem;
+    }
+  }
+
+  /* Recently Added: covers standing on a walnut ledge under a warm wash of light. */
+  .recent-wall {
+    position: relative;
+    padding: 0.75rem 0.5rem 0;
+    background: linear-gradient(180deg, rgb(226 178 92 / 0.1), transparent 70%);
+    border-radius: 0.25rem 0.25rem 0 0;
+  }
+  .recent-wall::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 0.875rem;
+    border-top: 1px solid color-mix(in srgb, var(--color-brass-300) 22%, var(--color-walnut-700));
+    border-radius: 2px;
+    background: linear-gradient(180deg, rgb(255 226 178 / 0.12), transparent 50%), var(--wood-grain), var(--color-walnut-700);
+    background-size: 100% 100%, max(100%, 1200px) 240px, auto;
+    box-shadow: 0 12px 18px -10px rgb(0 0 0 / 0.9);
+    pointer-events: none;
+  }
+  .recent-wall-row {
+    display: flex;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0.5rem 0.25rem 0.875rem;
+    overflow-x: auto;
+    list-style: none;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .recent-wall-row > li {
+    flex: none;
+    scroll-snap-align: start;
+  }
+  .recent-cover {
+    position: relative;
+    display: block;
+    width: clamp(6.5rem, 10vw, 9.5rem);
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 2px;
+    box-shadow: 0 12px 18px -10px #000, 0 0 0 1px rgb(8 5 3 / 0.5);
+    transition: transform var(--dur-lift) var(--ease-out);
+  }
+  .recent-cover:hover,
+  .recent-cover:focus-visible {
+    transform: translateY(-3px);
+  }
+  .recent-cover:active {
+    transform: translateY(-1px);
+  }
+  .recent-cover-caption {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 1.25rem 0.5rem 0.375rem;
+    background: linear-gradient(180deg, transparent, rgb(20 13 8 / 0.94) 45%);
+    color: var(--color-zinc-200);
+    font-size: 0.75rem;
+    line-height: 1.3;
+    text-align: left;
+    opacity: 0;
+    transition: opacity var(--dur-hover) var(--ease-out);
+  }
+  .recent-cover-caption > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .recent-cover-title {
+    color: var(--color-zinc-50);
+    font-weight: 600;
+  }
+  .recent-cover:hover .recent-cover-caption,
+  .recent-cover:focus-visible .recent-cover-caption {
+    opacity: 1;
+  }
+  /* No hover on touch: the names stay printed on the cover's foot. */
+  @media (hover: none) {
+    .recent-cover-caption {
+      opacity: 1;
+    }
+  }
+
+  /* The crates: a walnut bin per initial, sleeve tops showing behind a cream divider card. */
+  .crate-bins {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 4.75rem), 1fr));
+    gap: 0.75rem 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  @media (min-width: 40rem) {
+    .crate-bins {
+      grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+      gap: 1rem 0.875rem;
+    }
+  }
+  .crate-bin {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 4.75rem;
+    aspect-ratio: 8 / 5;
+    overflow: hidden;
+    border-radius: 3px;
+    background: linear-gradient(180deg, rgb(8 5 3 / 0.6), transparent 60%), var(--color-walnut-950);
+    box-shadow: inset 5px 0 0 var(--color-walnut-800), inset -5px 0 0 var(--color-walnut-800), 0 10px 16px -10px #000;
+  }
+  /* Sleeve tops standing in the bin: muted printed edges, not records. */
+  .crate-bin::before {
+    content: "";
+    position: absolute;
+    top: 6%;
+    right: 9%;
+    left: 9%;
+    height: 44%;
+    border-radius: 2px 2px 0 0;
+    background: repeating-linear-gradient(180deg, #3a2a22 0 3px, #15100c 3px 4px, #46362a 4px 6px, #241a14 6px 7px, #2e3036 7px 9px, #120d0a 9px 10px);
+    opacity: 0.85;
+  }
+  /* The bin's front board, over the foot of the divider. */
+  .crate-bin::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    height: 34%;
+    border-top: 1px solid color-mix(in srgb, var(--color-brass-300) 18%, var(--color-walnut-700));
+    background: linear-gradient(180deg, rgb(255 226 178 / 0.1), transparent 45%), var(--wood-grain), var(--color-walnut-700);
+    background-size: 100% 100%, 600px 120px, auto;
+  }
+  .crate-bin-card {
+    position: absolute;
+    top: 18%;
+    right: 16%;
+    bottom: 22%;
+    left: 16%;
+    z-index: 1;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 0.25rem;
+    border-radius: 0.5rem 0.5rem 0 0;
+    background: var(--paper-grain), #ebdfc3;
+    color: var(--color-walnut-900);
+    font-family: var(--font-display);
+    font-size: clamp(1.125rem, 2vw, 1.75rem);
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 -1px 0 rgb(255 250 236 / 0.5) inset, 0 4px 10px -4px rgb(0 0 0 / 0.7);
+    transition: transform var(--dur-lift) var(--ease-out), box-shadow var(--dur-lift) var(--ease-out);
+  }
+  .crate-bin-count {
+    position: absolute;
+    right: 0;
+    bottom: 0.25rem;
+    left: 0;
+    z-index: 3;
+    color: var(--color-zinc-200);
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .crate-bin:hover:not(:disabled) .crate-bin-card,
+  .crate-bin:focus-visible .crate-bin-card {
+    transform: translateY(-4px);
+    box-shadow: 0 -1px 0 rgb(255 250 236 / 0.5) inset, 0 0 0 2px var(--color-brass-400), 0 0 14px rgb(226 178 92 / 0.45);
+  }
+  .crate-bin:active:not(:disabled) .crate-bin-card {
+    transform: translateY(-1px);
+  }
+  .crate-bin:disabled {
+    cursor: not-allowed;
+  }
+  .crate-bin:disabled .crate-bin-card {
+    background: var(--paper-grain), #8a7d68;
+    color: var(--color-walnut-800);
+  }
+  .crate-bin:disabled .crate-bin-count {
+    color: var(--color-zinc-400);
+  }
+
+  /* An open crate: cream artist dividers standing in a walnut bin, the layered edges of the
+     sleeves behind each one showing under it. Text only, so a crate of hundreds costs no images. */
+  .divider-bin {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: 0.75rem 0.875rem;
+    padding: 0.875rem 0.75rem 1.25rem;
+    border-top: 1px solid var(--color-walnut-700);
+    border-bottom: 6px solid var(--color-walnut-700);
+    border-radius: 3px;
+    background: linear-gradient(180deg, rgb(8 5 3 / 0.5), transparent 2.5rem), var(--wood-grain), var(--color-walnut-900);
+    background-size: 100% 100%, max(100%, 1200px) 240px, auto;
+  }
+  .divider-card {
+    display: flex;
+    min-height: 3.5rem;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.125rem;
+    padding: 0.5rem 0.875rem 0.5rem 1rem;
+    border-radius: 0.625rem 0.625rem 2px 2px;
+    background: var(--paper-grain), #e9dcc0;
+    color: var(--color-walnut-900);
+    text-align: left;
+    box-shadow: 0 3px 0 -1px #6b5a44, 0 6px 0 -2px #3b2f24, 0 9px 12px -8px #000;
+    transition: transform var(--dur-lift) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+  }
+  .divider-card:hover {
+    transform: translateY(-2px);
+    background-color: #f4e8cc;
+  }
+  .divider-card:active {
+    transform: none;
+  }
+  .divider-card-name {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-family: var(--font-display);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .divider-card-meta {
+    color: #5b4733;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The in-place flip: the centred sleeve lifts a little off the plank as it turns over, using the
+     sleeve flip (.flip-inner / .flip-face) for the turn itself. Starts and ends exactly over the
+     sleeve on the shelf (--cf-flip-from, --cf-flip-dy, set by CoverFlow). */
+  .cf-flip {
+    position: absolute;
+    left: 50%;
+    z-index: 150;
+  }
+  .cf-flip-card {
+    width: 100%;
+    height: 100%;
+    perspective: 1800px;
+    animation: cf-lift 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .cf-flip-card.is-closing {
+    animation: cf-settle 620ms cubic-bezier(0.7, 0, 0.84, 0) both;
+  }
+  /* A small back cover (the phone's in-place flip): tighter print so the tracklist keeps the room. */
+  @container (max-width: 22rem) {
+    .sleeve-head {
+      gap: 0.5rem;
+    }
+    .sleeve-artist {
+      overflow: hidden;
+      letter-spacing: 0.1em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sleeve-title {
+      -webkit-line-clamp: 1;
+    }
+    .sleeve-print-button {
+      padding: 0.125rem 0.375rem;
+      letter-spacing: 0.06em;
+    }
+  }
+  @keyframes cf-lift {
+    from { transform: translateY(var(--cf-flip-dy)) scale(var(--cf-flip-from)); }
+    to { transform: none; }
+  }
+  @keyframes cf-settle {
+    from { transform: none; }
+    to { transform: translateY(var(--cf-flip-dy)) scale(var(--cf-flip-from)); }
+  }
+}
+
+/* Reduced motion: no lift (the back cover crossfades, per the sleeve flip's own rule). */
+@media (prefers-reduced-motion: reduce) {
+  .cf-flip-card,
+  .cf-flip-card.is-closing {
+    animation: none;
+  }
+}
+/* ── end Record store Library ──────────────────────────────────────────────────────────────────── */

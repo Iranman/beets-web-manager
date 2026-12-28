@@ -1,0 +1,308 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
+import Library, { ArtistDividerCard } from '../src/views/Library';
+import { NeonSign } from '../src/components/layout/NeonSign';
+import CoverFlow, { flipGeometry } from '../src/components/CoverFlow';
+import { apiGet } from '../src/lib/api';
+import { getRecentAlbums } from '../src/api/client';
+import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
+
+vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
+vi.mock('../src/api/client', () => ({
+  getArtistImageUrl: vi.fn(() => new Promise(() => {})),
+  getAlbumTracks: vi.fn(() => Promise.resolve({ tracks: [{ id: 9, title: 'Opening', track: 1, length: 125 }] })),
+  getStats: vi.fn(() => new Promise(() => {})),
+  getRecentAlbums: vi.fn(),
+}));
+
+const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({
+  album_id: 0,
+  album: '',
+  albumartist: '',
+  year: 2001,
+  mb_albumid: '',
+  mb_releasegroupid: '',
+  aldir: '',
+  track_count: 3,
+  not_imported: 0,
+  ...overrides,
+});
+
+const tree: LibraryResponse = {
+  ok: true,
+  reconciled: true,
+  artists: [
+    { name: 'Alpha Band', albums: [album({ album_id: 1, album: 'First', aldir: '/a/1' })] },
+    {
+      name: 'Avalon',
+      albums: [
+        album({ album_id: 2, album: 'Shore', aldir: '/av/1' }),
+        // A collaboration card shown under a credited artist: the owner (Gamma Ray) wins.
+        album({ album_id: 4, album: 'Two', aldir: '/g/2', virtual_appearance: true }),
+      ],
+    },
+    { name: 'Édith Choir', albums: [album({ album_id: 7, album: 'Hymns', aldir: '/e/1' })] },
+    { name: '10 Years', albums: [album({ album_id: 8, album: 'Numbers', aldir: '/n/1' })] },
+    {
+      name: 'Gamma Ray',
+      albums: [
+        album({ album_id: 3, album: 'One', aldir: '/g/1', year: 1999 }),
+        album({ album_id: 4, album: 'Two', aldir: '/g/2', year: 2004 }),
+        album({ album_id: 5, album: 'Three', aldir: '/g/3', year: 2010 }),
+      ],
+    },
+  ],
+  stats: { artists: 5, albums: 7, tracks: 21 },
+  library_version: 1,
+} as LibraryResponse;
+
+function Location() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => navigate(-1)}>history back</button>
+      <output data-testid="url">{location.pathname + location.search}</output>
+    </>
+  );
+}
+
+async function renderLibrary(entries: string[] = ['/library']) {
+  render(<MemoryRouter initialEntries={entries}><Library /><Location /></MemoryRouter>);
+  await act(async () => {});
+}
+
+const url = () => screen.getByTestId('url').textContent;
+const crate = (name: RegExp) => screen.getByRole('button', { name });
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.mocked(apiGet).mockReset().mockResolvedValue(tree);
+  // Newest first: Two (owned by Gamma Ray), an album not in the tree, then First.
+  vi.mocked(getRecentAlbums).mockReset().mockResolvedValue({ count: 3, albums: [{ id: 4 }, { id: 99 }, { id: 1 }] });
+});
+afterEach(cleanup);
+
+describe('Record store Library: home', () => {
+  it('opens on the crates: a Recently Added wall above the # and A to Z crates, empty initials disabled', async () => {
+    await renderLibrary();
+    const wall = screen.getByRole('region', { name: 'Recently added' });
+    const covers = within(wall).getAllByRole('button');
+    // Beets' own `added` order; an id the browse tree does not hold is left out, never invented.
+    expect(covers.map((b) => b.getAttribute('aria-label'))).toEqual(['Two by Gamma Ray', 'First by Alpha Band']);
+    expect(getRecentAlbums).toHaveBeenCalledTimes(1);
+
+    const crates = screen.getByRole('region', { name: 'Browse artists by initial' });
+    expect(within(crates).getAllByTestId('crate-bin')).toHaveLength(27);
+    expect(crate(/^A: 2 artists$/).hasAttribute('disabled')).toBe(false);
+    // Accents fold to their letter; digits file under #.
+    expect(crate(/^E: 1 artist$/).hasAttribute('disabled')).toBe(false);
+    expect(crate(/^Numbers and symbols: 1 artist$/).hasAttribute('disabled')).toBe(false);
+    expect(crate(/^Q: no artists$/).hasAttribute('disabled')).toBe(true);
+    // The wall comes first in the page.
+    expect(wall.compareDocumentPosition(crates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('a Recently Added cover opens that album centred in its owning artist\'s carousel', async () => {
+    await renderLibrary();
+    fireEvent.click(screen.getByRole('button', { name: 'Two by Gamma Ray' }));
+    const albums = screen.getByRole('region', { name: 'Albums' });
+    expect(albums.querySelector('[aria-current="true"]')?.getAttribute('aria-label')).toBe('Album Two by Gamma Ray, 3 of 3');
+    expect(url()).toBe('/library?artist=Gamma+Ray');
+  });
+
+  it('shows no wall when Beets cannot be read for recent albums, and keeps the crates', async () => {
+    vi.mocked(getRecentAlbums).mockReset().mockRejectedValue(new Error('down'));
+    await renderLibrary();
+    expect(screen.queryByRole('region', { name: 'Recently added' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Browse artists by initial' })).toBeTruthy();
+  });
+
+  it('remembers the Crates / List choice; List is the artist grid', async () => {
+    await renderLibrary();
+    const toggle = screen.getByRole('group', { name: 'Browse artists as' });
+    expect(within(toggle).getByRole('button', { name: 'Crates' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(toggle).getByRole('button', { name: 'List' }));
+    expect(localStorage.getItem('library.browse')).toBe('list');
+    expect(screen.queryByRole('region', { name: 'Browse artists by initial' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Gamma Ray artwork/ })).toBeTruthy();
+    cleanup();
+    vi.mocked(getRecentAlbums).mockClear();
+    await renderLibrary();
+    expect(screen.getByRole('button', { name: /Gamma Ray artwork/ })).toBeTruthy();
+    expect(getRecentAlbums).not.toHaveBeenCalled();
+  });
+
+  it('a search from the crates lists its matches at once, with no step into a crate', async () => {
+    await renderLibrary();
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'gamma' } });
+    expect(screen.queryByRole('region', { name: 'Browse artists by initial' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Gamma Ray artwork/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Alpha Band artwork/ })).toBeNull();
+  });
+});
+
+describe('Record store Library: an open crate', () => {
+  it('opens a crate as cream divider cards with real counts, in the URL, and All crates returns', async () => {
+    await renderLibrary();
+    fireEvent.click(crate(/^A: 2 artists$/));
+    expect(url()).toBe('/library?letter=A');
+    expect(screen.getByRole('heading', { name: 'Artists — A' })).toBeTruthy();
+    const cards = screen.getAllByTestId('artist-divider');
+    expect(cards.map((c) => c.textContent)).toEqual(['Alpha Band1 album · 3 tracks', 'Avalon2 albums · 6 tracks']);
+    fireEvent.click(screen.getByRole('button', { name: /All crates/ }));
+    expect(url()).toBe('/library');
+    expect(screen.getByRole('region', { name: 'Browse artists by initial' })).toBeTruthy();
+  });
+
+  it('switches letters in place (Back still returns to the crates) and disables empty letters', async () => {
+    await renderLibrary();
+    fireEvent.click(crate(/^A: 2 artists$/));
+    const bar = screen.getByRole('group', { name: 'Artists by initial' });
+    expect(within(bar).getByRole('button', { name: 'Q' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(within(bar).getByRole('button', { name: 'G' }));
+    expect(url()).toBe('/library?letter=G');
+    expect(screen.getAllByTestId('artist-divider').map((c) => c.textContent)).toEqual(['Gamma Ray3 albums · 9 tracks']);
+    fireEvent.click(screen.getByRole('button', { name: 'history back' }));
+    expect(url()).toBe('/library');
+  });
+
+  it('deep links to a crate, and an artist opened from it comes back to it', async () => {
+    await renderLibrary(['/library?letter=G']);
+    expect(screen.getByRole('heading', { name: 'Artists — G' })).toBeTruthy();
+    fireEvent.click(screen.getByTestId('artist-divider'));
+    expect(url()).toBe('/library?letter=G&artist=Gamma+Ray');
+    expect(screen.getByRole('region', { name: 'Albums' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Crate G/ }));
+    expect(url()).toBe('/library?letter=G');
+    expect(screen.getByRole('heading', { name: 'Artists — G' })).toBeTruthy();
+  });
+
+  it('ignores an unknown crate letter in the URL', async () => {
+    await renderLibrary(['/library?letter=%3F']);
+    expect(screen.getByRole('region', { name: 'Browse artists by initial' })).toBeTruthy();
+  });
+
+  it('keeps the divider card data-agnostic: plain name and counts in, one action out', () => {
+    const onSelect = vi.fn();
+    render(<ArtistDividerCard albums={1} name="Solo" tracks={12} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: /Solo.*1 album · 12 tracks/ }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Record store Library: the in-place flip', () => {
+  async function openGamma() {
+    await renderLibrary(['/library?artist=Gamma+Ray']);
+    return screen.getByRole('region', { name: 'Albums' });
+  }
+  const renderedSleeves = (region: HTMLElement) =>
+    [...region.querySelectorAll('.cf-item')].map((el) => el.getAttribute('aria-label'));
+
+  it('turns the centred sleeve over where it stands; the neighbours and position do not change', async () => {
+    const albums = await openGamma();
+    fireEvent.keyDown(albums, { key: 'ArrowRight' });
+    const before = renderedSleeves(albums);
+    fireEvent.click(screen.getByRole('button', { name: 'Album Three by Gamma Ray, 2 of 3' }));
+    const back = await screen.findByRole('group', { name: 'Three, back cover' });
+    expect(renderedSleeves(albums)).toEqual(before);
+    expect(albums.querySelector('[aria-current="true"]')?.getAttribute('aria-label')).toBe('Album Three by Gamma Ray, 2 of 3');
+    // Focus moves to the back's title; the front face is inert and hidden; the tracklist loads.
+    expect(document.activeElement).toBe(within(back).getByRole('heading', { name: 'Three' }));
+    expect(back.querySelector('.flip-front')?.hasAttribute('inert')).toBe(true);
+    expect(await within(back).findByText('Opening')).toBeTruthy();
+    expect(within(back).getByText('2:05')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Flip to cover, Escape on the shelf and a click on the empty shelf each lay it face up', async () => {
+    const albums = await openGamma();
+    const closed = () => waitFor(() => expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull(), { timeout: 2000 });
+
+    fireEvent.keyDown(albums, { key: 'Enter' });
+    fireEvent.click(within(await screen.findByRole('group', { name: 'One, back cover' })).getByRole('button', { name: 'Flip to cover' }));
+    await closed();
+    expect(document.activeElement).toBe(albums);
+
+    fireEvent.keyDown(albums, { key: 'Enter' });
+    await screen.findByRole('group', { name: 'One, back cover' });
+    fireEvent.keyDown(albums, { key: 'Escape' });
+    await closed();
+    // Escape turned the sleeve back; it did not leave the artist.
+    expect(screen.getByRole('region', { name: 'Albums' })).toBeTruthy();
+
+    fireEvent.keyDown(albums, { key: 'Enter' });
+    await screen.findByRole('group', { name: 'One, back cover' });
+    fireEvent.click(albums);
+    await closed();
+  });
+
+  it('moving the flow lays the sleeve face up at once and centres the next album', async () => {
+    const albums = await openGamma();
+    fireEvent.keyDown(albums, { key: 'Enter' });
+    await screen.findByRole('group', { name: 'One, back cover' });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull();
+    expect(albums.querySelector('[aria-current="true"]')?.getAttribute('aria-label')).toBe('Album Three by Gamma Ray, 2 of 3');
+  });
+
+  it('under reduced motion the back crossfades and closes on the short fade', async () => {
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('reduce'), media: query, addEventListener: () => {}, removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const albums = await openGamma();
+      expect(albums.closest('.cf')?.classList.contains('is-reduced')).toBe(true);
+      fireEvent.keyDown(albums, { key: 'Enter' });
+      const back = await screen.findByRole('group', { name: 'One, back cover' });
+      vi.useFakeTimers();
+      fireEvent.click(within(back).getByRole('button', { name: 'Flip to cover' }));
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      window.matchMedia = matchMedia;
+    }
+  });
+
+  it('sizes the turned sleeve to read on a phone without growing the desktop stage', () => {
+    // Desktop: 170px slots, the 365px stage holds it.
+    expect(flipGeometry(1400, 170)).toMatchObject({ size: 354, stageHeight: 366 });
+    // Phone: a 270px back inside the arrows; the stage grows a little to hold it.
+    const phone = flipGeometry(366, 122);
+    expect(phone.size).toBe(270);
+    expect(phone.size).toBeLessThanOrEqual(366 - 24);
+    expect(phone.from).toBeCloseTo((122 * 1.5) / 270, 3);
+  });
+
+  it('a bare CoverFlow without a flip renders no back cover', () => {
+    render(<CoverFlow count={2} index={0} item={(i) => ({ key: `k${i}`, label: `Item ${i}`, title: `T${i}`, subtitle: '', art: null })} label="Bare" onActivate={() => {}} onIndexChange={() => {}} />);
+    expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull();
+  });
+});
+
+describe('Neon sign', () => {
+  it('is one image named Beets Web Manager, with partial grooves only and no frame', () => {
+    render(<NeonSign />);
+    const sign = screen.getByRole('img', { name: 'Beets Web Manager' });
+    const svg = sign.querySelector('svg')!;
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+    // Record: the outer circle and the centre hole (drawn twice: tube and lit core), plus the dot.
+    expect(svg.querySelectorAll('.neon-record circle')).toHaveLength(2);
+    // Three short arcs upper-left and three lower-right, never full rings.
+    const grooves = [...svg.querySelectorAll('.neon-record path')];
+    expect(grooves).toHaveLength(6);
+    for (const g of grooves) expect(g.getAttribute('d')).toMatch(/^M[\d. ]+ A[\d.]+ [\d.]+ 0 0 1 [\d. ]+$/);
+    // No rect: no panel, border or plaque in the drawing.
+    expect(svg.querySelector('rect')).toBeNull();
+    expect(svg.textContent).toContain('WEB MANAGER');
+    expect(screen.queryByTestId('record-tonearm')).toBeNull();
+  });
+
+  it('sets the tonearm down while a job runs', () => {
+    render(<NeonSign playing />);
+    expect(screen.getByTestId('record-tonearm')).toBeTruthy();
+  });
+});

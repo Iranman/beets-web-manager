@@ -12,6 +12,7 @@ import type { LibraryResponse } from '../src/types/api';
 // Retry.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
   getStats: vi.fn(),
@@ -31,6 +32,7 @@ async function renderLibrary() {
 }
 
 beforeEach(() => {
+  localStorage.setItem('library.browse', 'list');
   vi.mocked(apiGet).mockReset().mockResolvedValue(tree);
   vi.mocked(getStats).mockReset();
 });

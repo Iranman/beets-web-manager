@@ -9,8 +9,8 @@ import Alert from '@mui/material/Alert';
 import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getAlbumTracks, getArtistImageUrl, getStats } from '../api/client';
+import { useCallback, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode, type RefObject } from 'react';
+import { getAlbumTracks, getArtistImageUrl, getRecentAlbums, getStats } from '../api/client';
 import { apiGet } from '../lib/api';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useInterval } from '../lib/hooks';
@@ -28,18 +28,22 @@ type ArtistLetter = 'all' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' 
 
 type LibraryView = 'coverflow' | 'grid';
 export const LIBRARY_VIEW_KEY = 'library.view';
+// How the artist level opens: the record-store crates (default) or the plain artist grid.
+type BrowseMode = 'crates' | 'list';
+export const LIBRARY_BROWSE_KEY = 'library.browse';
 
-function readLibraryView(): LibraryView {
+// A remembered two-way choice: `alt` only when stored, otherwise the default.
+function readChoice<T extends string>(key: string, alt: T, fallback: T): T {
   try {
-    return localStorage.getItem(LIBRARY_VIEW_KEY) === 'grid' ? 'grid' : 'coverflow';
+    return localStorage.getItem(key) === alt ? alt : fallback;
   } catch {
-    return 'coverflow';
+    return fallback;
   }
 }
 
-function saveLibraryView(view: LibraryView) {
+function saveChoice(key: string, value: string) {
   try {
-    localStorage.setItem(LIBRARY_VIEW_KEY, view);
+    localStorage.setItem(key, value);
   } catch {
     /* storage unavailable: the choice lasts this visit only */
   }
@@ -51,6 +55,9 @@ type AlbumRow = {
 };
 
 const numberFmt = new Intl.NumberFormat();
+// Recently Added: read a few more than the wall shows, since some may not be in the browse tree.
+const RECENT_FETCH = 24;
+const RECENT_SHOWN = 12;
 const countLabel = (n: number, noun: string) => `${numberFmt.format(n)} ${noun}${n === 1 ? '' : 's'}`;
 // The header's counts are the Beets library totals (GET /api/stats). The /api/library tree counts
 // disk folders and grouped cards, which can differ a lot from Beets rows; it is only a fallback.
@@ -307,10 +314,21 @@ function CoverBackdrop({ src }: { src: string }) {
   );
 }
 
+// Accents fold to their letter (Édith -> E); digits and symbols file under #.
 function artistLetter(artist: LibraryArtist): ArtistLetter {
-  const first = displayArtistName(artist).trim()[0]?.toUpperCase() ?? '#';
+  const first = displayArtistName(artist).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()[0]?.toUpperCase() ?? '#';
   return /^[A-Z]$/.test(first) ? (first as ArtistLetter) : '#';
 }
+
+// The crates stand # first, then A to Z.
+const CRATE_LETTERS = ['#', ...ARTIST_LETTERS.filter((l) => l !== 'all' && l !== '#')] as ArtistLetter[];
+
+function parseCrateLetter(value: string | null): ArtistLetter | null {
+  const letter = (value ?? '').toUpperCase();
+  return (CRATE_LETTERS as string[]).includes(letter) ? (letter as ArtistLetter) : null;
+}
+
+const crateName = (letter: ArtistLetter) => (letter === '#' ? 'Numbers and symbols' : letter);
 
 function trackMatchesQuery(track: LibraryTrack, needle: string) {
   return (
@@ -412,10 +430,12 @@ function SearchRow({
 function AlphabetIndex({
   active,
   available,
+  letters = ARTIST_LETTERS,
   onChange,
 }: {
   active: ArtistLetter;
   available: Set<ArtistLetter>;
+  letters?: ArtistLetter[];
   onChange: (letter: ArtistLetter) => void;
 }) {
   // Crate divider tabs standing on the bin's edge, one per initial: one scrolling row on a phone, wrapping from sm up.
@@ -425,7 +445,7 @@ function AlphabetIndex({
       className="crate-tabs flex gap-1 overflow-x-auto sm:flex-wrap sm:overflow-x-visible"
       role="group"
     >
-      {ARTIST_LETTERS.map((letter) => {
+      {letters.map((letter) => {
         const enabled = letter === 'all' || available.has(letter);
         const selected = active === letter;
         return (
@@ -558,6 +578,131 @@ function ArtistBrowser({
   );
 }
 
+// Recently Added: one row of real covers on a walnut ledge, newest first by Beets' own `added` time.
+// Covers only; the title and artist are the accessible name and show on hover or focus.
+function RecentWall({
+  rows,
+  libraryVersion,
+  onOpen,
+}: {
+  rows: AlbumRow[];
+  libraryVersion?: number;
+  onOpen: (row: AlbumRow) => void;
+}) {
+  if (!rows.length) return null;
+  return (
+    <section aria-label="Recently added" className="space-y-2">
+      <SectionHeading title="Recently added" />
+      <div className="recent-wall">
+        <ul className="recent-wall-row">
+          {rows.map((row) => {
+            const title = displayAlbumTitle(row.album);
+            const artistName = displayArtistName(row.artist);
+            return (
+              <li key={albumRowKey(row)}>
+                <button aria-label={`${title} by ${artistName}`} className="recent-cover" type="button" onClick={() => onOpen(row)}>
+                  <Artwork
+                    className="h-full w-full"
+                    fallback={<SleevePlaceholder initial={title.trim()[0]?.toUpperCase()} />}
+                    fallbackSrc={albumDiskArtFallbackUrl(row.album, libraryVersion)}
+                    label=""
+                    src={albumArtUrl(row.album, libraryVersion)}
+                  />
+                  <span aria-hidden="true" className="recent-cover-caption">
+                    <span className="recent-cover-title">{title}</span>
+                    <span>{artistName}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+// The # and A to Z crates: a walnut bin per initial with a cream divider card. Empty initials are disabled.
+function CrateHome({ counts, onOpen }: { counts: Map<ArtistLetter, number>; onOpen: (letter: ArtistLetter) => void }) {
+  return (
+    <section aria-label="Browse artists by initial" className="space-y-3">
+      <SectionHeading title="Browse artists" />
+      <ul className="crate-bins">
+        {CRATE_LETTERS.map((letter) => {
+          const n = counts.get(letter) ?? 0;
+          return (
+            <li key={letter}>
+              <button
+                aria-label={`${crateName(letter)}: ${n ? countLabel(n, 'artist') : 'no artists'}`}
+                className="crate-bin"
+                data-testid="crate-bin"
+                disabled={!n}
+                type="button"
+                onClick={() => onOpen(letter)}
+              >
+                <span aria-hidden="true" className="crate-bin-card">{letter}</span>
+                <span aria-hidden="true" className="crate-bin-count">{n ? numberFmt.format(n) : 'empty'}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// One artist's divider card in an open crate. Plain fields only, so the source of the artist list can
+// change (e.g. to MBID-keyed canonical artists) without touching the card.
+export function ArtistDividerCard({ name, albums, tracks, onSelect }: { name: string; albums: number; tracks: number; onSelect: () => void }) {
+  return (
+    <button className="divider-card" data-testid="artist-divider" type="button" onClick={onSelect}>
+      <span className="divider-card-name">{name}</span>
+      <span className="divider-card-meta">{`${countLabel(albums, 'album')} · ${countLabel(tracks, 'track')}`}</span>
+    </button>
+  );
+}
+
+function CrateArtists({
+  letter,
+  artists,
+  available,
+  onLetterChange,
+  onAllCrates,
+  onSelectArtist,
+}: {
+  letter: ArtistLetter;
+  artists: LibraryArtist[];
+  available: Set<ArtistLetter>;
+  onLetterChange: (letter: ArtistLetter) => void;
+  onAllCrates: () => void;
+  onSelectArtist: (artist: LibraryArtist) => void;
+}) {
+  return (
+    <section className="space-y-3">
+      <button className="cf-back" type="button" onClick={onAllCrates}>
+        <span aria-hidden="true">←</span> All crates
+      </button>
+      <AlphabetIndex active={letter} available={available} letters={CRATE_LETTERS} onChange={onLetterChange} />
+      <SectionHeading title={`Artists — ${letter}`} meta={countLabel(artists.length, 'artist')} />
+      {artists.length ? (
+        <div className="divider-bin">
+          {artists.map((artist, index) => (
+            <ArtistDividerCard
+              key={`${artist.name}::${artist.path || index}`}
+              albums={albumCount(artist.albums)}
+              name={displayArtistName(artist)}
+              tracks={countTracks(artist)}
+              onSelect={() => onSelectArtist(artist)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="crate rounded-sm p-4 text-sm text-zinc-300">No matching artists in this crate.</div>
+      )}
+    </section>
+  );
+}
+
 function AlbumCard({
   row,
   libraryVersion,
@@ -644,19 +789,30 @@ function AlbumGrid({
   );
 }
 
-// Cover Flow and Grid are two views of the same list; the toggle only changes how it is laid out.
-function ViewToggle({ view, onChange }: { view: LibraryView; onChange: (view: LibraryView) => void }) {
+// Two views of the same list (Cover Flow / Grid for albums, Crates / List for artists); the toggle
+// only changes how it is laid out.
+function ChoiceToggle<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: Array<[T, string]>;
+  onChange: (value: T) => void;
+}) {
   return (
-    <div aria-label="Library view" className="crate-tabs ml-auto flex gap-1" role="group">
-      {(['coverflow', 'grid'] as const).map((option) => (
+    <div aria-label={label} className="crate-tabs ml-auto flex gap-1" role="group">
+      {options.map(([option, text]) => (
         <button
           key={option}
-          aria-pressed={view === option}
-          className={cx('crate-tab h-10 px-3 text-xs', view === option && 'font-semibold')}
+          aria-pressed={value === option}
+          className={cx('crate-tab h-10 px-3 text-xs', value === option && 'font-semibold')}
           type="button"
           onClick={() => onChange(option)}
         >
-          {option === 'coverflow' ? 'Cover Flow' : 'Grid'}
+          {text}
         </button>
       ))}
     </div>
@@ -668,25 +824,57 @@ function albumRowKey(row: AlbumRow) {
   return row.album.album_id ? `${row.album.album_id}::${row.album.aldir ?? ''}` : String(row.album.aldir || row.album.album);
 }
 
+type SleeveDetails = { row: AlbumRow; tracks: LibraryTrack[]; loading: boolean; error: string };
+
 function AlbumFlow({
   rows,
   centerKey,
   libraryVersion,
   autoFocus,
+  backLabel,
+  details,
   onCenterKeyChange,
-  onDetails,
+  onFlip,
+  onFlipClosed,
   onBack,
 }: {
   rows: AlbumRow[];
   centerKey: string;
   libraryVersion?: number;
   autoFocus: boolean;
+  backLabel: string;
+  /** The album whose back cover is showing, with its tracklist; null when every sleeve faces front. */
+  details: SleeveDetails | null;
   onCenterKeyChange: (key: string) => void;
-  onDetails: (row: AlbumRow) => void;
+  onFlip: (row: AlbumRow) => void;
+  onFlipClosed: () => void;
   onBack: () => void;
 }) {
   const index = Math.max(0, rows.findIndex((row) => albumRowKey(row) === centerKey));
   const n = rows.length;
+  // The flip happens in place: the centred sleeve turns over on the shelf; its neighbours, the
+  // position and the centred album stay as they are. Moving the flow lays the sleeve face up again.
+  const flipped = Boolean(details && n && albumRowKey(rows[index]) === albumRowKey(details.row));
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  function flipBack(after?: () => void) {
+    if (!flipped || closing) return;
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      setClosing(false);
+      onFlipClosed();
+      after?.();
+    }, prefersReducedMotion() ? FADE_MS : FLIP_MS);
+  }
+  function changeIndex(at: number) {
+    if (details) {
+      window.clearTimeout(closeTimer.current);
+      setClosing(false);
+      onFlipClosed();
+    }
+    onCenterKeyChange(albumRowKey(rows[at]));
+  }
   const item = (i: number): CoverFlowItem => {
     const { album, artist } = rows[i];
     const title = displayAlbumTitle(album);
@@ -711,19 +899,35 @@ function AlbumFlow({
     <section className="space-y-3">
       {/* Navigation only: back to the artist flow, centred on this artist. Escape or Backspace on the flow does the same. */}
       <button className="cf-back" type="button" onClick={onBack}>
-        <span aria-hidden="true">←</span> All artists
+        <span aria-hidden="true">←</span> {backLabel}
       </button>
       <SectionHeading title="Albums" meta={countLabel(albumCount(rows.map((row) => row.album)), 'album')} />
       {n ? (
         <CoverFlow
           autoFocus={autoFocus}
           count={n}
+          flip={flipped && details ? {
+            closing,
+            onClose: () => flipBack(),
+            back: (
+              <SleeveBack
+                closeLabel="Flip to cover"
+                error={details.error}
+                focusTitle
+                libraryVersion={libraryVersion}
+                loading={details.loading}
+                row={details.row}
+                tracks={details.tracks}
+                onClose={flipBack}
+              />
+            ),
+          } : undefined}
           index={index}
           item={item}
           label="Albums"
-          onActivate={(i) => onDetails(rows[i])}
+          onActivate={(i) => (flipped ? flipBack() : onFlip(rows[i]))}
           onBack={onBack}
-          onIndexChange={(i) => onCenterKeyChange(albumRowKey(rows[i]))}
+          onIndexChange={changeIndex}
         />
       ) : (
         <div className="crate rounded-sm p-4 text-sm text-zinc-400">No matching albums.</div>
@@ -739,9 +943,13 @@ function ArtistDetail({
   view,
   albumKey,
   autoFocus,
+  crate,
+  details,
   onAlbumKeyChange,
   onBack,
   onDetails,
+  onFlip,
+  onFlipClosed,
 }: {
   artist: LibraryArtist;
   rows: AlbumRow[];
@@ -749,9 +957,14 @@ function ArtistDetail({
   view: LibraryView;
   autoFocus: boolean;
   albumKey: string;
+  /** The crate the artist was opened from, if any: the way back names it. */
+  crate: ArtistLetter | null;
+  details: SleeveDetails | null;
   onAlbumKeyChange: (key: string) => void;
   onBack: () => void;
   onDetails: (row: AlbumRow) => void;
+  onFlip: (row: AlbumRow) => void;
+  onFlipClosed: () => void;
 }) {
   const name = displayArtistName(artist);
   const artUrl = useArtistArtUrl(artist, libraryVersion);
@@ -762,7 +975,7 @@ function ArtistDetail({
       <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
         <button className="inline-flex min-h-8 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={onBack}>Library</button>
         <span aria-hidden="true">/</span>
-        <button className="inline-flex min-h-8 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={onBack}>Artists</button>
+        <button className="inline-flex min-h-8 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={onBack}>{crate ?? 'Artists'}</button>
         <span aria-hidden="true">/</span>
         <span className="text-zinc-200">{name}</span>
       </div>
@@ -802,12 +1015,15 @@ function ArtistDetail({
       {view === 'coverflow' ? (
         <AlbumFlow
           autoFocus={autoFocus}
+          backLabel={crate ? `Crate ${crate}` : 'All artists'}
           centerKey={albumKey}
+          details={details}
           libraryVersion={libraryVersion}
           rows={rows}
           onBack={onBack}
           onCenterKeyChange={onAlbumKeyChange}
-          onDetails={onDetails}
+          onFlip={onFlip}
+          onFlipClosed={onFlipClosed}
         />
       ) : (
         <AlbumGrid
@@ -884,6 +1100,144 @@ function SleeveSide({
   );
 }
 
+// The back cover: the tracklist printed on card stock (or over the blurred cover art), with the
+// listening controls and the small print. Shared by the in-place flip on the shelf and the Grid
+// view's dialog; `onClose` turns the sleeve back over (and then runs `after`, if given).
+function SleeveBack({
+  row,
+  tracks,
+  loading,
+  error,
+  libraryVersion,
+  closeLabel = 'Close',
+  titleAs = 'h3',
+  titleRef,
+  focusTitle = false,
+  onClose,
+  onCleanAlbum,
+  onReplaceTrack,
+}: {
+  row: AlbumRow;
+  tracks: LibraryTrack[];
+  loading: boolean;
+  error: string;
+  libraryVersion?: number;
+  closeLabel?: string;
+  titleAs?: ElementType;
+  titleRef?: RefObject<HTMLHeadingElement | null>;
+  /** Move focus to the title when the back turns up (the dialog does this itself). */
+  focusTitle?: boolean;
+  onClose: (after?: () => void) => void;
+  onCleanAlbum?: (row: AlbumRow) => void;
+  onReplaceTrack?: (track: LibraryTrack) => void;
+}) {
+  const { album, artist } = row;
+  const title = displayAlbumTitle(album);
+  const artistName = displayArtistName(artist);
+  // The back cover is printed over the album's own art (the same URL as the front, so no new
+  // fetch); when there is no art, or it fails, it falls back to plain aged paper.
+  const [backArtFailures, setBackArtFailures] = useState(0);
+  const ownTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const headingRef = titleRef ?? ownTitleRef;
+  const player = useSleevePlayer();
+  const resetPlayer = player.reset;
+
+  useEffect(() => {
+    setBackArtFailures(0);
+    resetPlayer();
+  }, [row, resetPlayer]);
+
+  useEffect(() => {
+    if (focusTitle) headingRef.current?.focus({ preventScroll: true });
+    // First render only: the back turning up is the one moment focus moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const coverUrl = albumArtUrl(album, libraryVersion);
+  const coverFallbackUrl = albumDiskArtFallbackUrl(album, libraryVersion);
+  const backArt = backArtFailures === 0 ? coverUrl : backArtFailures === 1 ? coverFallbackUrl : '';
+  const multiDisc = tracks.some((track) => Number(track.disc || 1) > 1);
+  const half = Math.ceil(tracks.length / 2);
+  const totalSeconds = tracks.reduce((sum, track) => sum + (Number.isFinite(track.length) ? Number(track.length) : 0), 0);
+  const catalog = catalogNumber(album);
+  const replaceable = onReplaceTrack ? tracks.filter((track) => track.id && track.path && !track.missing) : [];
+  const Title = titleAs;
+
+  return (
+    <div className={cx('flip-face flip-back', backArt && 'has-art')}>
+      {backArt ? (
+        <img
+          alt=""
+          aria-hidden="true"
+          className="sleeve-back-art"
+          src={backArt}
+          onError={() => setBackArtFailures((n) => n + 1)}
+        />
+      ) : null}
+      {/* Decorative sleeve header, not a page landmark: a plain div so it adds no
+          second `banner` landmark (WCAG 1.3.1; the Shell owns banner). */}
+      <div className="sleeve-head">
+        <div className="min-w-0">
+          <p className="sleeve-artist">{artistName}</p>
+          <Title ref={headingRef} className="sleeve-title focus:outline-none" tabIndex={-1}>
+            {title}
+          </Title>
+        </div>
+        <div className="flex shrink-0 items-start gap-2">
+          {album.album_id && onCleanAlbum ? (
+            <button className="sleeve-print-button" type="button" onClick={() => onClose(() => onCleanAlbum(row))}>
+              Remove from Library…
+            </button>
+          ) : null}
+          <button className="sleeve-print-button" type="button" onClick={() => onClose()}>{closeLabel}</button>
+        </div>
+      </div>
+
+      <SleeveNowPlaying playback={player.playback} />
+      {player.audio}
+
+      {/* The paper area scrolls inside the square when a tracklist runs long. */}
+      <div aria-label="Tracklist" className="sleeve-body" role="region" tabIndex={0}>
+        {loading ? <p className="sleeve-small" aria-live="polite">Loading the tracklist…</p> : null}
+        {error ? <p className="sleeve-error" role="alert">{`Tracklist could not be loaded: ${error}`}</p> : null}
+        {!loading && !error && !tracks.length ? <p className="sleeve-small">No track rows loaded for this album.</p> : null}
+        {!loading && tracks.length ? (
+          <div className="sleeve-sides">
+            <SleeveSide label="Side A" tracks={tracks.slice(0, half)} startIndex={0} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
+            <SleeveSide label="Side B" tracks={tracks.slice(half)} startIndex={half} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
+          </div>
+        ) : null}
+
+        {replaceable.length ? (
+          <ul className="sleeve-small mt-3 flex flex-wrap gap-x-3">
+            {replaceable.map((track) => (
+              <li key={track.id}>
+                <button className="sleeve-print-button" type="button" onClick={() => onReplaceTrack?.(track)}>
+                  {`Replace ${stripStamps(track.title) || 'track'}…`}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {/* Decorative sleeve foot, not a page landmark: a plain div so it adds no
+            `contentinfo` landmark (WCAG 1.3.1). */}
+        <div className="sleeve-foot">
+          <p className="sleeve-small">
+            <span>{artistName}</span>
+            <span>{title}</span>
+            {album.year ? <span className="tabular-nums">{String(album.year).slice(0, 4)}</span> : null}
+            <span>{countLabel(albumTrackCount(album), 'track')}</span>
+            {totalSeconds ? <span className="tabular-nums">{`Total time ${formatLength(totalSeconds)}`}</span> : null}
+            {catalog ? <span className="tabular-nums">{catalog}</span> : null}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Grid view: the sleeve is pulled out of the crate onto the table (a dialog) and turned over there.
 function AlbumDetailsDialog({
   row,
   tracks,
@@ -904,22 +1258,12 @@ function AlbumDetailsDialog({
   onReplaceTrack?: (track: LibraryTrack) => void;
 }) {
   const album = row?.album ?? null;
-  const artist = row?.artist ?? null;
-  const title = album ? displayAlbumTitle(album) : '';
-  const artistName = artist ? displayArtistName(artist) : '';
   const [closing, setClosing] = useState(false);
-  // The back cover is printed over the album's own art (the same URL as the front, so no new
-  // fetch); when there is no art, or it fails, it falls back to plain aged paper.
-  const [backArtFailures, setBackArtFailures] = useState(0);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
-  const player = useSleevePlayer();
-  const resetPlayer = player.reset;
 
   useEffect(() => {
     setClosing(false);
-    setBackArtFailures(0);
-    resetPlayer();
-  }, [row, resetPlayer]);
+  }, [row]);
 
   // Esc, the Close control and a click on the table all turn the sleeve back over, then close.
   function requestClose(after?: () => void) {
@@ -931,15 +1275,6 @@ function AlbumDetailsDialog({
     }, prefersReducedMotion() ? FADE_MS : FLIP_MS);
   }
 
-  const coverUrl = album ? albumArtUrl(album, libraryVersion) : '';
-  const coverFallbackUrl = album ? albumDiskArtFallbackUrl(album, libraryVersion) : '';
-  const backArt = backArtFailures === 0 ? coverUrl : backArtFailures === 1 ? coverFallbackUrl : '';
-  const multiDisc = tracks.some((track) => Number(track.disc || 1) > 1);
-  const half = Math.ceil(tracks.length / 2);
-  const totalSeconds = tracks.reduce((sum, track) => sum + (Number.isFinite(track.length) ? Number(track.length) : 0), 0);
-  const catalog = album ? catalogNumber(album) : '';
-  const replaceable = onReplaceTrack ? tracks.filter((track) => track.id && track.path && !track.missing) : [];
-
   // Opening an album pulls its sleeve from the crate and turns it over: the front (the same cover as
   // in the crate) rotates away and the back cover, printed with the tracklist, faces the listener.
   return (
@@ -948,7 +1283,7 @@ function AlbumDetailsDialog({
       <div className="fixed inset-0 overflow-y-auto p-3 sm:p-6">
         <div className="flex min-h-full items-center justify-center">
           <DialogPanel className="flip-card">
-            {album && artist ? (
+            {row && album ? (
               <div className={cx('flip-inner', closing && 'is-closing')}>
                 <div aria-hidden="true" className="flip-face flip-front" inert>
                   <Artwork
@@ -956,83 +1291,21 @@ function AlbumDetailsDialog({
                     fallback={<SleevePlaceholder />}
                     label=""
                     fallbackSrc={albumDiskArtFallbackUrl(album, libraryVersion)}
-                    src={coverUrl}
+                    src={albumArtUrl(album, libraryVersion)}
                   />
                 </div>
-                <div className={cx('flip-face flip-back', backArt && 'has-art')}>
-                  {backArt ? (
-                    <img
-                      alt=""
-                      aria-hidden="true"
-                      className="sleeve-back-art"
-                      src={backArt}
-                      onError={() => setBackArtFailures((n) => n + 1)}
-                    />
-                  ) : null}
-                  {/* Decorative sleeve header, not a page landmark: a plain div so it adds no
-                      second `banner` landmark inside the modal (WCAG 1.3.1; the Shell owns banner). */}
-                  <div className="sleeve-head">
-                    <div className="min-w-0">
-                      <p className="sleeve-artist">{artistName}</p>
-                      <DialogTitle ref={titleRef} className="sleeve-title focus:outline-none" tabIndex={-1}>
-                        {title}
-                      </DialogTitle>
-                    </div>
-                    <div className="flex shrink-0 items-start gap-2">
-                      {album.album_id && onCleanAlbum ? (
-                        <button
-                          className="sleeve-print-button"
-                          type="button"
-                          onClick={() => requestClose(() => onCleanAlbum(row!))}
-                        >
-                          Remove from Library…
-                        </button>
-                      ) : null}
-                      <button className="sleeve-print-button" type="button" onClick={() => requestClose()}>Close</button>
-                    </div>
-                  </div>
-
-                  <SleeveNowPlaying playback={player.playback} />
-                  {player.audio}
-
-                  {/* The paper area scrolls inside the square when a tracklist runs long. */}
-                  <div aria-label="Tracklist" className="sleeve-body" role="region" tabIndex={0}>
-                    {loading ? <p className="sleeve-small" aria-live="polite">Loading the tracklist…</p> : null}
-                    {error ? <p className="sleeve-error" role="alert">{`Tracklist could not be loaded: ${error}`}</p> : null}
-                    {!loading && !error && !tracks.length ? <p className="sleeve-small">No track rows loaded for this album.</p> : null}
-                    {!loading && tracks.length ? (
-                      <div className="sleeve-sides">
-                        <SleeveSide label="Side A" tracks={tracks.slice(0, half)} startIndex={0} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
-                        <SleeveSide label="Side B" tracks={tracks.slice(half)} startIndex={half} multiDisc={multiDisc} playback={player.playback} onToggle={player.toggle} />
-                      </div>
-                    ) : null}
-
-                    {replaceable.length ? (
-                      <ul className="sleeve-small mt-3 flex flex-wrap gap-x-3">
-                        {replaceable.map((track) => (
-                          <li key={track.id}>
-                            <button className="sleeve-print-button" type="button" onClick={() => onReplaceTrack?.(track)}>
-                              {`Replace ${stripStamps(track.title) || 'track'}…`}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-
-                    {/* Decorative sleeve foot, not a page landmark: a plain div so it adds no
-                        `contentinfo` landmark inside the modal (WCAG 1.3.1). */}
-                    <div className="sleeve-foot">
-                      <p className="sleeve-small">
-                        <span>{artistName}</span>
-                        <span>{title}</span>
-                        {album.year ? <span className="tabular-nums">{String(album.year).slice(0, 4)}</span> : null}
-                        <span>{countLabel(albumTrackCount(album), 'track')}</span>
-                        {totalSeconds ? <span className="tabular-nums">{`Total time ${formatLength(totalSeconds)}`}</span> : null}
-                        {catalog ? <span className="tabular-nums">{catalog}</span> : null}
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <SleeveBack
+                  error={error}
+                  libraryVersion={libraryVersion}
+                  loading={loading}
+                  row={row}
+                  titleAs={DialogTitle}
+                  titleRef={titleRef}
+                  tracks={tracks}
+                  onCleanAlbum={onCleanAlbum}
+                  onClose={requestClose}
+                  onReplaceTrack={onReplaceTrack}
+                />
               </div>
             ) : null}
           </DialogPanel>
@@ -1124,6 +1397,17 @@ export default function Library() {
       return next;
     }, { replace, state: name && !replace ? { libraryDrillIn: true } : undefined });
   }, [setSearchParams]);
+  // The open crate is in the URL too (?letter=A): opening one pushes a history entry; switching
+  // letters inside it replaces that entry (keeping its drill-in mark), so Back returns to the crates.
+  const crateLetter = parseCrateLetter(searchParams.get('letter'));
+  const setCrateLetter = useCallback((letter: ArtistLetter | null, replace = false) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (letter) next.set('letter', letter);
+      else next.delete('letter');
+      return next;
+    }, { replace, state: replace ? location.state : letter ? { libraryDrillIn: true } : undefined });
+  }, [location.state, setSearchParams]);
   const [trackSearchLoading, setTrackSearchLoading] = useState(false);
   const [trackSearchError, setTrackSearchError] = useState('');
   const [trackSearchTried, setTrackSearchTried] = useState(false);
@@ -1131,7 +1415,12 @@ export default function Library() {
   const [detailsTracks, setDetailsTracks] = useState<LibraryTrack[]>([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
-  const [view, setView] = useState<LibraryView>(readLibraryView);
+  // The Grid view opens a back cover in a dialog; Cover Flow turns the sleeve over in place.
+  const [detailsMode, setDetailsMode] = useState<'dialog' | 'flip'>('dialog');
+  const [view, setView] = useState<LibraryView>(() => readChoice<LibraryView>(LIBRARY_VIEW_KEY, 'grid', 'coverflow'));
+  const [browseMode, setBrowseMode] = useState<BrowseMode>(() => readChoice<BrowseMode>(LIBRARY_BROWSE_KEY, 'list', 'crates'));
+  // Recently Added: album ids newest first (null until read; [] when the read failed or found none).
+  const [recentIds, setRecentIds] = useState<number[] | null>(null);
   // Focus follows an in-page drill-in or back, so the keyboard keeps working; a page load does not grab focus.
   const [flowFocus, setFlowFocus] = useState(false);
   // The album flow remembers its centred sleeve by key, so a background reload never yanks it back.
@@ -1142,7 +1431,21 @@ export default function Library() {
   }
   function changeView(next: LibraryView) {
     setView(next);
-    saveLibraryView(next);
+    setDetailsRow(null);
+    saveChoice(LIBRARY_VIEW_KEY, next);
+  }
+  function changeBrowseMode(next: BrowseMode) {
+    setBrowseMode(next);
+    saveChoice(LIBRARY_BROWSE_KEY, next);
+    // The List keeps the crate's initial as its letter filter; the URL drops the crate.
+    if (next === 'list' && crateLetter) {
+      setArtistLetterFilter(crateLetter);
+      setCrateLetter(null, true);
+    }
+  }
+  function openDetails(row: AlbumRow, mode: 'dialog' | 'flip') {
+    setDetailsMode(mode);
+    setDetailsRow(row);
   }
 
   // `background` fetches (disk-reconciliation polling) must not toggle the
@@ -1339,16 +1642,66 @@ export default function Library() {
   }, [query, scope, selectedArtist, sortAlbumRows]);
 
   const albumMode = Boolean(selectedArtist);
-  function handleSelectArtist(artist: LibraryArtist) {
+  // A sleeve turned over belongs to the artist it was turned over in.
+  useEffect(() => {
+    setDetailsRow(null);
+  }, [selectedArtistName]);
+  function handleSelectArtist(artist: LibraryArtist, albumRow?: AlbumRow) {
     setSelectedArtistName(artist.name);
-    setAlbumKey('');
+    setAlbumKey(albumRow ? albumRowKey(albumRow) : '');
     setFlowFocus(true);
   }
+  const drilledIn = Boolean((location.state as { libraryDrillIn?: boolean } | null)?.libraryDrillIn);
   function backToArtists() {
     setFlowFocus(true);
-    if ((location.state as { libraryDrillIn?: boolean } | null)?.libraryDrillIn) navigate(-1);
+    if (drilledIn) navigate(-1);
     else setSelectedArtistName('', true); // deep link: nothing of ours to pop
   }
+  function backToCrates() {
+    if (drilledIn) navigate(-1);
+    else setCrateLetter(null, true);
+  }
+
+  // Crates: the artist count per initial (of the artists the search leaves), and the open crate's run.
+  const crateCounts = useMemo(() => {
+    const counts = new Map<ArtistLetter, number>();
+    for (const artist of filteredArtists) {
+      const letter = artistLetter(artist);
+      counts.set(letter, (counts.get(letter) ?? 0) + 1);
+    }
+    return counts;
+  }, [filteredArtists]);
+  const crateArtists = useMemo(
+    () => (crateLetter ? filteredArtists.filter((artist) => artistLetter(artist) === crateLetter) : []),
+    [crateLetter, filteredArtists],
+  );
+  const showCrate = browseMode === 'crates' && !selectedArtist && Boolean(crateLetter);
+  // A search from the crates home lists its matches straight away (no extra step to a crate).
+  const crateHome = browseMode === 'crates' && !selectedArtist && !crateLetter && !query.trim();
+
+  // Recently Added reads Beets' own `added` order once, the first time the crates home shows.
+  useEffect(() => {
+    if (!crateHome || !data || recentIds) return undefined;
+    let cancelled = false;
+    getRecentAlbums(RECENT_FETCH).then(
+      (res) => { if (!cancelled) setRecentIds((res?.albums ?? []).map((album) => Number(album.id)).filter(Boolean)); },
+      () => { if (!cancelled) setRecentIds([]); },
+    );
+    return () => { cancelled = true; };
+  }, [crateHome, data, recentIds]);
+  // Each recent album opens where it lives: its owning artist's card (a collaboration's credited
+  // artists show it too, as a virtual appearance, so the owner wins). Albums not in the tree are left out.
+  const recentRows = useMemo(() => {
+    if (!recentIds?.length) return [];
+    const byId = new Map<number, AlbumRow>();
+    for (const row of allAlbumRows) {
+      const id = row.album.album_id;
+      if (!id) continue;
+      const seen = byId.get(id);
+      if (!seen || (seen.album.virtual_appearance && !row.album.virtual_appearance)) byId.set(id, row);
+    }
+    return recentIds.map((id) => byId.get(id)).filter((row): row is AlbumRow => Boolean(row)).slice(0, RECENT_SHOWN);
+  }, [allAlbumRows, recentIds]);
 
   const loadFailed = !data && Boolean(error);
   // A genuinely empty library (loaded, zero artists): the character empty state, not "No matching…".
@@ -1413,8 +1766,12 @@ export default function Library() {
         <span className="text-muted">
           {`${numberFmt.format(filteredArtists.length)} ${filteredArtists.length === 1 ? 'entry' : 'entries'} listed, including folders and credits`}
         </span>
-        {/* Cover Flow / Grid toggle is album-only: the artist level is always the grid. */}
-        {albumMode ? <ViewToggle view={view} onChange={changeView} /> : null}
+        {/* Album level: Cover Flow / Grid. Artist level: Crates / List (both remembered). */}
+        {albumMode ? (
+          <ChoiceToggle label="Library view" options={[['coverflow', 'Cover Flow'], ['grid', 'Grid']]} value={view} onChange={changeView} />
+        ) : (
+          <ChoiceToggle label="Browse artists as" options={[['crates', 'Crates'], ['list', 'List']]} value={browseMode} onChange={changeBrowseMode} />
+        )}
       </div>}
 
       {libraryEmpty ? null : <SearchRow
@@ -1447,12 +1804,30 @@ export default function Library() {
           view={view}
           albumKey={albumKey}
           autoFocus={flowFocus}
+          crate={browseMode === 'crates' ? crateLetter : null}
+          details={detailsRow && detailsMode === 'flip' ? { row: detailsRow, tracks: detailsTracks, loading: detailsLoading, error: detailsError } : null}
           onAlbumKeyChange={setAlbumKey}
           onBack={backToArtists}
-          onDetails={setDetailsRow}
+          onDetails={(row) => openDetails(row, 'dialog')}
+          onFlip={(row) => openDetails(row, 'flip')}
+          onFlipClosed={() => setDetailsRow(null)}
         />
+      ) : showCrate && crateLetter ? (
+        <CrateArtists
+          artists={crateArtists}
+          available={new Set(crateCounts.keys())}
+          letter={crateLetter}
+          onAllCrates={backToCrates}
+          onLetterChange={(letter) => setCrateLetter(letter, true)}
+          onSelectArtist={handleSelectArtist}
+        />
+      ) : crateHome ? (
+        <>
+          <RecentWall libraryVersion={libraryVersion} rows={recentRows} onOpen={(row) => handleSelectArtist(row.artist, row)} />
+          <CrateHome counts={crateCounts} onOpen={(letter) => setCrateLetter(letter)} />
+        </>
       ) : (
-        // Artist level is always the grid; Cover Flow is album-only now.
+        // List: the artist grid (and the crates home's search results).
         <ArtistBrowser
           artists={filteredArtists}
           letter={artistLetterFilter}
@@ -1465,7 +1840,7 @@ export default function Library() {
       )}
 
       <AlbumDetailsDialog
-        row={detailsRow}
+        row={detailsMode === 'dialog' ? detailsRow : null}
         tracks={detailsTracks}
         loading={detailsLoading}
         error={detailsError}

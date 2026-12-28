@@ -39,7 +39,8 @@ describe('record shelf theme, slice 2', () => {
       expect(s).not.toMatch(/bg-red-700|focus:border-red-|ring-red-/);
       expect(s).toContain('bg-brass-500');
     }
-    expect(src('components/layout/Shell.tsx')).toContain("import { RecordMark } from '../RecordMark'");
+    // The header's wordmark is the neon sign now (record store Library); its record keeps the tonearm.
+    expect(src('components/layout/Shell.tsx')).toContain("import { NeonSign } from './NeonSign'");
   });
 
   it('no checkbox uses a red accent and no component uses a hex colour in a style prop', () => {
