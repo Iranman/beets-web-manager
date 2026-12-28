@@ -8,13 +8,15 @@ except ImportError:  # pragma: no cover
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_SOURCE = app_family_source()
-PAGE_SOURCE = (ROOT / "frontend" / "src" / "views" / "Playlists.tsx").read_text(encoding="utf-8")
 CLIENT_SOURCE = (ROOT / "frontend" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
 TYPES_SOURCE = (ROOT / "frontend" / "src" / "api" / "types.ts").read_text(encoding="utf-8")
 HOOKS_SOURCE = (ROOT / "frontend" / "src" / "lib" / "hooks.ts").read_text(encoding="utf-8")
-# Downloads and pipeline runs moved to the Workbench panel; shared poll helpers live beside it.
+# Workbench > Playlists is the one playlist UI; shared poll helpers live beside it.
 PLAYLIST_FEATURE_DIR = ROOT / "frontend" / "src" / "features" / "playlists"
-PANEL_SOURCE = (PLAYLIST_FEATURE_DIR / "PlaylistPipelinePanel.tsx").read_text(encoding="utf-8")
+PAGE_SOURCE = PANEL_SOURCE = "\n".join(
+    path.read_text(encoding="utf-8")
+    for path in sorted((ROOT / "frontend" / "src" / "features" / "playlists").glob("*.tsx"))
+)
 SHARED_SOURCE = (PLAYLIST_FEATURE_DIR / "playlistShared.tsx").read_text(encoding="utf-8")
 
 
@@ -73,31 +75,27 @@ class PlaylistDetailPerformanceTests(unittest.TestCase):
         self.assertIn("?mode=${encodeURIComponent(options.mode)}", CLIENT_SOURCE)
         self.assertIn('export function getPlaylistRows(', CLIENT_SOURCE)
         self.assertIn("const qs = new URLSearchParams({ mode: 'rows' });", CLIENT_SOURCE)
-        self.assertIn("getPlaylistDetails(playlist.name, { mode: 'summary' })", PAGE_SOURCE)
-        self.assertIn('handleLoadPlaylistRows', PAGE_SOURCE)
-        self.assertIn('getPlaylistRows(savedPlaylistName, {', PAGE_SOURCE)
-        self.assertNotIn('handleLoadFullPlaylistDetails', PAGE_SOURCE)
-        self.assertNotIn("getPlaylistDetails(savedPlaylistName, { mode: 'full' })", PAGE_SOURCE)
+        self.assertIn("getPlaylistDetails(name, { mode: 'summary' })", PAGE_SOURCE)
+        self.assertIn('getPlaylistRows(name, { group, offset, limit: PLAYLIST_ROW_PAGE_SIZE })', PAGE_SOURCE)
+        self.assertNotIn("mode: 'full'", PAGE_SOURCE)
         self.assertIn('tracks_loaded?: boolean', TYPES_SOURCE)
         self.assertIn('partial_tracks_loaded?: boolean', TYPES_SOURCE)
-        self.assertIn('const partialDetailRows = Boolean(savedDetail?.partial_tracks_loaded)', PAGE_SOURCE)
-        self.assertIn('const loadedRowsAreComplete = savedDetailRowsLoaded && !partialDetailRows', PAGE_SOURCE)
+        self.assertIn('const partialDetailRows = Boolean(detail?.partial_tracks_loaded)', PAGE_SOURCE)
+        self.assertIn('const loadedRowsAreComplete = rowsLoaded && !partialDetailRows', PAGE_SOURCE)
         self.assertIn("detail_mode?: 'summary' | 'full' | 'rows' | string", TYPES_SOURCE)
         self.assertIn('export interface PlaylistRowsResponse', TYPES_SOURCE)
 
     def test_playlist_polling_uses_bounded_intervals_and_summary_refreshes(self):
         self.assertIn('PLAYLIST_SYNC_STATUS_POLL_MS = 60_000', PAGE_SOURCE)
         self.assertIn('PLAYLIST_DOWNLOAD_POLL_MS = 3_000', PANEL_SOURCE)
-        self.assertIn('PLAYLIST_PIPELINE_JOB_POLL_MS = 5_000', PAGE_SOURCE)
         self.assertIn('PLAYLIST_PIPELINE_JOB_POLL_MS = 5_000', PANEL_SOURCE)
         self.assertIn('PLAYLIST_HIDDEN_POLL_MS = 15_000', SHARED_SOURCE)
         self.assertIn('playlistPollDelay(PLAYLIST_PIPELINE_JOB_POLL_MS)', PAGE_SOURCE)
         self.assertIn('playlistPollDelay(PLAYLIST_DOWNLOAD_POLL_MS)', PANEL_SOURCE)
-        for source in (PAGE_SOURCE, PANEL_SOURCE):
-            self.assertNotIn('window.setTimeout(poll, 1500)', source)
-            self.assertNotIn('window.setTimeout(poll, 2000)', source)
-        self.assertNotIn('getPlaylistDetails(playlist.name);', PAGE_SOURCE)
-        self.assertIn("getPlaylistDetails(playlist.name, { mode: 'summary' })", PAGE_SOURCE)
+        self.assertNotIn('window.setTimeout(poll, 1500)', PANEL_SOURCE)
+        self.assertNotIn('window.setTimeout(poll, 2000)', PANEL_SOURCE)
+        self.assertNotIn('getPlaylistDetails(name);', PAGE_SOURCE)
+        self.assertIn("getPlaylistDetails(name, { mode: 'summary' })", PAGE_SOURCE)
         self.assertIn('JOB_POLL_MS = 3_000', HOOKS_SOURCE)
         # WB-01 Q1-D02: while anything runs the shared list is re-read at the single-job cadence.
         self.assertIn('GLOBAL_JOBS_RUNNING_POLL_MS = JOB_POLL_MS', HOOKS_SOURCE)

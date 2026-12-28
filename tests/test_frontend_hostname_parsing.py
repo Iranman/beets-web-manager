@@ -10,7 +10,7 @@ CodeQL repowide-closure coverage that statically inspected it:
   tests are not reproduced.
 - Alerts #9-#17 (js/incomplete-url-substring-sanitization) pointed at the
   playlist-platform label logic, which lives on in
-  ``frontend/src/views/Playlists.tsx``. That protection must stay covered
+  ``frontend/src/features/playlists/playlistShared.tsx``. That protection must stay covered
   against the real, live surface.
 
 Matching this repo's established pattern (see tests/test_musicbrainz_tracklist_cache.py
@@ -24,7 +24,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-PLAYLISTS_TSX = (ROOT / "frontend" / "src" / "views" / "Playlists.tsx").read_text(encoding="utf-8")
+# The helpers live in playlistShared.tsx; "Add or import playlist" (AddPlaylist.tsx) calls them.
+PLAYLISTS_TSX = "\n".join(
+    path.read_text(encoding="utf-8")
+    for path in sorted((ROOT / "frontend" / "src" / "features" / "playlists").glob("*.tsx"))
+)
 
 
 class PlaylistsPlatformHostnameParsingTests(unittest.TestCase):
@@ -36,7 +40,7 @@ class PlaylistsPlatformHostnameParsingTests(unittest.TestCase):
         self.assertIn("hostMatches(platformHost(url), 'spotify.com')", PLAYLISTS_TSX)
 
     def test_hostname_matcher_rejects_substring_lookalikes(self):
-        # Playlists.tsx's hostMatches and the semantics proven here share the
+        # playlistShared.tsx's hostMatches and the semantics proven here share the
         # same algorithm: exact host, or a ".<domain>" suffix — never a bare
         # substring anywhere in the URL.
         def host_matches(host: str, domain: str) -> bool:

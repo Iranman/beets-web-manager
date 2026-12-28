@@ -26,16 +26,12 @@ describe('#607 phone layout', () => {
     expect(link.split(/[' ]/)).toContain('focus-visible:-outline-offset-2!');
   });
 
-  it('Playlists sticky bars sit below the app header, under its z-index', () => {
-    const playlists = src('views/Playlists.tsx');
-    // overflow-x-hidden would make the root a scroll container and stop the bars sticking.
-    expect(playlists).toContain('<div className="touch-controls min-w-0 space-y-6 overflow-x-clip">');
-    expect(playlists).not.toContain('overflow-x-hidden');
-    expect(playlists).not.toMatch(/sticky top-0/);
-    // The pipeline deck (the other sticky bar) moved to the Workbench's Playlist Downloads tab.
-    expect(playlists.match(/sticky top-\[var\(--bw-header-h\)\]/g)).toHaveLength(1);
-    expect(src('features/playlists/PlaylistPipelinePanel.tsx')).not.toMatch(/sticky top-0/);
-    expect(playlists).not.toMatch(/sticky[^"]*\bz-(?:[2-9]\d)\b/);
+  it('the Playlists pipeline bar sits below the app header, under its z-index', () => {
+    const open = src('features/playlists/OpenPlaylist.tsx');
+    expect(open).not.toMatch(/sticky top-0/);
+    expect(open.match(/sticky top-\[var\(--bw-header-h\)\]/g)).toHaveLength(1);
+    expect(open).not.toMatch(/sticky[^"]*\bz-(?:[2-9]\d)\b/);
+    expect(src('features/playlists/PlaylistsPanel.tsx')).not.toContain('overflow-x-hidden');
   });
 
   it('Submissions grids clamp columns and the action bar is in flow on phones', () => {
@@ -54,7 +50,7 @@ describe('#607 phone layout', () => {
   });
 
   it('Workbench divider tabs stretch so a wrapping label keeps the row even', () => {
-    // With align-items:end a two-line tab ("Playlist Downloads") left its one-line
+    // With align-items:end a two-line tab ("Library Changes") left its one-line
     // siblings uneven; stretch makes every divider fill the row height at all widths.
     const block = src('styles.css').match(/\.ops-dividers\s*\{[^}]*\}/)?.[0] ?? '';
     expect(block).toMatch(/align-items:\s*stretch/);

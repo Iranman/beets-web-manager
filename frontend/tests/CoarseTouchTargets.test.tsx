@@ -54,7 +54,6 @@ describe('coarse-pointer touch targets', () => {
     hooked('views/Jobs.tsx', 'ops-page');
     hooked('views/Submissions.tsx', 'ops-page');
     hooked('views/LibraryChanges.tsx', 'ops-page');
-    hooked('views/Playlists.tsx', 'touch-controls');
     hooked('views/System.tsx', 'touch-controls');
     hooked('views/Library.tsx', 'touch-controls');
   });

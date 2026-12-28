@@ -19,15 +19,11 @@ const SWEPT: Record<string, string[]> = {
   'App.tsx': ['Loading Beets Web Manager'],
   'views/Login.tsx': ['Signing In'],
   'views/Import.tsx': ['Loading', 'Checking the bin'],
-  'views/Playlists.tsx': [
-    'Loading Tracks',
-    'Previewing',
-    'Loading Rows',
-    'Reviewing',
-    'Saving',
-    'Syncing to Plex',
-    '(starting',
-  ],
+  'features/playlists/AddPlaylist.tsx': ['Previewing', 'Saving'],
+  'features/playlists/OpenPlaylist.tsx': ['Loading Rows', 'Reviewing'],
+  'features/playlists/PlaylistTracks.tsx': ['Saving'],
+  'features/playlists/PlaylistsPanel.tsx': ['Syncing to Plex'],
+  'features/playlists/SavedPlaylists.tsx': ['Loading saved playlists'],
   'views/Submissions.tsx': [
     'Preparing MusicBrainz track-parser text',
     'Applying MusicBrainz IDs without moving files',
@@ -51,17 +47,11 @@ const SWEPT: Record<string, string[]> = {
     'Previewing',
   ],
   'features/playlists/PlaylistQualityPanel.tsx': [
-    'Loading playlists',
     'Queueing',
     'Loading Rows',
     'Loading tracks',
   ],
-  'features/playlists/PlaylistPipelinePanel.tsx': [
-    'Starting',
-    '(starting',
-    'Loading playlists',
-    'Loading Rows',
-  ],
+  'features/playlists/PlaylistJobs.tsx': ['Starting', '(starting'],
   'features/artistAlias/ArtistAliasPanel.tsx': ['Merging', 'Rejecting', 'Running'],
 };
 

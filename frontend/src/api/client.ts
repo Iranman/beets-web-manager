@@ -1411,11 +1411,13 @@ export function reconcileImportJob(
   );
 }
 
-export function startMaintenanceRunner(options?: { forceFresh?: boolean }): Promise<JobStartResponse> {
-  return apiJson<JobStartResponse>('/api/jobs/maintenance-runner', jsonRequest('POST', options?.forceFresh ? { force_fresh: true } : undefined));
+export function startMaintenanceRunner(options?: { forceFresh?: boolean; resume?: boolean }): Promise<JobStartResponse> {
+  // A cancelled checkpoint is resumed only on an explicit resume: true (the backend refuses a plain start with 409).
+  const body = options?.forceFresh ? { force_fresh: true } : options?.resume ? { resume: true } : undefined;
+  return apiJson<JobStartResponse>('/api/jobs/maintenance-runner', jsonRequest('POST', body));
 }
 
-export function startCleanAll(options?: { forceFresh?: boolean }): Promise<JobStartResponse> {
+export function startCleanAll(options?: { forceFresh?: boolean; resume?: boolean }): Promise<JobStartResponse> {
   return startMaintenanceRunner(options);
 }
 

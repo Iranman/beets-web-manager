@@ -1,7 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import Playlists from '../src/views/Playlists';
+import { renderPlaylists } from './playlistPanelHarness';
 import { getPlaylistDetails, getPlaylistRows, getPlaylists, getPlaylistSyncStatus } from '../src/api/client';
 
 // F4 (v0.19.0 acceptance): a filter tab's count must never be contradicted by its list.
@@ -10,10 +9,10 @@ vi.mock('../src/api/client', async (importActual) => {
   return {
     apiErrorBody: (await importActual<typeof import('../src/api/client')>()).apiErrorBody,
     applySafePlaylistSuggestions: pending(),
+    applyPlaylistTrackAction: pending(),
     cleanupPlaylistQuality: pending(),
     createPlaylist: pending(),
     deletePlaylist: pending(),
-    applyPlaylistTrackAction: pending(),
     getJob: pending(),
     getPlaylistDetails: vi.fn(),
     getPlaylistDownloadStatus: pending(),
@@ -21,8 +20,8 @@ vi.mock('../src/api/client', async (importActual) => {
     getPlaylistSyncStatus: vi.fn(),
     getPlaylists: vi.fn(),
     getPlaylistSuggestions: pending(),
-    placePlaylistQuality: pending(),
     parsePlaylist: pending(),
+    placePlaylistQuality: pending(),
     resolvePlaylistTrack: pending(),
     runPlaylistPipelineAction: pending(),
     startPlaylistDownload: pending(),
@@ -45,9 +44,7 @@ async function openPlaylist(counts: Record<string, number> = {}) {
     ok: true, name: NAME, m3u: `engine:${NAME}.m3u`, total: 60, available: 60, missing_count: 0,
     tracks_loaded: false, matched: [], missing: [], counts,
   } as never);
-  render(<MemoryRouter><Playlists /></MemoryRouter>);
-  await screen.findAllByText(NAME);
-  fireEvent.click(screen.getAllByRole('button', { name: /^(View|Review|Sync to Plex|Retry Plex)$/ })[0]);
+  renderPlaylists(NAME);
   await waitFor(() => expect(getPlaylistDetails).toHaveBeenCalled());
   return (await screen.findAllByRole('button', { name: 'Load Available Rows' }))[0];
 }

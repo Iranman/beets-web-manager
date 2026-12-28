@@ -30,6 +30,7 @@ import {
 } from '../api/client';
 import { apiDelete, apiGet, apiPost, formatTransportErrorMessage } from '../lib/api';
 import {
+  CANCELLING_LABEL,
   JOB_FEED_PHASE_ORDER,
   buildJobFeed,
   cleanJobLogLine,
@@ -60,7 +61,6 @@ import { DedupPanel } from '../features/dedup/DedupPanel';
 import { LibraryHealthPanel } from '../features/libraryHealth/LibraryHealthPanel';
 import { LeakedPathsPanel } from '../features/leakedPaths/LeakedPathsPanel';
 import { FolderPlaceholdersPanel } from '../features/leakedPaths/FolderPlaceholdersPanel';
-import { PlaylistQualityPanel } from '../features/playlists/PlaylistQualityPanel';
 import { RecoveryStatusPanel } from '../features/recovery/RecoveryStatusPanel';
 import { SleeveArt, albumArtSources, jobArtSources } from '../components/SleeveArt';
 import { RecordRing } from '../components/RecordRing';
@@ -322,9 +322,11 @@ function isMaintenanceRunnerJob(job: Job) {
 
 function maintenanceStatusLabel(job: Job | null) {
   if (!job) return 'Idle';
+  if (job.cancelling) return CANCELLING_LABEL;
   const state = structuredState(job);
   const raw = String(state?.maintenance_status || '').toLowerCase();
   if (raw === 'complete') return 'Complete';
+  if (raw === 'cancelled' || job.status === 'cancelled') return 'Cancelled';
   if (raw === 'partial') return 'Partial';
   if (raw === 'completed_with_item_failures') return 'Completed with issues';
   if (raw === 'failed') return 'Failed';
@@ -388,6 +390,26 @@ function cleanAllPipelineFromState(state: JobState | null | undefined) {
   const steps = raw.filter((step): step is string => typeof step === 'string' && step.trim().length > 0);
   return steps.length ? steps : CLEAN_ALL_PIPELINE;
 }
+const START_MODE_LABELS: Record<string, string> = {
+  fresh: 'fresh start',
+  resume: 'resume',
+  'resume-cancelled': 'resume of a cancelled run',
+};
+
+/** Who started a job and how (metadata.started_by): actor, client and start mode. Never a credential. */
+export function startedByText(job: Job): string {
+  const raw = (job.metadata as Record<string, unknown> | undefined)?.started_by;
+  if (!raw || typeof raw !== 'object') return '';
+  const by = raw as Record<string, unknown>;
+  const text = (key: string) => (typeof by[key] === 'string' ? (by[key] as string) : '');
+  const parts = [text('actor') || 'unknown user'];
+  if (text('auth')) parts.push(`via ${text('auth')}${text('credential_sha256_8') ? ` ${text('credential_sha256_8')}` : ''}`);
+  if (text('client_ip')) parts.push(`from ${text('client_ip')}`);
+  if (text('user_agent')) parts.push(`(${text('user_agent')})`);
+  const mode = START_MODE_LABELS[text('start_mode')] || text('start_mode');
+  return mode ? `${parts.join(' ')}; ${mode}` : parts.join(' ');
+}
+
 function formatDateTime(ts?: number | null) {
   if (!ts) return 'Never';
   return formatShortDateTime(ts * 1000);
@@ -1325,10 +1347,14 @@ function MaintenanceRunnerBar({
   const lastRun = maintenanceJobs.find((job) => job.status !== 'running');
   const completedTaskCount = tasks.filter((task) => task.status === 'complete' || task.status === 'skipped').length;
   const nextIncompleteTask = tasks.find((task) => task.status !== 'complete' && task.status !== 'skipped');
-  const hasStateCheckpoint = !running && ['Failed', 'Partial', 'Completed with issues'].includes(status) && completedTaskCount > 0 && Boolean(nextIncompleteTask);
+  const hasStateCheckpoint = !running && ['Failed', 'Partial', 'Completed with issues', 'Cancelled'].includes(status) && completedTaskCount > 0 && Boolean(nextIncompleteTask);
   const reportResume = report?.resume;
   const checkpointResumable = !running && (Boolean(report?.resumable || reportResume?.resumable) || hasStateCheckpoint);
   const checkpointNextLabel = String(reportResume?.next_task_label || nextIncompleteTask?.label || 'next pending phase');
+  // The operator cancelled the last run: starting again must be a choice, never a silent resume.
+  const cancelledCheckpoint = checkpointResumable
+    && (reportResume?.previous_status === 'cancelled' || (!reportResume && status === 'Cancelled'));
+  const cancelledAt = reportResume?.updated_at ?? lastRun?.finished_at;
   const artistFolderSkip = tasks.find((task) => task.id === 'artist_folder_merge' && task.status === 'skipped' && task.detail);
   // Starting Clean All needs the engine; while it is down the button is disabled
   // (the backend still refuses the start on its own).
@@ -1353,9 +1379,9 @@ function MaintenanceRunnerBar({
   }, [currentJob?.job_id, currentJob?.status]);
 
   // Every start (fresh, resume, discard checkpoint) applies changes, so it asks first.
-  const [confirmStart, setConfirmStart] = useState<{ forceFresh?: boolean } | null>(null);
+  const [confirmStart, setConfirmStart] = useState<{ forceFresh?: boolean; resume?: boolean } | null>(null);
 
-  const runNow = async (options?: { forceFresh?: boolean }) => {
+  const runNow = async (options?: { forceFresh?: boolean; resume?: boolean }) => {
     setConfirmStart(null);
     setBusy(true);
     setError('');
@@ -1369,6 +1395,8 @@ function MaintenanceRunnerBar({
       await onStarted();
     } catch (err) {
       setError(formatTransportErrorMessage(err));
+      setReport(null); // re-read the checkpoint: it may have changed (409 cancelled_checkpoint)
+      void apiGet<MaintenanceRunnerReportResponse>('/api/jobs/maintenance-runner/report?summary=1').then(setReport).catch(() => undefined);
     } finally {
       setBusy(false);
     }
@@ -1380,6 +1408,7 @@ function MaintenanceRunnerBar({
     setError('');
     try {
       await apiPost<ApiOkResponse>(`/api/jobs/${currentJob.job_id}/kill`);
+      setNotice('Cancel requested. Clean All stops at the next safe point; work already applied stays applied.');
       await onStarted();
     } catch (err) {
       setError(formatTransportErrorMessage(err));
@@ -1434,12 +1463,18 @@ function MaintenanceRunnerBar({
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
-            <Button disabled={busy || running || engineOffline} size="small" variant="contained" onClick={() => setConfirmStart({})}>
-              {busy && !running ? (checkpointResumable ? 'Resuming…' : 'Starting…') : checkpointResumable ? 'Resume Clean All' : 'Clean All'}
-            </Button>
+            {cancelledCheckpoint ? (
+              <Button disabled={busy || running || engineOffline} size="small" variant="contained" onClick={() => setConfirmStart({ forceFresh: true })}>
+                {busy && !running ? 'Starting…' : 'Start fresh'}
+              </Button>
+            ) : (
+              <Button disabled={busy || running || engineOffline} size="small" variant="contained" onClick={() => setConfirmStart({})}>
+                {busy && !running ? (checkpointResumable ? 'Resuming…' : 'Starting…') : checkpointResumable ? 'Resume Clean All' : 'Clean All'}
+              </Button>
+            )}
             {running ? (
-              <Button color="error" disabled={busy} size="small" variant="outlined" onClick={() => void stop()}>
-                Stop
+              <Button color="error" disabled={busy || Boolean(currentJob?.cancelling)} size="small" variant="outlined" onClick={() => void stop()}>
+                {currentJob?.cancelling ? CANCELLING_LABEL : 'Stop'}
               </Button>
             ) : null}
             <Button href="/import?tab=review" size="small" variant="outlined">
@@ -1479,7 +1514,20 @@ function MaintenanceRunnerBar({
               <span>Last heartbeat: {formatDateTime(lastHeartbeat)}</span>
               <span>Next scheduled run: Manual only</span>
           </div>
-            {checkpointResumable ? (
+            {cancelledCheckpoint ? (
+              <div className="text-sm text-warning">
+                The last run was cancelled{cancelledAt ? ` ${formatDateTime(cancelledAt)}` : ''}.{' '}
+                <Button
+                  disabled={busy || running || engineOffline}
+                  size="small"
+                  variant="text"
+                  sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline', fontSize: 'inherit', textTransform: 'none' }}
+                  onClick={() => setConfirmStart({ resume: true })}
+                >
+                  Resume from {checkpointNextLabel}
+                </Button>
+              </div>
+            ) : checkpointResumable ? (
               <div className="text-sm text-warning">
                 Resume checkpoint ready. Next phase: {checkpointNextLabel}.{' '}
                 <Button
@@ -1534,7 +1582,9 @@ function MaintenanceRunnerBar({
         onClose={() => setReportOpen(false)}
       />
       <CleanAllConfirmDialog
+        cancelledAt={cancelledCheckpoint ? cancelledAt : undefined}
         forceFresh={Boolean(confirmStart?.forceFresh)}
+        nextStep={checkpointNextLabel}
         open={confirmStart !== null}
         resume={checkpointResumable && !confirmStart?.forceFresh}
         onClose={() => setConfirmStart(null)}
@@ -1545,25 +1595,38 @@ function MaintenanceRunnerBar({
 }
 
 function CleanAllConfirmDialog({
+  cancelledAt,
   forceFresh,
+  nextStep,
   open,
   resume,
   onClose,
   onConfirm,
 }: {
+  cancelledAt?: number;
   forceFresh: boolean;
+  nextStep: string;
   open: boolean;
   resume: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const title = forceFresh ? 'Discard checkpoint and start Clean All fresh?' : resume ? 'Resume Clean All?' : 'Start Clean All?';
+  const cancelled = cancelledAt !== undefined;
+  const title = forceFresh
+    ? (cancelled ? 'Start Clean All fresh?' : 'Discard checkpoint and start Clean All fresh?')
+    : resume ? (cancelled ? `Resume the cancelled Clean All from ${nextStep}?` : 'Resume Clean All?') : 'Start Clean All?';
   return (
     <Dialog className="relative z-50" open={open} onClose={onClose}>
       <DialogBackdrop className="fixed inset-0 bg-graphite-950/70" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogPanel className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-graphite-700 bg-graphite-900 p-6 shadow-2xl">
           <DialogTitle className="font-display text-xl font-semibold text-zinc-100">{title}</DialogTitle>
+          {cancelled ? (
+            <p className="mt-2 text-sm leading-6 text-warning">
+              You cancelled the last run {formatDateTime(cancelledAt)}.{' '}
+              {forceFresh ? 'Starting fresh runs every phase again from the beginning.' : `Resuming continues with ${nextStep} and skips the phases it already finished.`}
+            </p>
+          ) : null}
           <p className="mt-2 text-sm leading-6 text-zinc-300">
             Clean All applies changes to your library without a per-change preview. These phases can change it:
           </p>
@@ -1584,7 +1647,7 @@ function CleanAllConfirmDialog({
           <div className="mt-5 flex justify-end gap-2">
             <Button variant="outlined" onClick={onClose}>Cancel</Button>
             <Button variant="contained" onClick={onConfirm}>
-              {forceFresh ? 'Start fresh' : resume ? 'Resume Clean All' : 'Start Clean All'}
+              {forceFresh ? 'Start fresh' : resume ? (cancelled ? `Resume from ${nextStep}` : 'Resume Clean All') : 'Start Clean All'}
             </Button>
           </div>
         </DialogPanel>
@@ -1697,8 +1760,6 @@ function CommonActionsSection({
   onReviewFailed,
   onSelectJob,
   linked = false,
-  linkedPlaylistRepair = false,
-  linkedPlaylist = '',
 }: {
   jobs: Job[];
   onStarted: () => Promise<void>;
@@ -1707,13 +1768,8 @@ function CommonActionsSection({
   onSelectJob: (job: Job, options?: JobOpenOptions) => void;
   /** A ?tab=library-db link: open Database Health and bring it into view. */
   linked?: boolean;
-  /** A ?tab=playlist-repair link from Playlists: open Playlist Review Rows. */
-  linkedPlaylistRepair?: boolean;
-  linkedPlaylist?: string;
 }) {
   const databaseHealthRef = useLinkedPanelScroll<HTMLDetailsElement>(linked);
-  const playlistRepairRef = useLinkedPanelScroll<HTMLDetailsElement>(linkedPlaylistRepair);
-  const [playlistRepairOpen, setPlaylistRepairOpen] = useState(linkedPlaylistRepair);
   return (
     <section className="ops-split">
       <div className="ops-split-aside">
@@ -1749,23 +1805,6 @@ function CommonActionsSection({
               <DuplicatesPanel />
             </MaintenanceCard>
           </div>
-        </details>
-
-        <details
-          ref={playlistRepairRef}
-          open={playlistRepairOpen}
-          onToggle={(event) => setPlaylistRepairOpen(event.currentTarget.open)}
-          className="ops-drawer scroll-mt-16"
-        >
-          <summary>
-            Playlist Review Rows
-          </summary>
-          {/* Loads only when opened: the playlist reads are not needed for the rest of the page. */}
-          {playlistRepairOpen ? (
-            <div className="pb-6 pt-2">
-              <PlaylistQualityPanel initialPlaylist={linkedPlaylist} onStarted={onStarted} />
-            </div>
-          ) : null}
         </details>
 
         <details ref={databaseHealthRef} open={linked} className="ops-drawer scroll-mt-16">
@@ -2242,7 +2281,9 @@ function JobSummaryHeader({
           </div>
         </div>
         {canCancel ? (
-          <Button color="warning" size="small" variant="outlined" onClick={onCancel}>Cancel job</Button>
+          <Button color="warning" disabled={Boolean(job.cancelling)} size="small" variant="outlined" onClick={onCancel}>
+            {job.cancelling ? CANCELLING_LABEL : 'Cancel job'}
+          </Button>
         ) : null}
         {canRetry ? (
           <Button color="primary" size="small" variant="contained" onClick={onRetry}>Retry</Button>
@@ -2266,6 +2307,10 @@ function JobSummaryHeader({
           },
         ]}
       />
+
+      {startedByText(job) ? (
+        <p className="mt-3 text-sm text-muted" data-testid="job-started-by">Started by: <span className="text-zinc-200">{startedByText(job)}</span></p>
+      ) : null}
 
       {currentFile || (found !== null && found >= 0) ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-zinc-300">
@@ -2660,7 +2705,9 @@ function RunningJobCard({
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {canCancel ? (
-              <Button color="warning" size="small" variant="outlined" onClick={() => onAction({ kind: 'kill', job })}>Cancel</Button>
+              <Button color="warning" disabled={Boolean(job.cancelling)} size="small" variant="outlined" onClick={() => onAction({ kind: 'kill', job })}>
+                {job.cancelling ? CANCELLING_LABEL : 'Cancel'}
+              </Button>
             ) : null}
             {canRetry ? (
               <Button size="small" variant="contained" onClick={() => onRetry(job)}>Retry</Button>
@@ -3029,7 +3076,7 @@ export default function Jobs() {
           onSelectJob={(job, options) => void handleSelectJob(job, options)}
         />
 
-        <CommonActionsSection jobs={jobs} failedCount={failedJobs.length} onReviewFailed={handleReviewFailed} onSelectJob={(job, options) => void handleSelectJob(job, options)} onStarted={refreshAll} linked={linkedPanel === 'library-db'} linkedPlaylistRepair={linkedPanel === 'playlist-repair'} linkedPlaylist={searchParams.get('playlist') ?? ''} />
+        <CommonActionsSection jobs={jobs} failedCount={failedJobs.length} onReviewFailed={handleReviewFailed} onSelectJob={(job, options) => void handleSelectJob(job, options)} onStarted={refreshAll} linked={linkedPanel === 'library-db'} />
 
         <AdvancedMaintenanceSection linked={linkedPanel === 'album-tracks'} />
 

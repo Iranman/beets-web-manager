@@ -1,17 +1,19 @@
-// Helpers shared by the three homes of playlist work: Playlists (make and sync),
-// the Workbench Playlist Downloads tab (download, import, run the pipeline) and
-// the Jobs & Cleanup playlist review-row drawer (repair and place).
+// Helpers for the one home of playlist work: Workbench > Playlists (make, match,
+// download, import, run the pipeline, repair review rows and sync to Plex).
 import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import { useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { getPlaylists } from '../../api/client';
 import type {
   PlaylistCreateResponse,
   PlaylistDetailResponse,
   PlaylistEntry,
   PlaylistMatchedTrack,
+  PlaylistSource,
   PlaylistTrack,
 } from '../../api/types';
+import { errorMessage } from '../../lib/errors';
 
 export type Notice = {
   severity: 'info' | 'success' | 'warning' | 'error';
@@ -38,6 +40,110 @@ export type PlaylistPipelineAction =
   | 'clear';
 
 export const PLAYLIST_HIDDEN_POLL_MS = 15_000;
+/** One page of playlist rows, for every row list on the tab. */
+export const PLAYLIST_ROW_PAGE_SIZE = 100;
+
+/** Where the playlist tab lives; `playlist` opens one saved playlist. */
+export function playlistsPath(playlistName = ''): string {
+  return `/import?tab=playlists${playlistName ? `&playlist=${encodeURIComponent(playlistName)}` : ''}`;
+}
+
+export const SOURCE_OPTIONS: Array<{ value: PlaylistSource; label: string }> = [
+  { value: 'url', label: 'Playlist URL' },
+  { value: 'local_m3u', label: 'Local M3U' },
+  { value: 'text', label: 'Track list' },
+];
+
+export const DOWNLOAD_METHOD_OPTIONS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'slskd', label: 'SLSKD' },
+  { value: 'spotiflac', label: 'SpotiFLAC' },
+  { value: 'ytdlp', label: 'YouTube' },
+  { value: 'soundcloud', label: 'SoundCloud' },
+];
+
+/** The saved playlists, loaded once for the whole tab. */
+export function useSavedPlaylists() {
+  const [playlists, setPlaylists] = useState<PlaylistEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await getPlaylists();
+      setPlaylists(response.playlists ?? []);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { playlists, loading, error, reload };
+}
+
+// SEC-002 CodeQL repository-wide closure finding (alerts #4-#8,
+// js/incomplete-url-substring-sanitization): platformLabel() only ever
+// returns fixed literal label/tone strings (never derived from `value`
+// itself), rendered as plain React text/className -- so this was a
+// false positive for security purposes (substring matching here can
+// only mislabel a badge, it never drives injection or a trust/
+// navigation decision; the actual playlist URL is validated server-side
+// by the existing backend yt-dlp flow). Fixed anyway to use real
+// hostname parsing, matching the mission's stated preference for strict
+// parsing over substring matching and closing the false-match edge case
+// (e.g. "https://evil.example/spotify.com" previously matched Spotify).
+export function platformHost(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  for (const candidate of [trimmed, `https://${trimmed}`]) {
+    try {
+      return new URL(candidate).hostname.toLowerCase();
+    } catch {
+      // try the next candidate
+    }
+  }
+  return '';
+}
+
+export function hostMatches(host: string, domain: string): boolean {
+  return !!host && (host === domain || host.endsWith(`.${domain}`));
+}
+
+export function platformLabel(value: string): { label: string; tone: string } {
+  if (!value.trim()) return { label: 'Paste a URL', tone: 'border-graphite-700 text-muted' };
+  const host = platformHost(value);
+  if (hostMatches(host, 'music.youtube.com') || hostMatches(host, 'youtube.com') || hostMatches(host, 'youtu.be')) {
+    return { label: 'YouTube', tone: 'border-graphite-700 text-danger-text' };
+  }
+  if (hostMatches(host, 'spotify.com')) {
+    return { label: 'Spotify', tone: 'border-graphite-700 text-success' };
+  }
+  if (hostMatches(host, 'soundcloud.com')) {
+    return { label: 'SoundCloud', tone: 'border-graphite-700 text-warning' };
+  }
+  if (hostMatches(host, 'music.apple.com')) {
+    return { label: 'Apple Music', tone: 'border-graphite-700 text-danger-text' };
+  }
+  return { label: 'URL', tone: 'border-graphite-700 text-zinc-300' };
+}
+
+// A mixtape J-card: the playlist's name hand-lettered on sleeve paper under two strips of tape colour.
+// Authored CSS only (playlists carry no album ids to draw art from); always decorative.
+export function MixtapeSleeve({ name, small = false, className = '' }: { name: string; small?: boolean; className?: string }) {
+  const label = name.trim() || 'Untitled mix';
+  let hash = 0;
+  for (const ch of label) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const initials = label.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('');
+  return (
+    <span aria-hidden="true" className={`mixtape sleeve ${small ? 'is-small' : ''} ${className}`} data-tone={hash % 4}>
+      <span className="mixtape-title">{small ? initials : label}</span>
+    </span>
+  );
+}
 
 export function playlistPollDelay(ms: number): number {
   return typeof document !== 'undefined' && document.hidden ? Math.max(ms, PLAYLIST_HIDDEN_POLL_MS) : ms;
@@ -115,6 +221,20 @@ export function isFailedReviewTrack(track: PlaylistTrack): boolean {
   if (isWaitingImportTrack(track)) return false;
   const status = (track.pipeline_status || '').toString().toLowerCase();
   return status === 'failed' || status === 'source_failed' || status === 'review_required' || Boolean(track.failure_reason);
+}
+
+export function isPendingPlexTrack(track: PlaylistTrack): boolean {
+  return track.pipeline_status === 'plex_pending' || track.retry_action === 'retry_pending_plex_match';
+}
+
+export type TrackGroupId = 'available' | 'missing' | 'waiting' | 'failed' | 'pending_plex' | 'removed';
+
+/** The not-yet-in-Beets rows of one track tab (the server's partition; a row is in one tab only). */
+export function missingRowsForGroup(group: TrackGroupId, rows: PlaylistTrack[]): PlaylistTrack[] {
+  if (group === 'waiting') return rows.filter(isWaitingImportTrack);
+  if (group === 'failed') return rows.filter(isFailedReviewTrack);
+  if (group === 'pending_plex') return rows.filter(isPendingPlexTrack);
+  return rows.filter((track) => !isWaitingImportTrack(track) && !isFailedReviewTrack(track) && !isPendingPlexTrack(track));
 }
 
 export function trackKey(track: PlaylistTrack): string {

@@ -34,11 +34,11 @@ function MockImportPage() {
   return (
     <div>
       IMPORT_PAGE tab={params.get('tab') ?? ''} filter={params.get('filter') ?? ''} source={params.get('source') ?? ''} tx={params.get('tx') ?? ''}
+      {params.has('playlist') ? ` playlist=${params.get('playlist')}` : ''}{params.has('view') ? ` view=${params.get('view')}` : ''}
     </div>
   );
 }
 vi.mock('../src/views/Import', () => ({ default: MockImportPage }));
-vi.mock('../src/views/Playlists', () => ({ default: () => <div>PLAYLISTS_PAGE</div> }));
 function MockJobsPage() {
   const [params] = useSearchParams();
   const tab = params.get('tab');
@@ -92,6 +92,12 @@ describe('AppRoutes (react-router v8)', () => {
     ['/changes', 'IMPORT_PAGE tab=changes filter= source= tx='],
     ['/changes?tx=tx-7', 'IMPORT_PAGE tab=changes filter= source= tx=tx-7'],
     ['/library/missing-ids', 'IMPORT_PAGE tab=missing-ids filter= source= tx='],
+    // The standalone Playlists page and Jobs' Playlist Review Rows moved into Workbench > Playlists.
+    ['/playlists', 'IMPORT_PAGE tab=playlists filter= source= tx='],
+    ['/playlists?playlist=Late%20Night', 'IMPORT_PAGE tab=playlists filter= source= tx= playlist=Late Night'],
+    ['/jobs?tab=playlist-repair', 'IMPORT_PAGE tab=playlists filter= source= tx= view=repair'],
+    ['/jobs?tab=playlist-repair&playlist=Late%20Night', 'IMPORT_PAGE tab=playlists filter= source= tx= playlist=Late Night view=repair'],
+    ['/clean?tab=playlist-repair', 'IMPORT_PAGE tab=playlists filter= source= tx= view=repair'],
   ])('redirects %s to its Workbench tab', async (path, expectedText) => {
     renderAt(path);
     await waitFor(() => expect(screen.getByText(expectedText)).toBeTruthy());
@@ -105,7 +111,6 @@ describe('AppRoutes (react-router v8)', () => {
   it.each([
     ['/library', 'LIBRARY_PAGE'],
     ['/import', 'IMPORT_PAGE tab= filter= source= tx='],
-    ['/playlists', 'PLAYLISTS_PAGE'],
     ['/jobs', 'JOBS_PAGE'],
     ['/config', 'CONFIG_PAGE'],
     ['/system', 'SYSTEM_PAGE'],
@@ -133,13 +138,14 @@ describe('AppRoutes (react-router v8)', () => {
     const expected: Record<string, string> = {
       Library: '/library',
       Workbench: '/import',
-      Playlists: '/playlists',
       Jobs: '/jobs',
     };
     for (const [label, href] of Object.entries(expected)) {
       const link = screen.getByRole('link', { name: new RegExp(`^${label}`) });
       expect(link.getAttribute('href')).toBe(href);
     }
+    // Playlists is a Workbench tab now, not a nav entry.
+    expect(screen.queryByRole('link', { name: /^Playlists/ })).toBeNull();
   });
 
   it('marks the active NavLink for the current route', async () => {

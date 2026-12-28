@@ -266,8 +266,11 @@ def kill_job(jid):
     job = jobs.get(jid)
     if not job:
         return jsonify({"ok": False, "error": "Not found"}), 404
-    job.kill()
-    return jsonify({"ok": True})
+    # Returns at once: the job stops at its next safe point and shows
+    # "cancelling" until then. A repeat click reports the same state.
+    first = job.kill()
+    return jsonify({"ok": True, "status": job.status, "cancelling": job.cancelling,
+                    "already_requested": not first and job.cancel_requested_at is not None})
 
 
 @app.delete("/api/jobs")

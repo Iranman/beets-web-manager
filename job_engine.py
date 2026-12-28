@@ -313,6 +313,7 @@ class PythonJob:
         self._lock        = threading.Lock()
         self._fn          = fn
         self._cancel      = CancelSignal()
+        self.cancel_requested_at: Optional[float] = None
         self._persist     = persist
         self._last_persist = 0.0
         self._start_recorded = False
@@ -331,11 +332,25 @@ class PythonJob:
             return "success" if self.returncode == 0 else "failed"
         return "running"
 
-    def kill(self):
-        """Request cancellation.  The job must co-operatively check _cancel."""
+    def kill(self) -> bool:
+        """Request cancellation.  The job must co-operatively check _cancel.
+
+        Returns at once. The job shows ``cancelling`` until it reaches its next
+        safe stop. True only for the first request on a running job; a repeat
+        (or a cancel of a finished job) changes nothing."""
+        with self._lock:
+            if self.status != "running" or self.cancel_requested_at is not None:
+                return False
+            self.cancel_requested_at = time.time()
         self._cancel.set()
         self.log.append("[cancel requested]")
         self.save(force=True)
+        return True
+
+    @property
+    def cancelling(self) -> bool:
+        """A cancel was requested and the job has not stopped yet."""
+        return self.cancel_requested_at is not None and self.status == "running"
 
     def update_state(self, updates: Optional[Dict[str, Any]] = None, **kwargs):
         """Merge structured progress fields for API consumers.
@@ -490,6 +505,9 @@ class PythonJob:
             "returncode":  self.returncode,
             "log_lines":   len(self.log),
         }
+        if self.cancel_requested_at is not None:
+            d["cancel_requested_at"] = self.cancel_requested_at
+            d["cancelling"] = self.cancelling
         if include_log:
             d["log"] = self.log
         if self.result is not None:

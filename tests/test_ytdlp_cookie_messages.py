@@ -159,7 +159,10 @@ class YtdlpCookieMessageTests(unittest.TestCase):
         app_source = app_family_source()
         type_source = (root / "frontend" / "src" / "api" / "types.ts").read_text(encoding="utf-8")
         helper_source = (root / "frontend" / "src" / "lib" / "downloadMethods.ts").read_text(encoding="utf-8")
-        playlist_source = (root / "frontend" / "src" / "features" / "playlists" / "PlaylistPipelinePanel.tsx").read_text(encoding="utf-8")
+        playlist_source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((root / "frontend" / "src" / "features" / "playlists").glob("*.tsx"))
+        )
         compose_source = (root / "docker-compose.full.yml").read_text(encoding="utf-8")
 
         self.assertIn('_DOWNLOAD_METHODS = {"slskd", "spotiflac", "ytdlp", "soundcloud"}', app_source)

@@ -822,6 +822,41 @@ def _transaction_user_label() -> str:
     return os.environ.get("BEETS_WEB_USERNAME", "admin").strip() or "operator"
 
 
+def request_auth_audit() -> Dict[str, str]:
+    """Who sent this request, for a job's ``started_by`` record.
+
+    Never a secret: the session cookie and a bearer token appear only as the
+    first 8 hex characters of their SHA-256 (a Basic credential not at all). Outside a
+    request it names the system actor."""
+    if not has_request_context():
+        return {"actor": SYSTEM_ACTOR, "auth": "system"}
+    header = request.headers.get("Authorization", "")
+    cookie = ""
+    try:
+        from flask import current_app
+        cookie = request.cookies.get(current_app.config.get("SESSION_COOKIE_NAME") or "session", "")
+    except RuntimeError:
+        pass
+    if _session_authorized():
+        auth, credential = "session", cookie
+    elif header.lower().startswith("bearer "):
+        auth, credential = "token", header
+    elif header.lower().startswith("basic "):
+        # No fingerprint: a hash of user:password is an offline guessing oracle.
+        auth, credential = "basic", ""
+    else:
+        auth, credential = ("auth-disabled" if _security_auth_disabled() else "unknown"), ""
+    info = {
+        "actor": _transaction_user_label(),
+        "auth": auth,
+        "client_ip": _request_client_identity(),
+        "user_agent": (request.headers.get("User-Agent") or "")[:200],
+    }
+    if credential:
+        info["credential_sha256_8"] = hashlib.sha256(credential.encode("utf-8", errors="ignore")).hexdigest()[:8]
+    return info
+
+
 # Every transaction created while serving a request (a composite plan, an art
 # delete, ...) records this request's verified user, not a default (NB-3).
 set_actor_resolver(_transaction_user_label)

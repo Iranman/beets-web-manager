@@ -2205,7 +2205,14 @@ def _album_folder_cleanup_plan(root: Optional[Path] = None,
         except Exception as exc:
             errors.append(f"{artist_dir}: {exc}")
             continue
-        records = [_album_cleanup_folder_record(album_dir, db_index) for album_dir in album_dirs]
+        # A folder record reads the embedded tags of a folder Beets does not
+        # track, so one large artist folder can take minutes: check the cancel
+        # per album folder, not only per artist (the scan changes nothing).
+        records = []
+        for album_dir in album_dirs:
+            if cancel_event and cancel_event.is_set():
+                raise RuntimeError("cancelled")
+            records.append(_album_cleanup_folder_record(album_dir, db_index))
         album_folders_scanned += len(records)
 
         for rec in records:

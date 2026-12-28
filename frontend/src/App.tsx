@@ -10,7 +10,6 @@ import Import from './views/Import';
 import Jobs from './views/Jobs';
 import Library from './views/Library';
 import Login from './views/Login';
-import Playlists from './views/Playlists';
 import Submissions from './views/Submissions';
 import System from './views/System';
 import { theme } from './theme';
@@ -24,13 +23,21 @@ interface AppRoutesProps {
   onLoginSuccess?: () => void;
 }
 
-/** Library Changes and Missing IDs moved into the Workbench (/import); old links keep their
- * query (Library Changes' ?tx=) and land on the matching Workbench tab. */
-function WorkbenchRedirect({ tab }: { tab: 'changes' | 'missing-ids' }) {
+/** Library Changes, Missing IDs and Playlists moved into the Workbench (/import); old links keep
+ * their query (Library Changes' ?tx=, Playlists' ?playlist=) and land on the matching Workbench tab. */
+function WorkbenchRedirect({ tab }: { tab: 'changes' | 'missing-ids' | 'playlists' }) {
   const [params] = useSearchParams();
   const next = new URLSearchParams(params);
   next.set('tab', tab);
   return <Navigate to={`/import?${next.toString()}`} replace />;
+}
+
+/** Jobs' Playlist Review Rows drawer moved into Workbench > Playlists (Failed/Review). */
+function JobsRoute() {
+  const [params] = useSearchParams();
+  if (params.get('tab') !== 'playlist-repair') return <Jobs />;
+  const playlist = params.get('playlist');
+  return <Navigate to={`/import?tab=playlists${playlist ? `&playlist=${encodeURIComponent(playlist)}` : ''}&view=repair`} replace />;
 }
 
 /** The Clean page moved to Jobs; old links keep naming their panel with ?tab=. */
@@ -91,8 +98,8 @@ export function AppRoutes({
         <Route path="changes" element={<WorkbenchRedirect tab="changes" />} />
         <Route path="import" element={<Import />} />
         <Route path="clean" element={<CleanRedirect />} />
-        <Route path="playlists" element={<Playlists />} />
-        <Route path="jobs" element={<Jobs />} />
+        <Route path="playlists" element={<WorkbenchRedirect tab="playlists" />} />
+        <Route path="jobs" element={<JobsRoute />} />
         <Route path="config" element={<Config />} />
         <Route path="system" element={<System />} />
         <Route path="submissions" element={<Submissions />} />

@@ -53,7 +53,7 @@ export const cleanAllPanel = (page: Page) =>
   page.locator('section').filter({ has: page.getByRole('heading', { name: 'Clean All', exact: true }) }).last();
 
 /** Every Clean All start asks first (C1); click the dialog's confirm button. */
-export async function confirmCleanAll(page: Page, action: 'Start Clean All' | 'Resume Clean All' | 'Start fresh') {
+export async function confirmCleanAll(page: Page, action: 'Start Clean All' | 'Resume Clean All' | 'Start fresh' | `Resume from ${string}`) {
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: action, exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -66,9 +66,14 @@ export async function startFreshCleanAll(page: Page): Promise<string> {
     (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/jobs/maintenance-runner',
   );
   const discard = panel.getByRole('button', { name: /Discard checkpoint/ });
+  // After a cancelled run the primary action is already "Start fresh".
+  const fresh = panel.getByRole('button', { name: 'Start fresh', exact: true });
   const start = panel.getByRole('button', { name: 'Clean All', exact: true });
-  await expect(discard.or(start).first()).toBeVisible();
-  if (await discard.isVisible()) {
+  await expect(discard.or(fresh).or(start).first()).toBeVisible();
+  if (await fresh.isVisible()) {
+    await fresh.click();
+    await confirmCleanAll(page, 'Start fresh');
+  } else if (await discard.isVisible()) {
     await discard.click();
     await confirmCleanAll(page, 'Start fresh');
   } else {
