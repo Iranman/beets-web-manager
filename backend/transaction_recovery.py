@@ -224,6 +224,27 @@ def _list_all_by_status(st: TransactionStore, status: str) -> List[Dict[str, Any
     return list(seen.values())
 
 
+def _release_unstarted_consolidations(st: TransactionStore, before: Optional[float]) -> List[Dict[str, Any]]:
+    """An artist consolidation approved but stopped before its first step
+    (the process died between Approved and Running) goes back to Preview,
+    so a later preview can supersede it instead of finding it in flight.
+    Only records last written before ``before`` (the process start)."""
+    out = []
+    for row in _list_all_by_status(st, "Approved"):
+        if before is not None and (row.get("updated_at") or 0) >= before:
+            continue
+        try:
+            meta = st.get(row["id"]).get("metadata") or {}
+        except KeyError:
+            continue
+        if meta.get("mutation_family") != "artist_consolidation_v1" or meta.get("done") or meta.get("mutation_started"):
+            continue
+        done = st.transition(row["id"], "Approved", "Preview", metadata={"batch_state": {}}, append_logs=[
+            "Recovered after restart: the apply stopped before any file moved; back to Preview."])
+        out.append({"operation_id": row["id"], "action": "Preview" if done else "skipped"})
+    return out
+
+
 def sweep(*, adapter: Optional[BeetsAdapter] = None, store: Optional[TransactionStore] = None,
           before: Optional[float] = None) -> List[Dict[str, Any]]:
     """``before``: claimed composite applies last written before this time
@@ -290,6 +311,7 @@ def sweep(*, adapter: Optional[BeetsAdapter] = None, store: Optional[Transaction
                 results.append({"operation_id": tx["id"], "action": "engine_unavailable", "error": exc.error_code})
     if before is not None:
         results.extend(_interrupted_relocation_rollbacks(st, before))
+    results += _release_unstarted_consolidations(st, before)
     return results
 
 

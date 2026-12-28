@@ -418,8 +418,9 @@ _REVIEW_TEXT = {
                            "Split or re-match the folder so every file belongs to one release."),
     LIDARR_PATH_DIFFERS: ("Lidarr keeps this artist in a different folder than the canonical one.",
                           "Change the artist's path in Lidarr to the canonical folder, then run Clean All again."),
-    BATCH_IN_FLIGHT: ("A consolidation of this artist is being applied or needs recovery.",
-                      "Finish, recover or roll back that consolidation, then run Clean All again."),
+    BATCH_IN_FLIGHT: ("A consolidation of this artist is being applied, or stopped part-way and needs recovery.",
+                      "Open the transaction named in operation_id in History: if it is Running, wait for it; if it is "
+                      "Recovery Required, apply it again to finish or roll it back. Then run Clean All again."),
     NAME_REFRESH_FAILED: ("The cached artist name is old and MusicBrainz could not confirm it.",
                           "Run Clean All again when MusicBrainz is reachable."),
     KEEP_IS_DROPPED: ("Two copies of a duplicate would each be kept in place of the other.",
@@ -495,6 +496,8 @@ def record_review(root: str, unresolved: List[Dict[str, Any]], scope: str = "",
         fresh[key] = {"path": key[0], "artist_mbids": _row_mbids(root, row), "reason": key[1],
                       "reason_text": text, "next_step": step,
                       "first_seen": int((old.get(key) or {}).get("first_seen") or now), "last_seen": now}
+        if (row.get("detail") or {}).get("operation_id"):  # the transaction the next step refers to
+            fresh[key]["operation_id"] = _s(row["detail"]["operation_id"])
     if scope:
         kept = {k: e for k, e in old.items() if scope not in (e.get("artist_mbids") or [])}
         kept.update(fresh)
@@ -1126,8 +1129,14 @@ def apply_batch(operation_id: str, *, adapter: Any = None, store: Optional[Trans
                 for name in ("lidarr_before", "plex_before"):
                     snap = state[name]
                     if not snap.get("ok") and snap.get("outcome") not in SKIPPED_OUTCOMES:
-                        st.update(operation_id, metadata={"batch_state": {**state, "phase": ""}},
-                                  append_logs=[f"Stopped before any move: {name} {snap.get('outcome')}"])
+                        # Nothing moved: back to Preview, so the plan is neither stuck
+                        # Approved nor in the way of a newer preview.
+                        log_line = f"Stopped before any move: {name} {snap.get('outcome')}; back to Preview."
+                        if status != "Approved" or st.transition(
+                                operation_id, "Approved", "Preview", metadata={"batch_state": {}},
+                                append_logs=[log_line]) is None:
+                            st.update(operation_id, metadata={"batch_state": {**state, "phase": ""}},
+                                      append_logs=[log_line])
                         return {"ok": False, "code": "snapshot_failed", "operation_id": operation_id,
                                 "integration": name.split("_")[0], "outcome": snap.get("outcome"),
                                 "error": snap.get("error"), "mutated": False}

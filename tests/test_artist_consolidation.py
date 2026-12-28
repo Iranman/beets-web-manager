@@ -810,6 +810,50 @@ class QuarantineKeepCrossTests(Library_):
         self.assertTrue(os.path.isfile(a) and os.path.isfile(b))
 
 
+class ApprovedWedgeTests(Library_):
+    """QA F1 on #1007: an approved batch that never started must not stay Approved."""
+
+    def test_snapshot_failure_returns_the_batch_to_preview(self):
+        op = self.preview(artist_mbid=CHAINZ)["batches"][0]["operation_id"]
+        kw = self.kw()
+        kw["lidarr_snapshot"] = lambda m, **k: {"ok": False, "outcome": "unavailable"}
+        res = ac.apply_batch(op, **kw)
+        self.assertEqual((res["code"], res["mutated"]), ("snapshot_failed", False))
+        self.assertEqual(self.store.get(op)["status"], "Preview")
+        self.assertEqual(self.store.get(op)["metadata"]["batch_state"], {})
+        again = self.preview(artist_mbid=CHAINZ)
+        self.assertEqual(len(again["batches"]), 1)  # not batch_in_flight
+        self.assertNotIn(ac.BATCH_IN_FLIGHT, {u["reason"] for u in again["unresolved"]})
+        self.assertEqual(again["report"]["superseded"], [op])
+
+    def test_sweep_returns_an_unstarted_approved_batch_to_preview(self):
+        op = self.preview(artist_mbid=CHAINZ)["batches"][0]["operation_id"]
+        self.store.transition(op, "Preview", "Approved", metadata={"batch_state": {"phase": "snapshotted"}})
+        recovery.sweep(adapter=self.adapter, store=self.store, before=10 ** 12)
+        tx = self.store.get(op)
+        self.assertEqual(tx["status"], "Preview")
+        self.assertEqual(tx["metadata"]["batch_state"], {})  # stale snapshots are not reused
+        self.assertEqual(len(self.preview(artist_mbid=CHAINZ)["batches"]), 1)
+
+    def test_sweep_leaves_live_or_started_approved_batches_alone(self):
+        op = self.preview(artist_mbid=CHAINZ)["batches"][0]["operation_id"]
+        self.store.transition(op, "Preview", "Approved")
+        recovery.sweep(adapter=self.adapter, store=self.store, before=0)  # written after process start: live
+        self.assertEqual(self.store.get(op)["status"], "Approved")
+        self.store.update(op, metadata={"done": [0]})
+        recovery.sweep(adapter=self.adapter, store=self.store, before=10 ** 12)
+        self.assertEqual(self.store.get(op)["status"], "Approved")
+
+    def test_in_flight_review_entry_names_the_transaction_and_what_to_do(self):
+        op = self.preview(artist_mbid=CHAINZ)["batches"][0]["operation_id"]
+        self.store.transition(op, "Preview", "Running")
+        self.preview(artist_mbid=CHAINZ)
+        rows = [e for e in ac.load_review() if e["reason"] == ac.BATCH_IN_FLIGHT]
+        self.assertTrue(rows)
+        self.assertTrue(all(e["operation_id"] == op for e in rows))
+        self.assertIn("Recovery Required", rows[0]["next_step"])
+
+
 class ReviewListTests(Library_):
     """Unresolved folders persist in a deduped, read-only review list."""
 
