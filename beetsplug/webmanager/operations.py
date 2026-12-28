@@ -547,7 +547,7 @@ def get_status():
             "ffmpeg_available": _binary_available("ffmpeg"),
             # Added in plugin 1.29.1 (additive): where rollbacks quarantine files.
             "quarantine_root": _engine_quarantine_root(),
-            # Added in plugin 1.33.0 (additive): Beets' live `paths:` templates,
+            # Added in plugin 1.35.0 (additive): Beets' live `paths:` templates,
             # [query, template] in Beets' order (non-secret; ADR 0008).
             "path_formats": [list(p) for p in g.lib.path_formats] if lib_ready else [],
         }
