@@ -436,11 +436,11 @@ class QA1015FollowupTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def _ident(self, albums, name):
+    def _ident(self, albums, name, mbid=""):
         from tests.test_projected_reads import _Adapter
         from backend.beets_adapter import StockBeetsLibrary
         with mock.patch.object(aws, "lib", StockBeetsLibrary(_Adapter([], albums, True))):
-            return aws._artist_library_identity(name)
+            return aws._artist_library_identity(name, mbid)
 
     # B1
     def test_symbol_and_non_latin_names_never_borrow_an_identity(self):
@@ -500,6 +500,19 @@ class QA1015FollowupTests(unittest.TestCase):
         self.assertEqual(data["mb_artistid"], MBID)
         self.assertNotEqual(data["mb_artistid"], other)
 
+    def test_special_purpose_mbid_in_the_route_never_uses_the_name(self):  # N-a
+        from tests.test_projected_reads import _Adapter
+        from backend.beets_adapter import StockBeetsLibrary
+        routes_library._artist_identity_cache.clear()
+        albums = [{"id": 1, "albumartist": "Nirvana", "artpath": "/m/n.jpg", "mb_albumartistid": MBID}]
+        with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_DISABLED": "1"}), \
+                mock.patch.object(aws, "lib", StockBeetsLibrary(_Adapter([], albums, True))), \
+                mock.patch.object(routes_library, "_fetch_verified_artist_photo", return_value={}) as fetch:
+            data = app_module.app.test_client().get(
+                "/api/artist-image-url?artist=Nirvana&mbid=89ad4ac3-39f7-470e-963a-56509c546377").get_json()
+        fetch.assert_called_once()  # the real fetch refuses special-purpose IDs itself
+        self.assertEqual((data["url"], data["source"], data["mb_artistid"]), ("", "", ""))
+
     def test_outages_are_transient_and_retried_after_expiry(self):
         import socket
         from backend.security import OutboundPolicyError
@@ -519,6 +532,34 @@ class QA1015FollowupTests(unittest.TestCase):
                     aws._artist_image_cache_write_meta(MBID, meta)
                     aws._fetch_verified_artist_photo(MBID)
                     self.assertEqual(links.call_count, 2)  # retried after expiry
+
+    def test_special_or_malformed_mbid_never_falls_back_to_the_name(self):  # N-a
+        a = "11111111-1111-1111-1111-111111111111"
+        albums = [{"id": 1, "albumartist": "Nirvana", "artpath": "/m/n.jpg", "mb_albumartistid": a}]
+        self.assertEqual(self._ident(albums, "Nirvana")[0], a)
+        for bad in ("89ad4ac3-39f7-470e-963a-56509c546377", "89AD4AC3-39F7-470E-963A-56509C546377", "not-a-uuid"):
+            self.assertEqual(self._ident(albums, "Nirvana", bad), ("", ""), bad)
+
+    def test_folder_stamp_is_normalised(self):  # N-b
+        up = MBID.upper()
+        entry = {"name": "10X", "path": f"/music/10X ({up})", "albums": [{"mb_albumartistid": MBID}]}
+        self.assertEqual(aws._artist_entry_mbid(entry), MBID)
+        va = {"name": "Various Artists", "path": "/music/Various Artists (89AD4AC3-39F7-470E-963A-56509C546377)",
+              "albums": []}
+        self.assertEqual(aws._artist_entry_mbid(va), "")
+
+    def test_only_dns_resolution_failure_is_transient_policy_wise(self):  # NB-2
+        from backend.security import OutboundPolicyError
+        other = OutboundPolicyError("refused")
+        other.__cause__ = OSError("not dns")
+        self.assertFalse(aws._artist_photo_transient(other))
+
+    def test_mbid_values_accepts_list_string_and_stringified_list(self):
+        b = "22222222-2222-2222-2222-222222222222"
+        for value in ([MBID, b], (MBID, b), f"{MBID};{b}", f"{MBID}\x00{b}", f"['{MBID}', '{b}']", f"{MBID}, {b}"):
+            self.assertEqual(aws._mbid_values(value), [MBID, b], repr(value))
+        self.assertEqual(aws._album_single_artist_mbid({"mb_albumartistid": MBID, "mb_albumartistids": [MBID, b]}), "")
+        self.assertEqual(aws._album_single_artist_mbid({"mb_albumartistid": MBID, "mb_albumartistids": [MBID]}), MBID)
 
     # B2
     def test_dns_failure_is_transient_but_policy_refusal_is_not(self):

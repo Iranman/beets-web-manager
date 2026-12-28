@@ -13,7 +13,7 @@ from backend.security import OutboundPolicyError, resolve_public_target
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, ARTIST_IMAGE_CACHE_DIR, ART_REPAIR_LAST_FILE, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, _s, _up, _ur
-from backend.app_runtime import _path_has_symlink_component_under, _path_is_under, _redact_security_text, _split_mbid_values
+from backend.app_runtime import _path_has_symlink_component_under, _path_is_under, _redact_security_text
 from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError
 from backend.config_manager import get_config_path
 import backend.composite_workflows as composite_workflows
@@ -252,8 +252,7 @@ def _artist_photo_transient(exc: BaseException) -> bool:
     if isinstance(exc, OutboundPolicyError):
         # DNS/connect failure wrapped by the policy (security._resolve_host) is
         # an outage; a refused address, host or redirect is a definitive answer.
-        cause = exc.__cause__
-        return isinstance(cause, OSError)
+        return provider_boundary.unresolved_host(exc)
     err = provider_boundary.classify_exception(exc)
     return not (err.outcome == provider_boundary.ProviderOutcome.REJECTED and err.status_code is not None)
 
@@ -456,9 +455,20 @@ def _fetch_verified_artist_photo(mbid: str) -> Dict[str, Any]:
         _artist_photo_lock.release()
 
 
+_ANY_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def _mbid_values(value: Any) -> List[str]:
+    """Every UUID in a Beets multi-value MBID field: a list/tuple (Beets 2.14),
+    a NUL/";"/","-joined string, or a stringified list from an older payload."""
+    if isinstance(value, (list, tuple)):
+        value = " ".join(_s(v) for v in value)
+    return [m.lower() for m in _ANY_UUID_RE.findall(_s(value))]
+
+
 def _album_single_artist_mbid(album: Dict[str, Any]) -> str:
     """The album's own Artist MBID when it is credited to exactly one artist."""
-    if len(_split_mbid_values(_s(album.get("mb_albumartistids", "")))) > 1:
+    if len(set(_mbid_values(album.get("mb_albumartistids")))) > 1:
         return ""  # a collaboration: its first MBID need not be this artist
     return _norm_mbid(album.get("mb_albumartistid"))
 
@@ -471,7 +481,7 @@ def _artist_entry_mbid(artist: Dict[str, Any]) -> str:
     for text in (_s(artist.get("path")).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1], _s(artist.get("name"))):
         stamp = _ARTIST_FOLDER_STAMP_RE.search(text)
         if stamp:
-            ids.add(stamp.group(1).lower())
+            ids.add(_norm_mbid(stamp.group(1)))
     ids.discard("")
     return next(iter(ids)) if len(ids) == 1 else ""
 
@@ -500,7 +510,10 @@ def _artist_library_identity(artist_name: str, mbid: str = "") -> Tuple[str, str
     (Beets' own stamped identity, never a provider search); none or several
     means none. The cover fallback is one of that artist's OWN albums by
     MBID, never by name."""
-    mbid = _norm_mbid(mbid)
+    raw_mbid = _s(mbid).strip()
+    mbid = _norm_mbid(raw_mbid)
+    if raw_mbid and not mbid:
+        return "", ""  # a malformed or special purpose mbid= never falls back to the name
     want = _artist_card_key(artist_name)
     ids: set = set()
     covers: Dict[str, str] = {}
@@ -508,7 +521,8 @@ def _artist_library_identity(artist_name: str, mbid: str = "") -> Tuple[str, str
         fields = ("albumartist", "artist", "artpath", "mb_albumartistid", "mb_albumartistids")
         for album in lib.albums([], fields=fields):
             aid = int(getattr(album, "id", 0) or 0)
-            row = {k: _s(getattr(album, k, "") or "") for k in fields}
+            row = {k: getattr(album, k, "") or "" for k in fields}
+            row = {k: (v if k == "mb_albumartistids" else _s(v)) for k, v in row.items()}
             album_mbid = _album_single_artist_mbid(row)
             if not aid or not album_mbid:
                 continue
