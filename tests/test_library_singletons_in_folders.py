@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import backend.acquisition_service as acq
 import backend.library_service as ls
 from backend.beets_adapter import RemoteAlbum, RemoteItem
 
@@ -106,6 +107,76 @@ class SingletonsInFoldersTests(unittest.TestCase):
         payload = ls._build_library_payload()
         cards = [al for a in payload["artists"] for al in a["albums"]]
         self.assertEqual([(c["album"], c.get("singles_bucket")) for c in cards], [(ls.SINGLES_BUCKET_LABEL, True)])
+
+    def collab_shape(self):
+        """Production v0.24.0 (Bob Marley): a 'Bob Marley' folder with its own
+        singleton, and singletons credited to 'Bob Marley & The Wailers' whose
+        files sit (or sat) inside that folder's Beets album folders. The
+        collaboration view moves the credit bucket to Bob Marley, who already
+        has a bucket: the second bucket was dropped with its tracks."""
+        self.albums.append({"id": 1, "albumartist": "Bob Marley & The Wailers", "album": "Exodus",
+                            "mb_albumid": "a" * 36, "mb_releasegroupid": "b" * 36})
+        for t in range(1, 3):
+            self.item(100 + t, f"Bob Marley & The Wailers/Exodus (1977)/{t:02d}.flac", album_id=1, album="Exodus")
+        self.item(1, "Bob Marley/One Love/One Love.flac")
+        self.item(2, "Bob Marley & The Wailers/Exodus (1977)/03 Guiltiness (01).flac", on_disk=False)
+        self.item(3, "Bob Marley & The Wailers/Exodus (1977)/04 Jamming (01).flac")
+        for row in self.items:
+            row["tracktotal"] = 10  # singletons keep their source album's tracktotal
+            if row["path"].startswith("Bob Marley & The Wailers"):
+                row["albumartist"] = row["artist"] = "Bob Marley & The Wailers"
+            else:
+                row["albumartist"] = row["artist"] = "Bob Marley"
+
+    def assert_every_singleton_in_one_bucket(self, payload):
+        buckets = [al for a in payload["artists"] if a["name"] == "Bob Marley"
+                   for al in a["albums"] if al.get("singles_bucket") and not al.get("virtual_appearance")]
+        self.assertEqual(len(buckets), 1)
+        self.assertEqual(sorted(t["id"] for t in buckets[0]["tracks"]), [1, 2, 3])
+        self.assertEqual(buckets[0]["track_count"], 3)
+        # Never counted in album completeness (owner rule), whatever tracktotal says.
+        for a in payload["artists"]:
+            for al in a["albums"]:
+                if al.get("singles_bucket"):
+                    self.assertEqual(al["expected_track_count"], 0, a["name"])
+                    self.assertEqual(al["extra_track_count"], 0, a["name"])
+                    self.assertEqual(al["mb_missing_count"], al["missing"], a["name"])
+
+    def test_collaboration_bucket_is_merged_not_dropped_reconciled(self):
+        self.collab_shape()
+        payload = ls._build_library_payload()
+        self.assert_every_singleton_in_one_bucket(payload)
+        bucket = next(al for a in payload["artists"] if a["name"] == "Bob Marley"
+                      for al in a["albums"] if al.get("singles_bucket") and not al.get("virtual_appearance"))
+        self.assertEqual(bucket["missing"], 1)
+        self.assertEqual(bucket["mb_missing_count"], 1)
+
+    def test_collaboration_bucket_is_merged_not_dropped_fast(self):
+        self.collab_shape()
+        self.assert_every_singleton_in_one_bucket(ls._build_library_payload_fast())
+
+    def test_both_builders_list_every_beets_item(self):
+        self.collab_shape()
+        for build in (ls._build_library_payload, ls._build_library_payload_fast):
+            ids = {t["id"] for a in build()["artists"] for al in a["albums"]
+                   if not al.get("virtual_appearance") for t in al.get("tracks") or [] if t["id"]}
+            self.assertEqual(ids, {r["id"] for r in self.items}, build.__name__)
+
+
+class FindMusicIgnoresSinglesBucketTests(unittest.TestCase):
+    def test_singles_bucket_is_not_a_find_music_row(self):
+        # Production v0.24.0: Aaliyah's bucket held 3 singletons with tracktotal 100 ("97 missing").
+        rows = [{"id": i, "album_id": 0, "status": "imported", "ok": True, "missing": False,
+                 "tracktotal": 100, "disc": 1, "mb_trackid": ""} for i in (1, 2, 3)]
+        bucket = {"album": ls.SINGLES_BUCKET_LABEL, "album_id": 0, "singles_bucket": True, "track_count": 3,
+                  "expected_track_count": 100, "missing": 0, "not_imported": 0, "tracks": rows,
+                  "albumartist": "Aaliyah", "mb_albumid": "", "mb_releasegroupid": ""}
+        payload = {"ok": True, "artists": [{"name": "Aaliyah", "albums": [bucket]}], "stats": {}}
+        with mock.patch.object(acq, "get_library_payload", return_value=payload), \
+             mock.patch.object(acq, "_acq_needs_acquisition", side_effect=AssertionError("bucket reached Find Music")), \
+             mock.patch.object(acq, "_acq_fetch_lidarr_wanted", return_value=([], "")), \
+             mock.patch.object(acq, "settle_lidarr_search_claims"):
+            acq._build_acquisition_queue_payload()
 
 
 if __name__ == "__main__":

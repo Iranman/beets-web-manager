@@ -23,6 +23,7 @@ from helpers_mb import _mb_recording_search, _mb_release_search, _clean_for_mb, 
 from backend.beets_adapter import beets_adapter, lib, BeetsError, BeetsUnavailableError, BeetsAuthError, BeetsBadRequestError, BeetsNotFoundError
 import backend.composite_workflows as composite_workflows
 from backend.ai_batch_state_service import _load_album_mb_suggestions
+from backend.auth_service import request_auth_audit
 from backend.library_cache import library_cache
 from backend.library_paths import PathRootResolver, is_not_imported, path_key, spellings, to_absolute
 from backend.listenbrainz_mapping import listenbrainz_recording_candidates
@@ -1516,6 +1517,33 @@ def _artist_display_key(name: Any) -> str:
     return _artist_alias_key(unicodedata.normalize("NFKC", bare))
 
 
+def _merge_singles_buckets(albums: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One singles bucket per artist (one real, one virtual appearance), rows
+    deduplicated, and no album completeness on it: a singleton's tracktotal is
+    its source album's, never the bucket's (owner rule)."""
+    rest, groups = [], {}
+    for album in albums:
+        if album.get("singles_bucket"):
+            groups.setdefault(bool(album.get("virtual_appearance")), []).append(album)
+        else:
+            rest.append(album)
+    for buckets in groups.values():
+        rows, seen = [], set()
+        for t in (t for album in buckets for t in album.get("tracks") or []):
+            key = (t.get("id"), t.get("path")) if not t.get("id") else t.get("id")
+            if key not in seen:
+                seen.add(key)
+                rows.append(t)
+        missing = sum(1 for t in rows if t.get("missing"))
+        bucket = {**buckets[0], "tracks": rows, "track_count": len(rows), "expected_track_count": 0,
+                  "missing": missing,
+                  "not_imported": sum(1 for t in rows if is_not_imported(t)),
+                  "path_unavailable": sum(1 for t in rows if t.get("status") == "path_unavailable")}
+        bucket.update(_fast_album_mb_health_fields(rows, 0, missing))
+        rest.append(bucket)
+    return rest
+
+
 def _merge_same_name_artists(result: List[Dict[str, Any]]) -> None:
     """Collapse artist entries that display as the same name into one.
 
@@ -1550,17 +1578,7 @@ def _merge_same_name_artists(result: List[Dict[str, Any]]) -> None:
             bool(e.get("path")),
         )))
         primary["albums"] = [album for entry in entries for album in entry.get("albums", [])]
-        buckets = [album for album in primary["albums"] if album.get("singles_bucket")]
-        if len(buckets) > 1:  # one singles bucket per artist, also after a merge
-            rows = [t for album in buckets for t in album.get("tracks") or []]
-            expected = _expected_track_count_from_library_rows(rows)
-            missing = sum(int(album.get("missing") or 0) for album in buckets)
-            bucket = {**buckets[0], "tracks": rows, "track_count": len(rows), "expected_track_count": expected,
-                      "missing": missing,
-                      "not_imported": sum(int(album.get("not_imported") or 0) for album in buckets),
-                      "path_unavailable": sum(int(album.get("path_unavailable") or 0) for album in buckets)}
-            bucket.update(_fast_album_mb_health_fields(rows, expected, missing))
-            primary["albums"] = [album for album in primary["albums"] if not album.get("singles_bucket")] + [bucket]
+        primary["albums"] = _merge_singles_buckets(primary["albums"])
         # Keep an empty stamped/duplicate folder's health signal after the merge.
         primary["empty_artist_folder"] = any(
             e.get("empty_artist_folder") or not e.get("albums") for e in entries)
@@ -1644,12 +1662,15 @@ def _apply_collaboration_album_views(result: List[Dict[str, Any]]) -> None:
         # "Soul Rebels (2004)"): key on album AND folder, or the second card --
         # and its tracks -- vanished from the Library.
         album_key = _collab_album_key(album)
-        if any(_collab_album_key(a) == album_key for a in target.get("albums", [])):
+        # Singles buckets never collide: the target's own bucket absorbs this one below.
+        if not album.get("singles_bucket") and any(
+                _collab_album_key(a) == album_key for a in target.get("albums", [])):
             continue
         target["albums"].append(album)
 
     result[:] = [a for a in result if a.get("albums")]
     for artist in result:
+        artist["albums"] = _merge_singles_buckets(artist["albums"])
         artist["albums"].sort(key=lambda a: (
             a.get("virtual_appearance", False),
             a.get("year") or 0,
@@ -1665,6 +1686,17 @@ SINGLES_BUCKET_LABEL = "Singles & loose tracks"
 _SINGLES_ENTRY = object()  # _build_library_payload's walk entry for that bucket
 
 _LIB_CACHE_TTL = 180.0  # comfortably longer than _auto_scan_loop's 2-min proactive rebuild tick, so a page visit essentially never has to pay for a synchronous rebuild
+# A page load reconciles a stale cache in the background at most once per
+# max(_LIB_CACHE_TTL, this x the last walk's duration) after that walk
+# finished: a 35-minute walk on a large NFS library otherwise restarted 3
+# minutes after it ended while a Library tab polled (production v0.24.0:
+# 102 of 200 jobs). A library change still invalidates the cache at once.
+_LIB_RECONCILE_WALK_FACTOR = 4.0
+_last_library_build_seconds = 0.0
+
+
+def _library_reconcile_stale_after() -> float:
+    return max(_LIB_CACHE_TTL, _LIB_RECONCILE_WALK_FACTOR * _last_library_build_seconds)
 
 
 def _library_no_mb_album_matches_folder(album_id: int, folder_path: str) -> bool:
@@ -2010,17 +2042,20 @@ def _library_reconcile_job(log, cancel_event=None) -> dict:
     return payload
 
 
-def _schedule_library_reconcile() -> None:
+def _schedule_library_reconcile(trigger: str) -> None:
     """Start the disk-reconciliation job via job_engine, deduped so N
     concurrent page loads on a cold/stale cache start at most one NFS walk.
     A DuplicateJobError just means one is already running -- its result warms
-    the cache for the next load, so nothing more to do here."""
+    the cache for the next load, so nothing more to do here. ``trigger``
+    ("cold-cache", "stale-cache" or "refresh") and ``started_by`` say why and
+    for whom each walk ran, so an unexpected run can be traced."""
     try:
         jobs.start_python(
             _library_reconcile_job,
             label="Library disk reconciliation",
             metadata={"type": "library-reconcile", "mutating": False,
-                      "dedupe_key": "library-reconcile"},
+                      "dedupe_key": "library-reconcile", "trigger": trigger,
+                      "started_by": request_auth_audit()},
         )
     except DuplicateJobError:
         pass
@@ -2267,17 +2302,18 @@ def _get_library_payload(*, force: bool = False, include_tracks: bool = False,
         return _library_payload_for_response(cached_payload, include_tracks, include_disk_only)
 
     if cached_payload is not None:
-        if force or not fresh:
-            _schedule_library_reconcile()
+        stale = (now - cached_ts) >= _library_reconcile_stale_after()
+        if force or stale:
+            _schedule_library_reconcile("refresh" if force else "stale-cache")
         out = _library_payload_for_response(cached_payload, include_tracks, include_disk_only)
         out["reconciled"] = True
-        out["reconciling"] = bool(force or not fresh)
+        out["reconciling"] = bool(force or stale)
         return out
     # Cold cache: build the engine-only tree FIRST, then schedule the disk
     # reconcile. If the engine is offline the fast build raises (-> 503), so we
     # must not leave a doomed reconcile job queued behind every failed load.
     fast = library_cache.fast_tree(_build_library_payload_fast)
-    _schedule_library_reconcile()
+    _schedule_library_reconcile("refresh" if force else "cold-cache")
     return _library_payload_for_response(fast, include_tracks, include_disk_only)
 
 
@@ -2291,7 +2327,10 @@ def _refresh_library_cache() -> dict:
     almost always hits an already-warm cache instead of paying for a full
     rebuild synchronously (a large library's cold build can take ~25s+).
     """
+    global _last_library_build_seconds
+    started = time.monotonic()
     payload = _build_library_payload()
+    _last_library_build_seconds = time.monotonic() - started
     library_cache.store(payload)
     return payload
 
