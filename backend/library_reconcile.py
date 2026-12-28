@@ -174,7 +174,7 @@ def _artist_row(artist: Dict[str, Any]) -> Dict[str, Any]:
             "size_on_disk": stats.get("sizeOnDisk") if isinstance(stats.get("sizeOnDisk"), int) else None}
 
 
-def lidarr_snapshot(artists: Iterable[Any], *, timeout: float = 60.0) -> Dict[str, Any]:
+def lidarr_snapshot(artists: Iterable[Any], *, timeout: float = 60.0, all_artists: bool = False) -> Dict[str, Any]:
     """Track-file and missing counts for the given artists (Artist MBIDs or
     Lidarr artist ids), from one ``GET /api/v1/artist``.
 
@@ -185,7 +185,9 @@ def lidarr_snapshot(artists: Iterable[Any], *, timeout: float = 60.0) -> Dict[st
         "not_in_lidarr": [requested keys Lidarr does not have]}
     ``missing_count`` = Lidarr's ``trackCount - trackFileCount`` (monitored
     tracks without a file: what Lidarr would search for). Keys are strings
-    so the snapshot survives a JSON checkpoint unchanged."""
+    so the snapshot survives a JSON checkpoint unchanged. ``all_artists``
+    returns every Lidarr artist from the same GET (to see which folders
+    Lidarr owns under any MBID); ``not_in_lidarr`` still covers ``artists``."""
     wanted = [a for a in artists or ()]
     ids = {a for a in wanted if isinstance(a, int) and not isinstance(a, bool)}
     mbids = {_s(a).strip().lower() for a in wanted if isinstance(a, str) and _s(a).strip()}
@@ -199,7 +201,7 @@ def lidarr_snapshot(artists: Iterable[Any], *, timeout: float = 60.0) -> Dict[st
             if not isinstance(artist, dict):
                 raise _malformed("lidarr")
             mbid = _s(artist.get("foreignArtistId")).strip().lower()
-            if artist.get("id") in ids or mbid in mbids:
+            if all_artists or artist.get("id") in ids or mbid in mbids:
                 row = _artist_row(artist)
                 found[str(row["lidarr_id"])] = row
     except Exception as exc:

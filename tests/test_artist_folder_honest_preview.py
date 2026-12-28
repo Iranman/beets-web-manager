@@ -109,24 +109,36 @@ class HonestDryRunTests(unittest.TestCase):
         self.assertIn(f"Not applied: merge folder {B.name} -> {A.name}", joined)
 
 
-class CleanAllRefusalLogTests(unittest.TestCase):
-    def test_refusal_is_logged_with_one_prefix_and_no_stamping_promise(self):
+class CleanAllPreviewTests(unittest.TestCase):
+    """Clean All's Artist Folder Merge task previews artist_consolidation and
+    no longer reports the unsupported-mode refusal."""
+
+    def test_task_completes_with_the_preview_and_moves_nothing(self):
         from routes_maintenance import _clean_all_record_artist_folder_merge
         log = []
-        with mock.patch.object(ms, "_stamp_artist_folder_scan",
-                               return_value={"ok": True, "candidates": [HonestDryRunTests.candidate], "skipped": []}):
+        preview = {"ok": True, "report": {"artists_audited": 3, "duplicate_folders": {"total": 2}, "album_moves": 4},
+                   "unresolved": [{"path": "/m/x", "reason": "no_folder_mbid"}],
+                   "batches": [{"operation_id": "txn_1_aaaaaaaaaaaa"}]}
+        with mock.patch("backend.artist_consolidation.preview", return_value=preview) as prev:
             result = ms._maintenance_artist_folder_merge_step(log, None, str(ROOT))
-        self.assertEqual(result["error_code"], "artist_folder_mode_unsupported")
+        prev.assert_called_once_with(str(ROOT), artist_mbid="", log=log)
+        self.assertEqual(result["operation_ids"], ["txn_1_aaaaaaaaaaaa"])
+        self.assertNotIn("error_code", result)
         run = mock.Mock(log=log, tasks=[{"id": "artist_folder_merge"}], task_index={"artist_folder_merge": 0})
         with mock.patch("routes_maintenance._maintenance_save_last_report"):
             _clean_all_record_artist_folder_merge(run, result)
-        joined = "\n".join(log)
-        self.assertNotIn("Stamping MB IDs", joined)
-        self.assertNotIn("skipped: Not applied", joined)
-        self.assertNotIn("Refusing to operate: Not applied", joined)
-        self.assertEqual(joined.count("Not applied:"), 1)
-        self.assertIn(f"[Artist Folder Merge] {ls.composite_workflows.ARTIST_FOLDER_CHANGES_UNSUPPORTED_REASON}", joined)
-        self.assertEqual(run.set_task.call_args.args[1], "skipped")
+        self.assertEqual(run.set_task.call_args.args[1], "complete")
+        self.assertIn("4 album move(s) in 1 batch(es) await approval", run.set_task.call_args.args[2])
+        self.assertFalse(any("Not applied" in line for line in log))
+
+    def test_a_refused_preview_fails_the_task(self):
+        from backend import artist_consolidation
+        log = []
+        with mock.patch("backend.artist_consolidation.preview",
+                        side_effect=artist_consolidation.ConsolidationError("lidarr_unavailable", "Lidarr is down")):
+            result = ms._maintenance_artist_folder_merge_step(log, None, str(ROOT))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error_code"], "lidarr_unavailable")
 
 
 if __name__ == "__main__":

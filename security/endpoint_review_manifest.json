@@ -5351,6 +5351,40 @@
    "rate_limit_required": false,
    "purpose": "Start (TTL 60-3600 s, in memory) or end a job-admission drain for a deploy: new job starts answer 503 ADMISSION_DRAINING; running jobs are untouched.",
    "destructive_or_high_impact": true
+  },
+  {
+   "method": "POST",
+   "endpoint": "clean_artist_consolidation_preview",
+   "purpose": "Start a read-only job that inventories artist folders under MUSIC_ROOT, resolves each album's canonical artist folder (MusicBrainz via provider_boundary, Lidarr read) and saves Preview transactions (artist_consolidation_v1). Moves nothing. Optional artist_mbid must be a UUID.",
+   "destructive_or_high_impact": false,
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_artist_consolidation.py"
+   ]
+  },
+  {
+   "method": "POST",
+   "endpoint": "clean_artist_consolidation_apply",
+   "purpose": "Apply operator-approved artist_consolidation_v1 Preview transactions (ids validated as that family) as one job: moves files through the webmanager plugin (sha256-checked, no-clobber, quarantine never deletes), then Lidarr RescanFolders and Plex partial scans with read-back; stops at the first non-ok result. Rollback via /api/transactions/<id>/rollback.",
+   "destructive_or_high_impact": true,
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_artist_consolidation.py"
+   ]
   }
  ]
 }
