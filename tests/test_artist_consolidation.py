@@ -134,6 +134,7 @@ class Library_(unittest.TestCase):
             mock.patch.object(canonical_artist, "_fetch_artist", side_effect=lambda m: {"id": m, "name": NAMES[m]}),
             mock.patch.object(canonical_artist, "default_cache", return_value=self.cache),
             mock.patch.object(canonical_artist, "_pace_musicbrainz", lambda: None),
+            mock.patch.object(ac, "review_path", return_value=os.path.join(self.td, "review.json")),
         ]
         for p in patches:
             p.start()
@@ -540,6 +541,23 @@ class RouteTests(unittest.TestCase):
                          "already_rolled_back")
         self.assertEqual(rollback_eligibility({"status": "Preview", "metadata": meta})["code"], "not_completed")
 
+    def test_review_list_is_exposed_read_only(self):
+        import routes_library
+        td = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, td, True)
+        path = os.path.join(td, "review.json")
+        ac.record_review(td, [{"path": os.path.join(td, f"Joe ({JOE1})"), "reason": ac.SYMLINK}], path=path)
+        rules = [r for r in self.app_module.app.url_map.iter_rules() if r.rule == "/api/library/artist-id-groups"]
+        self.assertEqual([sorted(r.methods - {"HEAD", "OPTIONS"}) for r in rules], [["GET"]])
+        with mock.patch.object(routes_library, "MUSIC_ROOT", td), \
+                mock.patch.object(ac, "review_path", return_value=path), \
+                mock.patch.object(routes_library.jobs, "start_python") as start:
+            data = self.client.get("/api/library/artist-id-groups").get_json()
+        start.assert_not_called()
+        self.assertEqual(data["consolidation_review"], ac.load_review(path))
+        self.assertEqual(data["consolidation_review"][0]["reason"], ac.SYMLINK)
+        self.assertEqual(os.listdir(td), ["review.json"])  # nothing else written
+
     def test_artist_id_groups_groups_only_by_mbid(self):
         import routes_library
         root = tempfile.mkdtemp()
@@ -713,6 +731,63 @@ class FailClosedApplyTests(Library_):
         self.assertFalse(os.path.exists(drop))
         self.assertTrue(os.path.isfile(keep))
 
+
+
+
+class ReviewListTests(Library_):
+    """Unresolved folders persist in a deduped, read-only review list."""
+
+    def rows(self):
+        return ac.load_review()
+
+    def test_full_run_records_scoped_run_replaces_only_its_mbid(self):
+        self.preview()
+        first = self.rows()
+        self.assertTrue(first)
+        keys = [(e["path"], e["reason"]) for e in first]
+        self.assertEqual(len(keys), len(set(keys)))  # deduped
+        for e in first:
+            self.assertTrue(e["reason_text"] and e["next_step"])
+            self.assertLessEqual(e["first_seen"], e["last_seen"])
+        chainz = [e for e in first if CHAINZ in e["artist_mbids"]]
+        others = [e for e in first if CHAINZ not in e["artist_mbids"]]
+        self.assertTrue(chainz and others)
+        self.assertIn(ac.NO_FOLDER_MBID, {e["reason"] for e in others})  # the folder without an MBID
+        # A scoped rerun keeps first_seen and leaves other artists' entries alone.
+        with mock.patch.object(ac.time, "time", return_value=4_000_000_000):
+            self.preview(artist_mbid=CHAINZ)
+        again = self.rows()
+        self.assertEqual([e for e in again if CHAINZ not in e["artist_mbids"]], others)
+        for old, new in zip(sorted(chainz, key=lambda e: e["path"] + e["reason"]),
+                            sorted([e for e in again if CHAINZ in e["artist_mbids"]],
+                                   key=lambda e: e["path"] + e["reason"])):
+            self.assertEqual(old["first_seen"], new["first_seen"])
+        # A full run rewrites the list: a fixed folder drops out.
+        shutil.rmtree(self.p("tpain"))
+        self.preview()
+        self.assertNotIn(ac.NO_FOLDER_MBID, {e["reason"] for e in self.rows()})
+
+    def test_dedupe_and_atomic_write(self):
+        path = os.path.join(self.td, "r.json")
+        row = {"path": self.p(f"Joe ({JOE1})", "A"), "reason": ac.SYMLINK, "detail": {}}
+        self.assertEqual(ac.record_review(self.music, [row, dict(row)], path=path), "saved")
+        self.assertEqual(len(ac.load_review(path)), 1)
+        self.assertEqual(ac.load_review(path)[0]["artist_mbids"], [JOE1])
+        with mock.patch("backend.json_state.os.replace", side_effect=OSError("disk full")):
+            self.assertEqual(ac.record_review(self.music, [], path=path), "write_failed")
+        self.assertEqual(len(ac.load_review(path)), 1)  # the old list is intact
+        self.assertEqual([n for n in os.listdir(self.td) if n.startswith("r.json")], ["r.json"])
+
+    def test_unwritable_data_dir_degrades_without_crashing(self):
+        blocker = os.path.join(self.td, "not_a_dir")
+        with open(blocker, "w") as f:
+            f.write("x")
+        with mock.patch.object(ac, "review_path", return_value=os.path.join(blocker, "review.json")):
+            res = self.preview(artist_mbid=CHAINZ)
+            self.assertEqual(res["report"]["review_list"], "write_failed")
+            self.assertEqual(ac.load_review(), [])
+        with mock.patch.object(ac, "review_path", return_value=None):
+            self.assertEqual(self.preview(artist_mbid=CHAINZ)["report"]["review_list"], "unavailable")
 
 
 if __name__ == "__main__":

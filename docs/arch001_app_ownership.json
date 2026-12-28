@@ -40285,10 +40285,10 @@
    "module": "routes_library.py",
    "lines": [
     3613,
-    3640
+    3645
    ],
-   "size": 28,
-   "body_lines": 24,
+   "size": 33,
+   "body_lines": 27,
    "route": {
     "method": "GET",
     "path": "/api/library/artist-id-groups"
@@ -40307,8 +40307,8 @@
    "name": "library_merge_artist_id",
    "module": "routes_library.py",
    "lines": [
-    3644,
-    3652
+    3649,
+    3657
    ],
    "size": 9,
    "body_lines": 5,
@@ -40330,8 +40330,8 @@
    "name": "library_confirm_artist_alias",
    "module": "routes_library.py",
    "lines": [
-    3656,
-    3664
+    3661,
+    3669
    ],
    "size": 9,
    "body_lines": 6,
@@ -40353,8 +40353,8 @@
    "name": "browse",
    "module": "routes_library.py",
    "lines": [
-    3668,
-    3684
+    3673,
+    3689
    ],
    "size": 17,
    "body_lines": 13,
@@ -40376,8 +40376,8 @@
    "name": "_album_mb_error_response",
    "module": "routes_library.py",
    "lines": [
-    3699,
-    3704
+    3704,
+    3709
    ],
    "size": 6,
    "body_lines": 5,
@@ -40397,8 +40397,8 @@
    "name": "album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3708,
-    3714
+    3713,
+    3719
    ],
    "size": 7,
    "body_lines": 6,
@@ -40421,8 +40421,8 @@
    "name": "apply_album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3718,
-    3988
+    3723,
+    3993
    ],
    "size": 271,
    "body_lines": 270,
@@ -40450,8 +40450,8 @@
    "name": "album_mb_completeness",
    "module": "routes_library.py",
    "lines": [
-    3992,
-    3999
+    3997,
+    4004
    ],
    "size": 8,
    "body_lines": 7,
@@ -40474,8 +40474,8 @@
    "name": "repair_album_mb_tracks",
    "module": "routes_library.py",
    "lines": [
-    4003,
-    4082
+    4008,
+    4087
    ],
    "size": 80,
    "body_lines": 79,
@@ -40500,8 +40500,8 @@
    "name": "library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4086,
-    4093
+    4091,
+    4098
    ],
    "size": 8,
    "body_lines": 7,
@@ -40523,8 +40523,8 @@
    "name": "library_mb_full_sync",
    "module": "routes_library.py",
    "lines": [
-    4097,
-    4104
+    4102,
+    4109
    ],
    "size": 8,
    "body_lines": 7,
@@ -40546,8 +40546,8 @@
    "name": "_db_path_value",
    "module": "routes_library.py",
    "lines": [
-    4107,
-    4110
+    4112,
+    4115
    ],
    "size": 4,
    "body_lines": 3,
@@ -40566,8 +40566,8 @@
    "name": "library_template_token_cleanup",
    "module": "routes_library.py",
    "lines": [
-    4114,
-    4150
+    4119,
+    4155
    ],
    "size": 37,
    "body_lines": 36,
@@ -40593,8 +40593,8 @@
    "name": "scan_leaked_db_paths_job",
    "module": "routes_library.py",
    "lines": [
-    4154,
-    4203
+    4159,
+    4208
    ],
    "size": 50,
    "body_lines": 45,
@@ -40618,8 +40618,8 @@
    "name": "fix_leaked_db_paths",
    "module": "routes_library.py",
    "lines": [
-    4207,
-    4355
+    4212,
+    4360
    ],
    "size": 149,
    "body_lines": 144,
@@ -40644,8 +40644,8 @@
    "name": "scan_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4359,
-    4415
+    4364,
+    4420
    ],
    "size": 57,
    "body_lines": 55,
@@ -40668,8 +40668,8 @@
    "name": "apply_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4419,
-    4499
+    4424,
+    4504
    ],
    "size": 81,
    "body_lines": 67,
@@ -40692,8 +40692,8 @@
    "name": "rollback_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4503,
-    4544
+    4508,
+    4549
    ],
    "size": 42,
    "body_lines": 35,
@@ -40716,8 +40716,8 @@
    "name": "apply_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4548,
-    4646
+    4553,
+    4651
    ],
    "size": 99,
    "body_lines": 76,
@@ -40740,8 +40740,8 @@
    "name": "rollback_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4650,
-    4691
+    4655,
+    4696
    ],
    "size": 42,
    "body_lines": 33,
@@ -40764,8 +40764,8 @@
    "name": "item_replacement_plan",
    "module": "routes_library.py",
    "lines": [
-    4695,
-    4730
+    4700,
+    4735
    ],
    "size": 36,
    "body_lines": 29,
@@ -40787,8 +40787,8 @@
    "name": "item_replacement_apply",
    "module": "routes_library.py",
    "lines": [
-    4734,
-    4755
+    4739,
+    4760
    ],
    "size": 22,
    "body_lines": 16,
@@ -40810,8 +40810,8 @@
    "name": "_start_library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4758,
-    5035
+    4763,
+    5040
    ],
    "size": 278,
    "body_lines": 270,

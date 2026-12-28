@@ -41,11 +41,13 @@ import hashlib
 import os
 import re
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import backend.canonical_artist as canonical_artist
 import backend.library_reconcile as library_reconcile
 from backend.app_runtime import _s
+from backend.json_state import atomic_write_json, load_json_object
 from backend.transaction_engine import (
     TransactionStore,
     _cfg_music_root,
@@ -360,6 +362,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
 
     report = _report(folders, groups, batches, unresolved)
     if create_transactions:
+        report["review_list"] = record_review(root, unresolved, scope)
         st = _store(store)
         for batch in batches:
             batch["operation_id"] = _save_batch(st, root, batch)
@@ -369,6 +372,118 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
     return {"ok": True, "root": root, "scope": {"artist_mbid": scope or None}, "lidarr": lidarr_status or "ok",
             "report": report, "batches": [_public(b) for b in batches], "unresolved": unresolved,
             "folders": folders}
+
+
+# ---------------------------------------------------------------- review list
+
+REVIEW_FILENAME = "artist_consolidation_review.json"
+#: reason -> (what it means, what to do). Unknown codes get a generic line.
+_REVIEW_TEXT = {
+    NO_FOLDER_MBID: ("The artist folder name carries no Artist MBID.",
+                     "Tag the albums with MusicBrainz IDs, then run Clean All again."),
+    canonical_artist.MISSING_MBID: ("The album has no Album Artist MBID in its tags or Beets row.",
+                                    "Match the album against MusicBrainz, then run Clean All again."),
+    canonical_artist.INVALID_MBID: ("The album's Album Artist MBID is not a valid MusicBrainz ID.",
+                                    "Re-match the album against MusicBrainz."),
+    canonical_artist.CONFLICTING_MBIDS: ("The album's artist MBID fields disagree with each other.",
+                                         "Check the album's credits in MusicBrainz and re-match it."),
+    canonical_artist.FOLDER_MBID_CONFLICT: ("The album belongs to a different artist than the folder's MBID.",
+                                            "Move or re-tag it by hand after checking who the first credited artist is."),
+    canonical_artist.MBID_NOT_FOUND: ("MusicBrainz does not know this Artist MBID.",
+                                      "Re-match the album; the ID may have been deleted."),
+    canonical_artist.MBID_REDIRECTED: ("MusicBrainz merged this artist into another MBID.",
+                                       "Re-match the album so its tags carry the current MBID."),
+    canonical_artist.MB_NAME_MISSING: ("MusicBrainz returned no name for this artist.", "Try again later."),
+    canonical_artist.FOLDER_NAME_TOO_LONG: ("The canonical folder name is longer than Beets allows.",
+                                            "Raise max_filename_length or rename by hand."),
+    canonical_artist.PROVIDER_UNAVAILABLE: ("MusicBrainz could not be reached.", "Run Clean All again later."),
+    canonical_artist.PROVIDER_RATE_LIMITED: ("MusicBrainz rate-limited the lookup.", "Run Clean All again later."),
+    canonical_artist.NOT_CACHED: ("The artist name was not cached and was not looked up.", "Run Clean All again."),
+    MIXED_ALBUM_IDENTITY: ("The files in this album folder disagree on artist or release group.",
+                           "Split or re-match the folder so every file belongs to one release."),
+    LIDARR_PATH_DIFFERS: ("Lidarr keeps this artist in a different folder than the canonical one.",
+                          "Change the artist's path in Lidarr to the canonical folder, then run Clean All again."),
+    LIDARR_PATH_UNMAPPED: ("Lidarr's path for this artist is not under the music root Web Manager sees.",
+                           "Check LIDARR_MUSIC_ROOT and the artist's path in Lidarr."),
+    LIDARR_OWNED_SOURCE: ("The album sits in a folder Lidarr manages, so it is not moved out of it.",
+                          "Change the artist's path in Lidarr, or leave it where it is."),
+    ALBUM_FOLDER_RG_MISMATCH: ("The {Release Group} in the folder name does not match the files.",
+                               "Re-match the album or fix the folder name."),
+    DESTINATION_NAME_TAKEN: ("A different folder with the same name is already in the canonical folder.",
+                             "Compare the two folders and merge them by hand."),
+    DESTINATION_RG_AMBIGUOUS: ("The canonical folder holds this release group more than once.",
+                               "Merge the copies in the canonical folder first."),
+    BATCH_RG_DUPLICATE: ("Two source folders hold the same release group.",
+                         "Keep one copy; run Clean All again after the other is gone."),
+    DUPLICATE_UNPROVEN: ("A copy of this album is already in the canonical folder, but the audio is not proven the same.",
+                         "Listen to both, then keep one by hand."),
+    DUPLICATE_AMBIGUOUS: ("A track matches more than one file in the canonical copy.", "Compare the copies by hand."),
+    BOTH_TRACKED: ("Both copies of a track are in Beets.", "Remove the duplicate album through Beets first."),
+    FILE_NAME_COLLISION: ("A file name in the canonical copy is taken by different audio.",
+                          "Compare the two files and rename one."),
+    LOOSE_AUDIO: ("An audio file sits directly in the artist folder, outside any album.",
+                  "Import it or move it into an album folder."),
+    SYMLINK: ("A symlink is in the way; links are never followed or moved into.", "Replace the link with a real folder."),
+    UNREADABLE: ("A file's tags could not be read.", "Check the file; it may be damaged."),
+}
+_REVIEW_FALLBACK = ("This folder needs a person to decide.", "Check the folder and run Clean All again.")
+
+
+def review_path() -> Optional[str]:
+    data_dir = os.environ.get("WEB_MANAGER_DATA_DIR", "").strip()
+    return os.path.join(data_dir, REVIEW_FILENAME) if data_dir else None
+
+
+def _row_mbids(root: str, row: Dict[str, Any]) -> List[str]:
+    out = []
+    rel = os.path.relpath(_s(row.get("path")), root)
+    parsed = canonical_artist.parse_folder_name(rel.split(os.sep, 1)[0]) if not rel.startswith("..") else None
+    if parsed:
+        out.append(parsed[1])
+    detail_mbid = _s((row.get("detail") or {}).get("mbid")).lower()
+    if detail_mbid and detail_mbid not in out:
+        out.append(detail_mbid)
+    return out
+
+
+def load_review(path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The persisted review list (read-only view; empty when none)."""
+    path = path or review_path()
+    rows = load_json_object(Path(path)).get("entries") if path else None
+    return rows if isinstance(rows, list) else []
+
+
+def record_review(root: str, unresolved: List[Dict[str, Any]], scope: str = "",
+                  path: Optional[str] = None, now: Optional[float] = None) -> str:
+    """Persist what the preview could not resolve, deduped by path+reason.
+    A full run (no scope) rewrites the list; a scoped run replaces only the
+    entries of that MBID. first_seen survives while the entry keeps recurring.
+    Returns "saved", "unavailable" (no data dir) or "write_failed"; a failure
+    never stops the preview."""
+    path = path or review_path()
+    if not path:
+        return "unavailable"
+    now = int(now if now is not None else time.time())
+    old = {(e.get("path"), e.get("reason")): e for e in load_review(path) if isinstance(e, dict)}
+    fresh: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for row in unresolved:
+        key = (_s(row.get("path")), _s(row.get("reason")))
+        if key in fresh:
+            continue
+        text, step = _REVIEW_TEXT.get(key[1], _REVIEW_FALLBACK)
+        fresh[key] = {"path": key[0], "artist_mbids": _row_mbids(root, row), "reason": key[1],
+                      "reason_text": text, "next_step": step,
+                      "first_seen": int((old.get(key) or {}).get("first_seen") or now), "last_seen": now}
+    if scope:
+        kept = {k: e for k, e in old.items() if scope not in (e.get("artist_mbids") or [])}
+        kept.update(fresh)
+        fresh = kept
+    entries = sorted(fresh.values(), key=lambda e: (e["path"], e["reason"]))
+    try:
+        atomic_write_json(Path(path), {"version": 1, "updated_at": now, "entries": entries}, ensure_ascii=False)
+    except OSError:
+        return "write_failed"
+    return "saved"
 
 
 def _public(batch: Dict[str, Any]) -> Dict[str, Any]:
@@ -1117,4 +1232,4 @@ def start_rollback_job(operation_id: str) -> Dict[str, Any]:
 
 
 __all__ = ["FAMILY", "ConsolidationError", "preview", "apply_batch", "apply_batches", "rollback",
-           "start_rollback_job", "resolver_settings", "same_audio_proof"]
+           "start_rollback_job", "resolver_settings", "same_audio_proof", "load_review", "record_review"]

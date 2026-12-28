@@ -3613,7 +3613,9 @@ def _start_artist_consolidation_preview(mb_artistid: str, label: str):
 def library_artist_id_groups():
     """Artist MBIDs that own more than one top-level folder under the music
     root. Read-only: folder names only, grouped by the MBID in the name
-    (never by the name text). Album counts are the subfolders."""
+    (never by the name text). Album counts are the subfolders.
+    ``consolidation_review`` is the persisted list of folders the last
+    artist-folder consolidation preview could not resolve."""
     from backend import canonical_artist
     root = Path(str(MUSIC_ROOT))
     try:
@@ -3637,7 +3639,10 @@ def library_artist_id_groups():
         out.append({"mb_artistid": mbid, "canonical": entries[0]["name"],
                     "album_count": sum(e["album_count"] for e in entries), "names": entries})
     out.sort(key=lambda g: g["canonical"].casefold())
-    return jsonify({"ok": True, "groups": out, "hidden_count": 0})
+    from backend import artist_consolidation
+    # Read-only: what the last consolidation preview could not resolve (QA-9 shows it).
+    return jsonify({"ok": True, "groups": out, "hidden_count": 0,
+                    "consolidation_review": artist_consolidation.load_review()})
 
 
 @app.post("/api/library/merge-artist-id")
