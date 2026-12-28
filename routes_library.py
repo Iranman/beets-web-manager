@@ -3606,7 +3606,9 @@ def _start_artist_consolidation_preview(mb_artistid: str, label: str):
             raise RuntimeError(f"Artist folder consolidation preview failed: {res.get('error')}")
         return res
 
-    return _start_job(_do, label=label)
+    # Typed so the Clean All and apply guards see it (_ARTIST_CONSOLIDATION_JOBS).
+    return _start_job(_do, label=label,
+                      metadata={"type": "artist-consolidation-preview", "artist_mbid": mb_artistid})
 
 
 @app.get("/api/library/artist-id-groups")

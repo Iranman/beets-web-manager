@@ -542,7 +542,11 @@ def _clean_all_artist_folder_merge(run, root_repair_error: str) -> None:
         return
     resume_op_id = _s(tasks[task_index["artist_folder_merge"]].get("operation_id")).strip()
     set_task("artist_folder_merge", "running", "Previewing artist folder consolidation by Artist MBID")
-    if not resume_op_id and _running_job_of_type({"artist-folder-merge", "stamp-mbid-folders"}):
+    # A running consolidation preview/apply owns the Preview
+    # transactions; a Clean All preview would supersede them under it.
+    if not resume_op_id and _running_job_of_type({"artist-folder-merge", "stamp-mbid-folders",
+                                                  "artist-consolidation-preview",
+                                                  "artist-consolidation-apply"}):
         set_task("artist_folder_merge", "skipped", "Artist folder merge already running")
         return
     if resume_op_id:

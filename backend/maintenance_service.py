@@ -370,7 +370,7 @@ def _maintenance_artist_folder_merge_step(
         log.append(f"Artist folder merge: saved legacy operation {resume_operation_id} is not resumed; "
                    f"previewing again.")
     try:
-        res = artist_consolidation.preview(root, artist_mbid=artist_mbid, log=log)
+        res = artist_consolidation.preview(root, artist_mbid=artist_mbid, log=log, cancel_event=cancel_event)
     except artist_consolidation.ConsolidationError as ex:
         log.append(f"Artist folder consolidation preview refused: {ex}")
         return {"ok": False, "renamed": 0, "merged": 0, "skipped": 0, "error": str(ex), "error_code": ex.code}

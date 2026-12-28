@@ -9,7 +9,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "alias_groups_1": {
   "outcome": {
@@ -21,7 +21,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "4116c1137257c2c361ae0d577dac83f680190c4c8ef8e97706ecd5e9f5e60769"
+  "sha256": "6d7c0700cb98f3bd59ba77259fd704cd8a919fe44ec18c7cb5071032eeb4aad5"
  },
  "alias_groups_49": {
   "outcome": {
@@ -33,7 +33,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "78f3bdfb95f76ec62bab9df6761df49fdc5b2cc1b1f6b8236d9d7baf0a2667bf"
+  "sha256": "579513eb1a073dad6d1f6d6da2a8b53a5831f4d2522a2a664d6c3eadba2a7557"
  },
  "alias_groups_50": {
   "outcome": {
@@ -45,7 +45,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "47d7f41c1d4beddfff74ce77661ea3d3fc166d50ebd65edd2bdf4a55a898f5a5"
+  "sha256": "42d35c560fbb4a003a280ba4b12ada690c885caa0d842d61f676cb6dbbea90f1"
  },
  "alias_groups_51": {
   "outcome": {
@@ -57,7 +57,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "9969aeaa6265d08823bc97c5f5b3f41d8ac4b927b00f15035793c53d0de33b5a"
+  "sha256": "3c1f20580de44fea328a83f13caf1b1a239367c3c2ec69a65eea445fc6b5d68e"
  },
  "already_running": {
   "outcome": {
@@ -81,7 +81,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec90a3452a788ef7861fd9cd3681966c6c8794aec1c6fd4ef80c1a693726d762"
+  "sha256": "4c8184d0ec5642eb91fe666ab53492c8d94bedfd976475b9cd4c9f4b29918822"
  },
  "artist_merge_failed_no_error": {
   "outcome": {
@@ -93,7 +93,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=failed,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "e04056ea829b62f072a4556ef6f77ad47690a93529193678e3304c3c706b4034"
+  "sha256": "0dde40c7ef913659e26159a6db54b1239b822675e8e054d72fd17873ee04426a"
  },
  "artist_merge_failed_result": {
   "outcome": {
@@ -105,7 +105,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=failed,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "e072c69101e80b6b28b85a048202e8fbc2e79858922f1728049c4636dc17aa13"
+  "sha256": "7a2bed40e834dd66fbb286465eb3c4458bce2e2c32eae69b1891d69d21fbb923"
  },
  "artist_merge_no_ok_key": {
   "outcome": {
@@ -117,7 +117,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "9a167c3da103260c45e9db34b26a854751f13cdf046c2b95e0dbaad312bffb8b"
+  "sha256": "09996cf34e4c46de17f600251cd18030061cd089a0409a4aca8e1b80ee3cf4ea"
  },
  "artist_merge_none_result": {
   "outcome": {
@@ -129,7 +129,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "fa9cc844e1990dd5d130ca147e5615a5eac515a6d2f63161430bcb18a1e18ea3"
+  "sha256": "c20c5ce33c0f7ce6eeccba7f9fedf7e65487ad1b34d0a2755f72f04952073316"
  },
  "artist_merge_other_job_running": {
   "outcome": {
@@ -141,7 +141,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=skipped,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "bac61df4e1286abb339ddf3533f96563345463475326897edc97ac822d8a8bb1"
+  "sha256": "2133dc24bd55d30e0afc53d67f91152e73d2a7a3eac0550d3ab95f0500adc104"
  },
  "artist_merge_planned_then_ok": {
   "outcome": {
@@ -153,7 +153,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "363a47075c4d0da1d8fcad00d8241e650259407f2a0e7b4f9a480beb3d6c7bdb"
+  "sha256": "bd739a9791338d070bdfc749deb71c8c72a2e8a8111f444e2717191d0aa4c324"
  },
  "artist_merge_raises_with_planned_op": {
   "outcome": {
@@ -165,7 +165,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=running,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "296b961d42fad81fea7b78631e76c0733bac92307d46794dd7f8bce46813c642"
+  "sha256": "0e890a895ed979fc1c2754d6c6d126168e7d45930a388c91874168296e3e2ccd"
  },
  "artist_merge_stamp_job_running": {
   "outcome": {
@@ -177,7 +177,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=skipped,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "bac61df4e1286abb339ddf3533f96563345463475326897edc97ac822d8a8bb1"
+  "sha256": "2133dc24bd55d30e0afc53d67f91152e73d2a7a3eac0550d3ab95f0500adc104"
  },
  "artist_merge_still_running": {
   "outcome": {
@@ -189,7 +189,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=running,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b1fc22977a2f1f32366e7f51a611227379275bd14b11b722425541b4974cd8be"
+  "sha256": "d99060401d0bd67fc06628caef1faf00d4c5f74b0f49bbb0fa9213091e30eccc"
  },
  "artist_merge_still_running_no_id": {
   "outcome": {
@@ -201,7 +201,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=failed,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "cb28c6d7ce8e9d89fa802e57cab2c933ebad7a0651af7e6817fe0baa4993d1d3"
+  "sha256": "2e2d576e9f1cbb996e43f55f77c132a9d3851c19bdf86316b980d208388f04ce"
  },
  "artist_merge_still_running_then_resume_completes": {
   "outcome": {
@@ -213,7 +213,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "65425adf21914ea8154b903dbf048c9ab426e46ee8b73c21576c960bb2b28002",
+  "sha256": "afb23a7a7d3a1630493fa62360014997e5f2ffebe32668eaf5ab34f80e609fee",
   "trace": {
    "events": [
     [
@@ -1454,6 +1454,8 @@
     [
      "running_of_type",
      [
+      "artist-consolidation-apply",
+      "artist-consolidation-preview",
       "artist-folder-merge",
       "stamp-mbid-folders"
      ]
@@ -5241,7 +5243,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=skipped,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41743a19a633a7a843720dfc35a8ef488cc29327b0afa934e539ddc4f48a85f5"
+  "sha256": "7e135d2a9d32efa7efd3a1461a6080809228ebe3ab07a3a21c9612243b986aa1"
  },
  "artist_merge_unsupported_mode_skips": {
   "outcome": {
@@ -5253,7 +5255,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=skipped,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "a39906a6dee69477789c724e17d44c16a5fe31b55dff26cce618865d8ab6ae4b"
+  "sha256": "8c4ac4eb07b2e3fa7eb5eee521b1d7b7ad8bacb69f1a61d7cec86bcbca6f7e73"
  },
  "artist_merge_unsupported_with_planned_op": {
   "outcome": {
@@ -5265,7 +5267,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=skipped,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "c7940e12e262c9432cb76cd4c041fb29cf9d49fd5a0f1f6d02e89ee1b65a282b"
+  "sha256": "8c91d27f926555e4a4afc34d3378c08ed305d59fa534e12f646d22930b12e406"
  },
  "artwork_job_running": {
   "outcome": {
@@ -5277,7 +5279,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=skipped,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "26e263276265bf0a6b21485acd12e3955d2dca857c52d7d52ddc1c7246556592"
+  "sha256": "99f3de2ae6c33b163eb4e980e60f703647a56af7eff30200f8103f56565556ea"
  },
  "cancel_during_artist_alias": {
   "outcome": {
@@ -5301,7 +5303,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "92dca3f00b6ddfea1333e813ef713715182048af302dfe7476d2cbd62aaa8032"
+  "sha256": "826c815863f42030a41e4b4ba79d4098d7f653f4faa2dccbe355935151423dee"
  },
  "cancel_during_duplicates": {
   "outcome": {
@@ -5313,7 +5315,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "cancel_during_final_verification": {
   "outcome": {
@@ -5325,7 +5327,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5f5ce9addfcbb9b2a2bb3b49d25e186c2a67e70f24893bfc85f4a9e46dea95fc"
+  "sha256": "0a0fe50123af2abec42a12255ad20b6563bbeaeef28c000c5ae05ca12d8580fd"
  },
  "cancel_during_folder_scan": {
   "outcome": {
@@ -5337,7 +5339,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b33e577241e2268d2f780900dc7a8bef067542ecd75c4b5b361d89298b276b6c"
+  "sha256": "4dc1e3d59ecad75dac6787baaeb60cfacfb9b0f6bb9524ef59a10cbabb527686"
  },
  "cancel_during_library_health": {
   "outcome": {
@@ -6210,7 +6212,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "cancel_during_prune": {
   "outcome": {
@@ -6222,7 +6224,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "fa3a5dc328bbaee65a0a58ffb3bfdbf5bca2c712fb7dc89d0057294b078af1d6"
+  "sha256": "9d413382e5bb10c2dbb2d9e0de220de217703dc877fe164fc7a6c53dd605978b"
  },
  "cancel_during_release_group_merge": {
   "outcome": {
@@ -6234,7 +6236,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "cancel_during_root_folder_repair": {
   "outcome": {
@@ -6258,7 +6260,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec7a9d3071701a1bc97dc87e64bfbb6f2118d82c291b368934f012022547e4eb"
+  "sha256": "740506f0a31d48d1bf9ca1dbec0848d4bd4ab5d74e668b32faa645b64cb914e1"
  },
  "cancel_during_start_genres": {
   "outcome": {
@@ -6270,7 +6272,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "607b1cc11927f92dd54a05a3fb8d97de52ab7b51f39d71df9ade7c5f38341c27"
+  "sha256": "34e47b93d017b6fff00ffb99f943c8fef292bdd70ed60becff5a00777b58d69e"
  },
  "cancel_during_wait_artwork": {
   "outcome": {
@@ -6282,7 +6284,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec7a9d3071701a1bc97dc87e64bfbb6f2118d82c291b368934f012022547e4eb"
+  "sha256": "740506f0a31d48d1bf9ca1dbec0848d4bd4ab5d74e668b32faa645b64cb914e1"
  },
  "cancel_during_wait_genres": {
   "outcome": {
@@ -6294,7 +6296,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "607b1cc11927f92dd54a05a3fb8d97de52ab7b51f39d71df9ade7c5f38341c27"
+  "sha256": "34e47b93d017b6fff00ffb99f943c8fef292bdd70ed60becff5a00777b58d69e"
  },
  "cancelled_before_start": {
   "outcome": {
@@ -6873,7 +6875,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "fresh_success": {
   "outcome": {
@@ -6885,7 +6887,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd",
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde",
   "trace": {
    "events": [
     [
@@ -8126,6 +8128,8 @@
     [
      "running_of_type",
      [
+      "artist-consolidation-apply",
+      "artist-consolidation-preview",
       "artist-folder-merge",
       "stamp-mbid-folders"
      ]
@@ -11133,7 +11137,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "0acc33bc5904c0f91a89e3709af3150fa3a940ef2fe1054cc0a9307d55c0be11"
+  "sha256": "6d439cc326614c158d40e2527d7751e3503464b1055b11ed50d68337081ea279"
  },
  "genres_job_running": {
   "outcome": {
@@ -11145,7 +11149,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=skipped,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "3eb46f5a761ecf0cd40cc67fd778f298795030cef49dbec1e2611db7952ef1b0"
+  "sha256": "fb6bc4a4ac88a9120e0eb74e6b3bba693c2058af737865b324846ec425b5d301"
  },
  "held_by_other_process": {
   "outcome": {
@@ -11169,7 +11173,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=skipped,duplicates=skipped,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "95c20748c9dc5f388d2448f5a3f50e392be162ff993f490caaf5430c6ec7ae9e"
+  "sha256": "906e9c13de4316d73b7ce2113bef7dc577dd020c688ca85126cc85757e3838d8"
  },
  "missing_removed_0": {
   "outcome": {
@@ -11181,7 +11185,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d7805e43de34f0b8204f7acc22e99f6102327d75905acd0544898e44d9238011"
+  "sha256": "5bd887aaac50a85ec1be169fd8c06a800dc3e15179d0e9cf2b000ff35761c727"
  },
  "missing_removed_1": {
   "outcome": {
@@ -11193,7 +11197,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "8dc75dd75237191f752d478351b4347bcf564c5e082761ddab8b6175a719da30"
+  "sha256": "fff5e76709cccf6ebe862e5120d4f2560187ac1c22f0910b2c586d5caaf3a2cf"
  },
  "missing_removed_2": {
   "outcome": {
@@ -11205,7 +11209,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d78a8ee4b337f8a96de4282f7bee4215759867ca7630e0a7824543753fda4e88"
+  "sha256": "3d3747daf0a2b9f697d78ea10a3d20e4d6dab19a8b0544e1d4beb1f240b0cfb5"
  },
  "missing_skip_reason": {
   "outcome": {
@@ -11217,7 +11221,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "9b5082f7ef206594e82d92b64713c5921bc87e7386d112422fd65637bd3eab79"
+  "sha256": "676719eca2abb307aaf2fec6047694a6a16ec11caf78ac0fa0477abc48d8dba9"
  },
  "no_cancel_or_state_channel": {
   "outcome": {
@@ -11229,7 +11233,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "bc214fbee7877b40b46a284a7a0ce053976b862b0683f2d60fc6b0cf633bf3fa"
+  "sha256": "7a3504c4269a94a39fe642890677b5046959750606f318be8546af34ea65c6ea"
  },
  "no_placeholder_rows": {
   "outcome": {
@@ -11241,7 +11245,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "f22279d47feec87b4253b8a741d10193d1ca62feccd2d5d5612aa47fcabfbc0d"
+  "sha256": "87c9c2a8d0eb528d600b898513b4896492731f2b81ff599bc894717a9c592756"
  },
  "non_json_body": {
   "outcome": {
@@ -11253,7 +11257,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "previous_status_blank": {
   "outcome": {
@@ -11265,7 +11269,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "1de5da47092b10b247a834e86ae53b1eab0134ef024a48241f29b7b8c849a165"
+  "sha256": "b7fec41046fe7902ede8c0b4fb2d5f98ad0a585fd3d1525374df61d902674ec5"
  },
  "previous_status_cancelled": {
   "outcome": {
@@ -11289,7 +11293,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "previous_status_completed": {
   "outcome": {
@@ -11301,7 +11305,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "previous_status_failed": {
   "outcome": {
@@ -11313,7 +11317,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "1de5da47092b10b247a834e86ae53b1eab0134ef024a48241f29b7b8c849a165"
+  "sha256": "b7fec41046fe7902ede8c0b4fb2d5f98ad0a585fd3d1525374df61d902674ec5"
  },
  "previous_status_interrupted": {
   "outcome": {
@@ -11325,7 +11329,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "b8f080daa99ac29b10bd8d807a39ed54f5c21186fac634dd288f8a44fe364eb3"
+  "sha256": "b2bef392640517763d140daf6da9f714c9ceec33ed41c23c872402dfe4e0d0c1"
  },
  "previous_status_partial": {
   "outcome": {
@@ -11337,7 +11341,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "bf0d36b3dea41f3d9c8bd2c0f81ad4c29d055f2d741a2cbec7197c345313b16a"
+  "sha256": "2c2b7da06088aa6f254dd551aca2fd073bd41f5b77d9a97e20352b70c5183e94"
  },
  "previous_status_running": {
   "outcome": {
@@ -11349,7 +11353,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "a083c6dae1a391bac7115d059a1bc09970e262dc42e4c65e6ae403b5d62c514a"
+  "sha256": "2b406870c2d319120379cfcae32400f217018b97207fa04a80dd6d5fdbe9c5f0"
  },
  "previous_status_success": {
   "outcome": {
@@ -11361,7 +11365,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "raise_artist_alias": {
   "outcome": {
@@ -11373,7 +11377,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "6fd69ea7885d5982d897291a637bd03bcc284bc8d7e3e2dde0ad87dcd2f6842b"
+  "sha256": "45b80781affd2749c23102577278f37d34e4fc6d9a893278b5db4a2e2616343a"
  },
  "raise_artist_folder_merge": {
   "outcome": {
@@ -11385,7 +11389,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=failed,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "edcdf0b8a33b4cde7c3b92fdc516132a8f5f0883310db253927a5d31d5cb1638"
+  "sha256": "daeeaf3427e3cf476695a06ff4fbaedb9b8e2edc26f95e1d071587bac3bfc393"
  },
  "raise_cancelled_artist_alias": {
   "outcome": {
@@ -11397,7 +11401,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "8a1456857b1fd19842261587cb7989fc2a4382be29034d787447cbe12f41a282"
+  "sha256": "12c83f00336f5b8b0b1d70cd3c0181e89ba9692b9e91760b1d2adc7da568d3e6"
  },
  "raise_cancelled_artist_folder_merge": {
   "outcome": {
@@ -11409,7 +11413,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=failed,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "8ac4a5dcf75f4cb56ebc4db8485138ba753cee67bc7db8f025df26699d7869f4"
+  "sha256": "48d3469698d2162e2bb0e909a3c796ecab219a81725d5b5462626b8999c9817e"
  },
  "raise_cancelled_duplicates": {
   "outcome": {
@@ -11421,7 +11425,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a13225a80c69220e06d1094f68cbabf8d962f5701f9f0baefc8f8928b9586c6b"
+  "sha256": "732f791d2cfd99d8f9411efdf10728444156064f98ee81a054fdc58f8b1aa1bb"
  },
  "raise_cancelled_final_verification": {
   "outcome": {
@@ -11433,7 +11437,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "0e4d29367f6fdcbc900ee3c19ad823c59ed50f65b2dbbea6a7888205fc9d9e95"
+  "sha256": "89869a525352e810bdaa14dcab44f119287f2d496be9be00930d80dfa189c946"
  },
  "raise_cancelled_folder_scan": {
   "outcome": {
@@ -11445,7 +11449,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a7141178d7da1583b6d67ce5e2435413ca2a0bb7cb8b09d2cd967e6c89de53cc"
+  "sha256": "1dd6b14148335a85a0c1dea43f7b14c11f54eb453d0ddb91c4bce4d4dd570368"
  },
  "raise_cancelled_library_health": {
   "outcome": {
@@ -11481,7 +11485,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=failed"
   },
-  "sha256": "e4d02393822c5784d846149142e8eff1a61f95adf0cf7462be0da6095064dcf8"
+  "sha256": "7903e02bc9f7b93663e4e8e7a39c41a0e578e8ae556eca70b7a3e0d363a208d9"
  },
  "raise_cancelled_prune": {
   "outcome": {
@@ -11493,7 +11497,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=failed,playlist_refs=pending"
   },
-  "sha256": "d5c047e33dcc62438d4c901d66cd886907b9f408deccaf552ce188f4c0eda3d0"
+  "sha256": "8bbe19a297f459599bc46a11216363964512f91854ea312454edcc73e0cdbfe8"
  },
  "raise_cancelled_release_group_merge": {
   "outcome": {
@@ -11505,7 +11509,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "f0c55ef64d66d7ac4952228c2913cfc02a1f747091897bf2eef5f691071fb731"
+  "sha256": "d9853b709b6af00cc9e6e70f2a22755b1813c73502cbadf94066f6716e47be6b"
  },
  "raise_cancelled_root_folder_repair": {
   "outcome": {
@@ -11529,7 +11533,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "19bcde2474ca068fb76a723de9685a28b013868f4bafa7cb29e7c17d7b4661e6"
+  "sha256": "fa1c37c469fc55239650c07f9d0146a9915fa4ac1e9c483c3d4f206ed704f354"
  },
  "raise_cancelled_start_genres": {
   "outcome": {
@@ -11541,7 +11545,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "9929d84d6e50677db0dfb65505e5e7252ba80a6cf86d6c0867a66c6ffa794d5d"
+  "sha256": "a876ee6d5bafa6c0403378eb53ff69a00602f9d28793a22e605b43b2524dce82"
  },
  "raise_cancelled_wait_artwork": {
   "outcome": {
@@ -11553,7 +11557,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "11b0122caa9699ff8d343224f8ce102a2fa2bddfee31b170853ffd84dc8f263f"
+  "sha256": "f2954adec05a810ededee247c8e64f8927b2413c56f2584acbf121f61e8dcba2"
  },
  "raise_cancelled_wait_genres": {
   "outcome": {
@@ -11565,7 +11569,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "33ec74c46ed2241728e9c979f9b6c0d4c6f4bdb6144be6e6bfc830b85c6329d1"
+  "sha256": "5563f9e283b87fc47690140566e1a5dde2689c764d834d811eece864f61e32ed"
  },
  "raise_duplicates": {
   "outcome": {
@@ -11577,7 +11581,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "49247d7ce4009746e2d6d1ad7a8300d9b1c3b175b5cf74528adfe16d9aa7d873"
+  "sha256": "287082ed2082666575f84823d594478039943d4925e87ef12a607b2c30653d7c"
  },
  "raise_empty_artist_alias": {
   "outcome": {
@@ -11589,7 +11593,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "ce8593c45972a50a1e6f46c0bf7fd578a3d66aa05a2a24f200f4a1f1bd6792cd"
+  "sha256": "93dcead4ddc54071fefd7be9e8c004463cd7014c4784846ec5d105c6a00452fe"
  },
  "raise_empty_artist_folder_merge": {
   "outcome": {
@@ -11601,7 +11605,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=failed,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "005ebb83ac49f6e0c0195ed3b00ca57945edfda600268bbf5a1c18ce78d61f78"
+  "sha256": "228852d3ae80380ce4e82ffeb5af88334277b974128a87b92c7caee592826f83"
  },
  "raise_empty_duplicates": {
   "outcome": {
@@ -11613,7 +11617,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "69cb880f216b4d957e473cecc9c66aed8978dcbf0b3521b50322a1742462ae42"
+  "sha256": "217f81b36244b413bf3f3cc1e12424be043eb2a8225b9cb86025306b29617216"
  },
  "raise_empty_final_verification": {
   "outcome": {
@@ -11625,7 +11629,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5cba057b8208c25907ffafd4f4e7a59ec3eeef8be1f3813b358513efc402ce98"
+  "sha256": "eba9917eb47701220877fadae4e125a46d9d0b9018895a0e6b482c104daa5559"
  },
  "raise_empty_folder_scan": {
   "outcome": {
@@ -11637,7 +11641,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "80522cd6efa1de3003bb2aa788e287b5eb7cfc2af2b57ca3d713c366901b6eab"
+  "sha256": "f563a8557c95b2d1c68412f03d63ec3f86bd2c15f1cbbc91808d6dde96433400"
  },
  "raise_empty_library_health": {
   "outcome": {
@@ -11673,7 +11677,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=failed"
   },
-  "sha256": "616957f0bd9fbf6d4589190153e8fd3350f45b0548358f73bd3d9821a1f9012a"
+  "sha256": "29eeac0db806f8e1409ff79d70094b62a2e1be45ec4eabd61796af14dbf7484e"
  },
  "raise_empty_prune": {
   "outcome": {
@@ -11685,7 +11689,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=failed,playlist_refs=pending"
   },
-  "sha256": "82efcfad424434c6cd5add4777d8418ee92a7cc11fdd1591a6d4472a38c43639"
+  "sha256": "dfa714a2ac22b3f2dff5e39ab42f387b478fd86ed1c609ae26608afdcd208545"
  },
  "raise_empty_release_group_merge": {
   "outcome": {
@@ -11697,7 +11701,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "72af42381d47b7dae0383f37b4ea64fd8509933a5d79669e4695cfbed67673bd"
+  "sha256": "9cd2155e15998667e4a4432aade1a40a3b53ffd9a2fe9f6a73adfddda91caff5"
  },
  "raise_empty_root_folder_repair": {
   "outcome": {
@@ -11721,7 +11725,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "02ed79b4de6027995d31cd34c6994ec46a9c25397e6cf5a25265edaab2af51b6"
+  "sha256": "17d22b7ec79cc47c1d70e1c6e3a23b5ec4420646d78ca589700cd25e7f706584"
  },
  "raise_empty_start_genres": {
   "outcome": {
@@ -11733,7 +11737,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "4aca22556e9f8c22aefa035fbc215a0a8e4735f09ef6bad1913ba0eabe316a2c"
+  "sha256": "4cad74beaf196bc1b6fd878810d179047a6730bec7a97651881a0bf6e954d7f4"
  },
  "raise_empty_wait_artwork": {
   "outcome": {
@@ -11745,7 +11749,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a6015795ca8bfc08ada95bbc164db974629ce32c380f44a536d0579831801987"
+  "sha256": "756e4377bd1d22d7cebff142e88a8de2ef45bc1932c662617e1440454731586b"
  },
  "raise_empty_wait_genres": {
   "outcome": {
@@ -11757,7 +11761,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "34b318531936ad7b50df17210e84837cddb8a22837f2da77c503e2b7df7eeb7b"
+  "sha256": "f78a57e81117a7a1126b91ba07cf36dfdc3065d8f6824492aa6e41bdfe7a6339"
  },
  "raise_final_verification": {
   "outcome": {
@@ -11769,7 +11773,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5c3214c40b3e79bf14bd3c4e329098bd21134c9b83d11d626097ceb30afe99e2"
+  "sha256": "2065376bbd4036714993294c1d7ad192458ee8d1e7686e4fe47324722e73ce3f"
  },
  "raise_folder_scan": {
   "outcome": {
@@ -11781,7 +11785,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "25e4980f8c33a6e061f4b0d82fef6dbc062f181cf73fb68b4eb8e06734a28b50"
+  "sha256": "83b4eca96234cc69f9d2bb5a0ab9473a01f6d71a8a2cff472f6f9521934f9551"
  },
  "raise_library_health": {
   "outcome": {
@@ -11817,7 +11821,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=failed"
   },
-  "sha256": "97995388f13df524b4acfbac8583374e3cbe5eb8c0483225e1916eaf7984d844"
+  "sha256": "232ce297b769bdb164219cdfd502c81a8a63bf44a05eb95a51b22c00069b04d5"
  },
  "raise_prune": {
   "outcome": {
@@ -11829,7 +11833,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=failed,playlist_refs=pending"
   },
-  "sha256": "689bfd9ecf159acab931b59d75bdcdf7f5b54127c80b2fc0b33e85a6bcb87cb6"
+  "sha256": "ea14750047bf729911a7aa354e4c8c9ebebe6132d201f8e9c645f58a1939d74a"
  },
  "raise_release_group_merge": {
   "outcome": {
@@ -11841,7 +11845,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "313202f1c406e3b8c3ae28a855f48cc1ed2d027f592fbeecdd60e3059bf21bc2"
+  "sha256": "72e41f0a69a38cdaca65d4492a4f0e9527d718343370ca60a7a8bb8a258f8012"
  },
  "raise_root_folder_repair": {
   "outcome": {
@@ -11865,7 +11869,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "8bc053031426787cc668d76e432e6f381400b2b10e4b13d7591c78e03aadd81f"
+  "sha256": "4e4f5242a70c3f6337d06ef3948a5953435c171b37db62e1680dfeb0e01eb968"
  },
  "raise_start_genres": {
   "outcome": {
@@ -11877,7 +11881,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "cb8b43e3e9e98706593c1b3c45428dd322207c0a81a288ffbfd1745bab7d3596"
+  "sha256": "46121cc78c5c000272a3f9d241b263ad2efe0a93b266b37a2ccc4c4f1cfc968f"
  },
  "raise_then_retry_artist_alias": {
   "outcome": {
@@ -11889,7 +11893,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "871b11d96ea0da28e43145ea44e4313ae407c3d5cf4028778caa128d8922281c"
+  "sha256": "33b6f26ecedac93c7edaef0d3ca1c438ce14bb44bbd3a4b9e716be65253c9b09"
  },
  "raise_then_retry_artist_folder_merge": {
   "outcome": {
@@ -11901,7 +11905,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "952362b204dffa09cf750283ba5070846ac3e88e494355ea486331cad799a53a"
+  "sha256": "257fc8e1e2abd1b10ef9267c246108ddc6c4f3f41626984c83a2f3b2c69ac03f"
  },
  "raise_then_retry_duplicates": {
   "outcome": {
@@ -11913,7 +11917,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d179c613b69ca1a7670cef41ab10148bdae9a99f0c839e4ec049a574520514ba"
+  "sha256": "99256bc107249458d0316e39e57b00c6e3fb376b1e862af8aadf91c0ed496423"
  },
  "raise_then_retry_final_verification": {
   "outcome": {
@@ -11925,7 +11929,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "47ca3517efaae3b92d185111695ad3cc8ed135d56f792692f7fc1551de5a6331"
+  "sha256": "5e830bd1f6a3034e9e437289f02ffaf27868b9a4a1e7b3d9febe5aed63ec59e3"
  },
  "raise_then_retry_folder_scan": {
   "outcome": {
@@ -11937,7 +11941,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "3f4cb89f7ca7ffdad986a5457a82809631aceeff24a27e837926111c5750f0ff"
+  "sha256": "99ee0572645b29c85d04bb49bf8722c45b33aa3b0ea0be6a470a4904bf1cc5d7"
  },
  "raise_then_retry_library_health": {
   "outcome": {
@@ -11949,7 +11953,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "e523a60ae201e464486900c1d15865dae307c6239bcba456feabf10dc7a85d28"
+  "sha256": "5e0f63453888bba418f5627e905f1ba0cfe2ece6efdb571e18e07968260f18ed"
  },
  "raise_then_retry_missing_files": {
   "outcome": {
@@ -11961,7 +11965,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "cb2928f99e849b4284afb8ab55884ace0ac33296cfe9ff47fed456051c77753a"
+  "sha256": "389b580925055a800678c95d3dc5962749318ef99e60b6ed69b7a2e43e99cc94"
  },
  "raise_then_retry_playlist_refs": {
   "outcome": {
@@ -11973,7 +11977,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "05129b72defb516e9036e800018daf2f9304409bcb8a75560d617ec9330c1757"
+  "sha256": "1b4dab7202919c742ae624f4ec58a19da6ee06960559f4c3e7ae927ae3710e8b"
  },
  "raise_then_retry_prune": {
   "outcome": {
@@ -11985,7 +11989,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "6a61541c51ce74f3cbb6bf22818798326af957692727c6d42d43689c36c14c7e"
+  "sha256": "9cf0ec1a40b7449b360444ae19c08c26aa5b2e3c8939703f75e86bebe6ba8263"
  },
  "raise_then_retry_release_group_merge": {
   "outcome": {
@@ -11997,7 +12001,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "520a407db118d569217e5e2ffa9c0dfcaae2e3f5d86bf3609663026222c63b4a"
+  "sha256": "ea08461d2f5729ef67c3b4b4c142128e3cac1927d6710f568a017fc67e0e4fe8"
  },
  "raise_then_retry_root_folder_repair": {
   "outcome": {
@@ -12009,7 +12013,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "93a700955cb9aa02ec9a7ac5248edd7cbf4adc042a6b194e7107894a7e10187f"
+  "sha256": "178006b41e00353c87ba888d5f4ba968c06b4ee6e3987b4318e12caeb3427b31"
  },
  "raise_then_retry_start_art": {
   "outcome": {
@@ -12021,7 +12025,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "756e1590d96f79505a83ff4f2047aed94b9b50f7af543a950cf41b8dea7146c0"
+  "sha256": "c9284186f16370fe40b8fb3c9c37bcb878c07e9944a582fd612aad50acc9c5fb"
  },
  "raise_then_retry_start_genres": {
   "outcome": {
@@ -12033,7 +12037,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "064d45fac1f483a608e4682abe34807a20415425963d426d8c0ffb0e1d15c2e1"
+  "sha256": "4035e8965597fe058109f6da25cae16d8406923e607bb52073cbc828bee0dbca"
  },
  "raise_then_retry_wait_artwork": {
   "outcome": {
@@ -12045,7 +12049,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "6f7a042ad05788ce81336b1b439620e5f9210365557180c30023b0f20976964a"
+  "sha256": "baed3b8a4189d83e04bef48af5f247f163fca65b83769de87d2fc48f2e215a95"
  },
  "raise_then_retry_wait_genres": {
   "outcome": {
@@ -12057,7 +12061,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "c12309522d09f313d65ea6064e5d86a8f4ede5282bf590a2314f6358013f92f8"
+  "sha256": "27d5977ad0d5b73fc388e5c501835dee409e660a1df32eb26d88d1b5a2f2a991"
  },
  "raise_wait_artwork": {
   "outcome": {
@@ -12069,7 +12073,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "efd371df75e8dd306fa267efeda6d1e0f11b7dd4d06f335f682281928e0dce38"
+  "sha256": "230f8d9042af32d8db8bbf718d18e1b502d529a5af684d9f3a76d231bc2922ce"
  },
  "raise_wait_genres": {
   "outcome": {
@@ -12081,7 +12085,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "e09dcc0af240106df6849ca31e95e6ed83cb07b4c3e423b57203b4c36d5a83e9"
+  "sha256": "4caab392800822bc3654b1a2fc3ccc1e9d0e991057a4511ceaaa4f6e43ea18ed"
  },
  "reinvoke_after_raise_artist_alias": {
   "outcome": {
@@ -12093,7 +12097,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "acfe8d18d396e4d14b0194e7d2ad53106a78722a10acd00cb38332e04baa4d40"
+  "sha256": "3846e223da892734d55eb5bb42ad0dfe9ff39d121ff52c399f7b066e4420a926"
  },
  "reinvoke_after_raise_artist_folder_merge": {
   "outcome": {
@@ -12105,7 +12109,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d865dbc27d843a317b94b41dc0f32fd4fb750fe863fc1e417c5986ac536339a3"
+  "sha256": "93a6fed022649539575be3e69163f3bf68212b0b8f9f627871fb583544ea5d17"
  },
  "reinvoke_after_raise_duplicates": {
   "outcome": {
@@ -12117,7 +12121,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "1976d6dd149d7547c9f3c893dc09de3a1359814d5fb9df2dbbc92fb275bd4d97"
+  "sha256": "8a8c909872ddb1e7d4062c963da0acaf92183ac03d784298467e008412b27a0b"
  },
  "reinvoke_after_raise_final_verification": {
   "outcome": {
@@ -12129,7 +12133,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "845f5fa76effbdf5cdb5a3a27424aea38bc40f6e4b767db68994377c530cadbc"
+  "sha256": "0f9ee0a7f06448a58ff59da141d4652257f2052039c85c814c6dfa007ad13776"
  },
  "reinvoke_after_raise_folder_scan": {
   "outcome": {
@@ -12141,7 +12145,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "0a01d3c8fb0c0b9ae5b55b7a75c8b681504d1b9cd0746a019b7dd03d81b44a86"
+  "sha256": "c7ce30cfaeac8aaeafa2e03d8c3c3bfbdf410432233953bec2d760a359cd0d05"
  },
  "reinvoke_after_raise_library_health": {
   "outcome": {
@@ -12153,7 +12157,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "9984d493be9571ac84edf254cecfea3bc311f518cdcd2a3ab4dfe3ed8776f996"
+  "sha256": "36c11fbf1b54d5ba4d6a2ed4f7bd7ac9fabd1c8f976d310d9f8dcfdc2afdf0f4"
  },
  "reinvoke_after_raise_missing_files": {
   "outcome": {
@@ -12165,7 +12169,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "598464f49c6e4da8f221c51ca5b92e448ec17cdacf19f8a818f5d691371f80d9"
+  "sha256": "64aeafe4c7ec8be0f3a03083c5f402704e67922c3ac149da3f634609d724940e"
  },
  "reinvoke_after_raise_playlist_refs": {
   "outcome": {
@@ -12177,7 +12181,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "c80afd6c2aa3fd337e05ef5ca0a92660a750069451b7b51ce45179ca31aa45b7"
+  "sha256": "6a93c1e7f28a481c2c7c00cd2669dbfd6aedadeb83e944dbe884a3e6309ec582"
  },
  "reinvoke_after_raise_prune": {
   "outcome": {
@@ -12189,7 +12193,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "486d02fcb903ce3a70a2cec7b136ffb1d20145d3e134486c44ed3431c1fbea47"
+  "sha256": "0e65c73496a1eb3ccdf3dfc8c920ee780b80d3e57dc9a1ba08055316d4c9b251"
  },
  "reinvoke_after_raise_release_group_merge": {
   "outcome": {
@@ -12201,7 +12205,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "57ad147b95a30fad2512d9f4a0560bf4e540c7de2a92ceaf120ec44a499b6dca"
+  "sha256": "65fdb7a9e603ecd9da76839b761fde8ecdc11be9f90347230c62d37fc3c201b9"
  },
  "reinvoke_after_raise_root_folder_repair": {
   "outcome": {
@@ -12213,7 +12217,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "68d7b3f5aeb6f1c555ffb9e316b5b83cef83d8211b5b8b21cac1191985518b9d"
+  "sha256": "afb903ec0ab5a39f67fea00f33750cc2e6f70c9dc38995324d0f3cc5808ace90"
  },
  "reinvoke_after_raise_start_art": {
   "outcome": {
@@ -12225,7 +12229,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "ea925b203e405a0b03a551ddba32b539a4727bf8d2312036a6fba6ff502494fd"
+  "sha256": "f8a4e471cdb3d665d0385eb5f184a50b08dd9aadcac31b05e79ff21de7684bca"
  },
  "reinvoke_after_raise_start_genres": {
   "outcome": {
@@ -12237,7 +12241,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "45adf63c9b6524b4a9e068e5c7a94b52f0e81426e152683473795153b6490329"
+  "sha256": "8f177345a96be2588d6a6fcfb7d909c9f25f780c33b0466a4bbb414d71b048bf"
  },
  "reinvoke_after_raise_wait_artwork": {
   "outcome": {
@@ -12249,7 +12253,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41467fdf1ab3c269e328b9fc84fd171a43e0a7e25959bdcc80752444f0acc091"
+  "sha256": "777797b7b74accfdaf00e6e4a8db932b67ff956e0a7946016984a744aef35e3c"
  },
  "reinvoke_after_raise_wait_genres": {
   "outcome": {
@@ -12261,7 +12265,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "5c39da1643db789def36557876df379f8777827a07114c8c7115e5cf3cd75c44"
+  "sha256": "85ebcf7ac4ad4acd94175101c43f003cf0ff938f6ca28f70ed5ea59bcc774098"
  },
  "reinvoke_fresh_run": {
   "outcome": {
@@ -12273,7 +12277,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "df2009783af75286b0f46a6b1a05ab351408537a7908f722a2530c30d5bd42f0"
+  "sha256": "df80fa82c41c07d58e20ad3f6f345951bb0d28e3c77e89357ebbf25fcdfe492c"
  },
  "reinvoke_resume_saved_op": {
   "outcome": {
@@ -12309,7 +12313,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d07b0d482dc585df57fb58e6f3c360905b2c50ef9c84d7d6918f2e1463864dbe"
+  "sha256": "366384d516e5b065b7216296886184d43d56dbd6e2b7b999a46898edbabd3a4b"
  },
  "resume_after_alias": {
   "outcome": {
@@ -12321,7 +12325,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "7afd99a62b1c67a7f73fcfc597ea1e5c362178003dd507870b6ae6b8e5dfca28",
+  "sha256": "a812d3899c78a3b63f5594472ff83328193fb682d3485a717ca711a58a94c2f3",
   "trace": {
    "events": [
     [
@@ -12773,6 +12777,8 @@
     [
      "running_of_type",
      [
+      "artist-consolidation-apply",
+      "artist-consolidation-preview",
       "artist-folder-merge",
       "stamp-mbid-folders"
      ]
@@ -15812,7 +15818,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "bf0d36b3dea41f3d9c8bd2c0f81ad4c29d055f2d741a2cbec7197c345313b16a"
+  "sha256": "2c2b7da06088aa6f254dd551aca2fd073bd41f5b77d9a97e20352b70c5183e94"
  },
  "resume_failed_duplicates": {
   "outcome": {
@@ -15836,7 +15842,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_failed_missing_files": {
   "outcome": {
@@ -15848,7 +15854,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "230359d9e522500cedd564c1576ee9ad125dd3b081a58b6bb721bdefd8f96260"
+  "sha256": "8eef7becbcfede4abe6e112203a7cc7ad4301a6292875db2928d633739638aa0"
  },
  "resume_failed_release_group_merge": {
   "outcome": {
@@ -15872,7 +15878,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "4d625fe84e19f35648ab6a32c541b7ea26aa6d1876dd755e163e2e39054e4eca"
+  "sha256": "dcdff239afd921e4e6a5ab8717287c3a4cffca85471a5bab19189278c4d747f6"
  },
  "resume_force_fresh_discards": {
   "outcome": {
@@ -15884,7 +15890,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_garbage_report": {
   "outcome": {
@@ -15896,7 +15902,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_health_result_absent": {
   "outcome": {
@@ -15908,7 +15914,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_health_result_not_dict": {
   "outcome": {
@@ -15920,7 +15926,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "e827f5f706be908a079e9e42094d981184abeb80a3ceff43d076847e94e48c12"
+  "sha256": "97c5e3967b9868978f5bedc3f24719a47a10228dcc2f3f4fba97a5ff85f4acf2"
  },
  "resume_interrupted_running_artist_alias": {
   "outcome": {
@@ -15932,7 +15938,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "bf0d36b3dea41f3d9c8bd2c0f81ad4c29d055f2d741a2cbec7197c345313b16a"
+  "sha256": "2c2b7da06088aa6f254dd551aca2fd073bd41f5b77d9a97e20352b70c5183e94"
  },
  "resume_interrupted_running_duplicates": {
   "outcome": {
@@ -15956,7 +15962,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_interrupted_running_missing_files": {
   "outcome": {
@@ -15968,7 +15974,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "230359d9e522500cedd564c1576ee9ad125dd3b081a58b6bb721bdefd8f96260"
+  "sha256": "8eef7becbcfede4abe6e112203a7cc7ad4301a6292875db2928d633739638aa0"
  },
  "resume_interrupted_running_release_group_merge": {
   "outcome": {
@@ -15992,7 +15998,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "4d625fe84e19f35648ab6a32c541b7ea26aa6d1876dd755e163e2e39054e4eca"
+  "sha256": "dcdff239afd921e4e6a5ab8717287c3a4cffca85471a5bab19189278c4d747f6"
  },
  "resume_interrupted_running_with_result_artist_alias": {
   "outcome": {
@@ -16004,7 +16010,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "7afd99a62b1c67a7f73fcfc597ea1e5c362178003dd507870b6ae6b8e5dfca28"
+  "sha256": "a812d3899c78a3b63f5594472ff83328193fb682d3485a717ca711a58a94c2f3"
  },
  "resume_interrupted_running_with_result_duplicates": {
   "outcome": {
@@ -16028,7 +16034,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "230359d9e522500cedd564c1576ee9ad125dd3b081a58b6bb721bdefd8f96260"
+  "sha256": "8eef7becbcfede4abe6e112203a7cc7ad4301a6292875db2928d633739638aa0"
  },
  "resume_interrupted_running_with_result_missing_files": {
   "outcome": {
@@ -16040,7 +16046,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "4d625fe84e19f35648ab6a32c541b7ea26aa6d1876dd755e163e2e39054e4eca"
+  "sha256": "dcdff239afd921e4e6a5ab8717287c3a4cffca85471a5bab19189278c4d747f6"
  },
  "resume_interrupted_running_with_result_release_group_merge": {
   "outcome": {
@@ -16064,7 +16070,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "6170a98ef01ad2ce5e5855cda978a47aa876f1f239f585bbdd54df55d547f4d5"
+  "sha256": "42d1eafa87e23989e742c0e7953b247e5897e811e4b016f1a4e63fc57d98a9e4"
  },
  "resume_missing_removed_0": {
   "outcome": {
@@ -16076,7 +16082,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "471c0f93a9afbd12d4638fb526178d260574e685330b429519286b92d9ba32bf"
+  "sha256": "65bf2108f9fefab6009655f71fefddc63d42635a227704e6910f4cb4fef7a066"
  },
  "resume_missing_removed_1": {
   "outcome": {
@@ -16088,7 +16094,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "637f76a1ce17ad721bbc5574c04bff3c65a234c026b41f95fba05ed645be4a0d"
+  "sha256": "c9327d8f35dfc3527fa37b861afb9419ca3169227752a599a77d03a5c39b76f4"
  },
  "resume_missing_result_not_dict": {
   "outcome": {
@@ -16100,7 +16106,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "54354e6a030517f88d61fa7a0c7bb1d2baaba104dcb413187134adf95b9d46a6"
+  "sha256": "de8292be6e8f32799c5bab17a7507c7afe59766cbc65f38bb74249e0e7cd9de7"
  },
  "resume_no_tasks_list": {
   "outcome": {
@@ -16112,7 +16118,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_prefix_0": {
   "outcome": {
@@ -16124,7 +16130,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_prefix_1": {
   "outcome": {
@@ -16136,7 +16142,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "230359d9e522500cedd564c1576ee9ad125dd3b081a58b6bb721bdefd8f96260"
+  "sha256": "8eef7becbcfede4abe6e112203a7cc7ad4301a6292875db2928d633739638aa0"
  },
  "resume_prefix_10": {
   "outcome": {
@@ -16196,7 +16202,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_prefix_2": {
   "outcome": {
@@ -16208,7 +16214,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "4d625fe84e19f35648ab6a32c541b7ea26aa6d1876dd755e163e2e39054e4eca"
+  "sha256": "dcdff239afd921e4e6a5ab8717287c3a4cffca85471a5bab19189278c4d747f6"
  },
  "resume_prefix_3": {
   "outcome": {
@@ -16220,7 +16226,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "bf0d36b3dea41f3d9c8bd2c0f81ad4c29d055f2d741a2cbec7197c345313b16a"
+  "sha256": "2c2b7da06088aa6f254dd551aca2fd073bd41f5b77d9a97e20352b70c5183e94"
  },
  "resume_prefix_4": {
   "outcome": {
@@ -16232,7 +16238,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "7afd99a62b1c67a7f73fcfc597ea1e5c362178003dd507870b6ae6b8e5dfca28"
+  "sha256": "a812d3899c78a3b63f5594472ff83328193fb682d3485a717ca711a58a94c2f3"
  },
  "resume_prefix_5": {
   "outcome": {
@@ -16304,7 +16310,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_prefix_skipped_1": {
   "outcome": {
@@ -16316,7 +16322,7 @@
    "status": null,
    "tasks": "library_health=skipped,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "e4ac4bb1a27eb200fa00ff3f1f56b67177813546ddc4b19ebb3ef5facc146213"
+  "sha256": "5145eb9990eb48a57eef7bad94f4813784a1442832f930d11c0329f62fe0406b"
  },
  "resume_prefix_skipped_10": {
   "outcome": {
@@ -16376,7 +16382,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "resume_prefix_skipped_2": {
   "outcome": {
@@ -16388,7 +16394,7 @@
    "status": null,
    "tasks": "library_health=skipped,missing_files=skipped,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "ab5334afa048e63afee9d84b7d67b5cd543787388911056373b35f3cfd942c3b"
+  "sha256": "e3e25ae729846f379ec069f7ea03c198bd7369b8e925559fd9c767337d8ad2c4"
  },
  "resume_prefix_skipped_3": {
   "outcome": {
@@ -16400,7 +16406,7 @@
    "status": null,
    "tasks": "library_health=skipped,missing_files=skipped,root_folder_repair=skipped,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "500ccbca0521fed8cd86d6828cb9697134383d2a89b315e012dc0fd62bb152d2"
+  "sha256": "daa97fb43737f03b496edc7bf3360bf17f3eb920530df1a1ccc11f80c75c320a"
  },
  "resume_prefix_skipped_4": {
   "outcome": {
@@ -16412,7 +16418,7 @@
    "status": null,
    "tasks": "library_health=skipped,missing_files=skipped,root_folder_repair=skipped,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "0a493ff69660f0a8a812fed5023361ba969906e679f64821741cc7787ecf30da"
+  "sha256": "709a23bfe75a2d1dd466043d309d48cca0178e916950c9d7d175e8e623cc1afc"
  },
  "resume_prefix_skipped_5": {
   "outcome": {
@@ -16568,7 +16574,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d07e5f4d579007d5a2109259d5b262892ba796575708982ee05bd7fb85b6348f"
+  "sha256": "ab903071eb7c60cf56ee2b4b4a8522d9d67e3c55e820a389780e40886e25ce14"
  },
  "root_repair_cancel_raised_with_event_set": {
   "outcome": {
@@ -20304,7 +20310,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=skipped,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "c36c3fe6834765b6425f8f766b8cfbd77dab393d6d1ec1e2ed3807a41139d410"
+  "sha256": "409c0d5a295cd0df8c15f53224838d51f808e59e98fe1dd019c844fe455fcfec"
  },
  "run_twice_back_to_back": {
   "outcome": {
@@ -20316,7 +20322,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "19e7d99d104f35e018a346de2a3357d27d2634586945fb06fc957b11704d2ca8"
+  "sha256": "b6fd3f265905929c343b9bfc0bc2e30aa75f3b9b9b13272573b139bc08e1084d"
  },
  "snapshot_not_resumable_keeps_its_tasks": {
   "outcome": {
@@ -20328,7 +20334,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "6902b6f5903e81393f78537cb48b8963bfbd6f507ed29f2fa37d2230d3c672f8"
+  "sha256": "49879623a64ff29788b8213f899235fe8b296fc6e0f7beb9b977af7e83f24863"
  },
  "snapshot_without_status_or_counts": {
   "outcome": {
@@ -20340,7 +20346,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d07e5f4d579007d5a2109259d5b262892ba796575708982ee05bd7fb85b6348f"
+  "sha256": "ab903071eb7c60cf56ee2b4b4a8522d9d67e3c55e820a389780e40886e25ce14"
  },
  "sweep_cancel_at_update_1": {
   "outcome": {
@@ -20580,7 +20586,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "92dca3f00b6ddfea1333e813ef713715182048af302dfe7476d2cbd62aaa8032"
+  "sha256": "826c815863f42030a41e4b4ba79d4098d7f653f4faa2dccbe355935151423dee"
  },
  "sweep_cancel_at_update_28": {
   "outcome": {
@@ -20592,7 +20598,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "92dca3f00b6ddfea1333e813ef713715182048af302dfe7476d2cbd62aaa8032"
+  "sha256": "826c815863f42030a41e4b4ba79d4098d7f653f4faa2dccbe355935151423dee"
  },
  "sweep_cancel_at_update_29": {
   "outcome": {
@@ -20604,7 +20610,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "92dca3f00b6ddfea1333e813ef713715182048af302dfe7476d2cbd62aaa8032"
+  "sha256": "826c815863f42030a41e4b4ba79d4098d7f653f4faa2dccbe355935151423dee"
  },
  "sweep_cancel_at_update_3": {
   "outcome": {
@@ -20628,7 +20634,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "92dca3f00b6ddfea1333e813ef713715182048af302dfe7476d2cbd62aaa8032"
+  "sha256": "826c815863f42030a41e4b4ba79d4098d7f653f4faa2dccbe355935151423dee"
  },
  "sweep_cancel_at_update_31": {
   "outcome": {
@@ -20640,7 +20646,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "92dca3f00b6ddfea1333e813ef713715182048af302dfe7476d2cbd62aaa8032"
+  "sha256": "826c815863f42030a41e4b4ba79d4098d7f653f4faa2dccbe355935151423dee"
  },
  "sweep_cancel_at_update_32": {
   "outcome": {
@@ -20652,7 +20658,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "sweep_cancel_at_update_33": {
   "outcome": {
@@ -20664,7 +20670,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "sweep_cancel_at_update_34": {
   "outcome": {
@@ -20676,7 +20682,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "sweep_cancel_at_update_35": {
   "outcome": {
@@ -20688,7 +20694,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "sweep_cancel_at_update_36": {
   "outcome": {
@@ -20700,7 +20706,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "sweep_cancel_at_update_37": {
   "outcome": {
@@ -20712,7 +20718,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "sweep_cancel_at_update_38": {
   "outcome": {
@@ -20724,7 +20730,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d8421c5e2c76505d7ae45ebffe59cc78daf0f306f05201602fa7e1568bffec6d"
+  "sha256": "2bd9b4ab58c6a492a5fbb141c5e0440284e4411fd01c14ab32e76bc676e28c7c"
  },
  "sweep_cancel_at_update_39": {
   "outcome": {
@@ -20736,7 +20742,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "sweep_cancel_at_update_4": {
   "outcome": {
@@ -20760,7 +20766,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "sweep_cancel_at_update_41": {
   "outcome": {
@@ -20772,7 +20778,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "sweep_cancel_at_update_42": {
   "outcome": {
@@ -20784,7 +20790,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "sweep_cancel_at_update_43": {
   "outcome": {
@@ -20796,7 +20802,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "sweep_cancel_at_update_44": {
   "outcome": {
@@ -20808,7 +20814,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "sweep_cancel_at_update_45": {
   "outcome": {
@@ -20820,7 +20826,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5433e831e6ff2b7535dc56880b1ed66b6a1d8080963881dab7f65d478fd9c719"
+  "sha256": "df12895f4cc5658a8e0751f0562e72eb5720c18ddb94d8607b6458814ecae878"
  },
  "sweep_cancel_at_update_46": {
   "outcome": {
@@ -20832,7 +20838,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b33e577241e2268d2f780900dc7a8bef067542ecd75c4b5b361d89298b276b6c"
+  "sha256": "4dc1e3d59ecad75dac6787baaeb60cfacfb9b0f6bb9524ef59a10cbabb527686"
  },
  "sweep_cancel_at_update_47": {
   "outcome": {
@@ -20844,7 +20850,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b33e577241e2268d2f780900dc7a8bef067542ecd75c4b5b361d89298b276b6c"
+  "sha256": "4dc1e3d59ecad75dac6787baaeb60cfacfb9b0f6bb9524ef59a10cbabb527686"
  },
  "sweep_cancel_at_update_48": {
   "outcome": {
@@ -20856,7 +20862,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b33e577241e2268d2f780900dc7a8bef067542ecd75c4b5b361d89298b276b6c"
+  "sha256": "4dc1e3d59ecad75dac6787baaeb60cfacfb9b0f6bb9524ef59a10cbabb527686"
  },
  "sweep_cancel_at_update_49": {
   "outcome": {
@@ -20868,7 +20874,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b33e577241e2268d2f780900dc7a8bef067542ecd75c4b5b361d89298b276b6c"
+  "sha256": "4dc1e3d59ecad75dac6787baaeb60cfacfb9b0f6bb9524ef59a10cbabb527686"
  },
  "sweep_cancel_at_update_5": {
   "outcome": {
@@ -20892,7 +20898,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b33e577241e2268d2f780900dc7a8bef067542ecd75c4b5b361d89298b276b6c"
+  "sha256": "4dc1e3d59ecad75dac6787baaeb60cfacfb9b0f6bb9524ef59a10cbabb527686"
  },
  "sweep_cancel_at_update_51": {
   "outcome": {
@@ -20904,7 +20910,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "b33e577241e2268d2f780900dc7a8bef067542ecd75c4b5b361d89298b276b6c"
+  "sha256": "4dc1e3d59ecad75dac6787baaeb60cfacfb9b0f6bb9524ef59a10cbabb527686"
  },
  "sweep_cancel_at_update_52": {
   "outcome": {
@@ -20916,7 +20922,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "bd84053b64b6382fc3383286c42bf332bda4cfdcff5e24398d18e959e1d90b84"
+  "sha256": "af2305dd7dc7a69cb4277e73c3303f2b1cbdacd17ddc2330e8c501cd7f65b293"
  },
  "sweep_cancel_at_update_53": {
   "outcome": {
@@ -20928,7 +20934,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "bd84053b64b6382fc3383286c42bf332bda4cfdcff5e24398d18e959e1d90b84"
+  "sha256": "af2305dd7dc7a69cb4277e73c3303f2b1cbdacd17ddc2330e8c501cd7f65b293"
  },
  "sweep_cancel_at_update_54": {
   "outcome": {
@@ -20940,7 +20946,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec7a9d3071701a1bc97dc87e64bfbb6f2118d82c291b368934f012022547e4eb"
+  "sha256": "740506f0a31d48d1bf9ca1dbec0848d4bd4ab5d74e668b32faa645b64cb914e1"
  },
  "sweep_cancel_at_update_55": {
   "outcome": {
@@ -20952,7 +20958,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec7a9d3071701a1bc97dc87e64bfbb6f2118d82c291b368934f012022547e4eb"
+  "sha256": "740506f0a31d48d1bf9ca1dbec0848d4bd4ab5d74e668b32faa645b64cb914e1"
  },
  "sweep_cancel_at_update_56": {
   "outcome": {
@@ -20964,7 +20970,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec7a9d3071701a1bc97dc87e64bfbb6f2118d82c291b368934f012022547e4eb"
+  "sha256": "740506f0a31d48d1bf9ca1dbec0848d4bd4ab5d74e668b32faa645b64cb914e1"
  },
  "sweep_cancel_at_update_57": {
   "outcome": {
@@ -20976,7 +20982,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec7a9d3071701a1bc97dc87e64bfbb6f2118d82c291b368934f012022547e4eb"
+  "sha256": "740506f0a31d48d1bf9ca1dbec0848d4bd4ab5d74e668b32faa645b64cb914e1"
  },
  "sweep_cancel_at_update_58": {
   "outcome": {
@@ -20988,7 +20994,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ec7a9d3071701a1bc97dc87e64bfbb6f2118d82c291b368934f012022547e4eb"
+  "sha256": "740506f0a31d48d1bf9ca1dbec0848d4bd4ab5d74e668b32faa645b64cb914e1"
  },
  "sweep_cancel_at_update_59": {
   "outcome": {
@@ -21000,7 +21006,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "607b1cc11927f92dd54a05a3fb8d97de52ab7b51f39d71df9ade7c5f38341c27"
+  "sha256": "34e47b93d017b6fff00ffb99f943c8fef292bdd70ed60becff5a00777b58d69e"
  },
  "sweep_cancel_at_update_6": {
   "outcome": {
@@ -21024,7 +21030,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "607b1cc11927f92dd54a05a3fb8d97de52ab7b51f39d71df9ade7c5f38341c27"
+  "sha256": "34e47b93d017b6fff00ffb99f943c8fef292bdd70ed60becff5a00777b58d69e"
  },
  "sweep_cancel_at_update_61": {
   "outcome": {
@@ -21036,7 +21042,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "607b1cc11927f92dd54a05a3fb8d97de52ab7b51f39d71df9ade7c5f38341c27"
+  "sha256": "34e47b93d017b6fff00ffb99f943c8fef292bdd70ed60becff5a00777b58d69e"
  },
  "sweep_cancel_at_update_62": {
   "outcome": {
@@ -21048,7 +21054,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "607b1cc11927f92dd54a05a3fb8d97de52ab7b51f39d71df9ade7c5f38341c27"
+  "sha256": "34e47b93d017b6fff00ffb99f943c8fef292bdd70ed60becff5a00777b58d69e"
  },
  "sweep_cancel_at_update_63": {
   "outcome": {
@@ -21060,7 +21066,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "607b1cc11927f92dd54a05a3fb8d97de52ab7b51f39d71df9ade7c5f38341c27"
+  "sha256": "34e47b93d017b6fff00ffb99f943c8fef292bdd70ed60becff5a00777b58d69e"
  },
  "sweep_cancel_at_update_64": {
   "outcome": {
@@ -21072,7 +21078,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5f5ce9addfcbb9b2a2bb3b49d25e186c2a67e70f24893bfc85f4a9e46dea95fc"
+  "sha256": "0a0fe50123af2abec42a12255ad20b6563bbeaeef28c000c5ae05ca12d8580fd"
  },
  "sweep_cancel_at_update_65": {
   "outcome": {
@@ -21084,7 +21090,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5f5ce9addfcbb9b2a2bb3b49d25e186c2a67e70f24893bfc85f4a9e46dea95fc"
+  "sha256": "0a0fe50123af2abec42a12255ad20b6563bbeaeef28c000c5ae05ca12d8580fd"
  },
  "sweep_cancel_at_update_66": {
   "outcome": {
@@ -21096,7 +21102,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5f5ce9addfcbb9b2a2bb3b49d25e186c2a67e70f24893bfc85f4a9e46dea95fc"
+  "sha256": "0a0fe50123af2abec42a12255ad20b6563bbeaeef28c000c5ae05ca12d8580fd"
  },
  "sweep_cancel_at_update_67": {
   "outcome": {
@@ -21108,7 +21114,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5f5ce9addfcbb9b2a2bb3b49d25e186c2a67e70f24893bfc85f4a9e46dea95fc"
+  "sha256": "0a0fe50123af2abec42a12255ad20b6563bbeaeef28c000c5ae05ca12d8580fd"
  },
  "sweep_cancel_at_update_68": {
   "outcome": {
@@ -21120,7 +21126,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5f5ce9addfcbb9b2a2bb3b49d25e186c2a67e70f24893bfc85f4a9e46dea95fc"
+  "sha256": "0a0fe50123af2abec42a12255ad20b6563bbeaeef28c000c5ae05ca12d8580fd"
  },
  "sweep_cancel_at_update_69": {
   "outcome": {
@@ -21132,7 +21138,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5f5ce9addfcbb9b2a2bb3b49d25e186c2a67e70f24893bfc85f4a9e46dea95fc"
+  "sha256": "0a0fe50123af2abec42a12255ad20b6563bbeaeef28c000c5ae05ca12d8580fd"
  },
  "sweep_cancel_at_update_7": {
   "outcome": {
@@ -21156,7 +21162,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "fa3a5dc328bbaee65a0a58ffb3bfdbf5bca2c712fb7dc89d0057294b078af1d6"
+  "sha256": "9d413382e5bb10c2dbb2d9e0de220de217703dc877fe164fc7a6c53dd605978b"
  },
  "sweep_cancel_at_update_71": {
   "outcome": {
@@ -21168,7 +21174,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "fa3a5dc328bbaee65a0a58ffb3bfdbf5bca2c712fb7dc89d0057294b078af1d6"
+  "sha256": "9d413382e5bb10c2dbb2d9e0de220de217703dc877fe164fc7a6c53dd605978b"
  },
  "sweep_cancel_at_update_72": {
   "outcome": {
@@ -21180,7 +21186,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "fa3a5dc328bbaee65a0a58ffb3bfdbf5bca2c712fb7dc89d0057294b078af1d6"
+  "sha256": "9d413382e5bb10c2dbb2d9e0de220de217703dc877fe164fc7a6c53dd605978b"
  },
  "sweep_cancel_at_update_73": {
   "outcome": {
@@ -21192,7 +21198,7 @@
    "status": "cancelled",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "fa3a5dc328bbaee65a0a58ffb3bfdbf5bca2c712fb7dc89d0057294b078af1d6"
+  "sha256": "9d413382e5bb10c2dbb2d9e0de220de217703dc877fe164fc7a6c53dd605978b"
  },
  "sweep_cancel_at_update_74": {
   "outcome": {
@@ -21204,7 +21210,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_cancel_at_update_75": {
   "outcome": {
@@ -21216,7 +21222,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_cancel_at_update_76": {
   "outcome": {
@@ -21228,7 +21234,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_cancel_at_update_77": {
   "outcome": {
@@ -21240,7 +21246,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_cancel_at_update_78": {
   "outcome": {
@@ -21252,7 +21258,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_cancel_at_update_79": {
   "outcome": {
@@ -21264,7 +21270,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_cancel_at_update_8": {
   "outcome": {
@@ -21288,7 +21294,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_cancel_at_update_9": {
   "outcome": {
@@ -21636,7 +21642,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "72476ab74235b851411ecdbad16aabfc79b7b586ef49518493996d007d4391a7"
+  "sha256": "73daf90da80147fc42110f2eb610e12c776a4f981c6af065d717997200f20338"
  },
  "sweep_save_fault_13": {
   "outcome": {
@@ -21648,7 +21654,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "0ba65b7ed062164da3e9f25bd7b2b804161cb8cc5b42cf124e4e158015ed9398"
+  "sha256": "5532c76eccd446dbc9b0327495a11a0dbacbd4580a7698ea1385c8e7f6a10a72"
  },
  "sweep_save_fault_14": {
   "outcome": {
@@ -21660,7 +21666,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "03812447556e009786c4eb26734361245582ccaa5d25fb1b3b666c1f6d26dc61"
+  "sha256": "982ff3e03e828deeb9b25b9ccf20f12857ab144d42be9edc61ff413dd6fa60ae"
  },
  "sweep_save_fault_15": {
   "outcome": {
@@ -21684,7 +21690,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=failed,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "92fe5dea40fb8fb1a641be8056f2612c5ea5ed664e763e45c5701b1163e5bcc9"
+  "sha256": "39b5e2d48813b0901cc8ae561ecdadff39b28820681905c9ae637768514ac077"
  },
  "sweep_save_fault_17": {
   "outcome": {
@@ -21696,7 +21702,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "3a5d81167872a9724f864b9b2168a8a72762e51fa5848ea767f908152d525313"
+  "sha256": "a64d7fc8dbbb4916b9e91fc62cdf9bf11edfa3fdd0be1302f960f5e3bdf2027c"
  },
  "sweep_save_fault_18": {
   "outcome": {
@@ -21708,7 +21714,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "522fd514b5462b1a32a9dc182b9b3f731540ee266f10be49b5599f45b7f94990"
+  "sha256": "6dffd8f80af710adc6178c156e982d9f87997c867908b75fb847d9a5e7290d89"
  },
  "sweep_save_fault_19": {
   "outcome": {
@@ -21720,7 +21726,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "e2592b0b80bdae8dff5fdb4bef741c4c46d733ef6f066a60cdfed29604483300"
+  "sha256": "b845dbf9253a858a8987e70fa189637ba106ebcc8018343b44f1aa1526c61c5a"
  },
  "sweep_save_fault_2": {
   "outcome": {
@@ -21744,7 +21750,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "8c2262675551a1a143236c99e1ab419b2ffd0fc94354cbbeade7f3e813c78d22"
+  "sha256": "3ea80f68bf750b1602c72f3befc1135904d063829b2e2e91ef77099aba88fc83"
  },
  "sweep_save_fault_21": {
   "outcome": {
@@ -21756,7 +21762,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "df322f91c32934465ad100f77be35e32403b4ad2a3c0e3d9943a34f111be568e"
+  "sha256": "b02950d5c97b1927e061459fff017b05f87f143795f060a27b2b0ca229f83e0c"
  },
  "sweep_save_fault_22": {
   "outcome": {
@@ -21768,7 +21774,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "897018002c5e7611cc3014a87761d94ba54fd89b6bfc9e3787454e2b18fe95e8"
+  "sha256": "7ae4734a2675a25a90676c3788384e20c2b4f2752e5e51bcd17ad06a551cb1e6"
  },
  "sweep_save_fault_23": {
   "outcome": {
@@ -21780,7 +21786,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "04ff26faf621e572b931797b6d1ac562c25f08f818f06758d9c0d70f537a3a2c"
+  "sha256": "3110cea6d31c79c96fb46021175a7ec133c8968d9654ab678848d66ce875fdd2"
  },
  "sweep_save_fault_24": {
   "outcome": {
@@ -21792,7 +21798,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "57bc780efce696b0665ae92da13bff5f0a4a8acb9fa29e7687aaee93dbe38bca"
+  "sha256": "762052a9b426e0b5097df4dab9a9a44c0f7c5d31527c8ce97d99f649a306beaf"
  },
  "sweep_save_fault_25": {
   "outcome": {
@@ -21804,7 +21810,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "6a825b9df614a77517292ef90f8a7b70aae7fe4277e0d8ccd30d192544f86605"
+  "sha256": "e3e3a4fd2fbb073b8b5e00c657c239623b74800cd496745701681b65d4feee08"
  },
  "sweep_save_fault_26": {
   "outcome": {
@@ -21816,7 +21822,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "1a8f2a8c44816d35dd39ef213c3040b080aacd542fc8b3b4a797cbed53a72ba1"
+  "sha256": "485ecc589d10561c6b644cf3f2afab7eda03426167280188026f7a821fb6f556"
  },
  "sweep_save_fault_27": {
   "outcome": {
@@ -21828,7 +21834,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "17560c081f7c52d3aa836e390c3297c142b73c7b29e06571477a63004493d124"
+  "sha256": "7843bea6f43514f5983bf5dcc92b201da80090dab8f179fa25e8f118fe7d066b"
  },
  "sweep_save_fault_28": {
   "outcome": {
@@ -21840,7 +21846,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "af37999021713b5bf2e6262286b18dfba7470fac1aed416e2f8f6def9c74870a"
+  "sha256": "4d57bdd85ea7d72a9cbe6a0b36b87e0cd248a3722c0701903eb7fc301d300a01"
  },
  "sweep_save_fault_29": {
   "outcome": {
@@ -21852,7 +21858,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d42654de6c84f111230861861dde56b61fd8dab4b3d6e9e8a3ff524b3284efe2"
+  "sha256": "3d24ff04e2446c8c97b7cb81c9ae81fe6a0c766bbaf277d2d78370bf444cde46"
  },
  "sweep_save_fault_3": {
   "outcome": {
@@ -21876,7 +21882,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "97aef0532186cbe28b3830ef3bbe15c612bb31b3cfdd28f5295b0a0dc6c43747"
+  "sha256": "e4bc66a788332826c515f4ee507fe3f78b78ee7f9755366ec8ca4da6c063b98e"
  },
  "sweep_save_fault_31": {
   "outcome": {
@@ -21888,7 +21894,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "63246b5af262091c38800b727dde0d9826bc4a6472e9190045dffd2cd9ef252e"
+  "sha256": "431ec7b4f1bf21e62d67c2bab3ed1424d562dc7ceccaade59cbb04b1547001c1"
  },
  "sweep_save_fault_32": {
   "outcome": {
@@ -21900,7 +21906,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "f4bb5698e4f61ad70082f6bdbdd12fc525768f17ea3a64250223cb8c99ab1333"
+  "sha256": "518786971379cea181cd45c2a61d01f781d0f32ee266b2b85ed1a0d0c9961cc5"
  },
  "sweep_save_fault_33": {
   "outcome": {
@@ -21912,7 +21918,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "4086616341da8ca5b63a036d16ef82e7bab8b0e21e4edbf382bccf36c32533d2"
+  "sha256": "3310cc7c589fb6a351464ae3cbc3762e3a6591e9c0f1d4645970c84d03125b79"
  },
  "sweep_save_fault_34": {
   "outcome": {
@@ -21924,7 +21930,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "13695250b1724c6edede69cb9a85825dbb13da105f5f1f9a7c5b4cb3bdc97fb5"
+  "sha256": "c4e459af8452ca221588484c60f5c6c0dcf98b90d2ef941ef9fa63e04885b49d"
  },
  "sweep_save_fault_35": {
   "outcome": {
@@ -21936,7 +21942,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "8f0f6603e51f028b8d9f5fb0325e521649f63558cf3568f1e3e3bbb3ba254479"
+  "sha256": "c23425002ed8221df47b7ca52d2e37a572afda51b80b4567a06d65a6b7855e02"
  },
  "sweep_save_fault_36": {
   "outcome": {
@@ -21948,7 +21954,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "8528a433a7c65f3e8a2eb74b23e60acf7cc3485ba68450c7756ed68ff038baec"
+  "sha256": "275611441ea5d9a06dbe08b6a975420ccc39999edc51e94be5087192ec1821bf"
  },
  "sweep_save_fault_37": {
   "outcome": {
@@ -21960,7 +21966,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "606850bb95c160fe98b2b4d1785e6af6966d13bff55c38ca35f77e9f02a1bac8"
+  "sha256": "27642320c56653b4112ae06e4c4e9ad07677836c08b2f3d084d14ff90d6160c0"
  },
  "sweep_save_fault_38": {
   "outcome": {
@@ -21972,7 +21978,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d9a9df9ee2a5f336b5cec227489aa4af1a05277cf8e323e38c4522dd749aca86"
+  "sha256": "8ab81e491d0b856e9d3dc15b151e46c247b5627eefd80a7eed6e3136d712cf12"
  },
  "sweep_save_fault_39": {
   "outcome": {
@@ -21984,7 +21990,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=failed,playlist_refs=pending"
   },
-  "sha256": "b44fce0fab84e60266fd2a9fb1e3261198eaaad27d0ebb4fa17300fcec8c34fe"
+  "sha256": "50975101a35e1e00d11990d9fc5adb8c634e2902557633693d27b5851a1e1f69"
  },
  "sweep_save_fault_4": {
   "outcome": {
@@ -22008,7 +22014,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "a5da6322d7269cdd406dd315a18d175e27415dcda6cd932b3cbb034d7e6a1ca8"
+  "sha256": "57a3626e6a57dd1bee0de2bf91757d8badbf45cb12954324cbc9cedb7b053614"
  },
  "sweep_save_fault_41": {
   "outcome": {
@@ -22020,7 +22026,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "7b23b0d521c0b111bee4030c2063ec2f47fce7f2c80a84a40b1c6bb9f94aaba8"
+  "sha256": "f02da8aa088630efa9383af2612c2a0f1a1979c0ae17064a630d39eebadc05cb"
  },
  "sweep_save_fault_42": {
   "outcome": {
@@ -22032,7 +22038,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=failed"
   },
-  "sha256": "2360c381c92eade7ac4671722f3123ca8d8507e0818371f0c0d79181070a9900"
+  "sha256": "7bd34e0f36defec636b530ae0068b2706cf90927351aa5d72d9fd6f43d29c796"
  },
  "sweep_save_fault_43": {
   "outcome": {
@@ -22044,7 +22050,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "faffc88efee3db13e43d5cead443e2adf2a272905c112844bf985e71e4f8610a"
+  "sha256": "d492bc985a26271be84726a7d5906fff732274249427392d0484770adf62ad4e"
  },
  "sweep_save_fault_44": {
   "outcome": {
@@ -22056,7 +22062,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "61b700cd7b6d9506cad9b7a641d1558bd2df17ced67c20030b372ba9c7c09cc9"
+  "sha256": "321847bfb76629a2f8ae03956e09349b2f7d41266c84f5b8fc4e383b09137121"
  },
  "sweep_save_fault_45": {
   "outcome": {
@@ -22068,7 +22074,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "3308cb34fd16470e9d369d3da6a8575f095741645acd79d6b4bf0749eac19b75"
+  "sha256": "aa3cbf47084f98df08ca5507cbac59d63b9e0d06193eb035708c9cc399c75b0a"
  },
  "sweep_save_fault_46": {
   "outcome": {
@@ -22080,7 +22086,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_save_fault_47": {
   "outcome": {
@@ -22092,7 +22098,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_save_fault_5": {
   "outcome": {
@@ -22296,7 +22302,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_update_fault_20": {
   "outcome": {
@@ -22368,7 +22374,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "d8fdc54250022e8af5f8bc5afb91753b07a072486a5ae74734dc5379ea84255e"
+  "sha256": "fcfe847bb76a4b24dcf53d4c538745d196e2e64d38f225afa15dcd878902432b"
  },
  "sweep_update_fault_26": {
   "outcome": {
@@ -22380,7 +22386,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=skipped,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "a1198f0a751b42059e67f91ec1a4b9ac78ba4cfca32c4255ad87feb134bdcf22"
+  "sha256": "07c2cf6b9b22a400c593417898c986843668cdee0c52a9ba2aeb0799d5e9e8c3"
  },
  "sweep_update_fault_27": {
   "outcome": {
@@ -22440,7 +22446,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a8f6a9e6972c936375e6092895a811226aad91fa6ca5a725e990c0c086bfc3a7"
+  "sha256": "c0a949af6a5aa3d5e77ac9742abc6516f969175ba1633d44a3ebbef8788e6a6f"
  },
  "sweep_update_fault_31": {
   "outcome": {
@@ -22452,7 +22458,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "13d9fd689f4a0bd472270a8da23c18c230de42744e18448c07b89025181c6a9a"
+  "sha256": "eb7b5d67f3d5e74fdfeefc7b20a2c4998bc31603bd088eb427ef7e0860f51b8e"
  },
  "sweep_update_fault_32": {
   "outcome": {
@@ -22464,7 +22470,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=pending,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "7f95334d293d828ffa61c6ca8632e66f596ac1376fba33560db0416ebfdd6461"
+  "sha256": "9edb01b4acb4733380439dbfe12970de62392d6e2f85af6c7d7370481792792f"
  },
  "sweep_update_fault_33": {
   "outcome": {
@@ -22476,7 +22482,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "37b3336dbb264df4456adf644aad05db1efef34a4d54cd25378551c55a83c146"
+  "sha256": "72898fcd12a1d6f52e5a9f108120b9d845078864236a68a0c6dbd1c12396bfe7"
  },
  "sweep_update_fault_34": {
   "outcome": {
@@ -22488,7 +22494,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "cae8474b8e0e8a478ab492426c17ead444cf9c3f4ebd32596a04c710696ec71a"
+  "sha256": "2f37edee7db2e83af0242ee678b2b185bfef1b855eb28e104318b61b0f17bba0"
  },
  "sweep_update_fault_35": {
   "outcome": {
@@ -22500,7 +22506,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "7dca1f40029096f2e5b21c36d6f5bb44942c0b527649d3c00dd5365edd07993b"
+  "sha256": "40f5bf4c211b53ac780e63dbfecc63c2323e3e635230652f4863d499ae7115db"
  },
  "sweep_update_fault_36": {
   "outcome": {
@@ -22512,7 +22518,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=failed,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "bbb5ca048e72871e155169efd2d8c88407706b59843ac5125f2e852b8e23d9eb"
+  "sha256": "6d919b14c9e0a1007b131027aa6ab0cc7092814d820e108df2fa82bf75272e71"
  },
  "sweep_update_fault_37": {
   "outcome": {
@@ -22524,7 +22530,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "036e90111e30e028b4402fd956919bbd7b20351eb5b9f7b80a8c7ae25aa81559"
+  "sha256": "8583528261180797a8f1b875f49eb82f4134cf7839b7313074b6ba4a071eb836"
  },
  "sweep_update_fault_38": {
   "outcome": {
@@ -22536,7 +22542,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "aec6558314a3219767d3d82bbf8e8f3d3064dae0792ffbc4cffce46c59071cb0"
+  "sha256": "9a4ed057e48e08e6ee01b48fb0a48c2a6a21c5f47cfd81009a02fbf11bca35a7"
  },
  "sweep_update_fault_39": {
   "outcome": {
@@ -22548,7 +22554,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=pending,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "5fdd2c92a6bd0a5f549341263597467373217a8ce9ef4aa53636082c37bb1f8a"
+  "sha256": "d3057e97605732113617806156a2581e29a8e3cdd2583f1c83a74779c2a09018"
  },
  "sweep_update_fault_4": {
   "outcome": {
@@ -22572,7 +22578,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "69bc2a2786c9a1489fa633acfeaf2e6a941d978a29a0a8e81498c59f2677d336"
+  "sha256": "7d0eb714209c26a9336a2abb1ed0dbaaa4071c6c51e916102c1acf1d86cb04a6"
  },
  "sweep_update_fault_41": {
   "outcome": {
@@ -22584,7 +22590,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "0dde8b44a31c34021c984e952e819ff09e3375f1dfb5f7b7b62944eedc4a1878"
+  "sha256": "67c525f926e7add467322c97838288c8eb533542b6fe5294d8611b6de508ce43"
  },
  "sweep_update_fault_42": {
   "outcome": {
@@ -22596,7 +22602,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "9404cb2e8fac943cc9c73a590d022416408cae4c8e2413314a83c677f321402c"
+  "sha256": "049c24b5bf071839d4bfa7a48b619345e11c98a43427011e775b4d54537dc4b7"
  },
  "sweep_update_fault_43": {
   "outcome": {
@@ -22608,7 +22614,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=failed,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "2c43b22978d41dc13b0524e8dbb2d1fffd29bc869fd02ae9283b0b0bfde779f0"
+  "sha256": "239f97eda116b9197e7b46c174ccfe09346ff203a07579b5dd8b7960f3afa18e"
  },
  "sweep_update_fault_44": {
   "outcome": {
@@ -22620,7 +22626,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "86dd23e57e4d51055cd620f4c7dd4385838ac9c0dd87d6e78122e4e7b3ce88c7"
+  "sha256": "ec1626a5a454ddbf504815a86471df7d80e609acb653d9d41854d8296748f16e"
  },
  "sweep_update_fault_45": {
   "outcome": {
@@ -22632,7 +22638,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=pending,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "e3e2818e1b04cec58d0ab8e5ae36a5c0318f6c309fe0ecc953a198e6f413551e"
+  "sha256": "3b1c10abe46b5f72e09409bc0980c50884ff9e6a569b53d8732a0895a55f634f"
  },
  "sweep_update_fault_46": {
   "outcome": {
@@ -22644,7 +22650,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "07e3d4bae1505975619caf10738d775f74168f4bf1064e6f75be9ce338dbfe3e"
+  "sha256": "dabdf746e072db4de7ea6f4400bebe8c20d54bf0ae79a1251f16556a2521d3d3"
  },
  "sweep_update_fault_47": {
   "outcome": {
@@ -22656,7 +22662,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "96490c84a7fb2c5d5ffbbdec357fdfa9225c09345bdad32a5958270ad9b04fdb"
+  "sha256": "ab7fba5a34825ea990c969bad4e96c07399e63ca1f6748a90357c54f318feb03"
  },
  "sweep_update_fault_48": {
   "outcome": {
@@ -22668,7 +22674,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "2233ee3b3ab5d5697cc8ea1d27dd2668ba8cb8aa45d14928a1434421796370b6"
+  "sha256": "77878a2bf0009bfd624500c98eb3c1db506a8847526a498e1b3d5e86b2f32504"
  },
  "sweep_update_fault_49": {
   "outcome": {
@@ -22680,7 +22686,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=failed,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "82f0a618a50654fc3ea92fe41a1c4f27b7190f6054d718964e48b94baa7f37d4"
+  "sha256": "00b15a4a6a5cbf274f091ac71d9cd23a46b221f0ba56c72555b69d4c6193701e"
  },
  "sweep_update_fault_5": {
   "outcome": {
@@ -22704,7 +22710,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "05e0795b65d2dc3c5f078f75d7cdb1190ee955c0b8f36866f9809b8a822e9d5c"
+  "sha256": "4e1bba6ed05cea93e69dec889b5428cc9fd82eaf6f77a114e0b53f1338675efa"
  },
  "sweep_update_fault_51": {
   "outcome": {
@@ -22716,7 +22722,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=pending,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "ffb7562f279bb9e9fbca6ee390fbcde478cb215a45ec715480a8d68f819491bb"
+  "sha256": "c913d48146d089e8ee7964902255f448ef9678f8df383b6a990bda15facf49fc"
  },
  "sweep_update_fault_52": {
   "outcome": {
@@ -22728,7 +22734,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "445f9f3292884c28acabd3e8dd044753504f55ee5be4240e877197324f48cd47"
+  "sha256": "41e53b0ab69db3872a8a6c0c7360c8b099e4565f35514091a82e587169915c27"
  },
  "sweep_update_fault_53": {
   "outcome": {
@@ -22740,7 +22746,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a425984893ae891c73b07fe36e1019b09c34bf7bc72a74658bef06cc35732650"
+  "sha256": "c419809d67b3677227f28fd3256aae7e8ecd9a389c437471b80b1d78db345050"
  },
  "sweep_update_fault_54": {
   "outcome": {
@@ -22752,7 +22758,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=pending,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "d43afd7a9df86d60c53d2e848a8dfa4d082f0681eb624d94e5b50fb47d2b1f79"
+  "sha256": "d0bae88f2c6bb4ea904b72522643ec026ff74ec64a300a40f556999b9155592e"
  },
  "sweep_update_fault_55": {
   "outcome": {
@@ -22764,7 +22770,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "24a32b137e15fc48241045d4e9972b3c8f8829899665235e91a749cbea3e57fd"
+  "sha256": "78dd069ba83b068ba1ad3e409d311de5ee30633f8f27e938e6855783fad4f9ff"
  },
  "sweep_update_fault_56": {
   "outcome": {
@@ -22776,7 +22782,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=failed,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a215b8fb388e43a8e84e9d5fe4e762a01bcd0c126ffa861008fc456aa5586126"
+  "sha256": "6978f2f1042a9229e8c43beec22f2c1e54f097d8e80cd6b4100ef5b40b4d6b40"
  },
  "sweep_update_fault_57": {
   "outcome": {
@@ -22788,7 +22794,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a6cc466383d32e05deae490a5998849ccfb0d84a608272b66c46ec500e4cabc0"
+  "sha256": "cf76a7c5464933206b4736ab348b9c4917c5549507e907eb13e5888a3f1deafa"
  },
  "sweep_update_fault_58": {
   "outcome": {
@@ -22800,7 +22806,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "e837b3102addf16da2d6e7a9ba5d991178df594e74e99a98f6e43557e0c148ca"
+  "sha256": "2d69a33568380fda25669e2f8c66772ac9f7019c3039b1031d5c093caca30348"
  },
  "sweep_update_fault_59": {
   "outcome": {
@@ -22812,7 +22818,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=pending,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "a4b10150a363cae5c6f631c2be5fdc667f0b67a560a89d1fed1ce2975df4a6eb"
+  "sha256": "d370eda9aaf11fbe4ef8696e1eff54b9a2bff387af4d3e40fca7fd457434b04d"
  },
  "sweep_update_fault_6": {
   "outcome": {
@@ -22836,7 +22842,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "dabe0833805dfa46df097cefcce975265b443fd8b223660a7216d5e4a06f010e"
+  "sha256": "6cd288cf903cbf5b3c38368073c2269f6549ab6acac8836e748a799059922dd9"
  },
  "sweep_update_fault_61": {
   "outcome": {
@@ -22848,7 +22854,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=failed,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "4692f99adc37c15bc529708bf019a7e261a5bb1f6d92f20cd274b2cf31a66c30"
+  "sha256": "cf57c4dbdff63f77bdc2f2b33bfbd209816a4d04c7467943fa60e01d877366ac"
  },
  "sweep_update_fault_62": {
   "outcome": {
@@ -22860,7 +22866,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "81d9e57a07e80c3aca1fbdbadc3e67fe0efbe2b328a75817006c1692c19f3928"
+  "sha256": "c0d16c5fccedf3cc1c58441515e3522b2d32576694e365a6a53062b553aacb04"
  },
  "sweep_update_fault_63": {
   "outcome": {
@@ -22872,7 +22878,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=pending,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "7af268fc77a2d8d294397ced10d7eae68c17899994826fd096625866c86872fe"
+  "sha256": "6d794cf75c235e3658658aa8605db94d51d30c16a975a7498e17a8bc32c1d18a"
  },
  "sweep_update_fault_64": {
   "outcome": {
@@ -22884,7 +22890,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "3ef091a97f55571eaeb2ffa0bf8e6d35721c22eee47a0dda5638c852fddeccbb"
+  "sha256": "c427e51ffb077d6efc8aa7d5565849d055164258785542cc4d069aebff85bb40"
  },
  "sweep_update_fault_65": {
   "outcome": {
@@ -22896,7 +22902,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "cd9df00a8d712147672303bc2f2e35c0c4700e7a16d168caa452c8c4bd0b905f"
+  "sha256": "99f1a0d353d05e27b7dfe29930ee08c47346953ce3f678bd42a57a84b3e0c24b"
  },
  "sweep_update_fault_66": {
   "outcome": {
@@ -22908,7 +22914,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "c82d297a2d61d6d5caac39e398c2fa8789babaf568aa57ef6ec747dad1282272"
+  "sha256": "b806dc2069b857a45f0edef8a981cf31d80ea2834ea2242690ee858863dee328"
  },
  "sweep_update_fault_67": {
   "outcome": {
@@ -22920,7 +22926,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=failed,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "f4f67ec7b4e16acc06e8915be80a483485eb9b35e45547b7efa507044020da91"
+  "sha256": "ee3db13d0c8a1375895c5bc98e9f7eeca4cda66ad913d77bedd511eedcf8d9d4"
  },
  "sweep_update_fault_68": {
   "outcome": {
@@ -22932,7 +22938,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "eeade5ff1f4bd9d4812a9a4a46b55aa0d1ffc5e4554f7a2526a752fa18c30a23"
+  "sha256": "e80cb66351bc1aa9628e38087bf563c4cff8bcfed20f5eda7e6e56f041a38dc5"
  },
  "sweep_update_fault_69": {
   "outcome": {
@@ -22944,7 +22950,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=pending,playlist_refs=pending"
   },
-  "sha256": "9e17ca640c496236afae44d06f6df220b28d9da4fa11a840362cb02252413990"
+  "sha256": "f588c17de7bd116fb602420e2f86280e9c9bfb46569a7799f35be56c25f17c9c"
  },
  "sweep_update_fault_7": {
   "outcome": {
@@ -22968,7 +22974,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=failed,playlist_refs=pending"
   },
-  "sha256": "44e11a958e04519216c807c6c8e517ae9f2c9856a6d7a96588e6e3f70ebbd258"
+  "sha256": "04c9491c856ea3f662c2ffe7dc5e353cccf172d2461ade495d08feb278cb6736"
  },
  "sweep_update_fault_71": {
   "outcome": {
@@ -22980,7 +22986,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=failed,playlist_refs=pending"
   },
-  "sha256": "c012255d824b7e58070f88ae77b12540a732f53b3042314b8d080aa39d588fe6"
+  "sha256": "a8172a364d87e3ae1836fda2cac9800370c56a319940923ecbb220034c2f0bb5"
  },
  "sweep_update_fault_72": {
   "outcome": {
@@ -22992,7 +22998,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "d2b1214d84af72269a6313d43eb82343c63310f5e1fd703587c3096408f08232"
+  "sha256": "101ee26a4c01bbfd25dcab6fde3eb3b01629213bb9a94acd83cb28246d6807c0"
  },
  "sweep_update_fault_73": {
   "outcome": {
@@ -23004,7 +23010,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=pending"
   },
-  "sha256": "2847cf7e696f15b1fe9d91637ada07c5f11797a950c14d8a2f28a5f77b5b3943"
+  "sha256": "4a8344ee539d8a8863fbc764e75135425c5c8f7fb647d4818550f5ce12a227b2"
  },
  "sweep_update_fault_74": {
   "outcome": {
@@ -23016,7 +23022,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=failed"
   },
-  "sha256": "22e9774638d1d3e06b0e54d550621bb96dfc778fd2ed56e325d605cbab859b4d"
+  "sha256": "17998ff9a6e820163b092dde1023ba3f937475d30d17b1413c266ff4def55816"
  },
  "sweep_update_fault_75": {
   "outcome": {
@@ -23028,7 +23034,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=failed"
   },
-  "sha256": "4607b53d8a9956b261aa7330af59a01ffe96d4f799fceacbdf7782e52ffea895"
+  "sha256": "569fe92c5681b8a4d2ca552f29d51333126eaca0ef431d13153aadd7b6f2775b"
  },
  "sweep_update_fault_76": {
   "outcome": {
@@ -23040,7 +23046,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "b43794e8322661254826195ee73408ad716200b4ef38ccebf9c19eea4cc6fe53"
+  "sha256": "c4593aaa770f1d7dbdda7354efe88a839cc934b848f48844476f74c7b4891837"
  },
  "sweep_update_fault_77": {
   "outcome": {
@@ -23052,7 +23058,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "8f6d605f939d26502c711be1d104e54d1d3d94ef4e1d63e1a34d45b143e88550"
+  "sha256": "a070c02ffbf52fbf41e5ccedc85a9b2dbdea000d3feeede336c980e67a6094e2"
  },
  "sweep_update_fault_78": {
   "outcome": {
@@ -23064,7 +23070,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "049f64fb2214262f90b10262944994247714a272b5b4244eb23695c7dd3cbb57"
+  "sha256": "98b7ba958860d20d0e3e4ce3c54473dbe84826a5dd9c7d77bb9947b58f88b1d5"
  },
  "sweep_update_fault_79": {
   "outcome": {
@@ -23076,7 +23082,7 @@
    "status": "partial",
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "8d2d804a5f5f54472bdf8179ddfed6f931553c327fcbd819534676062c30793e"
+  "sha256": "a0ee1c015aa55ea4f1bfffab58d582e475010210bbd1c26220bf35c3d78ef53c"
  },
  "sweep_update_fault_8": {
   "outcome": {
@@ -23100,7 +23106,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_update_fault_9": {
   "outcome": {
@@ -23400,7 +23406,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "edbe3dfc3298a926b3f3b815cfa6268bd8c68cb3cb7409d14faa9300a292fc6b"
+  "sha256": "0c1ba9d996d017485533197435d0986de6cfa03f826ef1e28ac1f60044fbac5c"
  },
  "sweep_update_fault_sticky_31": {
   "outcome": {
@@ -23412,7 +23418,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "e5103ad7eaf8039d77e79c76c54af99595091da94205acb03a564351b340cd60"
+  "sha256": "ab231d864e6c634c65779b7a877cf0413acd2645328dcd19b8994bd073af17fe"
  },
  "sweep_update_fault_sticky_32": {
   "outcome": {
@@ -23424,7 +23430,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "1266576e00fc901e627824483e5d31dba83368d65466d5b1fa54a0891ec844ab"
+  "sha256": "12e9aeea1439dca4d8f40449e3c4b16d48adc810914882123b6bd3ec69a7ad09"
  },
  "sweep_update_fault_sticky_33": {
   "outcome": {
@@ -23436,7 +23442,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "ec3577d557594d77d88bb4979ce0798b1fba2ba28302bcf27c9851de281f18cf"
+  "sha256": "3135c723ff972f87231bf6ad09191fe3420978381cfd393e7a48deb31df33cf9"
  },
  "sweep_update_fault_sticky_34": {
   "outcome": {
@@ -23448,7 +23454,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "4ca2a23da1106da08d5dc7a87db2b33e5319f82118f7a8976fb6af891c6ae0d4"
+  "sha256": "d4ce0fa6849a4a329446f7dde14078562f0aa682c7eebb919e7c69cad736e9ad"
  },
  "sweep_update_fault_sticky_35": {
   "outcome": {
@@ -23460,7 +23466,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "4c7acca3aa94c975379d4cd0a6be4eac4cd3112fbad26259fc5a6924af1f931b"
+  "sha256": "9b1014afd3c9baee85c1d74bb466a4e19d471c7eb1196b25eb643cece4e0e649"
  },
  "sweep_update_fault_sticky_36": {
   "outcome": {
@@ -23472,7 +23478,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "b50ac162ee70ded1ee98a5ba01be4adbed4612c1f7c80eb5509c275876486feb"
+  "sha256": "045b01f5749fae4b67f7e7ff4ae81cd8e169798d36543ea6268af39381414f87"
  },
  "sweep_update_fault_sticky_37": {
   "outcome": {
@@ -23484,7 +23490,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "96ea82f040f101c8d110ea6ac507cecfc4729d6543cf6d60026067bed979cb5d"
+  "sha256": "043fadfe86015430c4be145271cc981a20433c1effea790e7386359fdb44e382"
  },
  "sweep_update_fault_sticky_38": {
   "outcome": {
@@ -23496,7 +23502,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "57514f1e669a5479cef8129e702224e58dd5a7c2c9cdca108b11b9936e83e38d"
+  "sha256": "04b80c98942256601f5fadd9ed3a76a9751e7e6e3901b66dbcea30511f8e942c"
  },
  "sweep_update_fault_sticky_39": {
   "outcome": {
@@ -23508,7 +23514,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "7349412b084b5f586e112cdfa9efc0b5fccfd3ad98c5de7888d1fef5de323109"
+  "sha256": "57c1846478d89b1bc5660c6c0bea0b650cbdff9d689272ddfb24434715ea2765"
  },
  "sweep_update_fault_sticky_4": {
   "outcome": {
@@ -23532,7 +23538,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "e16e6d086cda76f12ae2dd06bc2a0e28f5324f793dad7e2de162a2606d8a6ae2"
+  "sha256": "7c99f2cd9021086e0dc7392de20bbd800b0e550d91e7064266649592e967c0fb"
  },
  "sweep_update_fault_sticky_41": {
   "outcome": {
@@ -23544,7 +23550,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "836bbcd031d6eb2e4d4b27db4f2a638eefc227e4e38d3829c50181df9028d507"
+  "sha256": "36c8247a2814c165135bffe1269c9954cc2eb457d757f3e751d5d75691df352a"
  },
  "sweep_update_fault_sticky_42": {
   "outcome": {
@@ -23556,7 +23562,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "87ea304be2e928a5137b6b35f1f78f28608f24430387ddab9d0accee1c9f0f93"
+  "sha256": "b2648f5a9982d606c99424c24e9e179a9fe703ab9552e749f446823f69709293"
  },
  "sweep_update_fault_sticky_43": {
   "outcome": {
@@ -23568,7 +23574,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "407ddae797cc4010b6e0f7b2a79fa431552b837ebcdad02486ff751a220f3a79"
+  "sha256": "6c49af7fb6b863f0570cf6ec00b4d0647675c74d4c2b2eeba88f1e117ee1a6b1"
  },
  "sweep_update_fault_sticky_44": {
   "outcome": {
@@ -23580,7 +23586,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "3f9a0d64e7246d002aae2a3526762c05aa5846b75d48cb17b0e4d78a899aeb6a"
+  "sha256": "35a0277d84e4856038a8e0ad5c418cb6020b66ec07c10f4b73291211ba19a164"
  },
  "sweep_update_fault_sticky_45": {
   "outcome": {
@@ -23592,7 +23598,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "52758a56da41c5cb79956b0556c0990c99a492a9379327329deadebae96fc4ad"
+  "sha256": "0ffac1f54b53749fd64cb1bba27aa69fa3af48bdbeb610eceb43acb702c7af15"
  },
  "sweep_update_fault_sticky_46": {
   "outcome": {
@@ -23604,7 +23610,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "ff629fff48112f092990625ed652fb3d9069915a206cf7a2058eb2e1a697e9ac"
+  "sha256": "ada010a7e59ef6e34b02b79d32da95f7a9cedab2ad46b4985bc2430eb96e38ae"
  },
  "sweep_update_fault_sticky_47": {
   "outcome": {
@@ -23616,7 +23622,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "7de0e82bd2a195a57aeaae7a208e9792852891a928a770702bbc95f017ecba14"
+  "sha256": "38d81f1b64197d02e84e306a076974af523b01de35f4b95c1deea166d451927d"
  },
  "sweep_update_fault_sticky_48": {
   "outcome": {
@@ -23628,7 +23634,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "7329bd9cd5d89553523f7f0c825df648ffe10b77508e4bd6d2e579e46b97688f"
+  "sha256": "354cc99d3e882414241c8ac74a9fada02bc3e08115e7d9312d74f36a840438d9"
  },
  "sweep_update_fault_sticky_49": {
   "outcome": {
@@ -23640,7 +23646,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "f6cd95ec2e8865860429177df053361225a24d18c07db79f689240de4ac6d780"
+  "sha256": "e3504940976cc61fe53051e09bb540d65c91d197e713c1992ffc887603254d4f"
  },
  "sweep_update_fault_sticky_5": {
   "outcome": {
@@ -23664,7 +23670,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "2b7e8c4ba4cf7a5b1c34a451fae5fef31ef857d19b7ba17e2b0b20a24251a0b6"
+  "sha256": "13f4d55bfda9b784cbc7f687ec74e12338393aa55c3448a927ae70f53a3c6c6a"
  },
  "sweep_update_fault_sticky_51": {
   "outcome": {
@@ -23676,7 +23682,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "1a2b4c4dec03127af53efeb152108d003a2cd9cf49b7a43ee34d7b7783762df3"
+  "sha256": "6a862049e77961bc60abd58618456012175216edb51453769021bfe1922981cc"
  },
  "sweep_update_fault_sticky_52": {
   "outcome": {
@@ -23688,7 +23694,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "91af116c6f71f60619b6f35daaebf244a647e3d8014254365cd47866727eeaa2"
+  "sha256": "81517dd24d219002ffab78129dd252b98a281e2ff5c850b49981eb90cba8ecae"
  },
  "sweep_update_fault_sticky_53": {
   "outcome": {
@@ -23700,7 +23706,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "4b70e128b72d066f736524cb7f642d4ac466af4946eaa1b5f7e45c9b4ac8b073"
+  "sha256": "a6c8726655457e260fea977e4ae8a420051172ed263fa711642fa0dea207ebb7"
  },
  "sweep_update_fault_sticky_54": {
   "outcome": {
@@ -23712,7 +23718,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "f70ddaf74e86aec363ebb27b0d02babacf6114b1cb65abf6d3189716cbe0141a"
+  "sha256": "8881bacd1f68eefc5034d0a6448ea414b6ee0c18b07c8a52f1bea4f2ef0bf70c"
  },
  "sweep_update_fault_sticky_55": {
   "outcome": {
@@ -23724,7 +23730,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "b05bff4ce8ce22ea75ecd35ec7fbb170f225cdb74990e0f36df67a41ad829307"
+  "sha256": "13782e318b8247503c6448dc4f707c012c7b045ffde871235c6bf4f0eec4d5b1"
  },
  "sweep_update_fault_sticky_56": {
   "outcome": {
@@ -23736,7 +23742,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "ed301291cd8ea15f7cddf012526027cecfb5d759ce70689e27c261eb20befd9c"
+  "sha256": "0381761aeae5a57ac06eff0e9f4ae3ed1f92261bcb19c29e5d4e6bdc06a5e37d"
  },
  "sweep_update_fault_sticky_57": {
   "outcome": {
@@ -23748,7 +23754,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "c4af608e0180e0b1725700dab2fa99dfc025917b84e6bd28dc4684fc9f33e51d"
+  "sha256": "e3f5a3001a7f00abce7c34e23682045ed96bf597388d72acdbeb73dc99cccc0f"
  },
  "sweep_update_fault_sticky_58": {
   "outcome": {
@@ -23760,7 +23766,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "f1a2b4dd908b6ec017d4019c04d3512584f5b4fbcdf7523b54ab7e111fde627d"
+  "sha256": "2538da3d607bb3b2c4ebe75d76754d649a104ec0333f86b165725b6dfb61de71"
  },
  "sweep_update_fault_sticky_59": {
   "outcome": {
@@ -23772,7 +23778,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "6c1b98fffb1f1d464ae0b816b529a8f4228249d764402f30fd33ccbc15ef3cc7"
+  "sha256": "199ec790e2e71ab5801b5474bacc8f1ef5a9b8e127933e40be68eb20b9229aa5"
  },
  "sweep_update_fault_sticky_6": {
   "outcome": {
@@ -23796,7 +23802,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "4e84444faec855e888313a33de0be8d1796191f753a934a0e73eff3fc0641e53"
+  "sha256": "d34258d2cc35f95e6833d83da2ed887312e92350bd61d745f6fb5239280c52b5"
  },
  "sweep_update_fault_sticky_61": {
   "outcome": {
@@ -23808,7 +23814,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "4e3ca269d599baf67ea43860cf9137e12672ec7db2ef1686ce89bae96607c6fa"
+  "sha256": "c908d16d6f53155ee112fb0f21e37542e930a39343c1a8b1c25770a5c9bfc3e1"
  },
  "sweep_update_fault_sticky_62": {
   "outcome": {
@@ -23820,7 +23826,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "87c67d17cd6e58c97c610d7df48eb5d56cbf7b3ee590cf3238ec752a640018dc"
+  "sha256": "581dc07991a5cae81d93f5efcaf0624d62cbc36f3969627d72e29c5ff9f8bc7f"
  },
  "sweep_update_fault_sticky_63": {
   "outcome": {
@@ -23832,7 +23838,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "47eb5b9575bbf939ae6273a680025b5d5a90a461bfe7129b29ba9e85cedc511b"
+  "sha256": "35f4b76160ce98cbb4463fc1941ae9f653ea1090d528c4ce1ca2787436303a65"
  },
  "sweep_update_fault_sticky_64": {
   "outcome": {
@@ -23844,7 +23850,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "c4ba812ea1b334cdc23c44fab826398401ac9b75cfd73c506bd69c62c1c39481"
+  "sha256": "de71cd9563690a08c61db7021ba02398870768a9214b2f8fa0609ae1fd570342"
  },
  "sweep_update_fault_sticky_65": {
   "outcome": {
@@ -23856,7 +23862,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "8ddfad079c5fc6e00b37c98a48566426764460e9c5d9ed68f5d46438fdfb6cd5"
+  "sha256": "8c0be099dd2ef4790b1a530f875306f6bf093fc728c36baab1e6f64d4e232277"
  },
  "sweep_update_fault_sticky_66": {
   "outcome": {
@@ -23868,7 +23874,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "9abead6417b33db91f155f4b1087adab6f9407ac26465e9e8cb1c7d1b37b43d7"
+  "sha256": "4c3493440395f0504e187da0adae1cfa02044d43fa28a3483a377e701e43541a"
  },
  "sweep_update_fault_sticky_67": {
   "outcome": {
@@ -23880,7 +23886,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "8b538b7ee1ee6304c033f099ff91e1f751756790b2c03d9d6ea44c17a78e0fdd"
+  "sha256": "56d3df2873837407b9b783672caf84404b47eae4809f41d305bcdc96c0852f40"
  },
  "sweep_update_fault_sticky_68": {
   "outcome": {
@@ -23892,7 +23898,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "a7ce1a544078cb7272cd982299add6a8f53ee9b80c50f7b5d01366ed79479512"
+  "sha256": "2b6e1bb77140c19ca36d3e9c747478be8fdab397c2678468a9530c0c5295e2b8"
  },
  "sweep_update_fault_sticky_69": {
   "outcome": {
@@ -23904,7 +23910,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "5751907bf25331584b802bacce2ca081302e2628be8bbd22eeb36c6c4f227ebd"
+  "sha256": "4951268035d72b9833bae2642ff47db6e3253d54e2bf18373de7417ac6d2eb25"
  },
  "sweep_update_fault_sticky_7": {
   "outcome": {
@@ -23928,7 +23934,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "b374e82704d920f28ff75d55b91184b9de8685a3fd9efe36d5223976d1e8d67c"
+  "sha256": "1fd4595ef699cc942529e6410817f0327339198cecebd5a86bbfc5cd2d577503"
  },
  "sweep_update_fault_sticky_71": {
   "outcome": {
@@ -23940,7 +23946,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "465a57afa10c0ce1f5b6021f81b0ff85f13272f149104ffba1d14d81d1283dac"
+  "sha256": "9439b3013f1631d54b7f01c5d7e4de4ac312153367b92ee65827ae6c3de3b061"
  },
  "sweep_update_fault_sticky_72": {
   "outcome": {
@@ -23952,7 +23958,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "0080a0cfa8af877092537f2e16eaf1aedf76989f2de03252f7e157c9306e9e3c"
+  "sha256": "8f011c62cb699fc1cb2002a55792bcb96f4858292e95d476e8b1c3f6ed9f087c"
  },
  "sweep_update_fault_sticky_73": {
   "outcome": {
@@ -23964,7 +23970,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "1c4db92b906722864496d0af20a59b813e2e078d0aa5dbe77d04cf0631cec0ef"
+  "sha256": "367509ef18d6060c8c13a247217fa16214161e882ab04cac53ba17f47ea5c55d"
  },
  "sweep_update_fault_sticky_74": {
   "outcome": {
@@ -23976,7 +23982,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "f864c2e4673cd5ce2f5428cca4e34bcb1902ae2a93cbcc6a51758b84df144ccf"
+  "sha256": "ec3e16418a5be105cd569815ccc40260dcec294e8bc8e95289835adab6d217d4"
  },
  "sweep_update_fault_sticky_75": {
   "outcome": {
@@ -23988,7 +23994,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "992f98f79400825a656020c8a33d2c692ccf0890f693bad1efcb83fe9cdf6e0e"
+  "sha256": "a2791b09c198b220223870fa3fcffc98f9f457d28d3ce1bddcf91c6abf9e9522"
  },
  "sweep_update_fault_sticky_76": {
   "outcome": {
@@ -24000,7 +24006,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "0dd2dd6e391f33976f2dd7e3042ee4f037cd7270d1e96b2af4018efff7e9ea67"
+  "sha256": "283e9d2d53602b7883fba4b335ac5b11ae3a823cf9dfc6805d0bd2ebfb602c77"
  },
  "sweep_update_fault_sticky_77": {
   "outcome": {
@@ -24012,7 +24018,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "059faa27b503567c4ef7009403af1b4bf4c7400c48f598b76b075041c46044e7"
+  "sha256": "ad93bb4bd3c3dd344b2ebd75eb03c0c803af170d54a845d42e7d5e7887f4e675"
  },
  "sweep_update_fault_sticky_78": {
   "outcome": {
@@ -24024,7 +24030,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "b2e11ce2b25f73f1fb2d81e2629ba7b044a8b7f4df256bcbc144e668aa8c9e0f"
+  "sha256": "52f578e669560d206319b224187c1a75d8cccf71abdca9480f034ab361cb960b"
  },
  "sweep_update_fault_sticky_79": {
   "outcome": {
@@ -24036,7 +24042,7 @@
    "status": null,
    "tasks": ""
   },
-  "sha256": "1d5c9644f3ca106d8dba87df6e1ada4f04a5a74d5625ba8320eba8084a384628"
+  "sha256": "3e2f9d45e97ff9b575ff671e85fdca765c41da41a209c077abb199d15350a0a1"
  },
  "sweep_update_fault_sticky_8": {
   "outcome": {
@@ -24060,7 +24066,7 @@
    "status": null,
    "tasks": "library_health=complete,missing_files=complete,root_folder_repair=complete,artist_alias=complete,artist_folder_merge=complete,release_group_merge=complete,duplicates=complete,folder_scan=complete,folder_safe_renames=skipped,artwork=complete,genres=complete,final_verification=complete,stale_jobs=complete,playlist_refs=complete"
   },
-  "sha256": "41f720cb567d88600f3b76de6da9bfe44a2a1bcb035308214a0f6234b080f1cd"
+  "sha256": "3bef4a595b7e4ba49c2301d32cce2501269b1f5c45ea456d471dd7ee556d2bde"
  },
  "sweep_update_fault_sticky_9": {
   "outcome": {

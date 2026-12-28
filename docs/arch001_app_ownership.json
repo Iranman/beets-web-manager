@@ -40294,10 +40294,10 @@
    "module": "routes_library.py",
    "lines": [
     3596,
-    3609
+    3611
    ],
-   "size": 14,
-   "body_lines": 9,
+   "size": 16,
+   "body_lines": 11,
    "route": null,
    "mutation_capable": false,
    "domain": "LIBRARY",
@@ -40317,8 +40317,8 @@
    "name": "library_artist_id_groups",
    "module": "routes_library.py",
    "lines": [
-    3613,
-    3645
+    3615,
+    3647
    ],
    "size": 33,
    "body_lines": 27,
@@ -40340,8 +40340,8 @@
    "name": "library_merge_artist_id",
    "module": "routes_library.py",
    "lines": [
-    3649,
-    3657
+    3651,
+    3659
    ],
    "size": 9,
    "body_lines": 5,
@@ -40363,8 +40363,8 @@
    "name": "library_confirm_artist_alias",
    "module": "routes_library.py",
    "lines": [
-    3661,
-    3669
+    3663,
+    3671
    ],
    "size": 9,
    "body_lines": 6,
@@ -40386,8 +40386,8 @@
    "name": "browse",
    "module": "routes_library.py",
    "lines": [
-    3673,
-    3689
+    3675,
+    3691
    ],
    "size": 17,
    "body_lines": 13,
@@ -40409,8 +40409,8 @@
    "name": "_album_mb_error_response",
    "module": "routes_library.py",
    "lines": [
-    3704,
-    3709
+    3706,
+    3711
    ],
    "size": 6,
    "body_lines": 5,
@@ -40430,8 +40430,8 @@
    "name": "album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3713,
-    3719
+    3715,
+    3721
    ],
    "size": 7,
    "body_lines": 6,
@@ -40454,8 +40454,8 @@
    "name": "apply_album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3723,
-    3993
+    3725,
+    3995
    ],
    "size": 271,
    "body_lines": 270,
@@ -40483,8 +40483,8 @@
    "name": "album_mb_completeness",
    "module": "routes_library.py",
    "lines": [
-    3997,
-    4004
+    3999,
+    4006
    ],
    "size": 8,
    "body_lines": 7,
@@ -40507,8 +40507,8 @@
    "name": "repair_album_mb_tracks",
    "module": "routes_library.py",
    "lines": [
-    4008,
-    4087
+    4010,
+    4089
    ],
    "size": 80,
    "body_lines": 79,
@@ -40533,8 +40533,8 @@
    "name": "library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4091,
-    4098
+    4093,
+    4100
    ],
    "size": 8,
    "body_lines": 7,
@@ -40556,8 +40556,8 @@
    "name": "library_mb_full_sync",
    "module": "routes_library.py",
    "lines": [
-    4102,
-    4109
+    4104,
+    4111
    ],
    "size": 8,
    "body_lines": 7,
@@ -40579,8 +40579,8 @@
    "name": "_db_path_value",
    "module": "routes_library.py",
    "lines": [
-    4112,
-    4115
+    4114,
+    4117
    ],
    "size": 4,
    "body_lines": 3,
@@ -40599,8 +40599,8 @@
    "name": "library_template_token_cleanup",
    "module": "routes_library.py",
    "lines": [
-    4119,
-    4155
+    4121,
+    4157
    ],
    "size": 37,
    "body_lines": 36,
@@ -40626,8 +40626,8 @@
    "name": "scan_leaked_db_paths_job",
    "module": "routes_library.py",
    "lines": [
-    4159,
-    4208
+    4161,
+    4210
    ],
    "size": 50,
    "body_lines": 45,
@@ -40651,8 +40651,8 @@
    "name": "fix_leaked_db_paths",
    "module": "routes_library.py",
    "lines": [
-    4212,
-    4360
+    4214,
+    4362
    ],
    "size": 149,
    "body_lines": 144,
@@ -40677,8 +40677,8 @@
    "name": "scan_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4364,
-    4420
+    4366,
+    4422
    ],
    "size": 57,
    "body_lines": 55,
@@ -40701,8 +40701,8 @@
    "name": "apply_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4424,
-    4504
+    4426,
+    4506
    ],
    "size": 81,
    "body_lines": 67,
@@ -40725,8 +40725,8 @@
    "name": "rollback_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4508,
-    4549
+    4510,
+    4551
    ],
    "size": 42,
    "body_lines": 35,
@@ -40749,8 +40749,8 @@
    "name": "apply_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4553,
-    4651
+    4555,
+    4653
    ],
    "size": 99,
    "body_lines": 76,
@@ -40773,8 +40773,8 @@
    "name": "rollback_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4655,
-    4696
+    4657,
+    4698
    ],
    "size": 42,
    "body_lines": 33,
@@ -40797,8 +40797,8 @@
    "name": "item_replacement_plan",
    "module": "routes_library.py",
    "lines": [
-    4700,
-    4735
+    4702,
+    4737
    ],
    "size": 36,
    "body_lines": 29,
@@ -40820,8 +40820,8 @@
    "name": "item_replacement_apply",
    "module": "routes_library.py",
    "lines": [
-    4739,
-    4760
+    4741,
+    4762
    ],
    "size": 22,
    "body_lines": 16,
@@ -40843,8 +40843,8 @@
    "name": "_start_library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4763,
-    5040
+    4765,
+    5042
    ],
    "size": 278,
    "body_lines": 270,
@@ -44304,10 +44304,10 @@
    "module": "routes_maintenance.py",
    "lines": [
     534,
-    565
+    569
    ],
-   "size": 32,
-   "body_lines": 31,
+   "size": 36,
+   "body_lines": 35,
    "route": null,
    "mutation_capable": false,
    "domain": "MAINTENANCE",
@@ -44328,8 +44328,8 @@
    "name": "_clean_all_record_artist_folder_merge",
    "module": "routes_maintenance.py",
    "lines": [
-    568,
-    622
+    572,
+    626
    ],
    "size": 55,
    "body_lines": 54,
@@ -44351,8 +44351,8 @@
    "name": "_clean_all_release_group_merge",
    "module": "routes_maintenance.py",
    "lines": [
-    625,
-    640
+    629,
+    644
    ],
    "size": 16,
    "body_lines": 14,
@@ -44374,8 +44374,8 @@
    "name": "_clean_all_track_scan",
    "module": "routes_maintenance.py",
    "lines": [
-    643,
-    654
+    647,
+    658
    ],
    "size": 12,
    "body_lines": 10,
@@ -44397,8 +44397,8 @@
    "name": "_clean_all_folder_scan",
    "module": "routes_maintenance.py",
    "lines": [
-    657,
-    686
+    661,
+    690
    ],
    "size": 30,
    "body_lines": 28,
@@ -44421,8 +44421,8 @@
    "name": "_clean_all_folder_safe_renames",
    "module": "routes_maintenance.py",
    "lines": [
-    689,
-    696
+    693,
+    700
    ],
    "size": 8,
    "body_lines": 7,
@@ -44441,8 +44441,8 @@
    "name": "_clean_all_artwork",
    "module": "routes_maintenance.py",
    "lines": [
-    699,
-    710
+    703,
+    714
    ],
    "size": 12,
    "body_lines": 10,
@@ -44466,8 +44466,8 @@
    "name": "_clean_all_genres",
    "module": "routes_maintenance.py",
    "lines": [
-    713,
-    723
+    717,
+    727
    ],
    "size": 11,
    "body_lines": 10,
@@ -44491,8 +44491,8 @@
    "name": "_clean_all_final_verification",
    "module": "routes_maintenance.py",
    "lines": [
-    726,
-    737
+    730,
+    741
    ],
    "size": 12,
    "body_lines": 10,
@@ -44514,8 +44514,8 @@
    "name": "_clean_all_stale_jobs",
    "module": "routes_maintenance.py",
    "lines": [
-    740,
-    746
+    744,
+    750
    ],
    "size": 7,
    "body_lines": 6,
@@ -44534,8 +44534,8 @@
    "name": "_clean_all_playlist_refs",
    "module": "routes_maintenance.py",
    "lines": [
-    749,
-    758
+    753,
+    762
    ],
    "size": 10,
    "body_lines": 9,
@@ -44556,8 +44556,8 @@
    "name": "_clean_all_finish",
    "module": "routes_maintenance.py",
    "lines": [
-    761,
-    770
+    765,
+    774
    ],
    "size": 10,
    "body_lines": 9,
@@ -44578,8 +44578,8 @@
    "name": "_clean_all_run_steps",
    "module": "routes_maintenance.py",
    "lines": [
-    773,
-    804
+    777,
+    808
    ],
    "size": 32,
    "body_lines": 30,
@@ -44615,8 +44615,8 @@
    "name": "_clean_all_handle_failure",
    "module": "routes_maintenance.py",
    "lines": [
-    807,
-    835
+    811,
+    839
    ],
    "size": 29,
    "body_lines": 27,
@@ -44638,8 +44638,8 @@
    "name": "_clean_all_execute",
    "module": "routes_maintenance.py",
    "lines": [
-    838,
-    852
+    842,
+    856
    ],
    "size": 15,
    "body_lines": 14,
@@ -44661,8 +44661,8 @@
    "name": "api_transaction_settings",
    "module": "routes_maintenance.py",
    "lines": [
-    856,
-    857
+    860,
+    861
    ],
    "size": 2,
    "body_lines": 1,
@@ -44682,8 +44682,8 @@
    "name": "api_transaction_settings_save",
    "module": "routes_maintenance.py",
    "lines": [
-    861,
-    875
+    865,
+    879
    ],
    "size": 15,
    "body_lines": 14,
@@ -44703,8 +44703,8 @@
    "name": "api_transactions_list",
    "module": "routes_maintenance.py",
    "lines": [
-    879,
-    900
+    883,
+    904
    ],
    "size": 22,
    "body_lines": 12,
@@ -44728,8 +44728,8 @@
    "name": "api_transaction_detail",
    "module": "routes_maintenance.py",
    "lines": [
-    904,
-    922
+    908,
+    926
    ],
    "size": 19,
    "body_lines": 12,
@@ -44754,8 +44754,8 @@
    "name": "api_transaction_rollback_preview",
    "module": "routes_maintenance.py",
    "lines": [
-    926,
-    943
+    930,
+    947
    ],
    "size": 18,
    "body_lines": 14,
@@ -44777,8 +44777,8 @@
    "name": "api_transaction_approve",
    "module": "routes_maintenance.py",
    "lines": [
-    947,
-    976
+    951,
+    980
    ],
    "size": 30,
    "body_lines": 21,
@@ -44798,8 +44798,8 @@
    "name": "api_transaction_cancel",
    "module": "routes_maintenance.py",
    "lines": [
-    980,
-    997
+    984,
+    1001
    ],
    "size": 18,
    "body_lines": 15,
@@ -44822,8 +44822,8 @@
    "name": "_cancel_engine_mbsync",
    "module": "routes_maintenance.py",
    "lines": [
-    1000,
-    1014
+    1004,
+    1018
    ],
    "size": 15,
    "body_lines": 11,
@@ -44842,8 +44842,8 @@
    "name": "_item_file_replacement_response",
    "module": "routes_maintenance.py",
    "lines": [
-    1017,
-    1039
+    1021,
+    1043
    ],
    "size": 23,
    "body_lines": 17,
@@ -44866,8 +44866,8 @@
    "name": "_claimed_at",
    "module": "routes_maintenance.py",
    "lines": [
-    1047,
-    1054
+    1051,
+    1058
    ],
    "size": 8,
    "body_lines": 5,
@@ -44886,8 +44886,8 @@
    "name": "_followup_step",
    "module": "routes_maintenance.py",
    "lines": [
-    1057,
-    1075
+    1061,
+    1079
    ],
    "size": 19,
    "body_lines": 11,
@@ -44906,8 +44906,8 @@
    "name": "_run_rollback_followup",
    "module": "routes_maintenance.py",
    "lines": [
-    1078,
-    1159
+    1082,
+    1163
    ],
    "size": 82,
    "body_lines": 69,
@@ -44932,8 +44932,8 @@
    "name": "_rollback_import_and_history",
    "module": "routes_maintenance.py",
    "lines": [
-    1162,
-    1181
+    1166,
+    1185
    ],
    "size": 20,
    "body_lines": 12,
@@ -44953,8 +44953,8 @@
    "name": "_review_requeue_result",
    "module": "routes_maintenance.py",
    "lines": [
-    1197,
-    1201
+    1201,
+    1205
    ],
    "size": 5,
    "body_lines": 4,
@@ -44974,8 +44974,8 @@
    "name": "_requeue_rolled_back_import",
    "module": "routes_maintenance.py",
    "lines": [
-    1204,
-    1238
+    1208,
+    1242
    ],
    "size": 35,
    "body_lines": 29,
@@ -45000,8 +45000,8 @@
    "name": "_rollback_evidence_available",
    "module": "routes_maintenance.py",
    "lines": [
-    1313,
-    1338
+    1317,
+    1342
    ],
    "size": 26,
    "body_lines": 19,
@@ -45020,8 +45020,8 @@
    "name": "rollback_eligibility",
    "module": "routes_maintenance.py",
    "lines": [
-    1360,
-    1471
+    1364,
+    1475
    ],
    "size": 112,
    "body_lines": 91,
@@ -45043,8 +45043,8 @@
    "name": "_rollback_fields",
    "module": "routes_maintenance.py",
    "lines": [
-    1474,
-    1478
+    1478,
+    1482
    ],
    "size": 5,
    "body_lines": 2,
@@ -45067,8 +45067,8 @@
    "name": "api_transaction_apply",
    "module": "routes_maintenance.py",
    "lines": [
-    1482,
-    1504
+    1486,
+    1508
    ],
    "size": 23,
    "body_lines": 22,
@@ -45092,8 +45092,8 @@
    "name": "_rollback_dispatch_body",
    "module": "routes_maintenance.py",
    "lines": [
-    1507,
-    1527
+    1511,
+    1531
    ],
    "size": 21,
    "body_lines": 17,
@@ -45112,8 +45112,8 @@
    "name": "api_transaction_rollback",
    "module": "routes_maintenance.py",
    "lines": [
-    1531,
-    1749
+    1535,
+    1753
    ],
    "size": 219,
    "body_lines": 218,
@@ -45140,8 +45140,8 @@
    "name": "api_transaction_export",
    "module": "routes_maintenance.py",
    "lines": [
-    1753,
-    1762
+    1757,
+    1766
    ],
    "size": 10,
    "body_lines": 9,
@@ -45161,8 +45161,8 @@
    "name": "_transaction_int_arg",
    "module": "routes_maintenance.py",
    "lines": [
-    1765,
-    1770
+    1769,
+    1774
    ],
    "size": 6,
    "body_lines": 5,

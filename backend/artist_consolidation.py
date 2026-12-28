@@ -296,7 +296,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
             lidarr_root: Callable = library_reconcile.lidarr_music_root,
             proof: Optional[Callable] = None, create_transactions: bool = True,
             name_fetched_at: Optional[Callable[[str], Optional[float]]] = None,
-            log: Optional[List[str]] = None) -> Dict[str, Any]:
+            log: Optional[List[str]] = None, cancel_event: Any = None) -> Dict[str, Any]:
     """Inventory, resolve and plan. Returns the preview (see module doc and
     docs/ARCHITECTURE.md "Artist-folder consolidation"). ``artist_mbid``
     scopes the run to folders whose name carries that MBID (the pilot).
@@ -351,6 +351,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
 
     batches: List[Dict[str, Any]] = []
     for mbid in sorted(groups):
+        _check_cancel(cancel_event)
         group_folders = []
         for name in sorted(groups[mbid]):
             path = os.path.join(root, name)
@@ -371,10 +372,12 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
             continue
         refresh = _name_is_stale(fetched_at, mbid)
         batch = _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, settings,
-                             resolve=resolve, proof=proof, unresolved=unresolved, log=log, refresh=refresh)
+                             resolve=resolve, proof=proof, unresolved=unresolved, log=log, refresh=refresh,
+                             cancel_event=cancel_event)
         if batch and batch["steps"]:
             batches.append(batch)
 
+    _check_cancel(cancel_event)
     report = _report(folders, groups, batches, unresolved)
     if create_transactions:
         report["review_list"] = record_review(root, unresolved, scope)
@@ -613,8 +616,15 @@ def _audio_info(path: str, tracked: Dict[str, Dict[str, Any]]) -> Dict[str, Any]
     return {"format": _s(tags.get("format")), "bitrate": int(tags.get("bitrate") or 0)}
 
 
+def _check_cancel(cancel_event: Any) -> None:
+    """Stop a preview at the next artist or album folder. Raised before
+    anything is saved, superseded or written to the review list."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("cancelled")
+
+
 def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, settings, *,
-                 resolve, proof, unresolved, log, refresh=False) -> Optional[Dict[str, Any]]:
+                 resolve, proof, unresolved, log, refresh=False, cancel_event=None) -> Optional[Dict[str, Any]]:
     """One batch for one artist MBID (all its folders)."""
     first = [refresh]
     resolved_name: Dict[str, str] = {}
@@ -639,6 +649,7 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
                 else:
                     loose.append((folder, entry.path))
                 continue
+            _check_cancel(cancel_event)
             try:
                 files, _dirs = _walk_files(entry.path)
             except ConsolidationError as exc:
