@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import backend.composite_workflows as cw
+from backend.beets_adapter import BeetsUnavailableError
 import backend.dedup_service as dedup_service
 import backend.library_service as ls
 import backend.maintenance_service as ms
@@ -152,40 +153,35 @@ class StampJobOutcomeTests(unittest.TestCase):
                     app_module.clean_artist_folders_stamp_mbid()
             return captured["fn"]
 
-    def _scan(self):
-        return mock.patch.object(ms, "_stamp_artist_folder_scan",
-                                 return_value={"ok": True, "candidates": [{"name": "A"}], "skipped": []})
+    def _preview(self, **kw):
+        return mock.patch("backend.artist_consolidation.preview", **kw)
 
     def test_refused_plan_fails_the_job(self):
+        from backend import artist_consolidation
         fn = self._run_job()
-        with self._scan(), mock.patch.object(cw, "plan_artist_folder_reconcile",
-                                             return_value={"ok": False, "error": "refused"}):
+        with self._preview(side_effect=artist_consolidation.ConsolidationError("lidarr_unavailable", "refused")):
             with self.assertRaisesRegex(RuntimeError, "refused"):
                 fn([])
 
     def test_failed_apply_returns_the_operation_on_a_failed_result(self):
+        # The job is the consolidation preview now: an engine failure fails
+        # the job (nothing was planned, so there is no operation to return).
         fn = self._run_job()
-        with self._scan(), mock.patch.object(cw, "plan_artist_folder_reconcile",
-                                             return_value={"ok": True, "operation_id": "op-1"}), \
-                mock.patch.object(ms, "_apply_artist_folder_reconcile_resilient",
-                                  return_value={"ok": False, "error": "lost", "still_running": True}):
-            res = fn([])
-        self.assertIs(res["ok"], False)
-        self.assertEqual(res["operation_id"], "op-1")
-        self.assertTrue(res["still_running"])
+        with self._preview(side_effect=BeetsUnavailableError("down")):
+            with self.assertRaises(RuntimeError):
+                fn([])
 
     def test_success_keeps_the_route_summary(self):
         fn = self._run_job()
         log = []
-        with self._scan(), mock.patch.object(cw, "plan_artist_folder_reconcile",
-                                             return_value={"ok": True, "operation_id": "op-1"}), \
-                mock.patch.object(ms, "_invalidate_lib_cache"), \
-                mock.patch.object(ms, "_apply_artist_folder_reconcile_resilient",
-                                  return_value={"ok": True, "moved_files": 3, "quarantined_files": 1,
-                                                "removed_dirs": 2}):
+        preview = {"ok": True, "report": {"artists_audited": 2, "duplicate_folders": {"total": 3}, "album_moves": 5},
+                   "unresolved": [], "batches": [{"operation_id": "txn_1_aaaaaaaaaaaa"}]}
+        with self._preview(return_value=preview):
             res = fn(log)
-        self.assertEqual((res["renamed"], res["merged"], res["files_moved"], res["folders_removed"]), (3, 1, 3, 2))
-        self.assertTrue(any(line.startswith("Done: 3 renamed") for line in log), log)
+        self.assertTrue(res["preview_only"])
+        self.assertEqual(res["operation_ids"], ["txn_1_aaaaaaaaaaaa"])
+        self.assertEqual((res["renamed"], res["merged"]), (0, 0))
+        self.assertTrue(any("5 album move(s) in 1 batch(es) awaiting approval" in line for line in log), log)
 
 
 class ReviewedCleanupApprovalTests(unittest.TestCase):
