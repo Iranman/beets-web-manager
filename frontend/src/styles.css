@@ -82,7 +82,9 @@
   --color-info: #60a5fa;
   /* Raw state hues used as text: Tailwind's 300/400 steps of these four sit close to 4.5:1 on the
      raised surfaces. Same hue, lighter; each is at least 4.5:1 on bw-bg..surface-3 (tested).
-     (500-700 are not used as text; state text uses danger-text, warning, success, info.) */
+     (500-700 are not used as text; state text uses danger-text, warning, success, info.)
+     These steps are for TEXT only: a fill (status dot, border) uses the 500 step so it stays
+     saturated (tested). */
   --color-red-300: #feaeae;
   --color-red-400: #feaca9;
   --color-rose-300: #ffabb5;
@@ -2642,6 +2644,9 @@ body {
         linear-gradient(90deg, transparent, #000 14%, #000 95%, transparent),
         linear-gradient(180deg, transparent, #000 10%, #000 85%, transparent);
       mask-composite: intersect;
+      /* The sign's own walnut is darker than the header boards: lighten lets the boards show through
+         it while the neon (always brighter) stays as drawn. */
+      mix-blend-mode: lighten;
     }
   }
 

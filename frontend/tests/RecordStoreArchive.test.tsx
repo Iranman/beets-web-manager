@@ -83,6 +83,16 @@ describe('record store archive', () => {
     expect(failures).toEqual([]);
   });
 
+  it('keeps the lightened text hues out of fills, so status dots stay saturated', () => {
+    const lightened = [...css.matchAll(/--color-((?:red|rose|emerald|sky)-\d00): #/g)].map((m) => m[1]);
+    expect(lightened.length).toBeGreaterThan(0);
+    const fill = new RegExp(`\\b(?:bg|border|ring|outline|fill|stroke|from|via|to|shadow|decoration)-(?:${lightened.join('|')})\\b`);
+    const files = readdirSync(resolve(__dirname, '../src'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f));
+    const hits = files.filter((f) => fill.test(readFileSync(resolve(__dirname, '../src', f), 'utf8')));
+    expect(hits).toEqual([]);
+  });
+
   it('lays the floorboards in the header only and the archive as one fixed decorative layer', () => {
     expect(css).toMatch(/\.shop-fascia \{[^}]*var\(--rs-floorboards\)[^}]*\}/);
     expect(css.match(/var\(--rs-floorboards\)/g)).toHaveLength(1);

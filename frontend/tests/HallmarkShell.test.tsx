@@ -106,7 +106,7 @@ describe('Hallmark app shell', () => {
   it('marks the System menu button as current on a page it holds', () => {
     jobs.running = 0;
     renderAt('/config');
-    expect(screen.getByRole('button', { name: 'System' }).className).toContain('border-brass-400 bg-brass-950/60');
+    expect(screen.getByRole('button', { name: 'System' }).className).toContain('border-brass-400 text-brass-200');
     cleanup();
     renderAt('/library');
     expect(screen.getByRole('button', { name: 'System' }).className).toContain('border-transparent');

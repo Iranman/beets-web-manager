@@ -156,7 +156,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
                     [
                       'flex shrink-0 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2! sm:px-3 relative',
                       isActive
-                        ? 'border-brass-400 bg-brass-950/60 text-zinc-50'
+                        ? 'border-brass-400 text-zinc-50'
                         : 'border-transparent text-zinc-300 hover:border-brass-700 hover:bg-brass-950/40 hover:text-zinc-50 active:bg-brass-950/70',
                     ].join(' ')
                   }
@@ -186,7 +186,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
             <Menu>
               <MenuButton
                 disabled={restarting}
-                className={`flex h-[var(--bw-header-h)] min-w-11 items-center justify-center gap-2 border-b-2 px-2.5 text-sm font-medium text-brass-300 transition-colors duration-150 hover:bg-brass-950/60 hover:text-brass-200 active:bg-brass-950/80 disabled:opacity-40 focus-visible:-outline-offset-2! data-[open]:bg-brass-950/60 data-[open]:text-brass-200 ${onSystemPage ? 'border-brass-400 bg-brass-950/60 text-brass-200' : 'border-transparent'}`}
+                className={`flex h-[var(--bw-header-h)] min-w-11 items-center justify-center gap-2 border-b-2 px-2.5 text-sm font-medium text-brass-300 transition-colors duration-150 hover:bg-brass-950/60 hover:text-brass-200 active:bg-brass-950/80 disabled:opacity-40 focus-visible:-outline-offset-2! data-[open]:bg-brass-950/60 data-[open]:text-brass-200 ${onSystemPage ? 'border-brass-400 text-brass-200' : 'border-transparent'}`}
                 title="System"
               >
                 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
