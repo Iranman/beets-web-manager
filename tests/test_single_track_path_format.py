@@ -8,12 +8,12 @@ except ImportError:  # pragma: no cover
 
 
 SINGLE_TRACK_TEMPLATE = (
-    "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}/"
+    "$canonical_artist/"
     "$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/"
     "$artist - $album - %right{00$track,2} - $title ($disc)%if{$mb_artistid,{$mb_artistid$}}"
 )
 DEFAULT_TEMPLATE = (
-    "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}/"
+    "$canonical_artist/"
     "$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/"
     "$albumartist - $album - %right{00$track,2} - $title"
 )
@@ -30,9 +30,10 @@ class SingleTrackPathFormatTests(unittest.TestCase):
 
         self.assertIn(f'singleton: "{SINGLE_TRACK_TEMPLATE}"', config_source)
         self.assertIn(f'default: "{DEFAULT_TEMPLATE}"', config_source)
-        self.assertIn('_ARTIST_FOLDER_PATH_TEMPLATE = "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}"', app_source)
+        # ADR 0008: the artist folder comes from $canonical_artist, never the credit text.
+        self.assertIn('_ARTIST_FOLDER_PATH_TEMPLATE = "$canonical_artist"', app_source)
         self.assertIn("_SINGLE_TRACK_PATH_TEMPLATE = _ARTIST_FOLDER_PATH_TEMPLATE +", app_source)
-        self.assertIn("$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}", app_source)
+        self.assertNotIn("$albumartist%if{$mb_albumartistid", config_source)
         self.assertNotIn('singleton: "$album (%left{$year,4})', config_source)
         self.assertNotIn("singleton: Non-Album/$albumartist - $title", config_source)
         self.assertNotIn("{$mb_releasegroupid},}", config_source)

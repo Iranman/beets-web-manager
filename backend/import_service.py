@@ -1727,6 +1727,10 @@ def _reimport_refuse_failed_import(ctx: _ReimportContext, atomic_res: Dict[str, 
     if atomic_res.get("code") == "not_imported":
         review_reason = ("Beets could not confidently match this source to the selected "
                          "MusicBrainz release.")
+        if atomic_res.get("skip_reason") == "canonical_artist_unresolved":
+            # ADR 0008: held before anything was placed; skip_detail is the resolver's reason code.
+            review_reason = ("The album's artist folder could not be verified from its MusicBrainz "
+                             f"artist ID ({_s(atomic_res.get('skip_detail')) or 'unresolved'}).")
         _reimport_queue_review(ctx,
             aldir,
             {

@@ -474,7 +474,7 @@ def get_upstream_web_readonly() -> bool:
         return True
 
 
-_CORE_CAPABILITIES = ["import", "modify", "remove", "move", "replace_item_file", "quarantine_remove_items", "album_row_merge", "untracked_quarantine", "untracked_attach", "untracked_attach_album", "folder_op", "album_art", "album_art_fetch", "album_row_remove", "import_rollback", "item_path_restore", "album_relocation", "album_relocation_link", "import_duplicate_evidence", "operations", "status", "library_fields", "destination_preview", "singleton_import", "untracked_repoint", "path_settings"]
+_CORE_CAPABILITIES = ["import", "modify", "remove", "move", "replace_item_file", "quarantine_remove_items", "album_row_merge", "untracked_quarantine", "untracked_attach", "untracked_attach_album", "folder_op", "album_art", "album_art_fetch", "album_row_remove", "import_rollback", "item_path_restore", "album_relocation", "album_relocation_link", "import_duplicate_evidence", "operations", "status", "library_fields", "destination_preview", "singleton_import", "untracked_repoint", "path_settings", "canonical_artist_path"]
 _PLUGIN_GATED_CAPABILITIES = ["mbsync", "mbsync_library", "fetchart", "embedart", "lastgenre", "mbsubmit"]
 
 
@@ -547,6 +547,9 @@ def get_status():
             "ffmpeg_available": _binary_available("ffmpeg"),
             # Added in plugin 1.29.1 (additive): where rollbacks quarantine files.
             "quarantine_root": _engine_quarantine_root(),
+            # Added in plugin 1.33.0 (additive): Beets' live `paths:` templates,
+            # [query, template] in Beets' order (non-secret; ADR 0008).
+            "path_formats": [list(p) for p in g.lib.path_formats] if lib_ready else [],
         }
     )
 
@@ -1674,6 +1677,9 @@ def run_import():
                     if getattr(task, "skip", False):
                         if getattr(task, "webmanager_blank_identity", False):
                             reason = "blank_identity"  # D3: no artist/album name to place it under
+                        elif getattr(task, "webmanager_canonical_hold", None):
+                            # ADR 0008: no verified artist folder; held for Review.
+                            reason = "canonical_artist_unresolved"
                         elif getattr(task, "webmanager_duplicate", False):
                             reason = "duplicate"
                         elif getattr(task, "webmanager_plugin_skip", False):
@@ -1698,6 +1704,10 @@ def run_import():
                                 # match (set by _pinned_partial_match), surfaced so
                                 # the operator's job log says which one tripped.
                                 detail = getattr(task, "webmanager_pinned_reject_detail", None)
+                                hold = getattr(task, "webmanager_canonical_hold", None)
+                                if reason == "canonical_artist_unresolved":
+                                    detail = hold["reason"]  # the resolver's stable reason code
+                                    row["canonical_artist"] = hold
                                 if detail:
                                     row["reason_detail"] = str(detail)
                                 skipped_reasons.append(row)
@@ -1898,6 +1908,13 @@ def run_modify():
                         "error_code": "BLANK_IDENTITY",
                         "targets": blank,
                     }), 409
+                from . import canonical_path
+                held = {f"item {it.id}": h for it in (items_to_modify if item_fields else [])
+                        if (h := canonical_path.check(g.lib, it, item_fields))}
+                held.update({f"album {alb.id}": h for alb in (albums_to_modify if album_fields else [])
+                             if (h := canonical_path.check(g.lib, alb, album_fields))})
+                if held:
+                    return jsonify(canonical_path.refusal(held)), 409
 
             write_failed: List[int] = []
 
@@ -2114,8 +2131,18 @@ def run_move():
     missing_album_ids: List[int] = []
     blank_item_ids: List[int] = []
     blank_album_ids: List[int] = []
+    from . import canonical_path
     try:
         with mutation_lock:
+            # ADR 0008: nothing moves when an artist folder does not resolve.
+            held = {f"item {i.id}": h for i in (lib.get_item(x) for x in item_ids)
+                    if i and (h := canonical_path.check(lib, i))}
+            held.update({f"album {a.id}": h for a in (lib.get_album(x) for x in album_ids)
+                         if a and (h := canonical_path.check(lib, a))})
+            if held:
+                body = canonical_path.refusal(held)
+                update_operation(op_id, "failed", error=body["error"], error_code=body["error_code"])
+                return jsonify(body), 409
             for iid in item_ids:
                 item = lib.get_item(iid)
                 if not item:
