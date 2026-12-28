@@ -105,8 +105,8 @@ export function flipGeometry(width: number, base: number, maxHeight = Infinity) 
 /** Opacity by distance: the active cover full, its visible sides near full, the entering ones hidden. */
 export function coverOpacity(offset: number, sides: number) {
   const distance = Math.abs(offset);
-  if (distance === 0) return 1;
-  return distance <= sides ? 0.92 - (distance - 1) * 0.04 : 0;
+  // Visible neighbours stay at full strength: the artwork as it is, depth from the angle and shadow.
+  return distance <= sides ? 1 : 0;
 }
 
 function useReducedMotion() {

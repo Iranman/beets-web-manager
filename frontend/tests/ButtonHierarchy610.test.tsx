@@ -35,7 +35,7 @@ describe('#610 button hierarchy', () => {
   });
 
   it('disabled label stays legible (>= 3:1) on every app surface', () => {
-    for (const s of ['#171310', '#201a16', '#2a231d', '#342c25']) {
+    for (const s of ['#433326', '#4e3c2d', '#564334', '#604a3a']) {
       expect(contrast(disabled.color, s)).toBeGreaterThanOrEqual(3);
     }
   });

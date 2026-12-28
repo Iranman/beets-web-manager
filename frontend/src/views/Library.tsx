@@ -1165,7 +1165,7 @@ function SleeveBack({
               Remove from Library…
             </button>
           ) : null}
-          <button className="sleeve-print-button sleeve-flip-button" type="button" onClick={() => onClose()}>
+          <button className="sleeve-print-button sleeve-flip-button" title="Flip to cover" type="button" onClick={() => onClose()}>
             <span aria-hidden="true" className="sleeve-flip-icon">↺</span>
             <span className="sleeve-flip-label">Flip to cover</span>
           </button>

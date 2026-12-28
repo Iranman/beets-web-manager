@@ -121,7 +121,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
   };
 
   return (
-    <div className="flex min-h-screen min-w-0 flex-col bg-graphite-950 text-zinc-100">
+    <div className="flex min-h-screen min-w-0 flex-col text-zinc-100">
       {/* Bypass Blocks (WCAG 2.4.1): the first focusable element lets keyboard users jump the
           header's nav, job badges and System menu straight to the page. Off-screen until focused,
           then it surfaces top-left wearing the global 2px brass focus ring. */}
@@ -132,7 +132,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
         Skip to content
       </a>
       {/* Flat walnut plank: a shelf-edge border, no shadow or blur (DESIGN.md, The Flat Shelf Rule). */}
-      <header className="sticky top-0 z-20 border-b border-graphite-700 bg-graphite-900">
+      <header className="shop-fascia sticky top-0 z-20 border-b border-graphite-700">
         <div className="mx-auto flex h-[var(--bw-header-h)] max-w-full items-center gap-x-1 px-3 sm:px-4 lg:max-w-screen-2xl">
           {/* The neon sign: its walnut feathers into the header, so no divider or frame around it. */}
           <span className="-ml-1 mr-1 flex h-full shrink-0 select-none items-center sm:-ml-2 sm:mr-2">

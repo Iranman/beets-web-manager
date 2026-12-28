@@ -22,7 +22,7 @@
  */
 /* Hallmark · shape: app screen · genre: atmospheric · theme: locked (DESIGN.md, Record shelf) · redesign: full · scope: Jobs & Cleanup (views/Jobs.tsx, components/SleeveArt.tsx)
  * nav: the shell's · signature: the listening station, the running job's cover as the label of a record turning on a walnut deck under a brass progress ring and a lowered tonearm · states: running, idle, loading, error, last finished, compact second deck
- * axes: dark/roman-serif/warm · posture: operate · contrast: pass (text on --ops-wood: zinc-50 16.6:1, muted 6.75:1; the grain only darkens) · v2.0.0 */
+ * axes: dark/roman-serif/warm · posture: operate · contrast: pass (text on --ops-wood: zinc-50 11.1:1, muted 6.8:1; the grain only darkens) · v2.0.0 */
 /* Hallmark · Jobs pre-emit critique: P4 H5 E4 S4 R4 V4 · weakest: P, the cleanup drawers still hold their pre-existing panels unchanged inside */
 /* Hallmark · Jobs waive 26a, 26b · :focus-visible is the global rule at the end of this file; :active and :disabled live in the ops block (.ops-filter, MUI states) */
 /* Hallmark · Jobs answered 74 (graphite and zinc are this project's remapped theme scales), F24 (floating dialogs keep edge plus shadow), 28a (40px sleeves are not the LCP; the platter is) · "—" stays as the unknown-value marker in figures */
@@ -37,29 +37,29 @@
   /* Record shelf palette (warm dark). The scale keeps the `graphite` name so existing
      utilities pick up the warm values; it is warm charcoal/brown-black, not blue-grey. */
   --color-graphite-50: #f6f0e7;
-  --color-graphite-100: #ebe2d5;
-  --color-graphite-200: #dcd0c0;
-  --color-graphite-300: #c4b5a2;
-  --color-graphite-400: #a39481;
-  --color-graphite-500: #7d705f;
-  --color-graphite-600: #63584b;
-  --color-graphite-700: #4b4137;
-  --color-graphite-800: #342c25;
-  --color-graphite-850: #2a231d;
-  --color-graphite-900: #201a16;
-  --color-graphite-950: #171310;
+  --color-graphite-100: #f0e8dc;
+  --color-graphite-200: #e6dccd;
+  --color-graphite-300: #d9cbb7;
+  --color-graphite-400: #d3c4ae;
+  --color-graphite-500: #a08d77;
+  --color-graphite-600: #7d6853;
+  --color-graphite-700: #6c5442;
+  --color-graphite-800: #604a3a;
+  --color-graphite-850: #564334;
+  --color-graphite-900: #4e3c2d;
+  --color-graphite-950: #433326;
   /* Neutral text/panel utilities (zinc-*) follow the same warm hue at similar lightness. */
   --color-zinc-50: #faf6f0;
   --color-zinc-100: #f3ede4;
-  --color-zinc-200: #e3dace;
-  --color-zinc-300: #d2c6b6;
-  --color-zinc-400: #ab9f8f;
-  --color-zinc-500: #7f7366;
-  --color-zinc-600: #5e554b;
-  --color-zinc-700: #463e36;
-  --color-zinc-800: #2e2721;
-  --color-zinc-900: #1d1814;
-  --color-zinc-950: #120e0b;
+  --color-zinc-200: #ece4d8;
+  --color-zinc-300: #e2d7c8;
+  --color-zinc-400: #d3c6b3;
+  --color-zinc-500: #a3937e;
+  --color-zinc-600: #8f8170;
+  --color-zinc-700: #5f4b3b;
+  --color-zinc-800: #4a382a;
+  --color-zinc-900: #3b2c22;
+  --color-zinc-950: #2a1d14;
   /* Brass: the record-store accent for brand, primary actions, active nav and focus. */
   --color-brass-200: #f6dfae;
   --color-brass-300: #f0cd85;
@@ -72,26 +72,26 @@
   /* Display face for the wordmark and section headings: system serif, no web font download. */
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   /* Contrast-safe tokens (#606): muted >= 4.5:1 and field-border >= 3:1 on bg..surface-3. */
-  --color-muted: #ab9d8b;
-  --color-field-border: #8f8170;
+  --color-muted: #d0c2ae;
+  --color-field-border: #b3a08a;
   /* State colours (DESIGN.md Semantic): job and evidence state only, always with a word beside them. */
-  --color-warning: #f59e0b;
+  --color-warning: #fbbf24;
   --color-danger: #991b1b;
-  --color-danger-text: #f87171;
+  --color-danger-text: #fdb4b4;
   --color-success: #4ade80;
-  --color-info: #60a5fa;
+  --color-info: #93c5fd;
 }
 
 :root {
-  --bw-bg: #171310;
-  --bw-surface: #201a16;
-  --bw-surface-2: #2a231d;
-  --bw-surface-3: #342c25;
-  --bw-border: #4b4137;
+  --bw-bg: #433326;
+  --bw-surface: #4e3c2d;
+  --bw-surface-2: #564334;
+  --bw-surface-3: #604a3a;
+  --bw-border: #6c5442;
   --bw-border-soft: rgba(246, 222, 180, 0.13);
   --bw-text: #f6f0e7;
-  --bw-muted: #c4b5a2;
-  --bw-muted-2: #a39481;
+  --bw-muted: #dccdb7;
+  --bw-muted-2: #d3c4ae;
   --bw-accent: #d39e3f;
   --bw-accent-hover: #e2b25c;
   --bw-focus: #f0c46a;
@@ -147,19 +147,17 @@ body {
   min-width: 320px;
   min-height: 100vh;
   /* Walnut room, lit from above (DESIGN "walnut texture + directional light"). A fine static grain,
-     a warm brass light from the top, and a soft side-and-floor vignette (linear only — no radial
-     glow, per #612) sit on the deep walnut base. All static (fixed to the viewport, no animation):
+     and a warm brass light from the top (linear only — no radial glow, per #612) sit on the lit
+     walnut base; no vignette darkens the edges. All static (fixed to the viewport, no animation):
      art and text lead; the texture is barely there. The grain is an inlined SVG data URI (CSP
      img-src allows data:), so nothing is downloaded. */
   background-color: var(--bw-bg);
   background-image:
-    linear-gradient(180deg, rgba(226, 178, 92, 0.07) 0%, transparent 30%),
-    linear-gradient(90deg, rgba(8, 5, 3, 0.5) 0%, transparent 13%, transparent 87%, rgba(8, 5, 3, 0.5) 100%),
-    linear-gradient(180deg, transparent 72%, rgba(8, 5, 3, 0.4) 100%),
+    linear-gradient(180deg, rgba(226, 178, 92, 0.12) 0%, transparent 34%),
     var(--app-grain);
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
-  background-size: 100% 100%, 100% 100%, 100% 100%, 220px 220px;
-  background-attachment: fixed, fixed, fixed, fixed;
+  background-repeat: no-repeat, repeat;
+  background-size: 100% 100%, 220px 220px;
+  background-attachment: fixed, fixed;
 }
 
 button,
@@ -258,9 +256,9 @@ body {
    Both are authored SVG turbulence, inlined as data URIs (img-src allows data:), no image download. */
 @theme {
   --color-walnut-950: #140d08;
-  --color-walnut-900: #1d130c;
-  --color-walnut-800: #2a1b10;
-  --color-walnut-700: #3b2716;
+  --color-walnut-900: #422f22;
+  --color-walnut-800: #46301f;
+  --color-walnut-700: #573c26;
 }
 :root {
   /* Long horizontal grain: stretched fractal noise, low alpha, so art and text stay the focus. */
@@ -1079,7 +1077,7 @@ body {
    one wooden surface per page is the focal object. Owned by the ops-pages redesign; other pages
    add their own blocks rather than editing this one. */
 :root {
-  --ops-wood: #20150e;
+  --ops-wood: #463324;
   --ops-wood-rule: rgba(246, 222, 180, 0.14);
   --ops-rule: rgba(246, 222, 180, 0.1);
   --ops-paper: #e6d9c2;
@@ -1087,7 +1085,7 @@ body {
   --ops-vinyl: #0b0806;
   --ops-groove: #241c16;
   --ops-sheen: rgba(255, 240, 215, 0.07);
-  --ops-edge: rgba(0, 0, 0, 0.45);
+  --ops-edge: rgba(40, 22, 10, 0.3);
   --ops-tonearm: #f6dfae;
   /* Interim walnut grain until a shared wood material lands: stretched fractal noise, darkening only. */
   --ops-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005 0.34' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0 0 0 0 0 1.1 -0.38'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
@@ -1739,7 +1737,7 @@ body {
   .lib-sleeve.sleeve {
     box-shadow:
       inset 0 1px 0 rgba(255, 246, 228, 0.16),
-      inset 0 -14px 22px -16px rgba(0, 0, 0, 0.8),
+      inset 0 -14px 22px -16px rgba(40, 22, 10, 0.4),
       0 1px 0 var(--color-walnut-950),
       3px 3px 0 -1px var(--color-graphite-850),
       6px 6px 0 -2px var(--color-graphite-900),
@@ -1754,7 +1752,7 @@ body {
     left: 0;
     width: 3px;
     z-index: 2;
-    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(0, 0, 0, 0.35));
+    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(40, 22, 10, 0.18));
     pointer-events: none;
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -2078,7 +2076,7 @@ body {
   .playlists-bolder .mixtape {
     box-shadow:
       inset 0 1px 0 rgba(255, 246, 228, 0.24),
-      inset 0 -14px 22px -16px rgba(0, 0, 0, 0.7),
+      inset 0 -14px 22px -16px rgba(40, 22, 10, 0.4),
       0 0 0 1px color-mix(in srgb, var(--bw-patina) 55%, transparent),
       0 10px 20px -12px #000;
   }
@@ -2150,7 +2148,7 @@ body {
   .submissions-bolder .ops-counter-sleeve {
     box-shadow:
       inset 0 1px 0 rgba(255, 246, 228, 0.16),
-      inset 0 -16px 26px -18px rgba(0, 0, 0, 0.85),
+      inset 0 -16px 26px -18px rgba(40, 22, 10, 0.4),
       0 10px 20px -10px color-mix(in srgb, var(--color-zinc-950) 60%, transparent);
     outline-color: color-mix(in srgb, var(--bw-patina) 70%, var(--ops-edge));
   }
@@ -2162,7 +2160,7 @@ body {
     left: 0;
     width: 3px;
     z-index: 2;
-    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(0, 0, 0, 0.35));
+    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(40, 22, 10, 0.18));
     pointer-events: none;
   }
 
@@ -2366,7 +2364,7 @@ body {
   .workbench-bolder .ops-arrivals .ops-sleeve {
     box-shadow:
       inset 0 1px 0 rgba(255, 246, 228, 0.16),
-      inset 0 -14px 22px -16px rgba(0, 0, 0, 0.85),
+      inset 0 -14px 22px -16px rgba(40, 22, 10, 0.4),
       0 8px 16px -10px color-mix(in srgb, var(--color-zinc-950) 60%, transparent);
     outline-color: color-mix(in srgb, var(--bw-patina) 70%, var(--ops-edge));
   }
@@ -2378,7 +2376,7 @@ body {
     left: 0;
     width: 3px;
     z-index: 2;
-    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(0, 0, 0, 0.35));
+    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(40, 22, 10, 0.18));
     pointer-events: none;
   }
 
@@ -2529,7 +2527,7 @@ body {
     --rs-shelf: url("/assets/record-store/walnut-shelf.webp");
     --rs-paper: url("/assets/record-store/sleeve-paper.webp");
     --rs-wood: url("/assets/record-store/walnut-grain.webp");
-    --rs-wall: #15110e;
+    --rs-wall: #523c2b;
     --rs-cream: #f1dfbf;
     --rs-ink: #2c1c11;
     --rs-rule: rgb(173 133 77 / 0.44);
@@ -2544,6 +2542,11 @@ body {
   .neon-sign {
     display: flex;
     align-items: center;
+  }
+  /* The shop fascia over the lit room: the kit's walnut grain as it is (no overlay, no filter), so
+     the neon sign's own walnut feathers into real wood and the tubes carry the light. */
+  .shop-fascia {
+    background: var(--color-walnut-800) var(--rs-wood) center / cover no-repeat;
   }
   /* Phone: the record at 40px. Its right edge cuts a red glow: feathered. */
   .neon-sign-art {
@@ -2756,7 +2759,7 @@ body {
     overflow: hidden;
     border-radius: 1px;
     outline-offset: 3px;
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 2px 3px 5px rgb(0 0 0 / 0.55), 0 9px 14px rgb(0 0 0 / 0.6);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 2px 3px 5px rgb(40 22 10 / 0.45), 0 9px 14px rgb(40 22 10 / 0.4);
     transition: transform var(--dur-hover) var(--ease-out);
   }
   .recent-cover:hover,
@@ -2964,8 +2967,8 @@ body {
     padding: 0.75rem 0.5rem 0;
     border-inline: 0.75rem solid #4a2a17;
     border-image: var(--rs-wood) 30 stretch;
-    background: linear-gradient(90deg, #1e120b, #2a190e 50%, #170f0b);
-    box-shadow: 0 10px 18px -8px rgb(0 0 0 / 0.8);
+    background: linear-gradient(90deg, #3a2416, #4a2e1b 50%, #341f13);
+    box-shadow: 0 10px 18px -8px rgb(40 22 10 / 0.45);
   }
   .divider-bin::after {
     content: "";
@@ -2973,7 +2976,7 @@ body {
     height: 1.375rem;
     margin: 0 -1.25rem;
     border-radius: 2px;
-    background: linear-gradient(rgb(255 255 255 / 0.12), transparent 18%, rgb(0 0 0 / 0.4)), var(--rs-wood) center / cover;
+    background: linear-gradient(rgb(255 255 255 / 0.12), transparent 18%, rgb(40 22 10 / 0.2)), var(--rs-wood) center / cover;
     box-shadow: 0 6px 9px rgb(0 0 0 / 0.55), inset 0 1px 1px rgb(220 163 99 / 0.5);
   }
   .divider-card {
@@ -2989,7 +2992,7 @@ body {
     color: var(--rs-ink);
     text-align: left;
     background: var(--rs-divider) center / 100% 100% no-repeat;
-    filter: drop-shadow(0 3px 2px rgb(0 0 0 / 0.55));
+    filter: drop-shadow(0 3px 2px rgb(40 22 10 / 0.45));
     transition: transform var(--dur-hover) var(--ease-out), filter var(--dur-hover) var(--ease-out);
   }
   .divider-card + .divider-card {
@@ -3039,7 +3042,7 @@ body {
     width: 56%;
     height: 48%;
     border-radius: 50%;
-    background: rgb(190 118 58 / 0.2);
+    background: rgb(255 190 120 / 0.22);
     filter: blur(48px);
     pointer-events: none;
   }
@@ -3048,7 +3051,7 @@ body {
     border: 0;
     background: var(--rs-shelf) center / 100% 100% no-repeat;
     box-shadow: none;
-    filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.65));
+    filter: drop-shadow(0 10px 8px rgb(40 22 10 / 0.45));
     /* The jackets stand on the top face; the front lip stays in view below them. */
     transform: translateY(-38%);
   }
@@ -3125,6 +3128,7 @@ body {
   .sleeve-flip-icon {
     display: none;
   }
+  @media (pointer: coarse), (max-width: 39.99rem) {
   @container (max-width: 22rem) {
     .sleeve-flip-button {
       min-width: 2.75rem;
@@ -3143,6 +3147,7 @@ body {
       clip-path: inset(50%);
       white-space: nowrap;
     }
+  }
   }
 
   /* The in-place flip: the centred sleeve lifts a little off the plank as it turns over, using the
@@ -3268,7 +3273,8 @@ body {
     white-space: nowrap;
     font-size: clamp(0.625rem, 6.5cqi, 1.1rem);
     line-height: 1.2;
-    opacity: 0.72;
+    /* Quieter than the title but readable: 6.6:1 on the ivory stock, 5.0:1 on its darkest tone. */
+    opacity: 0.85;
   }
   /* The catalogue card's name sits over a short brass rule, like a typed index card. */
   .art-ph-artist .art-ph-print::after {
