@@ -26,7 +26,7 @@ During local development, Next runs at `http://localhost:3000` and rewrites `/ap
 - `/library`: library browser, attention filter, cached art, genre coverage and genre tagging jobs.
 - `/import`: AI Batch Intake, Import Review, Lidarr Wanted status/actions, and History.
 - `/clean`: duplicates, album-track integrity, artist-folder merge, and no-audio folder cleanup.
-- `/playlists`: playlist URL/text matching, M3U/Plex save, confirmed missing-track import/sync.
+- `/import?tab=playlists` (Workbench > Playlists): make or import a playlist (link, M3U, track list), preview matches, download and import missing tracks, run/resume the pipeline, repair review rows and sync to Plex. `/playlists` redirects here.
 - `/jobs`: global job monitor with filters, logs, retry, kill, and clear actions.
 - `/config`: integration status, library health, MusicBrainz coverage, config.yaml editor, restart.
 

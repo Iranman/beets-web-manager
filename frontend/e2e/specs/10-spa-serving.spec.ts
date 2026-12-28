@@ -6,7 +6,7 @@ const DEEP_LINKS: [string, string][] = [
   ['/import?tab=missing-ids', 'Missing MusicBrainz IDs'],
   ['/import', 'Workbench'],
   ['/import?tab=review', 'Workbench'],
-  ['/playlists', 'Playlists'],
+  ['/import?tab=playlists', 'Playlists'],
   ['/jobs', 'Job History'],
   ['/config', 'Settings'],
   ['/system', 'Diagnostics'],
@@ -33,6 +33,10 @@ test('tab survives a refresh; old and unknown routes redirect', async ({ page })
   await expect(page).toHaveURL(/\/jobs$/);
   await page.goto('/changes?tx=tx-1');
   await expect(page).toHaveURL(/\/import\?tx=tx-1&tab=changes$/);
+  await page.goto('/playlists');
+  await expect(page).toHaveURL(/\/import\?tab=playlists$/);
+  await page.reload();
+  await expect(page.getByRole('tab', { name: /^Playlists/ })).toHaveAttribute('aria-selected', 'true');
   await page.goto('/library/missing-ids');
   await expect(page).toHaveURL(/\/import\?tab=missing-ids$/);
   await page.goto('/no/such/page');

@@ -10,7 +10,7 @@ import { RecordMark } from '../RecordMark';
 interface Tab {
   to: string;
   label: string;
-  /** Shown instead of `label` on a phone, where four tabs and the menu share 390px (WB-01 Q1-D15). */
+  /** Shown instead of `label` on a phone, where three tabs and the menu share 390px (WB-01 Q1-D15). */
   short?: string;
 }
 
@@ -22,7 +22,6 @@ interface ShellProps {
 const TABS: Tab[] = [
   { to: '/library',   label: 'Library' },
   { to: '/import',    label: 'Workbench' },
-  { to: '/playlists', label: 'Playlists' },
   { to: '/jobs',      label: 'Jobs & Cleanup', short: 'Jobs' },
 ];
 

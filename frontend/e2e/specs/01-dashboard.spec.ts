@@ -25,7 +25,6 @@ test('nav tabs and the system menu reach every section, and System reports the r
   const nav = page.getByRole('banner');
   for (const [tab, url, heading] of [
     ['Workbench', /\/import/, 'Workbench'],
-    ['Playlists', /\/playlists/, 'Playlists'],
     ['Jobs & Cleanup', /\/jobs/, 'Job History'],
     ['Library', /\/library/, 'Browse music library'],
   ] as const) {
@@ -33,6 +32,8 @@ test('nav tabs and the system menu reach every section, and System reports the r
     await expect(page).toHaveURL(url);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
   }
+  // Playlists is a Workbench tab, not a nav entry.
+  await expect(nav.getByRole('link', { name: /^Playlists/ })).toHaveCount(0);
 
   await nav.getByRole('button', { name: 'System' }).click();
   await page.getByRole('menuitem', { name: 'Diagnostics' }).click();

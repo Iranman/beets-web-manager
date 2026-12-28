@@ -11,7 +11,7 @@ import { HistoryPanel } from '../features/history/HistoryPanel';
 import { ImportReviewPage } from '../features/importReview/ImportReviewPage';
 import type { QueueFilter } from '../features/importReview/ImportReviewPage';
 import { IntakePanel } from '../features/intake/IntakePanel';
-import { PlaylistPipelinePanel } from '../features/playlists/PlaylistPipelinePanel';
+import { PlaylistsPanel } from '../features/playlists/PlaylistsPanel';
 import { SleeveArt, albumArtSources } from '../components/SleeveArt';
 import { RecordRing } from '../components/RecordRing';
 import type { Job, JobListResponse } from '../types/api';
@@ -20,7 +20,7 @@ import LibraryChanges from './LibraryChanges';
 const TABS = [
   { id: 'intake', label: 'Import Source' },
   { id: 'acquire', label: 'Find Music' },
-  { id: 'playlists', label: 'Playlist Downloads' },
+  { id: 'playlists', label: 'Playlists' },
   { id: 'review', label: 'Review Queue' },
   { id: 'history', label: 'Recently Imported' },
   { id: 'missing-ids', label: 'Missing IDs' },
@@ -202,6 +202,8 @@ export default function Import() {
   const summarySeq = useRef(0);
   const missingSeq = useRef(0);
   const movedMissingIdsLink = searchParams.get('filter') === 'library_no_mb';
+  // The open playlist and its view, kept while another tab is shown so coming back reopens it.
+  const playlistParams = useRef<{ playlist: string; view: string }>({ playlist: '', view: '' });
 
   useEffect(() => {
     setSelectedIndex(defaultIndex);
@@ -294,8 +296,17 @@ export default function Import() {
     setSelectedIndex(Math.max(0, TAB_NAMES.indexOf(tabId)));
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('q');
-    // A playlist deep link belongs to Playlist Downloads only.
-    if (tabId !== 'playlists') nextParams.delete('playlist');
+    // A playlist deep link belongs to Playlists only; it comes back with the tab.
+    if (TABS[selectedIndex]?.id === 'playlists') {
+      playlistParams.current = { playlist: searchParams.get('playlist') ?? '', view: searchParams.get('view') ?? '' };
+    }
+    if (tabId !== 'playlists') {
+      nextParams.delete('playlist');
+      nextParams.delete('view');
+    } else {
+      if (playlistParams.current.playlist && !nextParams.has('playlist')) nextParams.set('playlist', playlistParams.current.playlist);
+      if (playlistParams.current.view && !nextParams.has('view')) nextParams.set('view', playlistParams.current.view);
+    }
     // A transaction deep link belongs to Library Changes only.
     if (tabId !== 'changes') nextParams.delete('tx');
     if (tabId === 'intake') {
@@ -318,6 +329,18 @@ export default function Import() {
     // A tab change is a navigation (Back returns to the previous tab); filter changes below replace.
     setSearchParams(nextParams);
   }
+
+  const selectPlaylist = useCallback((name: string, view = '') => {
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      nextParams.set('tab', 'playlists');
+      if (name) nextParams.set('playlist', name);
+      else nextParams.delete('playlist');
+      if (view) nextParams.set('view', view);
+      else nextParams.delete('view');
+      return nextParams;
+    });
+  }, [setSearchParams]);
 
   function syncAcquireSource(nextSource: SourceFilter) {
     const nextParams = new URLSearchParams(searchParams);
@@ -437,8 +460,14 @@ export default function Import() {
             <AcquisitionPanel initialSourceFilter={sourceParam} onSourceFilterChange={syncAcquireSource} />
           </TabPanel>
 
-          <TabPanel>
-            <PlaylistPipelinePanel initialPlaylist={searchParams.get('playlist') ?? ''} onJobStarted={() => void loadSummary(true)} />
+          {/* Stays mounted: a half-filled Add or import form survives a tab switch. */}
+          <TabPanel unmount={false}>
+            <PlaylistsPanel
+              selected={searchParams.get('playlist') ?? ''}
+              view={searchParams.get('view') ?? ''}
+              onSelect={selectPlaylist}
+              onJobStarted={() => void loadSummary(true)}
+            />
           </TabPanel>
 
           <TabPanel unmount={false}>

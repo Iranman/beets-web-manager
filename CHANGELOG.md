@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Changed
+
+- **Playlists now live in one place: Workbench > Playlists.** The separate Playlists page, the Workbench "Playlist Downloads" tab and Jobs' "Playlist Review Rows" drawer are merged into one Workbench tab, renamed "Playlists". From it you can make or import a playlist (link, M3U file or track list), preview its matches and then choose Save Playlist or Save & Download Missing (with a Download Source picker and a confirmation), open a saved playlist to run or resume its pipeline, download and import missing tracks, work through the six track-state tabs, repair review rows, and sync one playlist or all of them to Plex. The Playlists nav entry is gone. Old links still work: `/playlists` (keeping `?playlist=`) and `/jobs?tab=playlist-repair[&playlist=]` redirect to the tab. Saved playlists, manifests, checkpoints, job history and staging data are untouched, and no API changed.
+  - Duplicate controls are removed: "Scan Affected Plex Folders" (Sync to Plex covers it), the two Reconcile labels (now one "Reconcile Playlist"), and the second Sync to Plex in a saved playlist's menu when the row button already offers it.
+  - Clear Checkpoint now asks for confirmation first, because Resume Pipeline cannot continue a cleared checkpoint. Delete Playlist, Delete Staged Download and the review-row repair keep their confirmation text.
+  - The auto-sync settings are shown as a status line with a link to System, where `PLAYLIST_AUTO_SYNC` and `PLAYLIST_AUTO_SYNC_INTERVAL` are set.
+
+### Fixed
+
+- **The saved-playlists help no longer says playlists are kept under the music folder.** They are kept in the Web Manager data folder (M3U files, manifests and resumable checkpoints).
+- **System > Environment variables now says `PLAYLIST_AUTO_SYNC` and `PLAYLIST_AUTO_SYNC_INTERVAL` need a restart**, as the settings loader already treats them. The static setting metadata said they applied live.
+
 ## v0.23.0 - 2026-12-28
 
 ### Changed
