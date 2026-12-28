@@ -231,7 +231,7 @@ class Library_(unittest.TestCase):
                           proof=lambda drop, keep, rid: {"proven": self.proofs.get(os.path.basename(drop), False),
                                                          "kind": "acoustid", "reason": "test"}, **extra)
 
-    def fake_lidarr_snapshot(self, artists):
+    def fake_lidarr_snapshot(self, artists, all_artists=False):
         return {"ok": True, "outcome": "confirmed", "artists": {"7": {
             "lidarr_id": 7, "mbid": CHAINZ, "name": "2 Chainz", "path": f"/data/media/music/2 Chainz ({CHAINZ})",
             "track_file_count": 2, "track_count": 2, "missing_count": 0, "size_on_disk": 1}}, "not_in_lidarr": []}
@@ -306,14 +306,14 @@ class PlanTests(Library_):
         chainz = res["batches"][0]
         self.assertIn("acoustid", [c.get("proof") for c in chainz["collisions"]])
         # Lidarr keeps the artist somewhere else: nothing for this MBID moves.
-        with mock.patch.object(self, "fake_lidarr_snapshot", lambda a: {"ok": True, "artists": {"7": {
+        with mock.patch.object(self, "fake_lidarr_snapshot", lambda a, **k: {"ok": True, "artists": {"7": {
                 "lidarr_id": 7, "mbid": CHAINZ, "path": "/data/media/music/Two Chainz"}}}):
             res = self.preview(artist_mbid=CHAINZ)
         self.assertEqual(res["batches"], [])
         self.assertTrue(any(u["reason"] == ac.LIDARR_PATH_DIFFERS for u in res["unresolved"]))
 
     def test_lidarr_unreadable_refuses_the_preview(self):
-        with mock.patch.object(self, "fake_lidarr_snapshot", lambda a: {"ok": False, "outcome": "unavailable"}):
+        with mock.patch.object(self, "fake_lidarr_snapshot", lambda a, **k: {"ok": False, "outcome": "unavailable"}):
             with self.assertRaises(ac.ConsolidationError) as ctx:
                 self.preview()
         self.assertEqual(ctx.exception.code, "lidarr_unavailable")
@@ -461,13 +461,13 @@ class ApplyTests(Library_):
 
     def test_snapshot_failure_moves_nothing(self):
         before = tree(self.music)
-        op, res = self._apply_chainz(lidarr_snapshot=lambda a: {"ok": False, "outcome": "unavailable"})
+        op, res = self._apply_chainz(lidarr_snapshot=lambda a, **k: {"ok": False, "outcome": "unavailable"})
         self.assertFalse(res["ok"])
         self.assertFalse(res["mutated"])
         self.assertEqual(tree(self.music), before)
 
     def test_unconfigured_integrations_are_skipped(self):
-        op, res = self._apply_chainz(lidarr_snapshot=lambda a: {"ok": False, "outcome": "not_configured"},
+        op, res = self._apply_chainz(lidarr_snapshot=lambda a, **k: {"ok": False, "outcome": "not_configured"},
                                      plex_snapshot=lambda f: {"ok": False, "outcome": "not_configured"})
         self.assertTrue(res["ok"], res)
         self.assertEqual(self.lidarr_calls, [])
@@ -583,7 +583,7 @@ class FailClosedTests(Library_):
     """QA round 2 on #1007: refusals that must hold."""
 
     def _lidarr(self, rows):
-        return lambda a: {"ok": True, "outcome": "confirmed", "not_in_lidarr": [],
+        return lambda a, **k: {"ok": True, "outcome": "confirmed", "not_in_lidarr": [],
                           "artists": {str(i): r for i, r in enumerate(rows)}}
 
     def test_lidarr_path_off_the_music_root_plans_nothing(self):
@@ -732,6 +732,82 @@ class FailClosedApplyTests(Library_):
         self.assertTrue(os.path.isfile(keep))
 
 
+
+
+class FailClosedRound3Tests(Library_):
+    """QA/security round 3 on #1007."""
+
+    def test_folder_lidarr_keeps_under_another_mbid_is_never_moved(self):
+        rows = [{"lidarr_id": 7, "mbid": CHAINZ, "path": f"/data/media/music/2 Chainz ({CHAINZ})"},
+                {"lidarr_id": 9, "mbid": WAYNE, "path": f"/data/media/music/2 Chainz & Future ({CHAINZ})"}]
+
+        def snap(mbids, all_artists=False):  # like the real one: only the requested MBIDs unless all_artists
+            want = {m.lower() for m in mbids}
+            return {"ok": True, "outcome": "confirmed", "not_in_lidarr": [],
+                    "artists": {str(r["lidarr_id"]): r for r in rows if all_artists or r["mbid"] in want}}
+        res = ac.preview(self.music, adapter=self.adapter, store=self.store, artist_mbid=CHAINZ,
+                         create_transactions=False, lidarr_snapshot=snap,
+                         lidarr_root=lambda: ("/data/media/music", "x"),
+                         proof=lambda d, k, r: {"proven": False, "kind": "acoustid"})
+        mgr = {f["name"]: f["manager"] for f in res["folders"]}
+        self.assertIn(mgr[f"2 Chainz & Future ({CHAINZ})"], ("lidarr", "both"))
+        moves = [m["source"] for b in res["batches"] for m in b["moves"]]
+        self.assertEqual([m for m in moves if "& Future" in m], [])
+        self.assertIn(ac.LIDARR_OWNED_SOURCE, {u["reason"] for u in res["unresolved"]})
+
+    def test_canonical_folder_owned_by_another_lidarr_artist_is_refused(self):
+        row = {"lidarr_id": 9, "mbid": WAYNE, "path": f"/data/media/music/2 Chainz ({CHAINZ})"}
+
+        def snap(mbids, all_artists=False):
+            return {"ok": True, "outcome": "confirmed", "not_in_lidarr": [],
+                    "artists": {"9": row} if all_artists else {}}
+        res = ac.preview(self.music, adapter=self.adapter, store=self.store, artist_mbid=CHAINZ,
+                         create_transactions=False, lidarr_snapshot=snap,
+                         lidarr_root=lambda: ("/data/media/music", "x"))
+        self.assertEqual(res["batches"], [])
+        self.assertIn(ac.LIDARR_PATH_DIFFERS, {u["reason"] for u in res["unresolved"]})
+
+    def test_failed_stale_name_refresh_plans_nothing_for_the_artist(self):
+        calls = []
+
+        def spy(*a, **kw):
+            calls.append(kw["refresh"])
+            if kw["refresh"]:
+                return canonical_artist.NeedsReview(canonical_artist.PROVIDER_UNAVAILABLE, {"mbid": CHAINZ})
+            return canonical_artist.resolve(*a, **kw)
+        self.cache.put(CHAINZ, "2 Chainz", "")
+        res = self.preview(artist_mbid=CHAINZ, create_transactions=False, resolve=spy, name_fetched_at=lambda m: 1.0)
+        self.assertEqual(calls, [True])  # no later album resolves from the stale name
+        self.assertEqual(res["batches"], [])
+        self.assertIn(ac.NAME_REFRESH_FAILED, {u["reason"] for u in res["unresolved"]})
+
+    def test_no_new_plan_while_a_batch_of_that_artist_is_in_flight(self):
+        op = self.preview(artist_mbid=CHAINZ)["batches"][0]["operation_id"]
+        self.store.transition(op, "Preview", "Running")
+        res = self.preview(artist_mbid=CHAINZ)
+        self.assertEqual(res["batches"], [])
+        self.assertEqual({u["reason"] for u in res["unresolved"]}, {ac.BATCH_IN_FLIGHT})
+        self.assertEqual(res["report"]["superseded"], [])
+        self.assertEqual(self.store.get(op)["status"], "Running")
+        self.assertTrue(self.preview(artist_mbid=BACH)["batches"])  # other artists still plan
+
+    def test_a_kept_copy_that_another_step_drops_refuses_the_batch(self):
+        steps = [{"op": "quarantine", "path": "/m/a/1.flac", "kept": "/m/b/1.flac"},
+                 {"op": "repoint", "source": "/m/b/1.flac", "target": "/m/c/1.flac"}]
+        self.assertTrue(ac._kept_copy_is_dropped(steps))
+        self.assertFalse(ac._kept_copy_is_dropped(steps[:1]))
+
+
+@needs_pinned_fs
+class QuarantineKeepCrossTests(Library_):
+    def test_two_entries_naming_each_other_as_kept_are_refused(self):
+        a = self.p(f"2 Chainz feat. Ye ({CHAINZ})", f"Untracked (2019) {{{rg(4)}}}", "01.flac")
+        b = self.p(f"2 Chainz ({CHAINZ})", f"It's a Vibe (2017) {{{rg(1)}}}", "01 - Vibe.flac")
+        files = [{"path": a, "sha256": sha(a), "keep_path": b, "keep_sha256": sha(b)},
+                 {"path": b, "sha256": sha(b), "keep_path": a, "keep_sha256": sha(a)}]
+        with self.assertRaises(BeetsAdapterError):
+            self.adapter.untracked_quarantine(files, idempotency_key="s1-cross")
+        self.assertTrue(os.path.isfile(a) and os.path.isfile(b))
 
 
 class ReviewListTests(Library_):

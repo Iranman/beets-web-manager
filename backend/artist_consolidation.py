@@ -85,6 +85,11 @@ LOOSE_AUDIO = "loose_audio_in_artist_folder"
 SYMLINK = "symlink"
 UNREADABLE = "unreadable"
 LIDARR_PATH_UNMAPPED = "lidarr_path_unmapped"
+BATCH_IN_FLIGHT = "batch_in_flight"
+NAME_REFRESH_FAILED = "name_refresh_failed"
+KEEP_IS_DROPPED = "keep_is_dropped"
+#: A batch in these states may be moving files: no new plan for its artist until it settles.
+_IN_FLIGHT = ("Approved", "Running", "Recovery Required")
 #: A cached canonical name older than this is re-checked against MusicBrainz
 #: (rename detection); a fresher one is used as is, so a rerun makes no lookups.
 NAME_REFRESH_SECONDS = 30 * 86400
@@ -201,7 +206,9 @@ def _lidarr_paths(mbids: List[str], lidarr_snapshot: Callable,
     status "" = ok. Fails closed: a Lidarr artist whose path does not map
     onto the music root is returned as unmapped (its MBID gets no batch),
     and when no Lidarr path maps at all the whole preview is refused."""
-    snap = lidarr_snapshot(mbids)
+    # Every Lidarr artist, not only the audited MBIDs: a folder Lidarr keeps
+    # under another MBID (a MusicBrainz merge, a hand-edited path) is still Lidarr's.
+    snap = lidarr_snapshot(mbids, all_artists=True)
     if not snap.get("ok"):
         if snap.get("outcome") in SKIPPED_OUTCOMES:
             return {}, "not_configured", {}
@@ -231,6 +238,8 @@ def _lidarr_paths(mbids: List[str], lidarr_snapshot: Callable,
         raise ConsolidationError(LIDARR_PATH_UNMAPPED,
                                  f"None of Lidarr's {len(rows)} artist path(s) lie under its music root "
                                  f"{root}; check LIDARR_MUSIC_ROOT")
+    audited = set(mbids)  # other artists outside the root (another root folder) do not block these
+    unmapped = {m: p for m, p in unmapped.items() if m in audited}
     return out, "", unmapped
 
 
@@ -323,6 +332,7 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
         groups = {m: v for m, v in groups.items() if m == scope}
         unparsed = []
     lidarr_by_path, lidarr_status, lidarr_unmapped = _lidarr_paths(sorted(groups), lidarr_snapshot, lidarr_root)
+    in_flight = _in_flight(_store(store), set(groups)) if create_transactions else {}
 
     root_key = _key(root) + os.sep
     tracked_tops = {k[len(root_key):].split(os.sep, 1)[0] for k in tracked if k.startswith(root_key)}
@@ -353,6 +363,11 @@ def preview(root: Optional[str] = None, *, artist_mbid: str = "", adapter: Any =
             for f in group_folders:
                 unresolved.append({"path": f["path"], "reason": LIDARR_PATH_UNMAPPED,
                                    "detail": {"lidarr_path": lidarr_unmapped[mbid]}})
+            continue
+        if mbid in in_flight:
+            for f in group_folders:
+                unresolved.append({"path": f["path"], "reason": BATCH_IN_FLIGHT,
+                                   "detail": {"operation_id": in_flight[mbid]}})
             continue
         refresh = _name_is_stale(fetched_at, mbid)
         batch = _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, settings,
@@ -403,6 +418,12 @@ _REVIEW_TEXT = {
                            "Split or re-match the folder so every file belongs to one release."),
     LIDARR_PATH_DIFFERS: ("Lidarr keeps this artist in a different folder than the canonical one.",
                           "Change the artist's path in Lidarr to the canonical folder, then run Clean All again."),
+    BATCH_IN_FLIGHT: ("A consolidation of this artist is being applied or needs recovery.",
+                      "Finish, recover or roll back that consolidation, then run Clean All again."),
+    NAME_REFRESH_FAILED: ("The cached artist name is old and MusicBrainz could not confirm it.",
+                          "Run Clean All again when MusicBrainz is reachable."),
+    KEEP_IS_DROPPED: ("Two copies of a duplicate would each be kept in place of the other.",
+                      "Compare the copies and keep one by hand."),
     LIDARR_PATH_UNMAPPED: ("Lidarr's path for this artist is not under the music root Web Manager sees.",
                            "Check LIDARR_MUSIC_ROOT and the artist's path in Lidarr."),
     LIDARR_OWNED_SOURCE: ("The album sits in a folder Lidarr manages, so it is not moved out of it.",
@@ -551,6 +572,34 @@ def _supersede(st: TransactionStore, mbids: set, keep: set) -> List[str]:
             return out
 
 
+def _in_flight(st: TransactionStore, mbids: set) -> Dict[str, str]:
+    """{mbid: operation id} of batches that may be moving files right now."""
+    out: Dict[str, str] = {}
+    for status in _IN_FLIGHT:
+        offset = 0
+        while True:
+            rows, total = st.list(offset=offset, limit=500, status=status, operation="Merge Artist")
+            for row in rows:
+                try:
+                    meta = st.get(row["id"]).get("metadata") or {}
+                except KeyError:
+                    continue
+                mbid = _s(meta.get("mbid")).lower()
+                if meta.get("mutation_family") == FAMILY and mbid in mbids:
+                    out.setdefault(mbid, row["id"])
+            offset += len(rows)
+            if not rows or offset >= total:
+                break
+    return out
+
+
+def _kept_copy_is_dropped(steps: List[Dict[str, Any]]) -> bool:
+    """True when a copy one step keeps is a copy another step quarantines."""
+    drops = {_key(s.get("path") or s.get("source")) for s in steps if s["op"] in ("quarantine", "repoint")}
+    keeps = {_key(s.get("kept") or s.get("target")) for s in steps if s["op"] in ("quarantine", "repoint")}
+    return bool(drops & keeps)
+
+
 def _audio_info(path: str, tracked: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Format and bitrate, for the person comparing two copies."""
     row = tracked.get(_key(path))
@@ -569,6 +618,7 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
     review: List[Dict[str, Any]] = []
     albums: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []  # (folder, album dir, identity)
     loose: List[Tuple[Dict[str, Any], str]] = []                    # artist-level files and no-audio dirs
+    blocked = ""                                                     # a failed name refresh stops the artist
 
     def flag(path, reason, detail=None, **extra):
         row = {"path": path, "reason": reason, "detail": detail or {}, **extra}
@@ -592,14 +642,22 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
                 flag(entry.path, exc.code)
                 continue
             ident = _album_identity(entry.path, files, tracked)
+            if blocked and not ident.get("review"):
+                flag(entry.path, NAME_REFRESH_FAILED, {"reason": blocked}, retryable=True)
+                continue
             if ident.get("review") == NO_AUDIO:
                 loose.append((folder, entry.path))
                 continue
             if ident.get("review"):
                 flag(entry.path, ident["review"], ident.get("detail"))
                 continue
+            asked_refresh = first[0]
             res = resolve(ident["mb_albumartistids"], ident["albumartist"], mb_albumartistid=ident["mb_albumartistid"],
-                          folder_mbid=mbid, refresh=first[0], **settings)
+                          folder_mbid=mbid, refresh=asked_refresh, **settings)
+            if asked_refresh and isinstance(res, canonical_artist.NeedsReview) and res.retryable:
+                # The stale name could not be re-checked: plan nothing for this
+                # artist rather than build folders from a name that may be old.
+                blocked = res.reason
             if isinstance(res, canonical_artist.Resolved) or res.reason not in _NO_LOOKUP_REASONS:
                 first[0] = False  # MusicBrainz was asked (or the cache answered): refresh at most once per MBID
             if isinstance(res, canonical_artist.NeedsReview):
@@ -609,7 +667,7 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
             if os.path.basename(folder["path"]) != res.folder_name:
                 albums.append((folder, entry.path, {**ident, "resolved": res}))
 
-    if not albums or not resolved_name:
+    if blocked or not albums or not resolved_name:
         return None
     dest_name = resolved_name[mbid]
     dest = os.path.join(root, dest_name)
@@ -618,6 +676,12 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
              "canonical_folder_exists": os.path.isdir(dest),
              "folders": group_folders, "moves": [], "collisions": [], "review": review, "leftovers": [],
              "folders_removed": [], "lidarr_artist_path": "", "steps": []}
+    owner = lidarr_by_path.get(_key(dest))
+    if owner and _s(owner.get("mbid")).lower() != mbid:
+        for _f, path, _i in albums:
+            flag(path, LIDARR_PATH_DIFFERS, {"lidarr_path": _key(dest), "lidarr_mbid": owner.get("mbid"),
+                                             "canonical_folder": dest})
+        return batch
     lid = [row for k, row in lidarr_by_path.items() if _s(row.get("mbid")).lower() == mbid]
     if lid:
         lid_wm = next(k for k, row in lidarr_by_path.items() if row is lid[0])
@@ -723,6 +787,10 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
         else:
             steps.append({"op": "remove_empty_dir", "path": fpath})
             batch["folders_removed"].append(fpath)
+    if _kept_copy_is_dropped(steps):
+        for move in batch["moves"]:
+            flag(move["source"], KEEP_IS_DROPPED, {}, collision=True)
+        batch["moves"] = []
     if not batch["moves"]:
         batch["steps"] = []
     log.append(f"{canonical_name} ({mbid}): {len(batch['moves'])} album move(s), "

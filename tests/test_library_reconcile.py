@@ -119,6 +119,13 @@ class LidarrSnapshotTests(_Base):
         self.assertEqual(snap["artists"]["1"]["missing_count"], 2)
         self.assertEqual(snap["not_in_lidarr"], ["dddddddd-dddd-dddd-dddd-dddddddddddd"])
 
+    def test_all_artists_returns_every_row_from_one_get(self):
+        self.route({("GET", "/api/v1/artist"): [artist(1, A1, 8, 10, "/data/media/music/One"),
+                                                 artist(3, "cccccccc-cccc-cccc-cccc-cccccccccccc", 0, 0, "/x")]})
+        snap = rec.lidarr_snapshot([A1], all_artists=True)
+        self.assertEqual(sorted(snap["artists"]), ["1", "3"])
+        self.assertEqual(snap["not_in_lidarr"], [])
+
     def test_failures_are_classified_not_raised(self):
         cases = {
             "unavailable": urllib.error.URLError(ConnectionRefusedError()),

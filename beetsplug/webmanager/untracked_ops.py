@@ -374,6 +374,8 @@ def run_untracked_quarantine():
             if not isinstance(keep_sha, str) or not _SHA256.fullmatch(keep_sha):
                 return fail("keep_sha256 required with keep_path", "INVALID_SHA256")
         plan.append({"path": path, "sha256": sha, "keep_path": keep, "keep_sha256": keep_sha})
+    if {s["keep_path"] for s in plan if s["keep_path"]} & seen:
+        return fail("a kept copy is also listed to be quarantined", "KEEP_IS_DROPPED", 409)
 
     folder = _record_dir(record_id)
     manifest = {"record_id": record_id, "kind": "quarantine", "operation_id": op_id, "status": "applying", "files": []}
