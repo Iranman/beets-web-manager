@@ -6,7 +6,7 @@ to the validated address, and redirects are re-validated hop by hop.
 Converted paths:
   * backend.artwork_service._download_album_art_bytes  (POST /api/albums/<id>/art/url,
     _save_art_to_disk / Discogs and candidate artwork)
-  * backend.artwork_service._cache_artist_image         (Discogs artist image)
+  * backend.artwork_service._artist_image_cache_download      (verified artist photo)
   * backend.musicbrainz_service._release_art_download   (Cover Art Archive / Discogs)
 Operator-configured endpoints keep validate_outbound_url() + the allowlist.
 """
@@ -124,42 +124,60 @@ class DownloadAlbumArtBytesTests(unittest.TestCase):
         self.assertEqual(sent, ["img.example.test"])
 
 
-class CacheArtistImageTests(unittest.TestCase):
+_MBID = "0383dadf-2a4e-4d10-a46a-e9e041da8eb3"
+
+
+class ArtistPhotoDownloadTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         patcher = mock.patch.object(artwork_service, "ARTIST_IMAGE_CACHE_DIR", Path(self.tmp.name))
         patcher.start()
         self.addCleanup(patcher.stop)
+        throttle = mock.patch.object(artwork_service, "_ARTIST_PHOTO_INTERVALS", {})
+        throttle.start()
+        self.addCleanup(throttle.stop)
+        (Path(self.tmp.name) / "verified").mkdir()
+
+    def _hit(self, url, source="discogs"):
+        return {"image_url": url, "source": source}
 
     def test_public_image_is_cached_via_pinned_fetch(self):
         with mock.patch("backend.security.socket.getaddrinfo", fake_getaddrinfo(_PUBLIC)), \
                 mock.patch("backend.security._send_pinned",
                            return_value=_FakeResponse(200, _png_bytes(), {"Content-Type": "image/png"})) as send:
-            url = artwork_service._cache_artist_image("Some Artist", "https://i.discogs.example.test/a.png")
-        self.assertTrue(url.startswith("/api/artist-image-cache/"))
+            self.assertTrue(artwork_service._artist_image_cache_download(_MBID, self._hit("https://i.discogs.com/a.png")))
         self.assertEqual(send.call_args[0][0].address, _PUBLIC)
+        self.assertTrue(artwork_service._verified_artist_photo_info(_MBID)["url"].startswith(
+            f"/api/artist-image-cache/{_MBID}?v="))
 
     def test_provider_supplied_internal_url_is_not_fetched(self):
         with mock.patch.dict("os.environ", _ALLOWLIST_ENV), \
                 mock.patch("backend.security.socket.getaddrinfo", fake_getaddrinfo("127.0.0.1")), \
                 mock.patch("backend.security._send_pinned") as send:
-            self.assertEqual(artwork_service._cache_artist_image("A", "http://127.0.0.1:8337/x.png"), "")
+            self.assertFalse(artwork_service._artist_image_cache_download(_MBID, self._hit("https://i.discogs.com/x.png")))
         send.assert_not_called()
-        self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
+        self.assertEqual(list((Path(self.tmp.name) / "verified").iterdir()), [])
 
-    def test_redirect_to_private_address_is_not_followed(self):
+    def test_off_host_image_url_is_not_fetched(self):
+        with mock.patch("backend.security.socket.getaddrinfo", fake_getaddrinfo(_PUBLIC)), \
+                mock.patch("backend.security._send_pinned") as send:
+            self.assertFalse(artwork_service._artist_image_cache_download(
+                _MBID, self._hit("https://evil.example.test/a.png", "wikimedia")))
+        send.assert_not_called()
+
+    def test_redirect_off_the_image_host_is_not_followed(self):
         sent = []
 
         def fake_send(target, headers, timeout):
             sent.append(target.host)
-            return _FakeResponse(301, headers={"Location": "http://lan.example.test/admin.png"})
+            return _FakeResponse(301, headers={"Location": "https://other.example.test/a.png"})
 
-        with mock.patch("backend.security.socket.getaddrinfo",
-                        side_effect=_by_host({"lan.example.test": "192.168.1.10"})), \
+        with mock.patch("backend.security.socket.getaddrinfo", fake_getaddrinfo(_PUBLIC)), \
                 mock.patch("backend.security._send_pinned", side_effect=fake_send):
-            self.assertEqual(artwork_service._cache_artist_image("A", "https://i.discogs.example.test/a.png"), "")
-        self.assertEqual(sent, ["i.discogs.example.test"])
+            self.assertFalse(artwork_service._artist_image_cache_download(
+                _MBID, self._hit("https://upload.wikimedia.org/a.png", "wikimedia")))
+        self.assertEqual(sent, ["upload.wikimedia.org"])
 
 
 class ReleaseArtDownloadTests(unittest.TestCase):

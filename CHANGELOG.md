@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Changed
+
+- **Library: artist photos come only from the artist's verified MusicBrainz identity.** The artist photo used to be the first result of a Discogs *name* search, so an artist could get an unrelated artist's photo. It is now resolved only from the Artist MBID Beets already stores (`mb_albumartistid` on the artist's own single-artist albums, or the `(MBID)` stamp on its folder; none or more than one means no photo). Web Manager asks MusicBrainz for the artist's links and takes, in order: the Wikidata item's image (P18) on Wikimedia Commons, kept only under a free licence (public domain, CC0, CC BY, CC BY-SA; non-free, NC/ND and unknown licences are refused) with its licence, author and file page stored; then the MusicBrainz-linked Discogs artist's primary image (only with `DISCOGS_TOKEN`). There is no name search anywhere; no verified link means no photo and the UI shows its placeholder. Lookups are lazy, one artist at a time, every request goes through `provider_boundary.opened_public` limited to that step's host (musicbrainz.org, www.wikidata.org, commons.wikimedia.org, upload.wikimedia.org, api.discogs.com, i.discogs.com, each redirect re-checked), and results are cached by MBID under the metadata cache's `artist-images/verified/` folder: a miss for a week, a provider outage or rate limit for an hour. Lookups run one at a time and are spaced per host (MusicBrainz about 1/s; Wikimedia 6.5 s apart, inside its 10 requests/minute limit for clients whose User-Agent carries no contact address), so a large Library fills in its photos gradually rather than at once. `GET /api/artist-image-url` takes `mbid=` (or `artist=`, mapped to the stored MBID) and returns `{ok, url, source: "wikimedia"|"discogs"|"local"|"", license, license_url, attribution, source_url, mb_artistid}`; `local` is one of the artist's own album covers, matched by MBID, never by name. Library artists carry `mb_artistid`, `image_license`, `image_attribution` and `image_source_url`. Photos cached by the old name search stay on disk but are never served again. Photos are display-only: never written into music files or tags, Plex or MusicBrainz. No operator action.
+
 ## v0.24.0 - 2026-12-28
 
 ### Added

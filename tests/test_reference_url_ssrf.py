@@ -282,7 +282,8 @@ class ProviderBoundaryOpenerTests(unittest.TestCase):
         expected = {
             ("routes_submissions.py", "_fetch_open_graph_metadata"),
             ("backend/artwork_service.py", "_download_album_art_bytes"),
-            ("backend/artwork_service.py", "_cache_artist_image"),
+            ("backend/artwork_service.py", "_artist_image_cache_download"),
+            ("backend/artwork_service.py", "_artist_photo_json"),
             ("backend/musicbrainz_service.py", "_release_art_download"),
         }
         for rel, func_name in expected:
