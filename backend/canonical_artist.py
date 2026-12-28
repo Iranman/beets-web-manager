@@ -189,6 +189,12 @@ _SEPARATORS = tuple(sorted({sep for sep in (os.sep, os.altsep, "/", "\\", "\0") 
 _DRIVE_RE = re.compile(r"^[a-zA-Z]:")
 
 
+def _replace_drive(text: str, drive_sep_replace: str) -> str:
+    # beets.dbcore.db.FormattedMapping._get_formatted: a value that starts with
+    # "X:" has every letter-colon replaced.
+    return re.sub(r"(?<=[a-zA-Z]):", drive_sep_replace, text) if _DRIVE_RE.match(text) else text
+
+
 def _replace_separators(text: str, sep_replace: str) -> str:
     for sep in _SEPARATORS:
         text = text.replace(sep, sep_replace)
@@ -223,19 +229,20 @@ def folder_name(canonical_name: str, mbid: str,
     if any(sep in sep_replace or sep in drive_sep_replace for sep in _SEPARATORS):
         raise ValueError("sep_replace/drive_sep_replace must not contain a path separator")
     name = _s(canonical_name)
-    if _DRIVE_RE.match(name):
-        name = re.sub(r"(?<=[a-zA-Z]):", drive_sep_replace, name)
+    name = _replace_drive(name, drive_sep_replace)
     text = f"{_replace_separators(name, sep_replace)} ({_s(mbid).lower()})"
     if asciify:
         from unidecode import unidecode  # Beets' own dependency
-        text = _replace_separators(unidecode(unicodedata.normalize("NFC", text)), sep_replace)
+        text = _replace_drive(_replace_separators(unidecode(unicodedata.normalize("NFC", text)), sep_replace),
+                              drive_sep_replace)
     first = _truncate(sanitize_component(text, replacements), max_length)
     second = sanitize_component(first, replacements)
     if _truncate(second, max_length) == second:
         out = second
     else:
         out = _truncate(sanitize_component(first, BEETS_FALLBACK_REPLACEMENTS), max_length)
-    out = _replace_separators(out, sep_replace)
+    # Again on the result: asciify or a replace: rule can create a leading "X:".
+    out = _replace_drive(_replace_separators(out, sep_replace), drive_sep_replace)
     if out.strip() in ("", ".", ".."):
         raise ValueError("folder name would be empty or a dot directory")
     return out
