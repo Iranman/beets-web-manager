@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from backend import artist_consolidation as ac
-from tests.test_artist_consolidation import Library_
+from tests.test_artist_consolidation import CHAINZ, Library_, rg, write_flac
 
 
 class _Cancel(Library_):
@@ -21,11 +21,11 @@ class _Cancel(Library_):
         self.reads = []
         real = ac._album_identity
 
-        def counted(folder, files, tracked):
+        def counted(folder, files, tracked, **kw):
             self.reads.append(folder)
             if len(self.reads) == self.cancel_at:
                 self.cancel.set()  # the operator clicks Cancel while this album is read
-            return real(folder, files, tracked)
+            return real(folder, files, tracked, **kw)
 
         self.cancel_at = 2
         p = mock.patch.object(ac, "_album_identity", side_effect=counted)
@@ -60,6 +60,76 @@ class PreviewCancelTests(_Cancel):
             self.preview(cancel_event=self.cancel)
         self.assertEqual(self.reads, [])
         self.assertEqual(self.state(), ([], None))
+
+
+class PlanLoopCancelTests(Library_):
+    """Delta QA #1017: the move-planning loop (hashes, AcoustID proofs) and a
+    large album's tag reads stop at the next file after a cancel."""
+
+    def _preview(self, cancel, proof):
+        return ac.preview(self.music, adapter=self.adapter, store=self.store,
+                          lidarr_snapshot=self.fake_lidarr_snapshot,
+                          lidarr_root=lambda: ("/data/media/music", "LIDARR_MUSIC_ROOT"),
+                          proof=proof, cancel_event=cancel)
+
+    def test_cancel_during_move_planning_stops_hashes_and_proofs(self):
+        cancel = threading.Event()
+        for n in range(50, 56):  # more albums to plan after the cancel
+            d = self.p(f"2 Chainz x Extra ({CHAINZ})", f"Album {n} (2020) {{{rg(n)}}}")
+            fs = [os.path.join(d, f"0{t} T.flac") for t in (1, 2, 3)]
+            for t, f in enumerate(fs, 1):
+                write_flac(f, track=t, rgid=rg(n), samples=40000 + n + t)
+            self.add_tracked(fs)
+        calls = {"after_cancel": 0, "sha_after": 0, "proof_after": 0}
+        real_new, real_col, real_sha = ac._plan_new, ac._plan_collision, ac._sha256
+
+        def wrap(real):
+            def f(*a, **k):
+                if cancel.is_set():
+                    calls["after_cancel"] += 1
+                if CHAINZ in a[0]:  # cancel while the first 2 Chainz album move is planned
+                    cancel.set()
+                return real(*a, **k)
+            return f
+
+        def sha(path):
+            if cancel.is_set():
+                calls["sha_after"] += 1
+            return real_sha(path)
+
+        def proof(drop, keep, rid=""):
+            if cancel.is_set():
+                calls["proof_after"] += 1
+            return {"proven": False, "kind": "acoustid", "reason": "test"}
+
+        with mock.patch.object(ac, "_plan_new", side_effect=wrap(real_new)), \
+                mock.patch.object(ac, "_plan_collision", side_effect=wrap(real_col)), \
+                mock.patch.object(ac, "_sha256", side_effect=sha), \
+                self.assertRaisesRegex(RuntimeError, "^cancelled$"):
+            self._preview(cancel, proof)
+        self.assertEqual(calls["after_cancel"], 0)   # was 9 more album plans
+        self.assertEqual(calls["proof_after"], 0)    # was 1 AcoustID proof
+        self.assertLessEqual(calls["sha_after"], 1)  # was 24 full-file hashes
+        self.assertEqual(self.store.list(limit=100)[1], 0)
+
+    def test_large_album_stops_within_one_file(self):
+        cancel = threading.Event()
+        d = self.p(f"2 Chainz x Big ({CHAINZ})", f"Big (2021) {{{rg(60)}}}")
+        for t in range(1, 21):  # untracked: every file's tags are read
+            write_flac(os.path.join(d, f"{t:02d} T.flac"), track=t, rgid=rg(60))
+        reads = []
+        real = ac._read_tags
+
+        def read(path):
+            if os.path.dirname(path) == d:
+                reads.append(path)
+                cancel.set()
+            return real(path)
+
+        with mock.patch.object(ac, "_read_tags", side_effect=read), \
+                self.assertRaisesRegex(RuntimeError, "^cancelled$"):
+            self._preview(cancel, lambda *a: {"proven": False})
+        self.assertEqual(len(reads), 1)
 
 
 class _CleanAll(_Cancel):

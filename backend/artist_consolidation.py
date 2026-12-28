@@ -243,13 +243,15 @@ def _lidarr_paths(mbids: List[str], lidarr_snapshot: Callable,
     return out, "", unmapped
 
 
-def _album_identity(folder: str, files: List[str], tracked: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+def _album_identity(folder: str, files: List[str], tracked: Dict[str, Dict[str, Any]],
+                    cancel_event: Any = None) -> Dict[str, Any]:
     """Identity of one album folder: every audio file's (tracked: Beets row;
     untracked: its tags) artist MBIDs must agree."""
     audio, idents, rgs = [], set(), set()
     for f in files:
         if not _is_audio(f):
             continue
+        _check_cancel(cancel_event)
         row = tracked.get(_key(f))
         try:
             tags = dict(row) if row else _read_tags(f)
@@ -655,7 +657,7 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
             except ConsolidationError as exc:
                 flag(entry.path, exc.code)
                 continue
-            ident = _album_identity(entry.path, files, tracked)
+            ident = _album_identity(entry.path, files, tracked, cancel_event=cancel_event)
             if blocked and not ident.get("review"):
                 flag(entry.path, NAME_REFRESH_FAILED, {"reason": blocked}, retryable=True)
                 continue
@@ -717,12 +719,14 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
     dest_rgs: Dict[str, List[str]] = {}
     if os.path.isdir(dest):
         for entry in os.scandir(dest):
+            _check_cancel(cancel_event)
             if entry.is_dir(follow_symlinks=False):
                 dest_rgs.setdefault(_folder_rg(entry.path, tracked), []).append(entry.path)
     planned_rgs: Dict[str, str] = {}
     moved_out: Dict[str, set] = {}
 
     for folder, album_dir, ident in albums:
+        _check_cancel(cancel_event)
         if _key(folder["path"]) in lidarr_by_path:
             flag(album_dir, LIDARR_OWNED_SOURCE, {"folder": folder["path"]})
             continue
@@ -740,7 +744,8 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
             flag(album_dir, DESTINATION_RG_AMBIGUOUS, {"rg": rg, "existing": existing}, collision=True)
             continue
         if existing:
-            planned = _plan_collision(album_dir, existing[0], ident, tracked, artpaths, proof)
+            planned = _plan_collision(album_dir, existing[0], ident, tracked, artpaths, proof,
+                                      cancel_event=cancel_event)
             if planned.get("review"):
                 flag(album_dir, planned["review"], planned.get("detail"), collision=True)
                 continue
@@ -751,7 +756,7 @@ def _plan_artist(root, mbid, group_folders, tracked, artpaths, lidarr_by_path, s
             if os.path.lexists(target_new):
                 flag(album_dir, DESTINATION_NAME_TAKEN, {"existing": target_new}, collision=True)
                 continue
-            planned = _plan_new(album_dir, target_new, ident, tracked, artpaths)
+            planned = _plan_new(album_dir, target_new, ident, tracked, artpaths, cancel_event=cancel_event)
         if rg:
             planned_rgs[rg] = album_dir
         steps.extend(planned["steps"])
@@ -830,7 +835,7 @@ def _art_step(album_ids: Iterable[int], artpaths: Dict[int, str], old: str, new:
             for aid in sorted(set(album_ids)) if _key(artpaths.get(aid, "")) == _key(old)]
 
 
-def _plan_new(album_dir, target, ident, tracked, artpaths) -> Dict[str, Any]:
+def _plan_new(album_dir, target, ident, tracked, artpaths, cancel_event=None) -> Dict[str, Any]:
     files, dirs = _walk_files(album_dir)
     album_ids = [a["album_id"] for a in ident["audio"] if a["album_id"]]
     if not any(_key(f) in tracked for f in files):
@@ -840,6 +845,7 @@ def _plan_new(album_dir, target, ident, tracked, artpaths) -> Dict[str, Any]:
     steps += [{"op": "create_dir", "path": os.path.join(target, os.path.relpath(d, album_dir))}
               for d in sorted(dirs, key=lambda d: (d.count(os.sep), d))]
     for f in files:
+        _check_cancel(cancel_event)  # before each file's hash
         dst = os.path.join(target, os.path.relpath(f, album_dir))
         row = tracked.get(_key(f))
         if row:
@@ -852,7 +858,7 @@ def _plan_new(album_dir, target, ident, tracked, artpaths) -> Dict[str, Any]:
     return {"destination": target, "file_count": len(files), "steps": steps}
 
 
-def _plan_collision(album_dir, existing, ident, tracked, artpaths, proof) -> Dict[str, Any]:
+def _plan_collision(album_dir, existing, ident, tracked, artpaths, proof, cancel_event=None) -> Dict[str, Any]:
     """The destination already holds this release group. Per file: the same
     audio (bytes or AcoustID proof) is quarantined (a tracked duplicate's row
     is re-pointed at the existing file first); a track the destination lacks
@@ -865,6 +871,7 @@ def _plan_collision(album_dir, existing, ident, tracked, artpaths, proof) -> Dic
     dest_audio = []
     for f in dest_files:
         if _is_audio(f):
+            _check_cancel(cancel_event)
             row = tracked.get(_key(f))
             try:
                 tags = dict(row) if row else _read_tags(f)
@@ -879,6 +886,7 @@ def _plan_collision(album_dir, existing, ident, tracked, artpaths, proof) -> Dic
     leftovers: List[Dict[str, Any]] = []
     new_dirs = set()
     for f in files:
+        _check_cancel(cancel_event)  # before each file's hash
         dst = os.path.join(existing, os.path.relpath(f, album_dir))
         src = by_path.get(_key(f))
         if src is None:  # non-audio
@@ -911,6 +919,8 @@ def _plan_collision(album_dir, existing, ident, tracked, artpaths, proof) -> Dic
         if src["tracked"] and keep["tracked"]:
             return {"review": BOTH_TRACKED, "detail": {"path": f, "existing": keep["path"]}}
         sha, keep_sha = _sha256(f), _sha256(keep["path"])
+        if sha != keep_sha:
+            _check_cancel(cancel_event)  # before the (AcoustID) proof
         evidence = {"proven": True, "kind": "bytes"} if sha == keep_sha else proof(f, keep["path"], src["mb_trackid"])
         if not evidence.get("proven"):
             return {"review": DUPLICATE_UNPROVEN, "detail": {"path": f, "existing": keep["path"],
