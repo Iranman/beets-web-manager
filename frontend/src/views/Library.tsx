@@ -14,6 +14,7 @@ import { useEngineOffline, useReloadOnEngineReturn } from '../components/EngineO
 import { RecordRing } from '../components/RecordRing';
 import { SleeveNowPlaying, SleevePlayButton, useSleevePlayer, type Playback } from '../components/SleevePlayer';
 import CoverFlow, { type CoverFlowItem } from '../components/CoverFlow';
+import { AlbumPlaceholder, ArtistPlaceholder, Artwork } from '../components/SleeveArt';
 
 type SearchScope = 'all' | 'artists' | 'albums' | 'tracks';
 type ArtistSort = 'alpha' | 'albums' | 'tracks';
@@ -192,103 +193,49 @@ function runArtistImageFetchThrottled<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
+/** Who made an artist photo and under what licence, when the artist image API reports it. */
+type ArtistPhotoCredit = { attribution?: string; license?: string; sourceUrl?: string };
+
 // Falls back to an album cover immediately, then swaps in a real locally-cached
-// artist photo (fetched from Discogs and stored under /api/artist-image-cache)
-// once available, so artists aren't stuck showing a borrowed album cover forever.
-function useArtistArtUrl(artist: LibraryArtist, libraryVersion?: number) {
-  const [fetchedUrl, setFetchedUrl] = useState('');
+// artist photo (stored under /api/artist-image-cache) once available, so artists
+// aren't stuck showing a borrowed album cover forever. `withCredit` (the one open
+// artist's header) also asks when a photo is already cached, for its licence and
+// attribution; the crate cards never do, so a big library makes no extra requests.
+function useArtistArtUrl(artist: LibraryArtist, libraryVersion?: number, withCredit = false) {
+  const [fetched, setFetched] = useState<{ url: string; credit: ArtistPhotoCredit | null }>({ url: '', credit: null });
   const hasCachedImage = Boolean(artist.artist_image_url || artist.image_url);
   const artistName = artist.name;
 
   useEffect(() => {
-    setFetchedUrl('');
-    if (hasCachedImage || !artistName) return undefined;
+    setFetched({ url: '', credit: null });
+    if ((hasCachedImage && !withCredit) || !artistName) return undefined;
     let cancelled = false;
     runArtistImageFetchThrottled(() => getArtistImageUrl(artistName))
       .then((res) => {
-        if (!cancelled && res.ok && res.url) setFetchedUrl(res.url);
+        if (cancelled || !res.ok || !res.url) return;
+        const credit = { attribution: res.attribution?.trim(), license: res.license?.trim(), sourceUrl: res.source_url?.trim() };
+        setFetched({ url: res.url, credit: credit.attribution || credit.license ? credit : null });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [artistName, hasCachedImage]);
+  }, [artistName, hasCachedImage, withCredit]);
 
-  if (fetchedUrl) return addVersion(fetchedUrl, libraryVersion);
-  return artistArtUrl(artist, libraryVersion);
+  if (fetched.url) return { url: addVersion(fetched.url, libraryVersion), credit: fetched.credit };
+  return { url: artistArtUrl(artist, libraryVersion), credit: null };
 }
 
-function initials(name: string) {
-  return name
-    .replace(/^the\s+/i, '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('');
-}
-
-// Placeholder sleeve for albums without art: a record half out of a plain card sleeve, with the
-// album's initial printed on the blank sleeve in the display serif. Designed, never a grey box.
-function SleevePlaceholder({ initial }: { initial?: string }) {
+// The photo credit, small under the artist's name: shown only for a real photo whose source
+// reported one. The source link opens only when it is a plain web address.
+function PhotoCredit({ credit }: { credit: ArtistPhotoCredit }) {
+  const text = [credit.attribution, credit.license].filter(Boolean).join(' · ');
+  const href = credit.sourceUrl && /^https?:\/\//i.test(credit.sourceUrl) ? credit.sourceUrl : '';
   return (
-    <span className="relative flex h-full w-full items-center justify-center bg-graphite-850" data-testid="sleeve-placeholder">
-      <svg aria-hidden="true" className="h-3/4 w-3/4" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="62" cy="50" r="36" className="fill-zinc-950" />
-        <circle cx="62" cy="50" r="29" className="stroke-graphite-800" strokeWidth="1" />
-        <circle cx="62" cy="50" r="22" className="stroke-graphite-800" strokeWidth="1" />
-        <circle cx="62" cy="50" r="11" className="fill-brass-700" />
-        <circle cx="62" cy="50" r="2" className="fill-graphite-950" />
-        <rect x="8" y="12" width="56" height="76" rx="2" className="fill-graphite-800 stroke-graphite-700" />
-        <circle cx="36" cy="50" r="10" className="stroke-graphite-700" strokeWidth="1.5" />
-      </svg>
-      {initial ? <span aria-hidden="true" className="lib-sleeve-initial">{initial}</span> : null}
-      <span className="sr-only">No cover art</span>
-    </span>
-  );
-}
-
-function Artwork({
-  src,
-  fallbackSrc = '',
-  label,
-  fallback,
-  className,
-}: {
-  src: string;
-  fallbackSrc?: string;
-  label: string;
-  fallback: ReactNode;
-  className: string;
-}) {
-  const [failures, setFailures] = useState(0);
-
-  useEffect(() => {
-    setFailures(0);
-  }, [src, fallbackSrc]);
-
-  const current = failures === 0 ? src : failures === 1 ? fallbackSrc : '';
-
-  return (
-    <div className={cx('flex shrink-0 items-center justify-center overflow-hidden bg-graphite-900 text-xs font-semibold text-zinc-300', className)}>
-      {current ? (
-        <img
-          alt={label}
-          className="h-full w-full object-cover"
-          loading="lazy"
-          src={current}
-          onError={() => setFailures((n) => n + 1)}
-        />
-      ) : (
-        // No portrait: initials printed on a record label, grooves around it (authored CSS, no image).
-        typeof fallback === 'string' ? (
-          // Initials keep the image's accessible name, so a card named by its art reads the same either way.
-          <span aria-label={label} className="lib-groove flex h-full w-full items-center justify-center" role="img">
-            <span className="lib-label">{fallback}</span>
-          </span>
-        ) : fallback
-      )}
-    </div>
+    <p className="lib-photo-credit" data-testid="artist-photo-credit">
+      <span>Photo: </span>
+      {href ? <a href={href} rel="noopener noreferrer" target="_blank">{text}</a> : <span>{text}</span>}
+    </p>
   );
 }
 
@@ -479,7 +426,7 @@ function ArtistCard({
   onSelect: (artist: LibraryArtist) => void;
 }) {
   const name = displayArtistName(artist);
-  const artUrl = useArtistArtUrl(artist, libraryVersion);
+  const { url: artUrl } = useArtistArtUrl(artist, libraryVersion);
 
   // A record in the crate: the artist's art as a sleeve, the name and one line of counts under it.
   return (
@@ -491,7 +438,7 @@ function ArtistCard({
       <span className="sleeve lib-sleeve relative block aspect-square w-full">
         <Artwork
           className="sleeve-face h-full w-full"
-          fallback={initials(name) || 'A'}
+          fallback={<ArtistPlaceholder label={`${name} artwork, no photo`} name={stripStamps(artist.name)} />}
           label={`${name} artwork`}
           src={artUrl}
         />
@@ -604,7 +551,7 @@ function RecentWall({
                 <button aria-label={`${title} by ${artistName}`} className="recent-cover" type="button" onClick={() => onOpen(row)}>
                   <Artwork
                     className="h-full w-full"
-                    fallback={<SleevePlaceholder initial={title.trim()[0]?.toUpperCase()} />}
+                    fallback={<AlbumPlaceholder artist={stripStamps(row.artist.name)} title={stripStamps(row.album.album)} />}
                     fallbackSrc={albumDiskArtFallbackUrl(row.album, libraryVersion)}
                     label=""
                     src={albumArtUrl(row.album, libraryVersion)}
@@ -760,7 +707,7 @@ function AlbumCard({
       >
         <Artwork
           className="sleeve-face h-full w-full"
-          fallback={<SleevePlaceholder initial={title.trim()[0]?.toUpperCase()} />}
+          fallback={<AlbumPlaceholder artist={stripStamps(artist.name)} title={stripStamps(album.album)} />}
           label={`${title} cover`}
           fallbackSrc={albumDiskArtFallbackUrl(album, libraryVersion)}
           src={albumArtUrl(album, libraryVersion)}
@@ -916,7 +863,7 @@ function AlbumFlow({
       art: (
         <Artwork
           className="h-full w-full"
-          fallback={<SleevePlaceholder initial={title.trim()[0]?.toUpperCase()} />}
+          fallback={<AlbumPlaceholder artist={stripStamps(artist.name)} title={stripStamps(album.album)} />}
           fallbackSrc={albumDiskArtFallbackUrl(album, libraryVersion)}
           label=""
           src={albumArtUrl(album, libraryVersion)}
@@ -1002,7 +949,7 @@ function ArtistDetail({
   onFlipClosed: () => void;
 }) {
   const name = displayArtistName(artist);
-  const artUrl = useArtistArtUrl(artist, libraryVersion);
+  const { url: artUrl, credit } = useArtistArtUrl(artist, libraryVersion, true);
   const flow = view === 'coverflow';
 
   return (
@@ -1024,7 +971,7 @@ function ArtistDetail({
       >
         <Artwork
           className={cx('rounded-sm ring-1 ring-black/40', flow ? 'h-12 w-12 sm:h-14 sm:w-14' : 'h-28 w-28 sm:h-36 sm:w-36')}
-          fallback={initials(name) || 'A'}
+          fallback={<ArtistPlaceholder label={`${name} artwork, no photo`} name={stripStamps(artist.name)} />}
           label={`${name} artwork`}
           src={artUrl}
         />
@@ -1042,6 +989,7 @@ function ArtistDetail({
             <span>{countLabel(albumCount(artist.albums), 'album')}</span>
             <span>{countLabel(countTracks(artist), 'track')}</span>
           </p>
+          {credit ? <PhotoCredit credit={credit} /> : null}
         </div>
       </div>
 

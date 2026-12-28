@@ -74,7 +74,7 @@ import {
 import { SleeveNowPlaying, SleevePlayButton, useSleevePlayer } from '../../components/SleevePlayer';
 import type { IdentityRejectionSource, MatchBucket, MatchConfidenceLevel, TrackRow, TargetPreviewState, SelectedMatch } from './importReviewDecision';
 import { MusicBrainzUnavailableNotice, acoustidNotCheckedText, fingerprintNotCheckedLabel } from '../../components/MusicBrainzUnavailableNotice';
-import { BlankSleeve } from '../../components/SleeveArt';
+import { AlbumPlaceholder } from '../../components/SleeveArt';
 import type {
   AiSuggestResponse,
   ReviewPreflight,
@@ -721,8 +721,9 @@ function candidateName(candidate: ReviewCandidate): string {
 /**
  * A small square recognition thumbnail for an edition candidate, showing release-level
  * Cover Art Archive art fetched-and-stored by the server. Purely visual: it never touches
- * identity, matching, or any action. Falls back to the calm BlankSleeve on no id / miss /
- * error so the layout never shifts and no broken-image icon shows.
+ * identity, matching, or any action. Falls back to the ivory jacket on no id / miss / error so
+ * the layout never shifts and no broken-image icon shows; while the art is being asked for, the
+ * sleeve stays plain (no placeholder flash before real art).
  */
 export function EditionArtThumb({
   mbid,
@@ -737,10 +738,12 @@ export function EditionArtThumb({
 }) {
   const [artUrl, setArtUrl] = useState('');
   const [artFailed, setArtFailed] = useState(false);
+  const [pending, setPending] = useState(() => isMusicBrainzUuid(mbid));
   useEffect(() => {
     let cancelled = false;
     setArtUrl('');
     setArtFailed(false);
+    setPending(isMusicBrainzUuid(mbid));
     if (!isMusicBrainzUuid(mbid)) return undefined;
     getReleaseArt(mbid as string, artist, album, 'release')
       .then((res) => {
@@ -748,6 +751,9 @@ export function EditionArtThumb({
       })
       .catch(() => {
         if (!cancelled) setArtFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setPending(false);
       });
     return () => {
       cancelled = true;
@@ -767,8 +773,8 @@ export function EditionArtThumb({
           width={size}
           onError={() => setArtFailed(true)}
         />
-      ) : (
-        <BlankSleeve />
+      ) : pending ? null : (
+        <AlbumPlaceholder />
       )}
     </span>
   );
