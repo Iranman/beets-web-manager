@@ -64,17 +64,23 @@ describe('record store brightness', () => {
     const files = readdirSync(resolve(__dirname, '../src'), { recursive: true, encoding: 'utf8' })
       .filter((f) => /\.tsx?$/.test(f));
     // Tailwind's own state hues (the brand scales, brass/graphite/zinc, are covered by the token tests).
-    const hues = /\btext-((?:red|rose|amber|emerald|sky|green|yellow|orange|blue|cyan|teal|lime|pink|purple|violet|indigo|fuchsia)-\d{2,3})\b/g;
+    const hues = /\btext-((?:red|rose|amber|emerald|sky|green|yellow|orange|blue|cyan|teal|lime|pink|purple|violet|indigo|fuchsia)-\d{2,3})(?:\/(\d{1,3}))?(?![\w-])/g;
     const used = new Set<string>();
     for (const f of files) {
-      for (const m of readFileSync(resolve(__dirname, '../src', f), 'utf8').matchAll(hues)) used.add(m[1]);
+      for (const m of readFileSync(resolve(__dirname, '../src', f), 'utf8').matchAll(hues)) used.add(m[2] ? `${m[1]}/${m[2]}` : m[1]);
     }
     const surfaces = ['bw-bg', 'bw-surface', 'bw-surface-2', 'bw-surface-3'].map(token);
+    // An opacity modifier (text-emerald-400/90) is measured as the colour composited over each surface.
+    const over = (fg: string, bg: string, alpha: number) => '#' + [1, 3, 5].map((i) => Math.round(
+      parseInt(fg.slice(i, i + 2), 16) * alpha + parseInt(bg.slice(i, i + 2), 16) * (1 - alpha),
+    ).toString(16).padStart(2, '0')).join('');
     const failures: string[] = [];
     for (const name of used) {
-      const hex = value(name);
+      const [base, pct] = name.split('/');
+      const hex = value(base);
       expect(hex, name).not.toBe('');
-      const worst = Math.min(...surfaces.map((s) => contrast(hex, s)));
+      const alpha = pct ? Number(pct) / 100 : 1;
+      const worst = Math.min(...surfaces.map((s) => contrast(over(hex, s, alpha), s)));
       if (worst < 4.5) failures.push(`text-${name} ${hex} ${worst.toFixed(2)}:1`);
     }
     expect(used.size).toBeGreaterThan(10);

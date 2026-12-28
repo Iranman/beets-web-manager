@@ -253,7 +253,8 @@ body {
     color: var(--bw-muted);
   }
   .lib-review.is-flag {
-    color: var(--bw-accent);
+    /* brass-300: the brass look at 6.5:1 on the lit room (brass-500 fell to 4.1:1). */
+    color: var(--color-brass-300);
     border-color: color-mix(in srgb, var(--bw-accent) 55%, transparent);
   }
   .lib-review.is-ok {
