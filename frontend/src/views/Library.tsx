@@ -551,7 +551,8 @@ function RecentWall({
                 <button aria-label={`${title} by ${artistName}`} className="recent-cover" type="button" onClick={() => onOpen(row)}>
                   <Artwork
                     className="h-full w-full"
-                    fallback={<AlbumPlaceholder artist={stripStamps(row.artist.name)} title={stripStamps(row.album.album)} />}
+                    // The caption over the cover already prints the title and artist: the jacket stays blank.
+                    fallback={<AlbumPlaceholder />}
                     fallbackSrc={albumDiskArtFallbackUrl(row.album, libraryVersion)}
                     label=""
                     src={albumArtUrl(row.album, libraryVersion)}
