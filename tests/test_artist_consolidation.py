@@ -345,8 +345,9 @@ class PlanTests(Library_):
     def test_import_after_consolidation_resolves_to_the_canonical_folder(self):
         # Stub for the $canonical_artist path field: the same resolver call an
         # import makes for a feat. credit gives the consolidated folder.
-        res = canonical_artist.resolve([CHAINZ], "2 Chainz feat. Drake", mb_albumartistid=CHAINZ,
-                                       **ac.resolver_settings(self.adapter))
+        settings = ac.resolver_settings(self.adapter)
+        self.assertEqual(settings["drive_sep_replace"], beets_config["drive_sep_replace"].as_str())
+        res = canonical_artist.resolve([CHAINZ], "2 Chainz feat. Drake", mb_albumartistid=CHAINZ, **settings)
         self.assertEqual(os.path.join(self.music, res.folder_name), self.canon)
 
 
