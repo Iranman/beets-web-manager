@@ -72,12 +72,16 @@ class RealApplyTests(unittest.TestCase):
         self.adapter.modify.assert_not_called()
 
     def test_resume_of_an_empty_plan_rescans_and_reports_the_refusal(self):
+        """A saved legacy operation is not resumed: the step previews the
+        consolidation instead, and the old transaction is left as it was."""
         tx = self.store.create(operation_type="Artist Folder Reconcile", status="Preview", metadata={})
         log = []
-        with mock.patch.object(ms, "_stamp_artist_folder_scan",
-                               return_value={"ok": True, "candidates": [{"name": "A"}], "skipped": []}):
+        preview = {"ok": True, "report": {"artists_audited": 1, "duplicate_folders": {"total": 0}, "album_moves": 0},
+                   "unresolved": [], "batches": []}
+        with mock.patch("backend.artist_consolidation.preview", return_value=preview):
             res = ms._maintenance_artist_folder_merge_step(log, None, "/music", resume_operation_id=tx["id"])
-        self.assertEqual((res["ok"], res["error_code"]), (False, "artist_folder_mode_unsupported"))
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["preview_only"])
         self.assertEqual((res["renamed"], res["merged"]), (0, 0))
         self.assertEqual(self.store.get(tx["id"])["status"], "Preview")
         self.adapter.modify.assert_not_called()
