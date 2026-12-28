@@ -667,6 +667,8 @@ function CrateArtists({
   letter,
   artists,
   available,
+  query,
+  onQueryChange,
   onLetterChange,
   onAllCrates,
   onSelectArtist,
@@ -674,14 +676,33 @@ function CrateArtists({
   letter: ArtistLetter;
   artists: LibraryArtist[];
   available: Set<ArtistLetter>;
+  query: string;
+  onQueryChange: (value: string) => void;
   onLetterChange: (letter: ArtistLetter) => void;
   onAllCrates: () => void;
   onSelectArtist: (artist: LibraryArtist) => void;
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { headingRef.current?.focus(); }, []);
   return (
     <section className="space-y-3">
+      <nav aria-label="Breadcrumb" className="crate-crumbs">
+        <button type="button" onClick={onAllCrates}>Library</button>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">{letter}</span>
+      </nav>
       <div className="crate-head">
-        <SectionHeading title={`Artists — ${letter}`} meta={countLabel(artists.length, 'artist')} />
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h2 ref={headingRef} className="crate-title focus:outline-none" tabIndex={-1}>{`Artists — ${letter}`}</h2>
+          <p className="text-sm text-zinc-400 tabular-nums">{countLabel(artists.length, 'artist')}</p>
+        </div>
+        <TextField
+          className="crate-filter"
+          label={`Filter artists in ${letter}`}
+          size="small"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+        />
         <button className="cf-back" type="button" onClick={onAllCrates}>
           <span aria-hidden="true">←</span> All crates
         </button>
@@ -1195,7 +1216,10 @@ function SleeveBack({
               Remove from Library…
             </button>
           ) : null}
-          <button className="sleeve-print-button" type="button" onClick={() => onClose()}>Flip to cover</button>
+          <button className="sleeve-print-button sleeve-flip-button" type="button" onClick={() => onClose()}>
+            <span aria-hidden="true" className="sleeve-flip-icon">↺</span>
+            <span className="sleeve-flip-label">Flip to cover</span>
+          </button>
         </div>
       </div>
 
@@ -1682,7 +1706,7 @@ export default function Library() {
       {/* The page head: the title over one quiet line of real counts (unknown reads "—", folder
           counts are marked ≈ with the reason), with the view switch beside it. No card, no
           diagnostics: Recently added and the crates lead the page. Each count is one text node. */}
-      <header className={cx('lib-liner', albumMode && 'is-artist')}>
+      <header className={cx('lib-liner', (albumMode || showCrate) && 'is-artist')}>
         <div className="lib-liner-text">
           <h1 className="lib-title">Browse music library</h1>
           <p className="lib-liner-figures">
@@ -1698,7 +1722,7 @@ export default function Library() {
           </p>
         </div>
         {/* Artist level: Crates / List (remembered). The album level's Cover Flow / Grid sits on the search row. */}
-        {loadFailed || libraryEmpty || (loading && !data) || albumMode ? null : (
+        {loadFailed || libraryEmpty || (loading && !data) || albumMode || showCrate ? null : (
           <ChoiceToggle label="Browse artists as" options={[['crates', 'Crates'], ['list', 'List']]} value={browseMode} onChange={changeBrowseMode} />
         )}
         {countsApproximate ? (
@@ -1712,7 +1736,7 @@ export default function Library() {
       </header>
       {loading ? <LinearProgress sx={{ borderRadius: 1 }} /> : null}
 
-      {libraryEmpty ? null : <SearchRow
+      {libraryEmpty || showCrate ? null : <SearchRow
         query={query}
         scope={scope}
         artistSort={artistSort}
@@ -1760,6 +1784,8 @@ export default function Library() {
           artists={crateArtists}
           available={new Set(crateCounts.keys())}
           letter={crateLetter}
+          query={query}
+          onQueryChange={(value) => { setQuery(value); resetFlows(); }}
           onAllCrates={backToCrates}
           onLetterChange={(letter) => setCrateLetter(letter, true)}
           onSelectArtist={handleSelectArtist}

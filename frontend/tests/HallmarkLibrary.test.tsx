@@ -120,7 +120,7 @@ describe('Hallmark Library', () => {
     const { dialog } = await openAlbum('OK Computer');
     expect(dialog.textContent).not.toMatch(REVIEW_TEXT);
     expect(within(dialog).queryByRole('button', { name: FIX_LINKS })).toBeNull();
-    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Flip to cover']);
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent?.replace('↺', ''))).toEqual(['Flip to cover']);
   });
 
   it('flips the album open from its sleeve and back: focus lands on the title, the cover face is inert, focus returns', async () => {

@@ -75,12 +75,18 @@ export function coverTransform(offset: number, base: number, reduced: boolean) {
   return `translateX(${x}px) translateZ(${Math.round(-base * 0.25)}px) rotateY(${angle}deg) scale(${SIDE_SCALE})`;
 }
 
-/** The turned-over sleeve: a square a little larger than the centred cover, so its back can be read.
- * At most the stage height (or a 320px phone minimum, inside the arrows); `from` and `dy` place it
- * exactly over the centred cover, where the flip starts and ends. */
-export function flipGeometry(width: number, base: number) {
+/** Below this stage width the turned sleeve takes the whole stage (the arrows step aside). */
+export const NARROW_FLIP = 480;
+
+/** The turned-over sleeve: a square about twice the centred cover, so its back reads like a record
+ * sleeve held up: 3.1 slots, at least 320px, inside the arrows and the viewport (`maxHeight`: the
+ * room under the header, caption included). On a narrow stage it spans the stage. `from` and `dy`
+ * place it exactly over the centred cover, where the flip starts and ends; the neighbours stay put. */
+export function flipGeometry(width: number, base: number, maxHeight = Infinity) {
   const stage = Math.round(base * 2.15);
-  const size = Math.round(Math.min(width - 24, Math.max(stage - 12, Math.min(width - 96, 320))));
+  const size = Math.round(width < NARROW_FLIP
+    ? width - 24
+    : Math.max(320, Math.min(base * 3.1, width - 96, maxHeight)));
   const top = 6;
   return {
     size,
@@ -150,7 +156,9 @@ export default function CoverFlow({
   const base = baseWidth(width);
   const sides = sideCount(width);
   const [start, end] = flowWindow(centre, count, windowRadius(width));
-  const flipBox = flipGeometry(width, base);
+  // Room under the 72px header for the sleeve and the caption below it.
+  const flipBox = flipGeometry(width, base, typeof window === 'undefined' ? Infinity : window.innerHeight - 72 - 120);
+  const hideArrows = Boolean(flip) && width < NARROW_FLIP;
 
   // Latest values for the native listeners below, so they are bound once.
   const live = useRef({ centre, count, onIndexChange });
@@ -378,6 +386,7 @@ export default function CoverFlow({
         </div>
       ) : null}
       {/* react-coverflow's navigation arrows: step one cover; they do nothing else. */}
+      {hideArrows ? null : <>
       <button
         aria-label="Previous"
         className="cf-nav is-prev"
@@ -396,6 +405,7 @@ export default function CoverFlow({
       >
         <span aria-hidden="true">›</span>
       </button>
+      </>}
       </div>
 
       <div className="cf-caption">

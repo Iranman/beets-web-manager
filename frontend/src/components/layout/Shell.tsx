@@ -174,10 +174,10 @@ export default function Shell({ username, onLogout }: ShellProps) {
               <span role="status" className="text-xs text-success">{restartMsg}</span>
             )}
             {!restartMsg && running > 0 && (
-              <span className="hidden whitespace-nowrap text-xs tabular-nums text-info sm:inline">{running} running</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-info lg:inline">{running} running</span>
             )}
             {!restartMsg && failed > 0 && (
-              <span className="hidden whitespace-nowrap text-xs tabular-nums text-danger-text sm:inline">{failed} failed</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-danger-text lg:inline">{failed} failed</span>
             )}
             <Menu>
               <MenuButton

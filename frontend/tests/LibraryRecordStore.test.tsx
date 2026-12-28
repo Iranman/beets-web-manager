@@ -158,6 +158,31 @@ describe('Record store Library: an open crate', () => {
     expect(screen.getByRole('region', { name: 'Browse artists by initial' })).toBeTruthy();
   });
 
+  it('gives the crate its own head: focus on the heading, a breadcrumb, a crate filter, no library search', async () => {
+    await renderLibrary();
+    fireEvent.click(crate(/^A: 2 artists$/));
+    const heading = screen.getByRole('heading', { name: 'Artists — A' });
+    expect(document.activeElement).toBe(heading);
+    // The page title stays the one h1 (read by screen readers); the library search row steps aside.
+    expect(screen.getByRole('heading', { level: 1, name: 'Browse music library' })).toBeTruthy();
+    expect(screen.queryByLabelText('Search')).toBeNull();
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getByText('A').getAttribute('aria-current')).toBe('page');
+    fireEvent.change(screen.getByLabelText('Filter artists in A'), { target: { value: 'aval' } });
+    expect(screen.getAllByTestId('artist-divider').map((c) => c.textContent)).toEqual(['Avalon2 albums · 6 tracks']);
+    fireEvent.click(within(crumbs).getByRole('button', { name: 'Library' }));
+    expect(url()).toBe('/library');
+  });
+
+  it('sizes divider cards by their content, so the next card never covers a name or its counts', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const card = css.match(/  \.divider-card \{[^}]*\}/)![0];
+    expect(card).not.toMatch(/aspect-ratio/);
+    const bottom = Number(card.match(/padding: [^;]* 8% ([\d.]+)rem;/)![1]);
+    const overlap = Number(css.match(/\.divider-card \+ \.divider-card \{\s*margin-top: -([\d.]+)rem;/)![1]);
+    expect(overlap).toBeLessThan(bottom);
+  });
+
   it('switches letters in place (Back still returns to the crates) and disables empty letters', async () => {
     await renderLibrary();
     fireEvent.click(crate(/^A: 2 artists$/));
@@ -269,14 +294,16 @@ describe('Record store Library: the in-place flip', () => {
     }
   });
 
-  it('sizes the turned sleeve to read on a phone without growing the desktop stage', () => {
-    // Desktop: 170px slots, the 365px stage holds it.
-    expect(flipGeometry(1400, 170)).toMatchObject({ size: 354, stageHeight: 366 });
-    // Phone: a 270px back inside the arrows; the stage grows a little to hold it.
-    const phone = flipGeometry(366, 122);
-    expect(phone.size).toBe(270);
-    expect(phone.size).toBeLessThanOrEqual(366 - 24);
-    expect(phone.from).toBeCloseTo((122 * 1.5) / 270, 3);
+  it('turns the sleeve over at a readable size: about twice the cover, inside the viewport', () => {
+    // Desktop: 3.1 slots (527px), the stage grows to hold it.
+    expect(flipGeometry(1400, 170, 708)).toMatchObject({ size: 527, stageHeight: 539 });
+    // A short window caps it at the room under the header, never below 320px.
+    expect(flipGeometry(1400, 170, 400).size).toBe(400);
+    expect(flipGeometry(1400, 170, 200).size).toBe(320);
+    // Phone: the stage width less a 12px margin each side (the arrows step aside while it is turned).
+    const phone = flipGeometry(366, 122, 600);
+    expect(phone.size).toBe(342);
+    expect(phone.from).toBeCloseTo((122 * 1.5) / 342, 3);
   });
 
   it('prints Disc headings only when Beets holds several discs', async () => {
@@ -334,11 +361,13 @@ describe('Neon sign', () => {
     expect(screen.queryByTestId('record-tonearm')).toBeNull();
   });
 
-  it('keeps the sign at its native 3:1 inside a 72px header from sm up, 56px on a phone', () => {
+  it('keeps the sign undistorted inside a 72px header from sm up; a 40px record in the 56px phone header', () => {
     const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
     expect(css).toMatch(/--bw-header-h: 3\.5rem;/);
     expect(css).toMatch(/@media \(min-width: 40rem\) \{\s*:root \{\s*--bw-header-h: 4\.5rem;/);
-    expect(css).toMatch(/width: calc\(var\(--bw-header-h\) \* 1086 \/ 362\);\s*object-fit: contain;/);
+    // object-fit: cover crops the box, never stretches the art.
+    expect(css).toMatch(/width: calc\(var\(--bw-header-h\) \* 3\.4\);\s*height: var\(--bw-header-h\);\s*object-fit: cover;/);
+    expect(css).toMatch(/\.neon-sign-art \{\s*display: block;\s*width: 2\.5rem;\s*height: 2\.5rem;\s*object-fit: cover;/);
   });
 });
 
