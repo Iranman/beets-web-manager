@@ -69,7 +69,7 @@ function DupRow({
           {dup.source_path}
         </div>
         {dup.lib_path && dup.lib_path !== dup.source_path && (
-          <div className="truncate font-mono text-xs text-emerald-600" title="Kept — library copy">
+          <div className="truncate font-mono text-xs text-success" title="Kept — library copy">
             ↳ {dup.lib_path}
           </div>
         )}

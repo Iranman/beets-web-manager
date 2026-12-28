@@ -47,7 +47,7 @@
   --color-graphite-800: #604a3a;
   --color-graphite-850: #564334;
   --color-graphite-900: #4e3c2d;
-  --color-graphite-950: #433326;
+  --color-graphite-950: #48372a;
   /* Neutral text/panel utilities (zinc-*) follow the same warm hue at similar lightness. */
   --color-zinc-50: #faf6f0;
   --color-zinc-100: #f3ede4;
@@ -80,10 +80,19 @@
   --color-danger-text: #fdb4b4;
   --color-success: #4ade80;
   --color-info: #93c5fd;
+  /* Raw state hues used as text, re-tinted for the lit room: Tailwind's dark-theme 300/400 steps fall
+     under 4.5:1 on the raised surfaces. Same hue, lighter; each is at least 4.6:1 on bw-bg..surface-3.
+     (500-700 are not used as text; state text uses danger-text, warning, success, info.) */
+  --color-red-300: #feaeae;
+  --color-red-400: #feaca9;
+  --color-rose-300: #ffabb5;
+  --color-rose-400: #feadb4;
+  --color-emerald-400: #03dd9c;
+  --color-sky-400: #6accfe;
 }
 
 :root {
-  --bw-bg: #433326;
+  --bw-bg: #48372a;
   --bw-surface: #4e3c2d;
   --bw-surface-2: #564334;
   --bw-surface-3: #604a3a;
@@ -964,7 +973,8 @@ body {
   .cf-cover {
     position: relative;
   }
-  /* Navigation arrows over the shelf's ends: walnut tabs with a brass chevron. */
+  /* Navigation arrows over the shelf's ends: raised walnut tabs (lighter than the wall, with the field
+     edge, 3:1+) and a large brass chevron. */
   .cf-nav {
     position: absolute;
     top: 50%;
@@ -975,11 +985,13 @@ body {
     width: 2.25rem;
     height: 3rem;
     margin-top: -1.5rem;
-    border: 1px solid var(--color-walnut-700);
+    border: 1px solid var(--color-field-border);
     border-radius: 0.375rem;
-    background-color: color-mix(in srgb, var(--color-walnut-900) 88%, transparent);
+    background-color: var(--color-graphite-800);
+    box-shadow: 0 2px 6px rgb(40 22 10 / 0.35);
     color: var(--color-brass-200);
-    font-size: 1.75rem;
+    font-size: 2.25rem;
+    font-weight: 600;
     line-height: 1;
   }
   /* The arrows stay on the shelf while a turned sleeve grows the stage (top is set inline). */
@@ -1087,8 +1099,8 @@ body {
   --ops-sheen: rgba(255, 240, 215, 0.07);
   --ops-edge: rgba(40, 22, 10, 0.3);
   --ops-tonearm: #f6dfae;
-  /* Interim walnut grain until a shared wood material lands: stretched fractal noise, darkening only. */
-  --ops-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005 0.34' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0 0 0 0 0 1.1 -0.38'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  /* Interim walnut grain until a shared wood material lands: stretched fractal noise, darkening only. One 2560px stitched tile: wider than any panel, so no repeat seam shows. */
+  --ops-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2560' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005 0.34' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0 0 0 0 0 1.1 -0.38'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 
 @layer components {
@@ -1353,7 +1365,7 @@ body {
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
     background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 520px 180px, auto;
+    background-size: 2560px 180px, auto;
   }
   .ops-station-head {
     display: flex;
@@ -1511,7 +1523,7 @@ body {
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
     background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 520px 180px, auto;
+    background-size: 2560px 180px, auto;
     overflow: hidden;
   }
   .ops-bin-head {
@@ -1635,7 +1647,7 @@ body {
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
     background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 520px 180px, auto;
+    background-size: 2560px 180px, auto;
   }
   .ops-counter .ops-catalog:empty {
     display: none;
@@ -1948,7 +1960,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2138,7 +2150,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2354,7 +2366,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2430,7 +2442,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow:
       inset 3px 0 0 var(--bw-accent),
       inset 4px 0 0 rgba(246, 223, 174, 0.25),

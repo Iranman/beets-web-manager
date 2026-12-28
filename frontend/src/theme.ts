@@ -2,7 +2,7 @@ import { alpha, createTheme } from '@mui/material/styles';
 
 // Record shelf palette: mirrors the tokens in styles.css (warm charcoal surfaces, brass accent).
 const graphite = {
-  bg: '#433326',
+  bg: '#48372a',
   surface: '#4e3c2d',
   surface2: '#564334',
   surface3: '#604a3a',

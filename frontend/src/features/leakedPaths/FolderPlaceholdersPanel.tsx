@@ -237,12 +237,12 @@ function ReviewDetailPanel({
                 <div className="font-medium text-muted text-xs">
                   Proposed canonical path
                   {review.target_folder_rgid
-                    ? <span className="ml-1 normal-case text-emerald-600">(has Release Group ID)</span>
+                    ? <span className="ml-1 normal-case text-success">(has Release Group ID)</span>
                     : review.source_known_rgid
-                      ? <span className="ml-1 normal-case text-emerald-600">(RGID from DB: {review.source_known_rgid.slice(0, 8)}…)</span>
+                      ? <span className="ml-1 normal-case text-success">(RGID from DB: {review.source_known_rgid.slice(0, 8)}…)</span>
                       : null}
                 </div>
-                <div className="mt-0.5 font-mono text-emerald-600 break-all">{review.proposed_path}</div>
+                <div className="mt-0.5 font-mono text-success break-all">{review.proposed_path}</div>
               </div>
             ) : (
               <div className="text-amber-300">No proposed path — Release Group ID unknown.</div>
@@ -260,7 +260,7 @@ function ReviewDetailPanel({
             <div className="rounded border border-emerald-900/50 bg-emerald-950/20 px-2.5 py-1.5 text-emerald-300 text-xs">
               <span className="font-semibold">Release Group ID from DB: </span>
               <span className="font-mono">{review.source_known_rgid}</span>
-              <span className="ml-1 text-emerald-500">— included in proposed canonical name.</span>
+              <span className="ml-1 text-success">— included in proposed canonical name.</span>
             </div>
           )}
 
@@ -312,7 +312,7 @@ function ReviewDetailPanel({
                   {review.source_only_files.length > 0 ? (
                     <ul className="mt-1 space-y-0.5 text-zinc-400">
                       {review.source_only_files.slice(0, 12).map((f) => (
-                        <li key={f} className="font-mono truncate text-emerald-700" title={f}>+ {f}</li>
+                        <li key={f} className="font-mono truncate text-success" title={f}>+ {f}</li>
                       ))}
                       {review.source_only_files.length > 12 && (
                         <li className="text-muted">…and {review.source_only_files.length - 12} more</li>
@@ -600,11 +600,11 @@ function FolderRow({
           {row.proposed_folder ? (
             <div>
               <span className="font-medium text-muted">Proposed: </span>
-              <span className="font-mono text-emerald-700 break-all">
+              <span className="font-mono text-success break-all">
                 {row.proposed_folder.split('/').at(-1)}
               </span>
               {!row.missing_rgid && row.placeholder_type === 'literal_placeholder' && (
-                <span className="ml-1 text-emerald-600">(Release Group ID included)</span>
+                <span className="ml-1 text-success">(Release Group ID included)</span>
               )}
             </div>
           ) : (
@@ -617,7 +617,7 @@ function FolderRow({
           <div className="flex flex-wrap gap-3 text-muted">
             <span>Files: <strong className={row.file_count > 0 ? 'text-zinc-300' : ''}>{fmt(row.file_count)}</strong></span>
             <span>Audio: <strong className={row.audio_count > 0 ? 'text-zinc-300' : ''}>{fmt(row.audio_count)}</strong></span>
-            {row.db_item_count > 0 && <span>DB items: <strong className="text-amber-600">{row.db_item_count}</strong></span>}
+            {row.db_item_count > 0 && <span>DB items: <strong className="text-warning">{row.db_item_count}</strong></span>}
           </div>
 
           {/* Status summary */}
@@ -631,7 +631,7 @@ function FolderRow({
               <div className="font-semibold text-emerald-200">Confirm rename?</div>
               <div className="text-xs text-zinc-400 space-y-0.5">
                 <div className="font-mono text-rose-400 break-all">From: {row.folder}</div>
-                <div className="font-mono text-emerald-600 break-all">To: {row.proposed_folder}</div>
+                <div className="font-mono text-success break-all">To: {row.proposed_folder}</div>
               </div>
               <div className="flex gap-2 pt-0.5">
                 <Button size="small" variant="contained" color="success" onClick={() => void doRename()}>

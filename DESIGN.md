@@ -2,7 +2,7 @@
 name: Beets Web Manager
 description: Self-hosted operator console for a Beets music library, in the Record shelf theme: a warm, lit walnut record store.
 colors:
-  shelf-black: "#433326"
+  shelf-black: "#48372a"
   shelf-walnut: "#4e3c2d"
   shelf-oak: "#564334"
   shelf-oak-raised: "#604a3a"
@@ -125,7 +125,7 @@ Warm wood neutrals with a single brass accent and a conventional semantic set fo
 - **Focus Brass** (`focus-brass`): the 2px focus ring on every control.
 
 ### Neutral
-- **Shelf Black** (`shelf-black`): page background. Despite the name it is a lit walnut, L* 23 (`#433326`): a record store during business hours, not after closing. The room never goes darker than this and nothing darkens its edges.
+- **Shelf Black** (`shelf-black`): page background. Despite the name it is a lit walnut, L* 24.6 (`#48372a`): a record store during business hours, not after closing. The room never goes darker than this and nothing darkens its edges.
 - **Walnut** (`shelf-walnut`): header bar, input fields, disabled buttons.
 - **Oak** (`shelf-oak`): cards, panels, menus.
 - **Raised Oak** (`shelf-oak-raised`): chips, hover rows, progress tracks.
