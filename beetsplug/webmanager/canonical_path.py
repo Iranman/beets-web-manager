@@ -35,7 +35,7 @@ from beets.ui import UserError
 FIELD = "canonical_artist"
 REFUSAL_CODE = "CANONICAL_ARTIST_UNRESOLVED"
 SKIP_REASON = "canonical_artist_unresolved"
-#: No name cache in this process (WEB_MANAGER_DATA_DIR unset): hold, never crash.
+#: No usable name cache (WEB_MANAGER_DATA_DIR unset or not writable): hold, never crash.
 RESOLVER_UNAVAILABLE = "resolver_unavailable"
 
 
@@ -109,8 +109,11 @@ def hold_reason(obj, singleton: Optional[bool] = None, lib=None) -> Optional[Dic
     if singleton is None:
         singleton = _is_singleton(obj)
     ids, single, text = _owner(obj.get, singleton)
-    res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache,
-                     **path_settings(lib or getattr(obj, "_db", None)))
+    try:
+        res = ca.resolve(ids, text, mb_albumartistid=single, cache=cache,
+                         **path_settings(lib or getattr(obj, "_db", None)))
+    except OSError as ex:  # the name cache cannot be written (data dir not writable): hold, never crash
+        return {"reason": RESOLVER_UNAVAILABLE, "retryable": True, "detail": {"error": type(ex).__name__}}
     if isinstance(res, ca.NeedsReview):
         return {"reason": res.reason, "retryable": res.retryable, "detail": dict(res.detail)}
     return None
