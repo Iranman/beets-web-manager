@@ -1149,19 +1149,13 @@ class BeetsAdapter:
     # Caller Compatibility Helpers
     # -------------------------------------------------------------------------
 
-    # Upstream limitation (A5): stock beetsplug.web has no real server-side
-    # pagination -- GET /item/ always returns the whole library. This is not
-    # something Web Manager can fix without building a custom SQL/pagination
-    # endpoint against Beets' own database, which the architecture invariant
-    # forbids (Beets Web Manager does not become a second owner of
-    # musiclibrary.blb). get_items_page() therefore genuinely fetches the
-    # full item list and slices it in Python -- it does not pretend
-    # otherwise. To avoid repeating that full-library fetch on every single
-    # page request within one browsing session/workflow (e.g. a UI paging
-    # through results, or a job iterating pages), the full list is cached
-    # for a short, bounded TTL. This is a latency/load mitigation, not real
-    # pagination, and it intentionally stays short so a concurrent
-    # import/modify is reflected again within a few seconds.
+    # A5: stock beetsplug.web has no server-side pagination -- GET /item/
+    # returns the whole library. With ``fields``, get_items_page() asks the
+    # webmanager fields read (plugin 1.32.0) for the first page alone, built
+    # through Beets' Library API. Later pages, and the stock read (no
+    # ``fields``), fetch the full list and slice it in Python; that list is cached for a short,
+    # bounded TTL so a caller paging through it does not repeat the fetch on
+    # every page, and a concurrent import/modify shows up within seconds.
     _ITEMS_PAGE_CACHE_TTL_SECONDS = 5.0
 
     def _get_all_items_cached(self, fields: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
@@ -1187,20 +1181,42 @@ class BeetsAdapter:
             self._items_page_cache_ts = time.monotonic()
             return self._items_page_cache
 
+    def _items_page_cache_warm(self, fields: Sequence[str]) -> bool:
+        with self._items_page_cache_lock:
+            return (self._items_page_cache is not None
+                    and self._items_page_cache_fields == tuple(fields)
+                    and (time.monotonic() - self._items_page_cache_ts) < self._ITEMS_PAGE_CACHE_TTL_SECONDS)
+
     def get_items_page(self, offset: int = 0, limit: int = 50,
                        fields: Optional[Sequence[str]] = None) -> Dict[str, Any]:
         """Fetch a paginated page of items.
 
-        Upstream beetsplug.web does not expose real pagination (see the
-        note above _ITEMS_PAGE_CACHE_TTL_SECONDS) -- this slices a
-        short-TTL-cached full item list in Python rather than issuing a
-        genuine bounded query, and is truthful about that rather than
-        pretending otherwise.
+        With ``fields``, the first page (offset 0) is read on its own through
+        Beets (plugin 1.32.0, ``/webmanager/fields/item?offset=&limit=``), in
+        the same order as the whole read, with the total. Any later page, or
+        any page while a whole read of these fields is cached, slices the
+        short-TTL-cached whole read (see the note above
+        _ITEMS_PAGE_CACHE_TTL_SECONDS): a bounded read builds every row before
+        its offset, so walking every page that way would be quadratic.
         """
-        all_items = self._get_all_items_cached(fields)
-        total = len(all_items)
         off = max(0, offset)
         lim = max(1, limit)
+        rows = None
+        if fields and off == 0 and not self._items_page_cache_warm(fields):
+            try:
+                res = self._request("GET", "/webmanager/fields/item", params={
+                    "fields": ",".join(fields), "offset": off, "limit": lim})
+            except (BeetsAdapterNotFoundError, BeetsAdapterBadRequestError):
+                res = None  # before 1.18.0, or a field 1.18-1.29 does not list: get_fields() handles both
+            rows = res.get("items") if isinstance(res, dict) else None
+            if isinstance(rows, list) and isinstance(res.get("total"), int):
+                page = self._rows(rows)
+                return {"items": page, "offset": off, "limit": lim, "returned": len(page), "total": res["total"]}
+        if isinstance(rows, list):
+            all_items = self._rows(rows)  # a 1.18-1.31 plugin ignores offset/limit and sent every row
+        else:
+            all_items = self._get_all_items_cached(fields)
+        total = len(all_items)
         page = all_items[off : off + lim]
         return {
             "items": page,

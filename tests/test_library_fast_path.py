@@ -121,6 +121,11 @@ class FastBuilderTests(unittest.TestCase):
         self.assertEqual(album["missing"], 0)
         self.assertEqual(album["not_imported"], 0)
         self.assertTrue(all(t["ok"] and t["imported"] and not t["missing"] for t in album["tracks"]))
+        self.assertNotIn("singles_bucket", album)
+        # Singletons sit under the artist in one card that says it is not an album.
+        singles = artists["Artist B"]["albums"][0]
+        self.assertEqual((singles["album"], singles["album_id"], singles["singles_bucket"]),
+                         ("Singles & loose tracks", 0, True))
         # Accurate, user-facing counts come from _library_payload_for_response
         # (singletons are tracks, not albums), same as the full builder.
         stats = ls._library_payload_for_response(payload, False, True)["stats"]

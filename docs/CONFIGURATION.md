@@ -48,7 +48,7 @@ The precedence above is the full model; this table is the short answer for the c
 | `/web-manager-data/.setup_complete` | Presence = setup wizard finished | Empty marker file, created with `O_CREAT|O_EXCL` so only one completion request can ever win, even under concurrent requests. |
 | `/web-manager-data/.auth_token` | Auto-generated `BEETS_WEB_AUTH_TOKEN` (only if the operator never set one) | Plaintext token, mode `0600` -- this is a bearer token, not a password, so it must remain reversible. |
 | `/web-manager-data/.flask_secret_key` | Flask session-signing secret | Generated once, mode `0600`, never rotated automatically (rotating it invalidates all sessions). |
-| `/web-manager-data/.env` | Runtime configuration this app itself has written (AI/Plex/AcoustID keys, etc.) | Plaintext, mode `0600`. `BEETS_WEB_PASSWORD` is deliberately excluded from this file even if posted to `/api/setup/env` -- only its hash goes to `.browser_password`. |
+| `/web-manager-data/.env` | Runtime configuration this app itself has written (AI/Plex/AcoustID keys, etc.) | Plaintext, mode `0600`. `BEETS_WEB_PASSWORD` never goes in this file: `POST /api/setup/env` refuses it (and `BEETS_WEB_PASSWORD_FILE`) with HTTP 400, and only the password's hash goes to `.browser_password`. `BEETS_WEB_AUTH_TOKEN` is written here only by **Regenerate API token**; `POST /api/setup/env` refuses to set or clear it with HTTP 400 (`auth_token_managed`). |
 
 A password hash is not a reusable API secret and is never returned by any API response. A saved API key/token is shown to the browser as `Configured` (masked), never as its literal value, except immediately after `POST /api/setup/auth-token/regenerate`, which returns the newly generated token's plaintext exactly once (by definition -- that is the only way to hand a freshly generated bearer token to its owner) and is never repeated in any later response.
 
@@ -117,10 +117,11 @@ Which value wins, highest first:
 - **Session key**: `BEETS_WEB_SECRET_KEY` (only if added under `environment:`), then `BEETS_WEB_SECRET_KEY_FILE` or `/web-manager-data/.flask_secret_key` (a stored key shorter than 32 characters is replaced). An environment value is used as given, with no length check, so make it at least 32 random characters. Most installs leave it unset and use the generated file.
 - **Username**: the name saved by the wizard or Settings → Account, then `BEETS_WEB_USERNAME`, then `admin`. A saved name therefore wins over the stack `.env`.
 
-A password or token set in the stack `.env` wins over the Settings page at every start. The field still shows as editable, but:
+The Settings environment editor never changes either credential. Both fields are read-only there (`editable: false` in `GET /api/setup/env`), and `POST /api/setup/env` refuses them with HTTP 400. The password changes only in **Settings → Account**, the token only with **Regenerate API token**.
 
-- saving it in the Settings environment editor is refused (`… is set in the Docker/Compose environment …`);
-- **Regenerate API token** is refused while `BEETS_WEB_AUTH_TOKEN` is set there;
+A password or token set in the stack `.env` wins over the Settings page at every start:
+
+- **Regenerate API token** is refused while `BEETS_WEB_AUTH_TOKEN` is set there (`… is set in the Docker/Compose environment …`);
 - **Settings → Account** accepts a password change, but it lasts only until the next restart, when the stack `.env` value applies again.
 
 Change these values in the stack `.env` and recreate the container.
@@ -150,7 +151,7 @@ Put the output in the stack `.env` single-quoted (`BEETS_WEB_PASSWORD='scrypt:�
 ### Rotating credentials
 
 - **Password**: **Settings → Account**. It asks for the current password, stores the new hash and signs out every other session. If the password is set in the stack `.env`, change it there and recreate the container instead. Lost it? See *Administrator password — locked out / reset* above.
-- **API token**: **Settings → Security → Regenerate API token** (`POST /api/setup/auth-token/regenerate`). The new token is shown once; update your scripts. The old one stops working at once. This is refused while `BEETS_WEB_AUTH_TOKEN` is set in the stack `.env`; change it there and recreate the container.
+- **API token**: **Settings → Security → Regenerate API token** (`POST /api/setup/auth-token/regenerate`). It asks for the current browser password; on an install with no browser password, the current bearer token is enough. The new token is shown once; update your scripts. The old one stops working at once. This is refused while `BEETS_WEB_AUTH_TOKEN` is set in the stack `.env`; change it there and recreate the container.
 - **Session key**: delete the generated key as the app user and restart. A new key is generated, and every browser session is signed out:
 
   ```bash
@@ -171,7 +172,7 @@ Failed sign-ins are limited per client IP (default 30 per 60 seconds) and across
 | `Password does not meet requirements: needs at least 16 characters` (or `not a placeholder password`) | The new password breaks a rule above. | Choose a longer password. Remove `?`, `${` and template words such as `changeme`. |
 | HTTP 401 `Authentication required` | Wrong or missing credentials, or the session was signed out by a password change. | Sign in again. For scripts, check the token (it may have been replaced, see above). |
 | HTTP 401 `First-run setup in progress` | Setup is not finished and the request is not signed in. | Open the UI and complete the wizard. |
-| HTTP 503 `Authentication is required. Set a strong BEETS_WEB_AUTH_TOKEN or BEETS_WEB_PASSWORD.` | No usable token and no usable password (for example, the token was cleared in Settings and no password exists). | Restart the container: startup generates a token. Then read it as shown under *Recommended deployment*. |
+| HTTP 503 `Authentication is required. Set a strong BEETS_WEB_AUTH_TOKEN or BEETS_WEB_PASSWORD.` | No usable token and no usable password (for example, the saved token file was removed by hand and no password exists). | Restart the container: startup generates a token. Then read it as shown under *Recommended deployment*. |
 | Container exits with `Startup refused: no BEETS_WEB_AUTH_TOKEN is configured, and a newly generated token could not be persisted …` | `/web-manager-data` is not writable by `PUID:PGID`. | Fix the ownership of the host folder mounted there, or set a valid `BEETS_WEB_AUTH_TOKEN`. |
 | HTTP 403 `CSRF check failed` | A browser-style request came from another origin or lacked `X-Beets-CSRF: 1`. | Scripts should send `Authorization: Bearer <token>`. Behind a reverse proxy, keep the `Host` header. |
 | HTTP 429 `Rate limit exceeded; retry later` | Too many failed sign-ins. | Wait for the `Retry-After` seconds. |
