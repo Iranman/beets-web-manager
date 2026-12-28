@@ -1,6 +1,7 @@
 """Canonical artist-folder resolver (ADR 0008). Synthetic MusicBrainz data only."""
 import io
 import json
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -245,6 +246,33 @@ class BeetsParityTests(unittest.TestCase):
             path, _ = self.bu.legalize_path(f"{text}/01 Track", self.config_replace, ".mp3")
         return path.replace("\\", "/").split("/")[0]
 
+    def beets_destination_component(self, name, replacements, asciify=False):
+        """The artist component exactly as Beets builds it: for_path template
+        evaluation, asciify_path, legalize_path."""
+        import os
+
+        from beets.library import Item
+        item = Item(albumartist=name, mb_albumartistid=CHAINZ)
+        with mock.patch.object(self.bu, "get_max_filename_length", return_value=200):
+            subpath = item.evaluate_template("$albumartist ($mb_albumartistid)", for_path=True)
+            if asciify:
+                subpath = self.bu.asciify_path(subpath)
+            path, _ = self.bu.legalize_path(subpath + os.sep + "01 Track", replacements, ".mp3")
+        return path.split(os.sep)[0]
+
+    def test_parity_holds_without_a_separator_rule(self):
+        no_sep = [(r, v) for r, v in self.config_replace if r.pattern != r"[\\/]"]
+        self.assertEqual(len(no_sep), len(self.config_replace) - 1)
+        # "\" is left out: Beets keeps it on Linux, where it is not a separator;
+        # folder_name always replaces it (see test_never_a_separator_or_dot_dir).
+        names = ["../../etc/a", "AC/DC", "C:3PO", "Pad/", "/lead", "2 Chainz", "Sigur Rós", "x/" * 120]
+        for replacements in (self.config_replace, no_sep):
+            for name in names:
+                for asciify in (False, True):
+                    self.assertEqual(ca.folder_name(name, CHAINZ, replacements, asciify=asciify),
+                                     self.beets_destination_component(name, replacements, asciify),
+                                     (name, asciify, len(replacements)))
+
     def test_default_replacements_match_beets_config(self):
         self.assertEqual([(r.pattern, v) for r, v in ca.BEETS_DEFAULT_REPLACEMENTS],
                          [(r.pattern, v) for r, v in self.config_replace])
@@ -262,6 +290,36 @@ class BeetsParityTests(unittest.TestCase):
                                  self.beets_component(text, max_length), (name, max_length))
             self.assertEqual(ca.folder_name(name, CHAINZ, self.config_replace, asciify=True),
                              self.beets_component(text, asciify=True), name)
+
+
+class FolderNameSafetyTests(unittest.TestCase):
+    SEPS = ("/", "\\", "\0")
+    CONFIGS = (None,
+               [(re.compile("x"), "y")],                      # no separator rule at all
+               [(re.compile(":"), "/"), (re.compile("q"), r"\\")])   # rules that add separators
+
+    def test_never_a_separator_or_dot_dir(self):
+        import os
+        names = ["../../etc/a\\b", "..", ".", "", "/", "\\", "a\0b", "C:\\Windows", "x:/y", "\\\\server\\share", "a:b q"]
+        for replacements in self.CONFIGS:
+            for name in names:
+                for asciify in (False, True):
+                    out = ca.folder_name(name, CHAINZ, replacements, asciify=asciify)
+                    for sep in self.SEPS + tuple(filter(None, (os.sep, os.altsep))):
+                        self.assertNotIn(sep, out, (name, out))
+                    self.assertNotIn(out.strip(), ("", ".", ".."))
+                    self.assertTrue(out.endswith(f"({CHAINZ})"), (name, out))
+
+    def test_degenerate_truncation_raises_and_resolve_reviews(self):
+        keep_dots = [(re.compile("x"), "y")]
+        with self.assertRaises(ValueError):
+            ca.folder_name("..", CHAINZ, keep_dots, max_length=2)
+        with self.assertRaises(ValueError):
+            ca.folder_name("a", CHAINZ, sep_replace="/")
+        cache = mock.Mock()
+        cache.get.return_value = {"name": ".."}
+        r = ca.resolve([CHAINZ], "", cache=cache, replacements=keep_dots, max_length=2)
+        self.assertEqual(r.reason, ca.FOLDER_NAME_TOO_LONG)
 
 
 class FolderNameTests(unittest.TestCase):
