@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Changed
+
+- **Library: a record store.** The Library now opens on the crates. A **Recently added** wall shows the newest albums Beets holds, one row of real covers in Beets' own `added` order (from the existing `GET /api/albums?q=added-`; no backend change); a click opens the album centred in its artist's Cover Flow. Below it, **# and A to Z crates** with their artist counts (empty letters are disabled; accented initials file under their letter). Opening a crate lists its artists as cream divider cards with real album and track counts and no images, at `?letter=X`, with a letter bar, "All crates", and working Back, Forward, refresh and deep links. A **Crates / List** switch is remembered; List is the artist grid as before.
+- **Library: the album flips in place.** In Cover Flow, opening an album turns the centred sleeve over where it stands on the shelf instead of opening a dialog. The neighbours and position stay put; Flip to cover, Escape, a click on the shelf or moving the flow lays it face up again. The tracklist, durations, play buttons and details are the same as before. The Grid has no dialog any more either: a Grid tile opens its album in Cover Flow, centred and turned over, and Back to Grid (or browser Back) returns with the Grid's scroll, search and sort as they were. The back cover no longer prints invented Side A / Side B headings; a multi-disc release shows Disc 1, Disc 2. Track numbers are Beets' own (a track 0 prints no number instead of its position), and files in the album folder that Beets does not track say "Not in Beets", which is why they have no play button or length. The shelf under the sleeves is now a thin walnut plank.
+- **Header: neon sign.** The header shows the owner-approved neon sign artwork: a red outlined BEETS, golden-ivory WEB MANAGER and an amber record on walnut. The header is 72px tall from tablet width up so the sign shows at its native 3:1, unstretched; a phone keeps the 56px header and shows the record alone.
+- **Library: compact summary.** The big stat band is now the page title over one line of counts, and the "Fast library summary" and "Catalog v…" labels are gone from the page, so Recently added and the crates lead. On a phone, Scope and Sort fold behind a Filters button.
+- **Library: real record store materials.** The crates, artist dividers, shelf, wood and sleeve paper are the owner's production artwork (seven WebP files, 324 KB, served from `/assets/record-store/` with provenance in its README). All names, counts and buttons stay live text over them. Recently added covers stand on a walnut ledge under warm light; an open crate shows its artists as divider cards in two wooden bins; Cover Flow stands on the same shelf with the streaky backdrop and reflections removed; the back cover is printed paper in a dark jacket edge. Turned over in Cover Flow, a sleeve is now about twice the cover (527px on a desktop, the full stage on a phone) so its tracklist reads. An open crate has its own head (breadcrumb, heading, a filter for that crate) and takes keyboard focus; divider cards grow with long names so counts are never covered.
+- Measured on a synthetic 5,000-artist / 50,300-album library (local static build, Chromium, median of 5): first Library render 1.87 s -> 0.93 s, art requests in the first 3 s 2,296 -> 11, DOM nodes 40,318 -> 466, JS heap 49 MB -> 15 MB. Opening a crate of 185 artists: 84 ms.
+
 ## v0.24.0 - 2026-12-28
 
 ### Added

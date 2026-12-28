@@ -15,6 +15,7 @@ import type { LibraryResponse } from '../src/types/api';
 // reload), so the mock must export it or that read throws.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn(), ENGINE_OFFLINE_MESSAGE: 'Beets engine is unavailable.' }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
   // The Beets totals read fails here, so the header shows the tree counts (marked approximate)
@@ -50,6 +51,7 @@ function renderLibrary() {
 
 describe('Library fast-path + disk reconciliation polling', () => {
   beforeEach(() => {
+    localStorage.setItem('library.browse', 'list');
     mockApiGet.mockReset();
     vi.useFakeTimers();
   });

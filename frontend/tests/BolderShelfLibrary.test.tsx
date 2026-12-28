@@ -13,6 +13,7 @@ import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 // skeleton, and the character empty state with its onboarding way in.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
   getStats: vi.fn(() => new Promise(() => {})),
@@ -33,7 +34,11 @@ const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({
 
 const styles = readFileSync(join(__dirname, '../src/styles.css'), 'utf8');
 
-beforeEach(() => localStorage.setItem('library.view', 'grid'));
+// These cover the artist grid (the List view); the record-store crates have their own tests.
+beforeEach(() => {
+  localStorage.setItem('library.view', 'grid');
+  localStorage.setItem('library.browse', 'list');
+});
 afterEach(cleanup);
 
 describe('Bolder Shelf Library', () => {
@@ -56,13 +61,10 @@ describe('Bolder Shelf Library', () => {
     expect(screen.getByText('12 tracks', { exact: true })).toBeTruthy();
   });
 
-  it('keeps the frosted-glass moment to the liner band with a solid fallback', () => {
-    // Warm glass is a seasoning: the blur lives only on .lib-liner, behind an @supports guard with a
-    // near-opaque solid fallback. No backdrop-filter anywhere else (never behind the lists).
-    const blurs = styles.match(/backdrop-filter:[^;]+/g) ?? [];
-    expect(blurs.length).toBeGreaterThan(0);
-    expect(styles).toMatch(/@supports[^{]*backdrop-filter[\s\S]*?\.lib-liner\s*\{/);
-    expect(styles).toMatch(/\.lib-liner\s*\{[\s\S]*?background-color: color-mix\(in srgb, var\(--bw-surface\) 94%/);
+  it('keeps the page head plain type: no frosted card over the music', () => {
+    // The record store page head is a title and one quiet line of counts, so Recently added leads.
+    expect(styles).not.toMatch(/\.lib-liner\s*\{[^}]*backdrop-filter/);
+    expect(styles).not.toMatch(/\.lib-liner\s*\{[^}]*border-radius/);
   });
 
   it('prints the album initial in the display face on the no-art placeholder', async () => {

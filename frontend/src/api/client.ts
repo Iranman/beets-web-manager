@@ -980,6 +980,11 @@ export function getArtistImageUrl(artist: string): Promise<{ ok: boolean; url?: 
   return apiJson(`/api/artist-image-url?artist=${encodeURIComponent(artist)}`);
 }
 
+/** The newest library albums by Beets' own `added` time (its `added-` sort term), newest first. */
+export function getRecentAlbums(limit = 24): Promise<{ count: number; albums: Array<{ id: number }> }> {
+  return apiJson(`/api/albums?q=${encodeURIComponent('added-')}&limit=${limit}`);
+}
+
 export function getAlbumTracks(albumId: number): Promise<{ ok: boolean; album_id: number; tracks: LibraryTrack[] }> {
   return apiJson<{ ok: boolean; album_id: number; tracks: LibraryTrack[] }>(`/api/albums/${albumId}/tracks`);
 }

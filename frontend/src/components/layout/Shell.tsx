@@ -5,7 +5,7 @@ import { getHealth, logout, restartApp } from '../../api/client';
 import { useEngineProbe, useGlobalJobs } from '../../lib/hooks';
 import { EngineOfflineBanner, EngineOfflineContext } from '../EngineOfflineBanner';
 import NowWorkingBar from '../NowWorkingBar';
-import { RecordMark } from '../RecordMark';
+import { NeonSign } from './NeonSign';
 
 interface Tab {
   to: string;
@@ -134,12 +134,9 @@ export default function Shell({ username, onLogout }: ShellProps) {
       {/* Flat walnut plank: a shelf-edge border, no shadow or blur (DESIGN.md, The Flat Shelf Rule). */}
       <header className="sticky top-0 z-20 border-b border-graphite-700 bg-graphite-900">
         <div className="mx-auto flex h-[var(--bw-header-h)] max-w-full items-center gap-x-1 px-3 sm:px-4 lg:max-w-screen-2xl">
-          {/* The wordmark sits in its own bay, closed by a divider like a record-bin card. */}
-          <span className="mr-1 flex h-full shrink-0 select-none items-center gap-2.5 sm:mr-3 sm:border-r sm:border-graphite-800 sm:pr-4">
-            <RecordMark playing={running > 0} />
-            <span className="hidden whitespace-nowrap font-display text-base font-semibold text-brass-200 sm:inline">
-              Beets<span className="hidden lg:inline"> Web Manager</span>
-            </span>
+          {/* The neon sign: its walnut feathers into the header, so no divider or frame around it. */}
+          <span className="-ml-1 mr-1 flex h-full shrink-0 select-none items-center sm:-ml-2 sm:mr-2">
+            <NeonSign />
           </span>
 
           {/* Tabs scroll sideways on narrow screens instead of wrapping (#607). */}
@@ -161,8 +158,8 @@ export default function Shell({ username, onLogout }: ShellProps) {
                 >
                   {short ? (
                     <>
-                      <span aria-hidden="true" className="sm:hidden">{short}</span>
-                      <span className="sr-only sm:not-sr-only">{label}</span>
+                      <span aria-hidden="true" className="lg:hidden">{short}</span>
+                      <span className="sr-only lg:not-sr-only">{label}</span>
                     </>
                   ) : label}
                   {isJobs && <JobsBadge running={running} failed={failed} />}
@@ -176,10 +173,10 @@ export default function Shell({ username, onLogout }: ShellProps) {
               <span role="status" className="text-xs text-success">{restartMsg}</span>
             )}
             {!restartMsg && running > 0 && (
-              <span className="hidden whitespace-nowrap text-xs tabular-nums text-info sm:inline">{running} running</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-info lg:inline">{running} running</span>
             )}
             {!restartMsg && failed > 0 && (
-              <span className="hidden whitespace-nowrap text-xs tabular-nums text-danger-text sm:inline">{failed} failed</span>
+              <span className="hidden whitespace-nowrap text-xs tabular-nums text-danger-text lg:inline">{failed} failed</span>
             )}
             <Menu>
               <MenuButton
