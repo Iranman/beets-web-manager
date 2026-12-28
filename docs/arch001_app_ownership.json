@@ -550,7 +550,7 @@
     "_acq_request_release_group",
     "_acq_resolve_release_rgid"
    ],
-   "caller_count": 772,
+   "caller_count": 773,
    "dependencies": []
   },
   {
@@ -6072,12 +6072,11 @@
    "migration_status": "EXTRACTED_SHARED",
    "callers": [
     "_artist_album_index",
-    "_artist_library_identity",
     "_artist_library_mbid",
     "_discogs_artist_score",
     "_fetch_discography"
    ],
-   "caller_count": 5,
+   "caller_count": 4,
    "dependencies": []
   },
   {
@@ -6128,10 +6127,10 @@
    "name": "_norm_mbid",
    "module": "backend/artwork_service.py",
    "lines": [
-    133,
-    135
+    153,
+    156
    ],
-   "size": 3,
+   "size": 4,
    "body_lines": 2,
    "route": null,
    "mutation_capable": false,
@@ -6152,11 +6151,33 @@
    ]
   },
   {
+   "name": "_artist_card_key",
+   "module": "backend/artwork_service.py",
+   "lines": [
+    159,
+    164
+   ],
+   "size": 6,
+   "body_lines": 2,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "LIBRARY",
+   "desired_owner": "backend/library_service.py",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "_artist_library_identity"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_s"
+   ]
+  },
+  {
    "name": "_host_in",
    "module": "backend/artwork_service.py",
    "lines": [
-    138,
-    149
+    167,
+    178
    ],
    "size": 12,
    "body_lines": 11,
@@ -6178,8 +6199,8 @@
    "name": "_artist_image_cache_file",
    "module": "backend/artwork_service.py",
    "lines": [
-    152,
-    158
+    181,
+    187
    ],
    "size": 7,
    "body_lines": 5,
@@ -6201,8 +6222,8 @@
    "name": "_artist_photo_meta",
    "module": "backend/artwork_service.py",
    "lines": [
-    161,
-    169
+    190,
+    198
    ],
    "size": 9,
    "body_lines": 8,
@@ -6226,8 +6247,8 @@
    "name": "_verified_artist_photo_file",
    "module": "backend/artwork_service.py",
    "lines": [
-    172,
-    183
+    201,
+    212
    ],
    "size": 12,
    "body_lines": 10,
@@ -6252,8 +6273,8 @@
    "name": "_verified_artist_photo_info",
    "module": "backend/artwork_service.py",
    "lines": [
-    186,
-    199
+    215,
+    228
    ],
    "size": 14,
    "body_lines": 12,
@@ -6278,8 +6299,8 @@
    "name": "_artist_photo_miss_fresh",
    "module": "backend/artwork_service.py",
    "lines": [
-    202,
-    210
+    231,
+    239
    ],
    "size": 9,
    "body_lines": 8,
@@ -6300,8 +6321,8 @@
    "name": "_artist_image_cache_write_meta",
    "module": "backend/artwork_service.py",
    "lines": [
-    213,
-    216
+    242,
+    245
    ],
    "size": 4,
    "body_lines": 3,
@@ -6323,11 +6344,11 @@
    "name": "_artist_photo_transient",
    "module": "backend/artwork_service.py",
    "lines": [
-    219,
-    226
+    248,
+    258
    ],
-   "size": 8,
-   "body_lines": 4,
+   "size": 11,
+   "body_lines": 7,
    "route": null,
    "mutation_capable": false,
    "domain": "LIBRARY",
@@ -6344,8 +6365,8 @@
    "name": "_artist_photo_throttle",
    "module": "backend/artwork_service.py",
    "lines": [
-    229,
-    237
+    261,
+    269
    ],
    "size": 9,
    "body_lines": 7,
@@ -6367,8 +6388,8 @@
    "name": "_artist_photo_json",
    "module": "backend/artwork_service.py",
    "lines": [
-    240,
-    256
+    272,
+    288
    ],
    "size": 17,
    "body_lines": 16,
@@ -6393,8 +6414,8 @@
    "name": "_mb_artist_photo_links",
    "module": "backend/artwork_service.py",
    "lines": [
-    259,
-    272
+    291,
+    304
    ],
    "size": 14,
    "body_lines": 11,
@@ -6416,8 +6437,8 @@
    "name": "_commons_text",
    "module": "backend/artwork_service.py",
    "lines": [
-    275,
-    278
+    307,
+    310
    ],
    "size": 4,
    "body_lines": 3,
@@ -6439,8 +6460,8 @@
    "name": "_commons_free_license",
    "module": "backend/artwork_service.py",
    "lines": [
-    281,
-    291
+    313,
+    323
    ],
    "size": 11,
    "body_lines": 9,
@@ -6461,11 +6482,11 @@
    "name": "_wikimedia_artist_photo",
    "module": "backend/artwork_service.py",
    "lines": [
-    294,
-    329
+    326,
+    367
    ],
-   "size": 36,
-   "body_lines": 34,
+   "size": 42,
+   "body_lines": 40,
    "route": null,
    "mutation_capable": false,
    "domain": "LIBRARY",
@@ -6487,8 +6508,8 @@
    "name": "_discogs_artist_photo",
    "module": "backend/artwork_service.py",
    "lines": [
-    332,
-    343
+    370,
+    381
    ],
    "size": 12,
    "body_lines": 10,
@@ -6511,8 +6532,8 @@
    "name": "_artist_image_cache_download",
    "module": "backend/artwork_service.py",
    "lines": [
-    346,
-    375
+    384,
+    413
    ],
    "size": 30,
    "body_lines": 27,
@@ -6540,8 +6561,8 @@
    "name": "_fetch_verified_artist_photo",
    "module": "backend/artwork_service.py",
    "lines": [
-    378,
-    418
+    416,
+    456
    ],
    "size": 41,
    "body_lines": 36,
@@ -6571,8 +6592,8 @@
    "name": "_album_single_artist_mbid",
    "module": "backend/artwork_service.py",
    "lines": [
-    421,
-    425
+    459,
+    463
    ],
    "size": 5,
    "body_lines": 3,
@@ -6596,8 +6617,8 @@
    "name": "_artist_entry_mbid",
    "module": "backend/artwork_service.py",
    "lines": [
-    428,
-    438
+    466,
+    476
    ],
    "size": 11,
    "body_lines": 8,
@@ -6619,8 +6640,8 @@
    "name": "_attach_artist_image_cache_urls",
    "module": "backend/artwork_service.py",
    "lines": [
-    441,
-    454
+    479,
+    492
    ],
    "size": 14,
    "body_lines": 13,
@@ -6643,8 +6664,8 @@
    "name": "_artist_library_identity",
    "module": "backend/artwork_service.py",
    "lines": [
-    457,
-    485
+    495,
+    523
    ],
    "size": 29,
    "body_lines": 21,
@@ -6659,7 +6680,7 @@
    "caller_count": 1,
    "dependencies": [
     "_album_single_artist_mbid",
-    "_artist_name_key",
+    "_artist_card_key",
     "_norm_mbid",
     "_s"
    ]
@@ -6668,8 +6689,8 @@
    "name": "_release_art_image_ext",
    "module": "backend/artwork_service.py",
    "lines": [
-    492,
-    502
+    530,
+    540
    ],
    "size": 11,
    "body_lines": 9,
@@ -6690,8 +6711,8 @@
    "name": "_release_art_cache_info",
    "module": "backend/artwork_service.py",
    "lines": [
-    508,
-    548
+    546,
+    586
    ],
    "size": 41,
    "body_lines": 40,
@@ -6717,8 +6738,8 @@
    "name": "_release_art_save_miss",
    "module": "backend/artwork_service.py",
    "lines": [
-    551,
-    559
+    589,
+    597
    ],
    "size": 9,
    "body_lines": 8,
@@ -6737,8 +6758,8 @@
    "name": "_move_artwork_to_target",
    "module": "backend/artwork_service.py",
    "lines": [
-    576,
-    681
+    614,
+    719
    ],
    "size": 106,
    "body_lines": 96,
@@ -6759,8 +6780,8 @@
    "name": "_album_dir_for_art",
    "module": "backend/artwork_service.py",
    "lines": [
-    684,
-    710
+    722,
+    748
    ],
    "size": 27,
    "body_lines": 25,
@@ -6788,8 +6809,8 @@
    "name": "_album_stored_art_path",
    "module": "backend/artwork_service.py",
    "lines": [
-    713,
-    720
+    751,
+    758
    ],
    "size": 8,
    "body_lines": 7,
@@ -6813,8 +6834,8 @@
    "name": "_album_path_repair_summary",
    "module": "backend/artwork_service.py",
    "lines": [
-    723,
-    759
+    761,
+    797
    ],
    "size": 37,
    "body_lines": 36,
@@ -6837,8 +6858,8 @@
    "name": "_album_art_candidates",
    "module": "backend/artwork_service.py",
    "lines": [
-    762,
-    779
+    800,
+    817
    ],
    "size": 18,
    "body_lines": 17,
@@ -6863,8 +6884,8 @@
    "name": "_usable_album_art_file",
    "module": "backend/artwork_service.py",
    "lines": [
-    787,
-    799
+    825,
+    837
    ],
    "size": 13,
    "body_lines": 12,
@@ -6887,8 +6908,8 @@
    "name": "_album_art_status",
    "module": "backend/artwork_service.py",
    "lines": [
-    802,
-    833
+    840,
+    871
    ],
    "size": 32,
    "body_lines": 31,
@@ -6919,8 +6940,8 @@
    "name": "_album_art_repair_entry",
    "module": "backend/artwork_service.py",
    "lines": [
-    836,
-    892
+    874,
+    930
    ],
    "size": 57,
    "body_lines": 55,
@@ -6946,8 +6967,8 @@
    "name": "_art_repair_load_last",
    "module": "backend/artwork_service.py",
    "lines": [
-    895,
-    896
+    933,
+    934
    ],
    "size": 2,
    "body_lines": 1,
@@ -6966,8 +6987,8 @@
    "name": "_art_repair_save_last",
    "module": "backend/artwork_service.py",
    "lines": [
-    899,
-    903
+    937,
+    941
    ],
    "size": 5,
    "body_lines": 4,
@@ -6987,8 +7008,8 @@
    "name": "_art_repair_build_report",
    "module": "backend/artwork_service.py",
    "lines": [
-    906,
-    935
+    944,
+    973
    ],
    "size": 30,
    "body_lines": 29,
@@ -7014,8 +7035,8 @@
    "name": "_art_repair_attach_last_run",
    "module": "backend/artwork_service.py",
    "lines": [
-    938,
-    966
+    976,
+    1004
    ],
    "size": 29,
    "body_lines": 27,
@@ -7038,8 +7059,8 @@
    "name": "_album_art_quarantine_current",
    "module": "backend/artwork_service.py",
    "lines": [
-    969,
-    1018
+    1007,
+    1056
    ],
    "size": 50,
    "body_lines": 49,
@@ -7064,8 +7085,8 @@
    "name": "_album_art_restore_quarantine",
    "module": "backend/artwork_service.py",
    "lines": [
-    1021,
-    1032
+    1059,
+    1070
    ],
    "size": 12,
    "body_lines": 11,
@@ -7084,8 +7105,8 @@
    "name": "_repair_album_art",
    "module": "backend/artwork_service.py",
    "lines": [
-    1035,
-    1101
+    1073,
+    1139
    ],
    "size": 67,
    "body_lines": 63,
@@ -7116,8 +7137,8 @@
    "name": "_fetch_album_art",
    "module": "backend/artwork_service.py",
    "lines": [
-    1111,
-    1131
+    1149,
+    1169
    ],
    "size": 21,
    "body_lines": 18,
@@ -7138,8 +7159,8 @@
    "name": "_validate_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1151,
-    1192
+    1189,
+    1230
    ],
    "size": 42,
    "body_lines": 41,
@@ -7160,8 +7181,8 @@
    "name": "_album_art_download_error",
    "module": "backend/artwork_service.py",
    "lines": [
-    1195,
-    1213
+    1233,
+    1251
    ],
    "size": 19,
    "body_lines": 15,
@@ -7180,8 +7201,8 @@
    "name": "_download_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1216,
-    1238
+    1254,
+    1276
    ],
    "size": 23,
    "body_lines": 22,
@@ -7204,8 +7225,8 @@
    "name": "_album_art_path_text",
    "module": "backend/artwork_service.py",
    "lines": [
-    1241,
-    1242
+    1279,
+    1280
    ],
    "size": 2,
    "body_lines": 1,
@@ -7226,8 +7247,8 @@
    "name": "_album_art_album_id",
    "module": "backend/artwork_service.py",
    "lines": [
-    1245,
-    1249
+    1283,
+    1287
    ],
    "size": 5,
    "body_lines": 4,
@@ -7246,8 +7267,8 @@
    "name": "_resolve_album_art_request_album",
    "module": "backend/artwork_service.py",
    "lines": [
-    1252,
-    1286
+    1290,
+    1324
    ],
    "size": 35,
    "body_lines": 34,
@@ -7271,8 +7292,8 @@
    "name": "_album_art_expected_release_group",
    "module": "backend/artwork_service.py",
    "lines": [
-    1289,
-    1290
+    1327,
+    1328
    ],
    "size": 2,
    "body_lines": 1,
@@ -7296,8 +7317,8 @@
    "name": "_replace_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1293,
-    1314
+    1331,
+    1352
    ],
    "size": 22,
    "body_lines": 19,
@@ -7320,8 +7341,8 @@
    "name": "_replace_album_art_from_url",
    "module": "backend/artwork_service.py",
    "lines": [
-    1317,
-    1327
+    1355,
+    1365
    ],
    "size": 11,
    "body_lines": 8,
@@ -7344,8 +7365,8 @@
    "name": "_save_art_to_disk",
    "module": "backend/artwork_service.py",
    "lines": [
-    1330,
-    1343
+    1368,
+    1381
    ],
    "size": 14,
    "body_lines": 11,
@@ -7368,8 +7389,8 @@
    "name": "_fetch_artwork_after_retag",
    "module": "backend/artwork_service.py",
    "lines": [
-    1346,
-    1401
+    1384,
+    1439
    ],
    "size": 56,
    "body_lines": 40,
@@ -7392,8 +7413,8 @@
    "name": "_get_album_item_dir",
    "module": "backend/artwork_service.py",
    "lines": [
-    1404,
-    1422
+    1442,
+    1460
    ],
    "size": 19,
    "body_lines": 17,

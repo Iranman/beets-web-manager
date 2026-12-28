@@ -425,5 +425,164 @@ class HostAllowTests(unittest.TestCase):
                 self.assertFalse(ok(bad))
 
 
+class QA1015FollowupTests(unittest.TestCase):
+    """QA FAIL on 8c91b86c: B1 name collisions, B2 DNS outage, N3/N4/N1."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for p in (mock.patch.object(aws, "ARTIST_IMAGE_CACHE_DIR", Path(self.tmp.name)),
+                  mock.patch.object(aws, "_ARTIST_PHOTO_INTERVALS", {})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _ident(self, albums, name):
+        from tests.test_projected_reads import _Adapter
+        from backend.beets_adapter import StockBeetsLibrary
+        with mock.patch.object(aws, "lib", StockBeetsLibrary(_Adapter([], albums, True))):
+            return aws._artist_library_identity(name)
+
+    # B1
+    def test_symbol_and_non_latin_names_never_borrow_an_identity(self):
+        ye = "11111111-1111-1111-1111-111111111111"
+        albums = [{"id": 1, "albumartist": "¥$", "artpath": "/m/ye.jpg", "mb_albumartistid": ye},
+                  {"id": 2, "albumartist": "鈴木弘", "artpath": "/m/s.jpg"}]
+        self.assertEqual(self._ident(albums, "鈴木弘"), ("", ""))
+        for name in ("!!!", "...", "", "   "):
+            self.assertEqual(self._ident(albums, name), ("", ""), name)
+        self.assertEqual(self._ident(albums, "¥$"), (ye, "/api/albums/1/art"))
+
+    def test_exact_name_still_maps_across_case_width_and_stamp(self):
+        b = "22222222-2222-2222-2222-222222222222"
+        albums = [{"id": 3, "albumartist": f"Björk ({b})", "artpath": "/m/b.jpg", "mb_albumartistid": b},
+                  {"id": 4, "albumartist": "ＡＢＣ", "artpath": "", "mb_albumartistid": "33333333-3333-3333-3333-333333333333"}]
+        self.assertEqual(self._ident(albums, "björk"), (b, "/api/albums/3/art"))
+        self.assertEqual(self._ident(albums, "abc")[0], "33333333-3333-3333-3333-333333333333")
+        self.assertEqual(self._ident(albums, "Bjork"), ("", ""))  # accents are not dropped
+
+    def test_unicode_rtl_combining_and_compatibility_forms(self):
+        ids = {k: f"{n}{n}{n}{n}{n}{n}{n}{n}-{n}{n}{n}{n}-{n}{n}{n}{n}-{n}{n}{n}{n}-{n * 12}"
+               for k, n in (("ddt", "4"), ("kino", "5"), ("rtl", "6"), ("acc", "7"), ("lig", "8"))}
+        albums = [{"id": 10, "albumartist": "ДДТ", "artpath": "", "mb_albumartistid": ids["ddt"]},
+                  {"id": 11, "albumartist": "Кино", "artpath": "", "mb_albumartistid": ids["kino"]},
+                  {"id": 12, "albumartist": "فيروز", "artpath": "", "mb_albumartistid": ids["rtl"]},
+                  {"id": 13, "albumartist": "Beyonce\u0301", "artpath": "", "mb_albumartistid": ids["acc"]},
+                  {"id": 14, "albumartist": "\ufb01lm", "artpath": "", "mb_albumartistid": ids["lig"]}]
+        self.assertEqual(self._ident(albums, "ДДТ")[0], ids["ddt"])
+        self.assertEqual(self._ident(albums, "Кино")[0], ids["kino"])
+        self.assertEqual(self._ident(albums, "فيروز")[0], ids["rtl"])
+        self.assertEqual(self._ident(albums, "Beyoncé")[0], ids["acc"])  # composed == combining
+        self.assertEqual(self._ident(albums, "film")[0], ids["lig"])      # NFKC ligature
+        self.assertEqual(self._ident(albums, "Beyonce"), ("", ""))       # accent is significant
+        self.assertEqual(self._ident(albums, "ДДТ!"), ("", ""))
+
+    def test_duplicate_names_give_no_photo_by_name_but_the_right_one_by_mbid(self):
+        a, b = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+        albums = [{"id": 1, "albumartist": "Nirvana", "artpath": "/m/us.jpg", "mb_albumartistid": a},
+                  {"id": 2, "albumartist": "Nirvana", "artpath": "/m/uk.jpg", "mb_albumartistid": b}]
+        self.assertEqual(self._ident(albums, "Nirvana"), ("", ""))
+        from tests.test_projected_reads import _Adapter
+        from backend.beets_adapter import StockBeetsLibrary
+        with mock.patch.object(aws, "lib", StockBeetsLibrary(_Adapter([], albums, True))):
+            self.assertEqual(aws._artist_library_identity("Nirvana", b), (b, "/api/albums/2/art"))
+
+    def test_mbid_wins_over_artist_in_the_route(self):
+        routes_library._artist_identity_cache.clear()
+        client = app_module.app.test_client()
+        with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_DISABLED": "1"}), \
+                mock.patch.object(routes_library, "_fetch_verified_artist_photo", return_value={}) as fetch, \
+                mock.patch.object(routes_library, "_artist_library_identity",
+                                  return_value=(MBID, "/api/albums/9/art")) as ident:
+            other = "22222222-2222-2222-2222-222222222222"
+            data = client.get(f"/api/artist-image-url?artist=Nirvana&mbid={MBID}").get_json()
+        fetch.assert_called_once_with(MBID)
+        self.assertEqual(ident.call_args.args, ("Nirvana", MBID))  # the name never picks the MBID
+        self.assertEqual(data["mb_artistid"], MBID)
+        self.assertNotEqual(data["mb_artistid"], other)
+
+    def test_outages_are_transient_and_retried_after_expiry(self):
+        import socket
+        from backend.security import OutboundPolicyError
+        dns = OutboundPolicyError("outbound host could not be resolved")
+        dns.__cause__ = socket.gaierror(-3, "x")
+        for exc in (dns, ConnectionRefusedError(), TimeoutError(), _http(429), _http(503)):
+            with self.subTest(exc=type(exc).__name__):
+                for f in Path(self.tmp.name).glob("verified/*"):
+                    f.unlink()
+                with mock.patch.object(aws, "_mb_artist_photo_links", side_effect=exc) as links:
+                    self.assertEqual(aws._fetch_verified_artist_photo(MBID), {})
+                    meta = aws._artist_photo_meta(MBID)
+                    self.assertTrue(meta["miss"] and meta["transient"])
+                    aws._fetch_verified_artist_photo(MBID)
+                    self.assertEqual(links.call_count, 1)  # cached for the hour
+                    meta["checked_at"] = time.time() - aws._ARTIST_PHOTO_RETRY_TTL - 1
+                    aws._artist_image_cache_write_meta(MBID, meta)
+                    aws._fetch_verified_artist_photo(MBID)
+                    self.assertEqual(links.call_count, 2)  # retried after expiry
+
+    # B2
+    def test_dns_failure_is_transient_but_policy_refusal_is_not(self):
+        import socket
+        from backend.security import OutboundPolicyError
+        try:
+            raise OutboundPolicyError("outbound host could not be resolved") from socket.gaierror(-3, "x")
+        except OutboundPolicyError as exc:
+            self.assertTrue(aws._artist_photo_transient(exc))
+        self.assertFalse(aws._artist_photo_transient(OutboundPolicyError("non-public address")))
+
+    # N3
+    def test_special_purpose_artists_get_no_lookup(self):
+        for special in ("89ad4ac3-39f7-470e-963a-56509c546377", "125ec42a-7229-4250-afc5-e057484327fe",
+                        "eec63d3c-3b81-4ad4-b1e4-7c147d4d2b61", "f731ccc4-e22a-43af-a747-64213329e088",
+                        "9be7f096-97ec-4615-8957-8d40b5dcbc41", "314e1c25-dde7-4e4d-b2f4-0a7b9f7c56dc"):
+            with self.subTest(special=special), \
+                    mock.patch.object(aws.provider_boundary, "opened_public") as opened:
+                self.assertEqual(aws._fetch_verified_artist_photo(special.upper()), {})
+                opened.assert_not_called()
+                artists = [{"name": "Various Artists", "albums": [{"mb_albumartistid": special}]}]
+                aws._attach_artist_image_cache_urls(artists)
+                self.assertEqual(artists[0]["mb_artistid"], "")
+
+    # N4
+    def _commons_hit(self, short, page=True, **meta):
+        data = _commons("cc-by-sa-4.0" if "BY" in short else "pd", short, **meta)
+        info = data["query"]["pages"][0]["imageinfo"][0]
+        info["extmetadata"].pop("Artist")
+        if not page:
+            info["descriptionurl"] = ""
+        responses = [_CLAIMS, data]
+
+        def fake(provider, url, host, headers=None):
+            return responses.pop(0)
+        with mock.patch.object(aws, "_artist_photo_json", side_effect=fake):
+            return aws._wikimedia_artist_photo(QID)
+
+    def test_attribution_licence_always_carries_a_credit(self):
+        hit = self._commons_hit("CC BY-SA 4.0")
+        self.assertTrue(hit["attribution"])
+        self.assertEqual(hit["source_url"], "https://commons.wikimedia.org/wiki/File:Photo.jpg")
+        self.assertEqual(self._commons_hit("CC BY-SA 4.0", page=False), {})  # nothing to credit
+        self.assertEqual(self._commons_hit("Public domain")["attribution"], "")  # PD needs none
+
+    # N1 (backend half): a cached credited photo always comes back with its credit.
+    def test_route_returns_credit_for_a_cached_photo_by_name_and_by_mbid(self):
+        root = Path(self.tmp.name)
+        (root / "verified").mkdir()
+        (root / "verified" / f"{MBID}.jpg").write_bytes(_jpeg())
+        aws._artist_image_cache_write_meta(MBID, {
+            "mbid": MBID, "image_file": f"{MBID}.jpg", "source": "wikimedia", "license": "CC BY-SA 4.0",
+            "license_url": "https://creativecommons.org/licenses/by-sa/4.0", "attribution": "Jane",
+            "source_url": "https://commons.wikimedia.org/wiki/File:Photo.jpg"})
+        routes_library._artist_identity_cache.clear()
+        client = app_module.app.test_client()
+        with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_DISABLED": "1"}), \
+                mock.patch.object(routes_library, "_artist_library_identity", return_value=(MBID, "")):
+            for url in (f"/api/artist-image-url?mbid={MBID}", "/api/artist-image-url?artist=10X"):
+                data = client.get(url).get_json()
+                self.assertEqual((data["source"], data["license"], data["attribution"], data["source_url"]),
+                                 ("wikimedia", "CC BY-SA 4.0", "Jane",
+                                  "https://commons.wikimedia.org/wiki/File:Photo.jpg"), url)
+
+
 if __name__ == "__main__":
     unittest.main()

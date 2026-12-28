@@ -7,7 +7,7 @@ from backend.build_info import build_info
 from backend.json_state import atomic_write_json, load_json_object
 
 import backend.provider_boundary as provider_boundary
-import base64, html, io, json, os, re, threading, time
+import base64, html, io, json, os, re, threading, time, unicodedata
 import urllib.error
 from backend.security import OutboundPolicyError, resolve_public_target
 from pathlib import Path
@@ -130,9 +130,38 @@ _FREE_LICENSE_RE = re.compile(
 _NON_FREE_LICENSE_RE = re.compile(r"(?:\bnc\b|\bnd\b|non-?commercial|no-?deriv|fair use|non-?free)")
 
 
+# MusicBrainz special purpose artists: placeholders, never a person or group
+# with a photo (https://musicbrainz.org/doc/Style/Unknown_and_untitled/Special_purpose_artist).
+_SPECIAL_PURPOSE_ARTIST_MBIDS = frozenset({
+    "89ad4ac3-39f7-470e-963a-56509c546377",  # Various Artists
+    "125ec42a-7229-4250-afc5-e057484327fe",  # [unknown]
+    "eec63d3c-3b81-4ad4-b1e4-7c147d4d2b61",  # [no artist]
+    "f731ccc4-e22a-43af-a747-64213329e088",  # [anonymous]
+    "9be7f096-97ec-4615-8957-8d40b5dcbc41",  # [traditional]
+    "314e1c25-dde7-4e4d-b2f4-0a7b9f7c56dc",  # [dialogue]
+    "33cf029c-63b0-41a0-9855-be2a3665fb3b",  # [data]
+    "66ea0139-149f-4a0c-8fbf-5ea9ec4a6e49",  # [Disney]
+    "a0ef7e1d-44ff-4039-9435-7d5fefdeecc9",  # [theatre]
+    "80a8851f-444c-4539-892b-ad2a49292aa9",  # [language instruction]
+    "0fdbe3c6-7700-4a31-ae54-b53f06ae1cfa",
+    "1220c6aa-41a5-47b4-99e1-9dd586e491cc",
+    "90068d37-bae7-4292-be4a-704c145bd616",
+    "7e84f845-ac16-41fe-9ff8-df12eb32af55",  # MusicBrainz Test Artist
+})
+
+
 def _norm_mbid(value: Any) -> str:
+    """A lower-case Artist MBID, or "" (malformed, or a special purpose artist)."""
     mbid = _s(value).strip().lower()
-    return mbid if _ARTIST_MBID_RE.match(mbid) else ""
+    return mbid if _ARTIST_MBID_RE.match(mbid) and mbid not in _SPECIAL_PURPOSE_ARTIST_MBIDS else ""
+
+
+def _artist_card_key(name: Any) -> str:
+    """Exact-name key for mapping a Library card to Beets' album artist: folder
+    stamp stripped, NFKC, casefolded, whitespace collapsed. No characters are
+    dropped, so "ДДТ" and "Кино", or "MIA" and "M.I.A.", never share a key."""
+    text = _ARTIST_FOLDER_STAMP_RE.sub("", _s(name))
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
 def _host_in(*hosts: str):
@@ -221,7 +250,10 @@ def _artist_photo_transient(exc: BaseException) -> bool:
     5xx, malformed reply); False when it answered by refusing this request
     (a 4xx) or the outbound policy refused the URL (bad data)."""
     if isinstance(exc, OutboundPolicyError):
-        return False
+        # DNS/connect failure wrapped by the policy (security._resolve_host) is
+        # an outage; a refused address, host or redirect is a definitive answer.
+        cause = exc.__cause__
+        return isinstance(cause, OSError)
     err = provider_boundary.classify_exception(exc)
     return not (err.outcome == provider_boundary.ProviderOutcome.REJECTED and err.status_code is not None)
 
@@ -318,14 +350,20 @@ def _wikimedia_artist_photo(qid: str) -> Dict[str, str]:
     if not license_name or not _host_in("upload.wikimedia.org")(image_url):
         return {}
     page_url = _s(info.get("descriptionurl"))
+    page_url = page_url if _host_in("commons.wikimedia.org")(page_url) else ""
     license_url = _commons_text(meta, "LicenseUrl")
+    attribution = _commons_text(meta, "Artist") or _commons_text(meta, "Credit")
+    if not attribution and re.match(r"cc[- ]by", license_name.lower()):
+        if not page_url:
+            return {}  # an attribution licence with nothing to credit: refused
+        attribution = "See the Wikimedia Commons file page"
     return {
         "image_url": image_url,
         "source": "wikimedia",
         "license": license_name,
         "license_url": license_url if re.match(r"\Ahttps?://", license_url) else "",
-        "attribution": _commons_text(meta, "Artist") or _commons_text(meta, "Credit"),
-        "source_url": page_url if _host_in("commons.wikimedia.org")(page_url) else "",
+        "attribution": attribution,
+        "source_url": page_url,
     }
 
 
@@ -463,7 +501,7 @@ def _artist_library_identity(artist_name: str, mbid: str = "") -> Tuple[str, str
     means none. The cover fallback is one of that artist's OWN albums by
     MBID, never by name."""
     mbid = _norm_mbid(mbid)
-    want = _artist_name_key(artist_name)
+    want = _artist_card_key(artist_name)
     ids: set = set()
     covers: Dict[str, str] = {}
     try:
@@ -474,7 +512,7 @@ def _artist_library_identity(artist_name: str, mbid: str = "") -> Tuple[str, str
             album_mbid = _album_single_artist_mbid(row)
             if not aid or not album_mbid:
                 continue
-            if not mbid and _artist_name_key(row["albumartist"] or row["artist"]) == want:
+            if not mbid and want and _artist_card_key(row["albumartist"] or row["artist"]) == want:
                 ids.add(album_mbid)
             if row["artpath"] and album_mbid not in covers:
                 covers[album_mbid] = f"/api/albums/{aid}/art"
