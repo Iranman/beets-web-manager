@@ -390,7 +390,7 @@ Most installs never need these. They are read only from the container environmen
 | `IMPORT_SCAN_MAX_ENTRIES`, `IMPORT_SCAN_MAX_SECONDS` | `250000`, `120` | Limits for one import preview or folder check (files and folders read, and seconds). Past either limit the preview stops and says how much it covered instead of guessing; raise them for a larger downloads folder. Minimums 1000 and 5. Read at startup. |
 | `UNMATCHED_DRAFT_DIR`, `METADATA_CACHE_DIR` | `WD/unmatched_drafts`, `/config/.cache/metadata` | Unmatched draft folder and metadata cache folder. |
 | `RELEASE_ART_CACHE_MAX_MB` | `500` | Size cap of the cover-art cache in `METADATA_CACHE_DIR/release-art` (minimum 1). Art from Cover Art Archive or Discogs is downloaded there once per release group and served from disk; the oldest images are removed when the cap is passed. The cache is never written into album folders. |
-| `MB_RELEASE_TRACKLIST_DISK_CACHE_TTL` | `604800` | MusicBrainz tracklist cache seconds. |
+| `MB_RELEASE_TRACKLIST_DISK_CACHE_TTL` | `604800` | MusicBrainz tracklist cache seconds. When MusicBrainz is unavailable, rate limited or times out, an older stored tracklist is still used (stale-if-error); `0` turns the disk cache, and that fallback, off. |
 | `AUDIO_FFPROBE_TIMEOUT`, `AUDIO_FFPROBE_FAST_TIMEOUT`, `AUDIO_FFMPEG_TIMEOUT`, `AUDIO_DECODE_MD5_TIMEOUT` | `20`, `20`, `180`, `120` | Audio tool timeouts in seconds. |
 | `MUSIC_FORMAT_PREFS_FILE`, `MUSIC_FORMAT_REPLACEMENT_STATUS_FILE` | `/config/music_format_preferences.json`, `/config/music_format_replacements.json` | Music format state files. |
 | `MUSIC_FORMAT_REPLACEMENT_MAX_ATTEMPTS`, `MUSIC_FORMAT_REPLACEMENT_BACKOFF_SECONDS` | `3`, `900` | Replacement download attempts and wait between them. |
