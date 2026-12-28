@@ -158,8 +158,19 @@ class PathRootReconcileTests(unittest.TestCase):
         payload = ls._build_library_payload()
         cards = self.cards(payload)
         self.assertEqual((cards[("Other", "Hits")]["missing"], cards[("Other", "Hits")].get("path_unavailable", 0)), (3, 0))
-        self.assertEqual(cards[("Hits", "(Singles)")]["not_imported"], 3)
+        self.assertEqual(cards[("Hits", ls.SINGLES_BUCKET_LABEL)]["not_imported"], 3)
+        self.assertIs(cards[("Hits", ls.SINGLES_BUCKET_LABEL)]["singles_bucket"], True)
+        self.assertNotIn("singles_bucket", cards[("Other", "Hits")])
         self.assertEqual(payload["path_diagnostics"]["foreign_roots"], [])
+
+    def test_real_album_in_the_artist_folder_is_not_the_singles_bucket(self):
+        # QA #1000 N1: a path template can put a Beets album's files straight in the artist folder.
+        self.add_album(2, "Artist", "RealAlbum", "Artist", 2, prefix=str(self.root))
+        payload = ls._build_library_payload()
+        card = self.cards(payload)[("Artist", "RealAlbum")]
+        self.assertEqual((card["album_id"], card.get("singles_bucket")), (2, None))
+        self.assertNotIn(("Artist", ls.SINGLES_BUCKET_LABEL), self.cards(payload))
+        self.assertEqual(ls._library_payload_for_response(payload, False, True)["stats"]["albums"], 1)
 
     def test_loose_tracks_map_once_an_album_taught_the_root(self):
         self.add_album(2, "Artist", "(Singles)", "Artist", 1)  # /home/x/Music/Artist/01.flac first

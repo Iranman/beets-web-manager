@@ -345,3 +345,31 @@ describe('Library Cover Flow', () => {
     expect(document.activeElement).toBe(albums);
   });
 });
+
+describe('Library singles bucket', () => {
+  it('names the singletons card "Singles & loose tracks" and does not count it as an album', async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      ok: true,
+      reconciled: true,
+      artists: [
+        {
+          name: 'Gamma Ray',
+          albums: [
+            album({ album_id: 3, album: 'One', aldir: '/g/1', year: 1999 }),
+            album({ album: 'Singles & loose tracks', year: 0, singles_bucket: true }),
+          ],
+        },
+      ],
+      stats: { artists: 1, albums: 1, tracks: 6 },
+      library_version: 1,
+    } as LibraryResponse);
+    render(<MemoryRouter initialEntries={['/library']}><Library /></MemoryRouter>);
+    await act(async () => {});
+    expect(screen.getByText('1 album - 6 tracks')).toBeTruthy();
+    const albums = await openGammaRay();
+    fireEvent.keyDown(albums, { key: 'End' });
+    // Screen readers hear it without the "Album" prefix a real album gets.
+    expect(screen.getByRole('button', { name: 'Singles & loose tracks by Gamma Ray, 2 of 2' }).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Album One by Gamma Ray, 1 of 2' })).toBeTruthy();
+  });
+});
