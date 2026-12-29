@@ -644,20 +644,19 @@ def _library_artist_mbids() -> List[str]:
     """Every verified Artist MBID the Library can show a photo for: the single
     Artist MBID of each single-artist Beets album, plus the (MBID) stamp of
     each artist folder under MUSIC_ROOT (Lidarr-only artists included).
-    Names are never used; a row without an MBID contributes nothing."""
+    Names are never used; a row without an MBID contributes nothing. An
+    unreadable MUSIC_ROOT raises (OSError): a partial list must never let a
+    backfill run count as complete."""
     ids = set()
     fields = ("albumartist", "artist", "mb_albumartistid", "mb_albumartistids")
     for album in lib.albums([], fields=fields):
         row = {k: getattr(album, k, "") or "" for k in fields}
         ids.add(_album_single_artist_mbid({k: (v if k == "mb_albumartistids" else _s(v)) for k, v in row.items()}))
-    try:
-        with os.scandir(MUSIC_ROOT) as entries:
-            for entry in entries:
-                stamp = _ARTIST_FOLDER_STAMP_RE.search(entry.name)
-                if stamp and entry.is_dir(follow_symlinks=False):
-                    ids.add(_norm_mbid(stamp.group(1)))
-    except OSError:
-        pass
+    with os.scandir(MUSIC_ROOT) as entries:  # OSError propagates: the job fails and is retried
+        for entry in entries:
+            stamp = _ARTIST_FOLDER_STAMP_RE.search(entry.name)
+            if stamp and entry.is_dir(follow_symlinks=False):
+                ids.add(_norm_mbid(stamp.group(1)))
     ids.discard("")
     return sorted(ids)
 

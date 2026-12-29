@@ -325,6 +325,29 @@ class BackfillStepTests(_Base):
         self.assertEqual(aws._backfill_artist_photo(MBID), "verified")
 
 
+class EmptyOrUnreadableLibraryTests(_Base):
+    """QA N3: a run that saw no artists, or could not read MUSIC_ROOT, never switches over."""
+
+    def test_empty_artist_list_never_sets_complete(self):
+        self._write_legacy()
+        with mock.patch.object(aws, "_library_artist_mbids", return_value=[]):
+            result = ms._artist_photo_backfill_run([], _Cancel(), lambda **kw: None)
+        self.assertFalse(result["complete"])
+        self.assertFalse(aws._artist_photo_backfill_state().get("complete"))
+        self.assertFalse(aws.artist_photo_verified_only())
+
+    def test_unreadable_music_root_fails_the_run_instead_of_completing(self):
+        from tests.test_projected_reads import _Adapter
+        from backend.beets_adapter import StockBeetsLibrary
+        self._write_legacy()
+        with mock.patch.object(aws, "lib", StockBeetsLibrary(_Adapter([], [], True))), \
+                mock.patch.object(aws, "MUSIC_ROOT", self.root / "missing-music-root"):
+            with self.assertRaises(OSError):
+                ms._artist_photo_backfill_run([], _Cancel(), lambda **kw: None)
+        self.assertFalse(aws._artist_photo_backfill_state().get("complete"))
+        self.assertFalse(aws.artist_photo_verified_only())
+
+
 class LibraryMbidWalkTests(_Base):
     """The backfill walks verified Artist MBIDs only: never a name."""
 

@@ -215,7 +215,8 @@ def _artist_photo_backfill_run(log, cancel, update_state):
         counts["failed" if outcome == "rate_limited" else outcome] += 1
         done += 1
         _publish(done, "Resolving artist photos")
-    complete = not cancelled and done == total and counts["failed"] == 0
+    # An empty list proves nothing (unreadable library, empty Beets): never the switch-over.
+    complete = total > 0 and not cancelled and done == total and counts["failed"] == 0
     previous = aws._artist_photo_backfill_state()
     state = {**previous, "last_run": {"finished_at": time.time(), "total": total, **counts,
                                       "remaining": total - done, "cancelled": cancelled}}

@@ -12,7 +12,7 @@ The project uses Semantic Versioning.
 
 ### Added
 
-- **Artist photos: verified backfill job, and `GET`/`POST /api/library/artist-photo-backfill`.** A deduplicated, resumable background job resolves the verified photo of every Artist MBID in the Library (single-artist Beets albums and `(MBID)`-stamped artist folders; never a name), through the provider boundary with the existing per-host spacing. It skips cached photos and fresh misses, pauses on HTTP 429 for the provider's `Retry-After`, waits (at most 2 hours per run) while an import, Clean All or the Find Music build runs, and writes only the artist-photo cache. Progress and `verified` / `miss` / `failed` / `remaining` counts show in the Jobs view; `GET` reports the switch-over state. New setting `ARTIST_PHOTO_SERVE_VERIFIED_ONLY` (`auto` default, or `true`).
+- **Artist photos: verified backfill job, and `GET`/`POST /api/library/artist-photo-backfill`.** A deduplicated, resumable background job resolves the verified photo of every Artist MBID in the Library (single-artist Beets albums and `(MBID)`-stamped artist folders; never a name), through the provider boundary with the existing per-host spacing. It skips cached photos and fresh misses, pauses on HTTP 429 for the provider's `Retry-After`, waits (at most 2 hours per run) while an import, Clean All or the Find Music build runs, and writes only the artist-photo cache. Progress and `verified` / `miss` / `failed` / `remaining` counts show in the Jobs view; `GET` reports the switch-over state. A run that finds no artists, or cannot read `MUSIC_ROOT` (it then fails and is retried), never switches over. New setting `ARTIST_PHOTO_SERVE_VERIFIED_ONLY` (`auto` default, or `true`).
 
 ### Changed
 
