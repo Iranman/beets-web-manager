@@ -14,13 +14,13 @@ the images themselves are decorative. One URL each, under `/assets/record-store/
 | `neon-icon.webp` | 256×256 | 19768 | `39d30873e6b0bfabb20c69c4e72e5ffafed1cb86e42a30740c64e25ffca5aacc` | Header sign on a phone (derived, see below) |
 | `alphabet-crate.webp` | 720×288 | 49604 | `cac13e3ba31d963c911b0272b5071a90380d9d27218bc930d26418f982e8ba8f` | The # and A–Z crates (derived, see below) |
 | `artist-divider.webp` | 1000×274 | 27380 | `d0801f429608a7d8a393f602311f206efa7381c2b8f172b3b7376cf18300cb33` | Artist divider cards in an open crate |
-| `walnut-shelf.webp` | 1600×132 | 42802 | `58c016d4782ed13139362119e84c1d72b7b28ade361bce907e31a5ebb592d509` | Recently added ledge and the Cover Flow shelf |
+| `walnut-shelf.webp` | 1600×132 | 51216 | `f3db058fe12ed9c4f8d47d12d8e4151bb9dfbd4f432b911ddc7df738de046166` | Recently added ledge and the Cover Flow shelf (derived, see below) |
 | `walnut-grain.webp` | 1000×333 | 45710 | `5fa4ed1fcec29c322011538c144f4dded4b4b6ac7cb56d5880b37351f7f3c656` | Divider bin rails and front lip |
 | `sleeve-paper.webp` | 800×800 | 50168 | `fa9e7f41ceceb84b342b7e500f79c8d4fbfb488bc51f53ff98ac73a624aaebac` | The album back cover |
 | `private-record-archive-background.webp` | 1672×941 | 49022 | `7f19ada6486f189a837b7915775f264a37fa78afc47052ed1ed1d47c4685a2da` | The archive backdrop: edge cabinets, faint shelved records (Library) |
 | `header-walnut-floorboards.webp` | 1086×362 | 72902 | `64709cb3cd8db9756329720a346443226ced2f6842a15dff4ec6947b3a8b700c` | Header floorboards (derived, see below) |
 
-Total 428,748 bytes.
+Total 437,162 bytes.
 
 The last two come from the owner's final Private Record Archive handoff (2026-12-28), background-only
 images derived there from the owner-approved references. The archive backdrop ships byte for byte. The
@@ -49,6 +49,14 @@ filters, light only from real sources):
   shading (its luminance, smoothed on the plank face so its light-wood grain does not double up, kept sharp
   on the bevels). The plank face renders at the texture's own exposure, L* ≈ 14 (the old honey crate was
   L* ≈ 23); no gain or darkening filter was applied to a light texture.
+
+- `walnut-shelf.webp` keeps the earlier shelf's alpha and lighting (its lamp pools, bevel highlight and
+  front-edge shade); only the wood changed, the same way as the crate: the albedo is ambientCG **Wood067**
+  at 2K (CC0 1.0, `Wood067_2K-JPG_Color.jpg`, sha256
+  `4fcceb04809502a439281b929d7c42624a599ad532909c2cf01193fcfeff1f58`), foreshortened 3:1 on the top face
+  (seen at a low angle) and square on the front edge, multiplied by the old shelf's own shading (smoothed on
+  the two flat faces, sharp on the bevels and ends). Top face L* ≈ 12 at the texture's own exposure (the old
+  shelf was L* ≈ 24); no gain or darkening filter.
 
 `frontend/tests/RecordStoreAssets.test.tsx` checks each file against this table.
 

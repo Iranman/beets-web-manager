@@ -2936,8 +2936,9 @@ body {
   }
   .crate-bin:hover:not(:disabled),
   .crate-bin:focus-visible {
+    /* A lift and a deeper shadow, never a brightness filter on the wood. */
     transform: translateY(-2px);
-    filter: brightness(1.1) drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
   }
   .crate-bin:active:not(:disabled) {
     transform: translateY(0);
@@ -2947,7 +2948,8 @@ body {
   }
   .crate-bin:disabled {
     cursor: default;
-    filter: grayscale(0.55) brightness(0.62) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    /* Empty: the bin recedes as a whole (opacity), the wood is never filtered. */
+    opacity: 0.5;
   }
 
   /* The open crate: heading and the way back on one row, then the printed letter strip. */
@@ -3095,14 +3097,14 @@ body {
   }
   .divider-card:focus-visible {
     z-index: 1;
-    filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
   }
   /* S4: the lift only where there is a hover; a tap never leaves a card raised. */
   @media (hover: hover) {
     .divider-card:hover {
       z-index: 1;
       transform: translateY(-2px);
-      filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+      filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
     }
     .divider-card:active {
       transform: translateY(0);

@@ -145,6 +145,29 @@ describe('record store archive', () => {
     expect(ratio(lum('#2c1c11'), at(region(0.25, 0.32, 0.75, 0.62), 0.1))).toBeGreaterThanOrEqual(7);
   });
 
+  it('never filters the wood: crate, divider and shelf states use lift, shadow and opacity only', () => {
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, sel]) => /crate|divider|recent-wall|cf-floor|shop-fascia/.test(sel));
+    expect(rules.length).toBeGreaterThan(10);
+    for (const [, sel, body] of rules) expect(body, sel.trim()).not.toMatch(/filter:[^;]*(?:brightness|grayscale|sepia|saturate)\(/);
+  });
+
+  it('stands the covers on a dark wood shelf', async () => {
+    const { data, info } = await sharp(resolve(__dirname, '../public/assets/record-store/walnut-shelf.webp'))
+      .raw().ensureAlpha().toBuffer({ resolveWithObject: true });
+    const lums: number[] = [];
+    // The top face, where the covers stand (rows 16-72 of 132, clear of the rounded ends).
+    for (let y = 16; y <= 72; y += 1) {
+      for (let x = 60; x < info.width - 60; x += 2) {
+        const i = (y * info.width + x) * 4;
+        lums.push(0.2126 * lin(data[i] / 255) + 0.7152 * lin(data[i + 1] / 255) + 0.0722 * lin(data[i + 2] / 255));
+      }
+    }
+    lums.sort((a, b) => a - b);
+    const y = lums[Math.floor(lums.length / 2)];
+    expect(116 * Math.cbrt(y) - 16).toBeLessThanOrEqual(16);
+  });
+
   it('prints the paper grain on placeholder jackets only, never over a genuine cover', () => {
     expect(css).toMatch(/\.sleeve-face:not\(:has\(\.art-ph\)\)::after \{\s*content: none;\s*\}/);
   });
