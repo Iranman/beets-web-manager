@@ -1,7 +1,7 @@
 import { errorMessage } from '../lib/errors';
 import { DEFAULT_AI_BASE_URL, aiSetupEnv, effectiveAiBaseUrl } from '../lib/aiSetup';
 import { useEffect, useRef, useState } from 'react';
-import { RecordMark } from './RecordMark';
+import { NEON_SIGN_SRC } from './layout/NeonSign';
 import { WarningIcon } from './WarningIcon';
 import {
   completeSetup,
@@ -86,7 +86,7 @@ export function SetupCompleteNotice({ warnings }: { warnings: SetupCompleteWarni
           <a href="/" className="mt-3 inline-block text-sm font-semibold text-brass-300 underline">Continue to the library</a>
         </>
       ) : (
-        <p className="mt-1 text-sm text-emerald-400/90">Redirecting to library dashboard…</p>
+        <p className="mt-1 text-sm text-success">Redirecting to library dashboard…</p>
       )}
     </div>
   );
@@ -382,7 +382,8 @@ export default function FirstRunSetup() {
       <div className="w-full max-w-2xl space-y-6">
         {/* Header */}
         <div className="flex flex-col items-center text-center">
-          <RecordMark className="size-12" />
+          {/* The owner's neon sign (the actual file, unaltered); the h1 below names the page. */}
+          <img alt="" className="login-sign w-64 max-w-full" decoding="async" height={256} src={NEON_SIGN_SRC} width={768} />
           <h1 className="mt-3 font-display text-2xl font-semibold text-graphite-50 sm:text-3xl">
             Beets Web Manager Setup
           </h1>

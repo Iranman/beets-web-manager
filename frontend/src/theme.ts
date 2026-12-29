@@ -55,6 +55,9 @@ const disabledButton = {
 };
 
 // Warm dark record-shelf theme with a brass accent for brand, primary actions, and active states.
+// State colours on the shelf (DESIGN.md Semantic), each at least 4.5:1 on surface2.
+const ALERT_EDGE = { info: '#93c5fd', success: '#86efac', warning: '#fbbf24', error: '#fca5a5' } as const;
+
 export const theme = createTheme({
   palette: {
     mode: 'dark',
@@ -125,18 +128,17 @@ export const theme = createTheme({
           borderRadius: 6,
           border: `1px solid ${graphite.borderSoft}`,
           backgroundImage: 'none',
-          // Info sits on the warm shelf surface; blue stays on the icon only, so notices
-          // read as neutral messages rather than a navy panel.
-          variants: [
-            {
-              props: { variant: 'standard', severity: 'info' },
-              style: {
-                backgroundColor: graphite.surface2,
-                color: graphite.text,
-                '& .MuiAlert-icon': { color: '#93c5fd' },
-              },
+          // Every standard notice sits on the shelf surface (MUI's dark default tints it with the state
+          // colour); the state colour stays on the icon and the left edge, beside the message.
+          variants: (['info', 'success', 'warning', 'error'] as const).map((severity) => ({
+            props: { variant: 'standard' as const, severity },
+            style: {
+              backgroundColor: graphite.surface2,
+              color: graphite.text,
+              borderLeft: `3px solid ${ALERT_EDGE[severity]}`,
+              '& .MuiAlert-icon': { color: ALERT_EDGE[severity] },
             },
-          ],
+          })),
         },
       },
     },

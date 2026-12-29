@@ -66,25 +66,25 @@ function LeakedRow({ row, selected, onToggle }: {
           </div>
           <div>
             <span className="font-medium text-muted">Old DB path: </span>
-            <span className="font-mono text-rose-700 break-all">{row.db_path}</span>
+            <span className="font-mono text-danger-text break-all">{row.db_path}</span>
           </div>
           {row.resolved_path ? (
             <div>
               <span className="font-medium text-muted">Proposed fix: </span>
-              <span className="font-mono text-emerald-700 break-all">{row.resolved_path}</span>
+              <span className="font-mono text-success break-all">{row.resolved_path}</span>
             </div>
           ) : null}
           <div className="flex flex-wrap gap-3 text-muted">
             <span>
               Source exists:{' '}
-              <span className={row.file_exists_at_db_path ? 'text-amber-600' : 'text-zinc-400'}>
+              <span className={row.file_exists_at_db_path ? 'text-warning' : 'text-zinc-400'}>
                 {row.file_exists_at_db_path ? 'yes' : 'no'}
               </span>
             </span>
             {row.resolved_path ? (
               <span>
                 Target exists:{' '}
-                <span className={row.file_exists_at_resolved ? 'text-emerald-600' : 'text-rose-500'}>
+                <span className={row.file_exists_at_resolved ? 'text-success' : 'text-danger-text'}>
                   {row.file_exists_at_resolved ? 'yes' : 'no'}
                 </span>
               </span>
