@@ -5,6 +5,7 @@ the AcoustID track also links "Take Me to the River"). The download verifier
 accepted it; the missing-track proof read the tie as ambiguous and refused it
 (file_unverified). Synthetic data only; no provider is called."""
 import unittest
+from unittest import mock
 
 import backend.matching_service as ms
 import tests.test_missing_track_recording_proof as base
@@ -76,22 +77,58 @@ class TiedMislinkProofTests(base._Fixture):
         self.assertIn("acoustid_unavailable", ms._preflight_rejection_reason(pre))
 
 
-class ClassifierContextTests(unittest.TestCase):
+class TiedMislinkVersionAndCoverTests(base._Fixture):
+    def test_tied_explicit_or_clean_swap_goes_to_review(self):
+        # N2: the full marker set, so "explicit"/"dirty"/"censored" count too.
+        for tie in ("Two (Explicit)", "Two (Clean)", "Two (Dirty)", "Two (Censored)"):
+            with self.subTest(tie=tie):
+                self.hits[self.paths[2]] = [_titled(RECS[1], "Two"), _titled(OTHER_REC, tie)]
+                self.assertRefused(self.preflight(), "file_unverified")
+
+    def test_explicit_target_tied_with_plain_title_goes_to_review(self):
+        tracks = [dict(t) for t in base.TRACKS]
+        tracks[1]["title"] = "Two (Explicit)"
+        orig = self._fetch
+        self._fetch = lambda rid, log=None: {**orig(rid, log), "tracks": [dict(t) for t in tracks]}
+        self.hits[self.paths[2]] = [_titled(RECS[1], "Two (Explicit)"), _titled(OTHER_REC, "Two")]
+        pre = self.preflight()
+        self.assertFalse(pre["ok"])
+
+    def test_tied_cover_by_another_artist_goes_to_review(self):
+        # N1: the same title by someone else may be the audio actually held.
+        self.hits[self.paths[2]] = [_titled(RECS[1], "Two"), {**_titled(OTHER_REC, "Two"), "artist": "Other Band"}]
+        self.assertRefused(self.preflight(), "file_unverified")
+
+    def test_same_title_same_artist_duplicate_recording_is_proven(self):
+        self.hits[self.paths[2]] = [_titled(RECS[1], "Two"), _titled(OTHER_REC, "Two")]
+        self.assertTrue(self.preflight()["ok"])
+
+    def test_file_naming_the_tied_song_goes_to_review(self):
+        # N5: the file's own embedded title names the tied recording.
+        self.hits[self.paths[2]] = [_titled(RECS[1], "Two"), _titled(OTHER_REC, "Take Me to the River")]
+        with mock.patch.object(ms, "embedded_identity_map_for_folder",
+                               return_value={self.paths[2]: {"title": "Take Me to the River"}}):
+            self.assertRefused(self.preflight(), "file_unverified")
+
+    def test_file_naming_the_target_is_proven(self):
+        self.hits[self.paths[2]] = [_titled(RECS[1], "Two"), _titled(OTHER_REC, "Take Me to the River")]
+        with mock.patch.object(ms, "embedded_identity_map_for_folder",
+                               return_value={self.paths[2]: {"title": "Two"}}):
+            self.assertTrue(self.preflight()["ok"])
+
+    def test_weak_target_is_never_confirmed_by_the_tie(self):
+        self.hits[self.paths[2]] = [{**_titled(RECS[1], "Two"), "weak_sources": True},
+                                    _titled(OTHER_REC, "Take Me to the River")]
+        self.assertFalse(self.preflight()["ok"])
+
+
+class FullAlbumAlignmentUnchangedTests(unittest.TestCase):
     HITS = [_titled(RECS[1], "Two"), _titled(OTHER_REC, "Take Me to the River")]
 
-    def test_without_release_context_a_tie_stays_ambiguous(self):
+    def test_alignment_classifier_stays_strict(self):
         status, _p, _c = _acoustid_status_for_target({"acoustid_hits": self.HITS}, RECS[1])
         self.assertEqual(status, AcoustIDStatus.AMBIGUOUS)
         self.assertEqual(acoustid_evidence_from_hits(self.HITS, RECS[1]).status, AcoustIDStatus.AMBIGUOUS)
-
-    def test_with_release_context_the_top_target_is_confirmed(self):
-        ev = acoustid_evidence_from_hits(self.HITS, RECS[1], release_recording_ids=RECS, candidate_title="Two")
-        self.assertTrue(ev.confirmed)
-
-    def test_weak_target_is_never_confirmed_by_the_tie_rule(self):
-        hits = [{**self.HITS[0], "weak_sources": True}, self.HITS[1]]
-        ev = acoustid_evidence_from_hits(hits, RECS[1], release_recording_ids=RECS, candidate_title="Two")
-        self.assertFalse(ev.confirmed)
 
 
 if __name__ == "__main__":

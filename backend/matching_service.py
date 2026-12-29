@@ -160,6 +160,75 @@ def import_refusal_reason_code(message: Any) -> str:
     return code if code in IMPORT_REFUSAL_REASONS else ""
 
 
+def _tied_rid(hit: Dict[str, Any]) -> str:
+    return _s(hit.get("recording_id") or hit.get("mb_recording_id") or hit.get("mb_trackid")).strip().lower()
+
+
+def _tied_markers(title: str) -> set:
+    from backend.matching.recording import recording_version_markers
+    return set(_version_markers(title)) | set(recording_version_markers(title))
+
+
+def _tied_mislink_proof(hits: List[Dict[str, Any]], mb_tracks: List[Dict[str, Any]], release_recordings: set,
+                        release_artist: str, local_titles: List[str]) -> Optional[Tuple[Dict[str, Any], set]]:
+    """Missing-track proof only: the file's fingerprint names exactly one track
+    of the target release at AcoustID's top score, tied with other recordings
+    AcoustID links to the same fingerprint (mislinked submissions, e.g. the Al
+    Green "I Can't Get Next to You" fingerprint also linked to "Take Me to the
+    River"). The download verifier (verify_audio_against_request) already
+    accepts this; full-album alignment stays strict. Returns (track, the tied
+    recording IDs set aside) or None (Review). A tie is set aside only when it
+    is off the release, has a title, carries the same version markers as the
+    target (remix/edit/live/explicit/clean/... never), is not the same title by
+    another artist (a cover), and the file's own titles (original download
+    name and embedded tag, never the circular staged name) do not match it
+    better than the target. A
+    weakly sourced target never confirms (strong_only_agrees)."""
+    from backend.matching.recording import ACOUSTID_MIN_SCORE, ARTIST_STRONG
+    from backend.matching.track_alignment import _hit_score, strong_only_agrees
+    by_rid = {_s(t.get("mb_trackid")).strip().lower(): t for t in mb_tracks if t.get("mb_trackid")}
+    titles = [t for t in (_s(x).strip() for x in local_titles) if t]
+
+    def run(rows):
+        high = sorted(((r, _hit_score(r)) for r in rows if _tied_rid(r) and _hit_score(r) >= ACOUSTID_MIN_SCORE),
+                      key=lambda pair: -pair[1])
+        if not high:
+            return None
+        top = high[0][1]
+        tier = [r for r, sc in high if sc >= top - 3.0]
+        on_release = {_tied_rid(r) for r in tier if _tied_rid(r) in release_recordings}
+        targets = [r for r, sc in high if sc >= top and _tied_rid(r) in release_recordings]
+        if len(on_release) != 1 or len({_tied_rid(r) for r in targets}) != 1:
+            return None
+        track = by_rid[_tied_rid(targets[0])]
+        want_title = _s(track.get("title"))
+        want_markers = _tied_markers(want_title)
+        mislinks = set()
+        for r in tier:
+            rid = _tied_rid(r)
+            if rid in on_release:
+                continue
+            title = _s(r.get("title")).strip()
+            if not title or _tied_markers(title) != want_markers:
+                return None
+            if _canonical_similarity(title, want_title) >= 0.78:
+                artist = _s(r.get("artist")).strip()
+                if not artist or _canonical_similarity(artist, release_artist) < ARTIST_STRONG:
+                    return None  # same song by someone else: a cover, not a mislink
+            elif any(_canonical_similarity(t, title) > _canonical_similarity(t, want_title) for t in titles):
+                return None  # the file itself names the tied recording
+            mislinks.add(rid)
+        return track, mislinks
+
+    full = run(list(hits))
+    # A weakly sourced recording can neither confirm the target nor be the
+    # only reason it is confirmed: the strong hits must name the same track.
+    lean = strong_only_agrees(run, list(hits), None, key=lambda v: v[0].get("mb_trackid") if v else None)
+    if not (full and lean) or not full[1]:
+        return None
+    return full
+
+
 def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict[str, Any]]]]], *,
                                    mb_tracks: List[Dict[str, Any]],
                                    wanted_tracks: List[Dict[str, Any]],
@@ -229,9 +298,8 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
     # embedded RG/artist as a hard conflict.
     file_embedded_ids = file_embedded_ids or {}
     wanted_keys = {_wanted_track_key(t) for t in wanted_tracks}
-    # The release's own recordings: a tie with one of them stays ambiguous,
-    # a tie with an off-release mislink of the same version does not (the same
-    # rule the download verifier and the album alignment apply).
+    # The release's own recordings: a tie with one of them stays ambiguous
+    # (see _tied_mislink_proof).
     release_recordings = {_s(t.get("mb_trackid")).strip().lower() for t in mb_tracks if t.get("mb_trackid")}
     used = set(existing_recordings)
     rows: List[Dict[str, Any]] = []
@@ -274,10 +342,19 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
         emb_recording = _s(embedded.get("mb_recording_id") or embedded.get("mb_trackid")).strip().lower()
         if emb_recording:
             row["recording_id"] = emb_recording
-        statuses = [(t, acoustid_evidence_from_hits(hits, t.get("mb_trackid"), release_recording_ids=release_recordings,
-                                                    candidate_title=_s(t.get("title"))))
-                    for t in mb_tracks if t.get("mb_trackid")]
+        statuses = [(t, acoustid_evidence_from_hits(hits, t.get("mb_trackid"))) for t in mb_tracks if t.get("mb_trackid")]
         confirmed = [t for t, ev in statuses if ev.confirmed]
+        tied = None if confirmed or not hits else _tied_mislink_proof(
+            hits, mb_tracks, release_recordings, release_artist,
+            # Independent local titles only: the staged name was set by us
+            # to the target and is circular evidence.
+            [original_name, _s(row.get("embedded_title"))])
+        if tied:
+            # Confirmed with the tolerated mislinks set aside; the evaluator
+            # below sees only the remaining hits, and the evidence is kept.
+            track, mislinks = tied
+            confirmed = [track]
+            row["acoustid_hits"] = [h for h in hits if _tied_rid(h) not in mislinks]
         if not confirmed:
             # A genuine answered-empty AcoustID lookup (NO_RESULT, hits == [])
             # may still fill its slot on deterministic metadata; defer it to the
@@ -301,8 +378,11 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
         if track["mb_trackid"] in used:
             return _fail("duplicate_track")
         used.add(track["mb_trackid"])
-        out["files"].append({"path": path, "recording_id": track["mb_trackid"],
-                             "disc": int(track.get("disc") or 1), "track": int(track.get("track") or 0)})
+        entry = {"path": path, "recording_id": track["mb_trackid"],
+                 "disc": int(track.get("disc") or 1), "track": int(track.get("track") or 0)}
+        if tied:
+            entry["tied_mislinks"] = sorted(tied[1])
+        out["files"].append(entry)
         rows.append(row)
 
     decision = build_album_matching_decision(

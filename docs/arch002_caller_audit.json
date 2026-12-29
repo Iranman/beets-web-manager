@@ -521,10 +521,6 @@
       "CANONICAL_FINAL_DECISION",
       "Canonical alignment."
     ],
-    "backend/matching/track_alignment.py::_acoustid_status_for_hits": [
-      "CANONICAL_FINAL_DECISION",
-      "Canonical per-target AcoustID status; with release context a top-score target tied only with off-release same-version mislinks is confirmed (the verify_audio_against_request rule)."
-    ],
     "backend/matching/track_alignment.py::_artist_similarity": [
       "CANONICAL_FINAL_DECISION",
       "Canonical alignment."
