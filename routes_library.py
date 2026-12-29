@@ -4,12 +4,12 @@
 from __future__ import annotations
 
 import backend.provider_boundary as provider_boundary
-import json, mimetypes, os, re, threading, time
+import json, os, re, threading, time
 import urllib.error
 from backend.security import OutboundPolicyError, resolve_public_target
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from flask import jsonify, request, send_file
 from backend.transaction_engine import metadata_diff
 from job_engine import DuplicateJobError, TERMINAL_STATUSES
@@ -24,8 +24,8 @@ from backend.ai_batch_state_service import _get_ai_batch_store, _load_album_mb_s
 from backend.ai_evidence_service import _ai_suggest_genre
 from backend.item_ai_suggest_service import suggest_for_item, suggestion_failure
 from backend.ai_service import _ai_suggest_album_internal, _ai_suggest_folder_internal, _compact_track_ai_candidate, find_match_slot
-from backend.app_runtime import ARTIST_IMAGE_CACHE_DIR, AUDIO_EXT, DOWNLOADS_ROOT, EDITABLE_FIELDS, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, UNMATCHED_DRAFT_ROOT, _ANSI_RE, _DISC_CACHE_TTL, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _app_logger, _path_is_under, _redact_security_text, _s, _safe_path_component, jobs, transactions
-from backend.artwork_service import AlbumArtRequestError, _ALBUM_ART_UPLOAD_MAX_BYTES, _RELEASE_ART_MBID_RE, _album_art_cache, _album_art_cache_lock, _album_art_expected_release_group, _album_art_repair_entry, _album_art_status, _album_dir_for_art, _art_repair_attach_last_run, _art_repair_build_report, _art_repair_save_last, _artist_image_cache_url, _artist_local_art_url, _cache_artist_image, _fetch_album_art, _fetch_artist_image, _release_art_cache_info, _repair_album_art, _replace_album_art_bytes, _replace_album_art_from_url, _resolve_album_art_request_album, _save_art_to_disk, _usable_album_art_file, _validate_album_art_bytes
+from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, EDITABLE_FIELDS, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, UNMATCHED_DRAFT_ROOT, _ANSI_RE, _DISC_CACHE_TTL, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _app_logger, _path_is_under, _redact_security_text, _s, _safe_path_component, jobs, transactions
+from backend.artwork_service import AlbumArtRequestError, _ALBUM_ART_UPLOAD_MAX_BYTES, _RELEASE_ART_MBID_RE, _album_art_cache, _album_art_cache_lock, _album_art_expected_release_group, _album_art_repair_entry, _album_art_status, _album_dir_for_art, _art_repair_attach_last_run, _art_repair_build_report, _art_repair_save_last, _artist_library_identity, _fetch_album_art, _fetch_verified_artist_photo, _verified_artist_photo_file, _release_art_cache_info, _repair_album_art, _replace_album_art_bytes, _replace_album_art_from_url, _resolve_album_art_request_album, _save_art_to_disk, _usable_album_art_file, _validate_album_art_bytes
 from backend.auth_service import _sanitize_confirmation_reason
 from backend.cleanup_service import album_cleanup_apply_response, _cleanup_artist_alias_source_dirs, _cleanup_template_token_files, _cleanup_template_tokens_for_album
 from backend.dedup_service import _BROWSE_ALLOWED_ROOTS, _album_dedup_quarantine_proven, _album_duplicate_resolver_plan
@@ -1058,28 +1058,16 @@ def artist_discography_discogs():
                     "mutating": False})
 
 
-_artist_img_cache: Dict[str, str] = {}
-
-
-_artist_img_cache_lock = threading.Lock()
-
-
 @app.get("/api/artist-image-cache/<key>")
 def artist_image_cache(key):
-    if not re.match(r"^[a-z0-9][a-z0-9-]{0,120}-[0-9a-f]{12}$", key or ""):
+    # Only MBID-keyed verified photos are served; the old name-keyed cache
+    # files from the retired Discogs name search stay on disk, unserved.
+    path, mime = _verified_artist_photo_file(key)
+    if not path:
         return ("", 404)
-    meta_path = ARTIST_IMAGE_CACHE_DIR / f"{key}.json"
     try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        image_name = _s(meta.get("image_file", "") or "")
-        if not image_name or Path(image_name).name != image_name:
-            return ("", 404)
-        image_path = ARTIST_IMAGE_CACHE_DIR / image_name
-        if not image_path.exists() or not image_path.is_file():
-            return ("", 404)
-        mime = _s(meta.get("mime", "") or "") or mimetypes.guess_type(image_name)[0] or "image/jpeg"
-        return send_file(str(image_path), mimetype=mime)
-    except Exception:
+        return send_file(path, mimetype=mime, max_age=_RELEASE_ART_MAX_AGE)
+    except OSError:  # removed between the lookup and the send; HTTP errors (416) propagate
         return ("", 404)
 
 
@@ -1112,47 +1100,60 @@ def release_art_api():
     return jsonify(_ensure_release_group_art(mbid, artist_name, album_title, level))
 
 
+# name/mbid -> (Artist MBID, local cover URL); the Beets scan is not repeated per card.
+# Bounded: only names that map to something are kept, expired entries are swept
+# on every insert, and the whole memo is dropped past _ARTIST_IDENTITY_MAX.
+_artist_identity_cache: Dict[Tuple[str, str], Tuple[float, Tuple[str, str]]] = {}
+_artist_identity_cache_lock = threading.Lock()
+_ARTIST_IDENTITY_TTL = 600
+_ARTIST_IDENTITY_MAX = 5000
+
+
 @app.get("/api/artist-image-url")
 def artist_image_url_api():
-    """Return a local cached artist image URL, downloading it if needed."""
+    """Verified artist photo for an Artist MBID (or a Library artist name,
+    mapped to the MBID Beets already stores). Never a name search:
+    {ok, url, source: wikimedia|discogs|local|"", license, license_url,
+    attribution, source_url, mb_artistid}."""
     artist = request.args.get("artist", "").strip()
-    if not artist:
-        return jsonify({"ok": False, "error": "artist required"})
-    with _artist_img_cache_lock:
-        if artist in _artist_img_cache:
-            cached_url = _artist_img_cache[artist]
-            return jsonify({
-                "ok": True,
-                "url": cached_url,
-                "cached": cached_url.startswith("/api/artist-image-cache/"),
-                "source": "artist_cache" if cached_url.startswith("/api/artist-image-cache/") else "album_fallback",
-                "downloaded": False,
-            })
-    url = _artist_image_cache_url(artist)
-    source = "artist_cache" if url else ""
-    downloaded = False
-    if not url:
-        remote_url = _fetch_artist_image(artist)
-        url = _cache_artist_image(artist, remote_url) if remote_url else ""
-        if url:
-            source = "artist_cache"
-            downloaded = True
-            # Do NOT _invalidate_lib_cache() here: with the Library page now
-            # fetching+swapping in artist photos client-side on mount (see
-            # useArtistArtUrl), a burst of first-time downloads for many
-            # never-cached artists would otherwise force a full, expensive
-            # /api/library rebuild after nearly every single one of them —
-            # a self-inflicted cache-invalidation storm. /api/library's own
-            # _LIB_CACHE_TTL (90s) picks up the fresh image_url soon enough
-            # for any other consumer that reads it from there instead.
+    raw_mbid = request.args.get("mbid", "").strip().lower()
+    if raw_mbid and not _RELEASE_ART_MBID_RE.match(raw_mbid):
+        return jsonify({"ok": False, "error": "mbid must be a MusicBrainz artist ID"}), 400
+    if not artist and not raw_mbid:
+        return jsonify({"ok": False, "error": "artist or mbid required"}), 400
+    info = _fetch_verified_artist_photo(raw_mbid) if raw_mbid else {}
+    mbid = raw_mbid
+    if not info:
+        key = (artist.casefold(), raw_mbid)
+        now = time.time()
+        with _artist_identity_cache_lock:
+            hit = _artist_identity_cache.get(key)
+        if hit and now - hit[0] < _ARTIST_IDENTITY_TTL:
+            mbid, local_url = hit[1]
         else:
-            url = _artist_local_art_url(artist)
-            source = "album_fallback" if url else ""
-    with _artist_img_cache_lock:
-        if url:
-            _artist_img_cache[artist] = url
-    return jsonify({"ok": True, "url": url, "cached": source == "artist_cache",
-                    "source": source, "downloaded": downloaded})
+            mbid, local_url = _artist_library_identity(artist, raw_mbid)
+            if mbid or local_url:  # a caller-chosen name that maps to nothing is not kept
+                with _artist_identity_cache_lock:
+                    for stale in [k for k, v in _artist_identity_cache.items() if now - v[0] >= _ARTIST_IDENTITY_TTL]:
+                        del _artist_identity_cache[stale]
+                    if len(_artist_identity_cache) >= _ARTIST_IDENTITY_MAX:
+                        _artist_identity_cache.clear()
+                    _artist_identity_cache[key] = (now, (mbid, local_url))
+        if mbid and not raw_mbid:
+            info = _fetch_verified_artist_photo(mbid)
+        if not info:
+            info = {"url": local_url, "source": "local"} if local_url else {}
+    return jsonify({
+        "ok": True,
+        "url": info.get("url", ""),
+        "source": info.get("source", ""),
+        "license": info.get("license", ""),
+        "license_url": info.get("license_url", ""),
+        "attribution": info.get("attribution", ""),
+        "source_url": info.get("source_url", ""),
+        "mb_artistid": mbid,
+        "cached": bool(info.get("url")),
+    })
 
 
 @app.get("/api/library/art-repair")

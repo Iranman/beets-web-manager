@@ -174,6 +174,7 @@ ACOUSTID_KEY=
 DISCOGS_TOKEN=
 DISCOGS_USER_TOKEN=
 LISTENBRAINZ_TOKEN=
+WIKIMEDIA_CONTACT=
 
 # SLSKD and Soulseek
 SLSKD_SLSK_USERNAME=
@@ -1140,6 +1141,15 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
         "revealable": True,
         "restart_required": False,
         "type": "secret",
+    },
+    "WIKIMEDIA_CONTACT": {
+        "section": "Music Services & Metadata",
+        "default": None,
+        "description": "Optional contact (URL or email) added to the User-Agent for Wikimedia artist-photo lookups. Empty sends nothing identifying (about 10 requests/min); set, Wikimedia allows about 200/min",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "string",
     },
     "SPOTIFY_CLIENT_ID": {
         "section": "Music Services & Metadata",
