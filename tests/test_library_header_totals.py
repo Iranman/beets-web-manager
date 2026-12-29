@@ -33,7 +33,7 @@ class LibraryHeaderTotalsTests(unittest.TestCase):
         ls.library_cache.store(_tree())
 
     def _payload(self, **kw):
-        with mock.patch.object(ls, "_schedule_library_reconcile"):
+        with mock.patch.object(ls, "_start_library_snapshot_job"):
             return ls.get_library_payload(block=False, include_disk_only=True, **kw)
 
     def test_tree_alone_undercounts(self):

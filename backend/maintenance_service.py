@@ -8,7 +8,7 @@ import re, threading, time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from backend.app_runtime import _app_logger, MAINTENANCE_RUNNER_LAST_FILE, MUSIC_ROOT, _s
-from backend.library_service import _record_scan, _refresh_library_cache, _root_folder_repair_apply_safe, _root_folder_repair_save_report, _run_normalize_artists_if_needed, _scan_folder_name_placeholders, _stamp_artist_folder_scan
+from backend.library_service import _record_scan, _root_folder_repair_apply_safe, _root_folder_repair_save_report, _run_normalize_artists_if_needed, _scan_folder_name_placeholders, _stamp_artist_folder_scan
 from backend.pending_review_store import _load_pending_reviews
 from backend.cleanup_service import _album_cleanup_save_report, _album_folder_cleanup_apply_safe, _clean_remove_orphaned_items, _load_rgid_resolutions
 from backend.app_runtime import _safe_inventory_error_message
@@ -23,9 +23,6 @@ from backend.serializers import _json_from_flask_response
 
 
 _FULL_SCAN_INTERVAL  = 1800   # 30 min — full DB reconciliation + cleanup
-
-
-_QUICK_SCAN_INTERVAL = 120    # 2 min  — invalidate lib cache so next /api/library is fresh
 
 
 # Mutated in place (never rebound) so the scan service and the status route share it.
@@ -91,13 +88,12 @@ def _do_scan_job() -> str:
 _AUTO_SCAN_TICK_SECONDS = 20
 _AUTO_SCAN_STARTUP_DELAY = 30   # let Flask finish starting
 # Mutated in place; only the store's "legacy-auto-scan" schedule touches it.
-_AUTO_SCAN_STATE = {"started": False, "last_full": 0.0, "last_quick": 0.0}
+_AUTO_SCAN_STATE = {"started": False, "last_full": 0.0}
 
 
 def _auto_scan_tick():
-    """One tick of the opt-in two-tier auto-scan, run every
+    """One tick of the opt-in legacy auto-scan, run every
     _AUTO_SCAN_TICK_SECONDS by ``jobs.every`` (no button needed):
-    - Every 2 min  → proactively rebuild the lib cache in the background
     - Every 30 min → full DB reconciliation (remove stale entries) + auto-normalize names
     """
     state = _AUTO_SCAN_STATE
@@ -109,25 +105,14 @@ def _auto_scan_tick():
     if now - state["last_full"] >= _FULL_SCAN_INTERVAL:
         jid = _do_scan_job()
         state["last_full"] = now
-        state["last_quick"] = now   # full scan counts as a quick scan too
         # Cap memory growth without wiping recent operator-facing job
         # results/logs from Clean, Import, Playlists, and repair flows.
         jobs.prune_finished()
         scan = jobs.get(jid)
         if scan is not None:
             scan.add_done_callback(lambda j: _run_normalize_artists_if_needed() if j.status == "success" else None)
-    # ── Quick tick (every 2 min) ──────────────────────────────────────────────
-    # Rebuild in-place rather than just invalidating: this used to
-    # only invalidate, which forced whichever visitor loaded /library
-    # next to pay for the full rebuild synchronously (confirmed the
-    # dominant cause of "library takes forever to load every time" --
-    # the cache was rarely surviving more than ~2 minutes). Doing the
-    # rebuild here keeps the page fast without giving up the "stay
-    # in sync with external disk changes" behavior this schedule exists
-    # for.
-    elif now - state["last_quick"] >= _QUICK_SCAN_INTERVAL:
-        _refresh_library_cache()
-        state["last_quick"] = now
+    # The Library itself needs no tick here: the snapshot schedule
+    # (library_service._library_snapshot_tick) keeps it current.
 
 
 def start_auto_scan_schedule():

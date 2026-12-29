@@ -1518,9 +1518,14 @@ _disc_cache_discogs: Dict[str, Any] = {}    # artist → Discogs discography res
 _disc_cache_discogs_lock = threading.Lock()
 
 
-def _invalidate_lib_cache():
+def _invalidate_lib_cache(paths=None):
+    """A library change. The Library snapshot keeps being served and a
+    background job updates only the folders that changed: the ones in
+    ``paths`` when the caller names them, plus every folder whose Beets items
+    moved, appeared or went away, plus every top-level folder whose date
+    changed (backend/library_snapshot.py). Never a full walk."""
     try:
-        library_cache.invalidate()
+        library_cache.mark_changed(paths)
     except Exception:
         pass
     try:
