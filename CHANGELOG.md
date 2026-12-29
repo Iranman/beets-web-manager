@@ -6,6 +6,26 @@ The project uses Semantic Versioning.
 
 ## Unreleased
 
+### Changed
+- **The Library is served from a saved snapshot and no longer walks the music folder all day (ARCH-031).** Production ran the full "Library disk reconciliation" walk 17 to 43 times a day (43 walks, about 270 minutes of disk walking on 2026-12-28): any Library page load restarted it once the cached tree was a few minutes old, and every library change threw the whole tree away. Now:
+  - page loads, navigation, refreshes and other requests never start a walk; they get the last saved snapshot at once, whatever its age (`?refresh=1` only queues an update of what changed);
+  - one full walk runs a day, at `LIBRARY_SNAPSHOT_FULL_TIME` (default 04:00 server-local), and on a manual rescan (`POST /api/library/snapshot/rescan`);
+  - imports, moves, deletes and tag edits rescan only the top-level folders they touched; a tag-only change reads no artist folder;
+  - Lidarr imports are picked up by reading Lidarr's import history every 5 minutes (no Lidarr setting changes, no new key), and other outside changes by an hourly check of the top-level folder dates;
+  - the snapshot survives restarts (`<METADATA_CACHE_DIR>/library_snapshot/`, about 1.5 MB for 15k album folders; it can be rebuilt, so it is not backed up); a start never runs a full walk while a snapshot exists, and with none the page shows the engine's albums while it is built in the background;
+  - one walk runs at a time; a due full walk waits, for at most 3 hours, while an import, Clean All or Find Music build runs; an interrupted or failed walk is retried after 10, 20, 40 and 80 minutes;
+  - the Find Music build reuses the snapshot instead of walking again;
+  - `GET /api/library/snapshot/status` reports the last success, the next full walk and the last run's trigger, scope, folders examined, discrepancies, changes and duration;
+  - the walk no longer prunes resolved Review Queue rows (the queue's own reads still do), so it writes nothing.
+
+  Measured on a synthetic 1,100-artist, 14,300-album, 100k-file library (`scripts/bench/library_snapshot_day.py`): a day at the old rate read 680,733 folders; the new day (one full walk, 30 imports, 20 edits, 24 date checks) reads 16,825, and 300 page loads read none.
+
+### Upgrade Notes
+- New settings, all optional and live (Settings or the environment): `LIBRARY_SNAPSHOT_AUTO` (1), `LIBRARY_SNAPSHOT_FULL_TIME` (04:00), `LIBRARY_SNAPSHOT_DEFER_MAX_HOURS` (3), `LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES` (60), `LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES` (5). See `docs/CONFIGURATION.md`.
+- The first start after the upgrade builds the snapshot once in the background (the Library shows the engine's albums until it is ready). Later starts reuse it.
+- `/api/library?refresh=1` no longer starts a full walk. Use System > Maintenance > Rescan library folders (`POST /api/library/snapshot/rescan`) for one.
+- A change made outside Web Manager and Lidarr inside an existing album folder shows after the daily walk; see `docs/TROUBLESHOOTING.md` 16e.
+
 ## v0.26.0 - 2026-12-29
 
 ### Upgrade Notes

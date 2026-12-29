@@ -1,5 +1,5 @@
 """Library load performance fix: the page-load path (GET /api/library without
-a limit) must never walk the NFS music tree synchronously.
+a limit) must never walk the music tree synchronously.
 
 Root cause: get_library_payload() built the full disk-walked payload inline on
 a cold/stale cache, and the only thing that kept the cache warm was the opt-in
@@ -20,7 +20,6 @@ from backend.beets_adapter import (
     StockBeetsLibrary,
 )
 from beetsplug.webmanager.read_ops import READ_FIELDS
-from job_engine import DuplicateJobError
 
 
 _ITEMS = [
@@ -143,6 +142,9 @@ class FastBuilderTests(unittest.TestCase):
 
 
 class PageLoadNeverBlocksTests(unittest.TestCase):
+    """A page load serves the snapshot (or, with none, the fast tree) and never
+    walks the disk or starts a walk (backend/library_snapshot.py)."""
+
     def setUp(self):
         ls.library_cache.invalidate()
         self.addCleanup(ls.library_cache.invalidate)
@@ -151,147 +153,47 @@ class PageLoadNeverBlocksTests(unittest.TestCase):
         for p in (mock.patch.object(ls, "lib", _fake_lib()),
                   mock.patch.object(ls.beets_adapter, "get_stats", return_value={"albums": 1, "items": len(_ITEMS)}),
                   mock.patch.object(ls.beets_adapter, "get_artists", return_value=["Artist A", "Artist B"]),
-                  mock.patch.object(ls, "_attach_artist_image_cache_urls", lambda artists: None)):
+                  mock.patch.object(ls, "_attach_artist_image_cache_urls", lambda artists: None),
+                  mock.patch.object(ls, "_start_library_snapshot_job",
+                                    side_effect=AssertionError("a page load started a walk"))):
             p.start()
             self.addCleanup(p.stop)
 
-    def test_cold_cache_serves_fast_tree_and_schedules_reconcile_without_disk_walk(self):
+    def test_no_snapshot_serves_fast_tree_without_disk_walk(self):
         with mock.patch.object(ls, "_build_library_payload",
-                               side_effect=AssertionError("full disk walk ran on the page-load path")) as full, \
-             mock.patch.object(ls, "_schedule_library_reconcile") as sched:
+                               side_effect=AssertionError("full disk walk ran on the page-load path")) as full:
             payload = ls.get_library_payload(block=False)
         full.assert_not_called()
-        sched.assert_called_once()
         self.assertIs(payload["reconciled"], False)
+        self.assertEqual(payload["snapshot"]["status"], "initializing")
         self.assertEqual(payload["stats"]["artists"], 2)
 
-    def test_block_mode_builds_full_payload_synchronously(self):
+    def test_block_mode_builds_the_snapshot_once_when_none_exists(self):
         sentinel = {"ok": True, "artists": [], "stats": {"artists": 0, "albums": 0, "tracks": 0}}
         with mock.patch.object(ls, "_build_library_payload", return_value=sentinel) as full, \
-             mock.patch.object(ls, "_schedule_library_reconcile") as sched:
+             mock.patch.object(ls.library_snapshot, "top_level_mtimes", return_value={}):
+            ls.get_library_payload(block=True)
             ls.get_library_payload(block=True)
         full.assert_called_once()
-        sched.assert_not_called()
 
-    def test_warm_cache_served_without_scheduling(self):
+    def test_snapshot_served_whatever_its_age(self):
         ls.library_cache.store({"ok": True, "artists": [],
-                                "stats": {"artists": 0, "albums": 0, "tracks": 0}})
-        with mock.patch.object(ls, "_schedule_library_reconcile") as sched, \
-             mock.patch.object(ls, "_build_library_payload",
-                               side_effect=AssertionError("rebuilt a warm cache")):
+                                "stats": {"artists": 0, "albums": 0, "tracks": 0}}, ts=time.time() - 30 * 86400)
+        with mock.patch.object(ls, "_build_library_payload",
+                               side_effect=AssertionError("rebuilt on a page load")):
             payload = ls.get_library_payload(block=False)
-        sched.assert_not_called()
         self.assertIs(payload["reconciled"], True)
         self.assertIs(payload["reconciling"], False)
+        self.assertEqual(payload["snapshot"]["status"], "ready")
 
-    def test_force_refresh_schedules_background_rebuild_and_serves_cache(self):
+    def test_force_refresh_only_queues_a_targeted_update(self):
         ls.library_cache.store({"ok": True, "artists": [],
                                 "stats": {"artists": 0, "albums": 0, "tracks": 0}})
-        with mock.patch.object(ls, "_schedule_library_reconcile") as sched, \
-             mock.patch.object(ls, "_build_library_payload",
+        with mock.patch.object(ls, "_build_library_payload",
                                side_effect=AssertionError("force rebuilt synchronously on the request")):
             payload = ls.get_library_payload(force=True, block=False)
-        sched.assert_called_once()
+        self.assertTrue(ls.library_cache.has_pending())
         self.assertIs(payload["reconciling"], True)
-
-
-class ScheduleReconcileTests(unittest.TestCase):
-    def test_reconcile_job_is_read_only_and_deduped(self):
-        captured = {}
-
-        def fake_start(fn, label="", metadata=None):
-            captured["label"] = label
-            captured["metadata"] = metadata
-            return mock.Mock()
-
-        with mock.patch.object(ls.jobs, "start_python", side_effect=fake_start):
-            ls._schedule_library_reconcile("stale-cache")
-        self.assertEqual(captured["metadata"]["dedupe_key"], "library-reconcile")
-        self.assertIs(captured["metadata"]["mutating"], False)
-        # Traceable: why the walk ran and for whom (no request here: the system actor).
-        self.assertEqual(captured["metadata"]["trigger"], "stale-cache")
-        self.assertEqual(captured["metadata"]["started_by"]["auth"], "system")
-
-    def test_duplicate_running_reconcile_is_swallowed(self):
-        with mock.patch.object(ls.jobs, "start_python",
-                               side_effect=DuplicateJobError(mock.Mock(label="x", job_id="x", status="running"))):
-            ls._schedule_library_reconcile("cold-cache")  # must not raise
-
-    def test_reconcile_job_body_refreshes_and_stores(self):
-        with mock.patch.object(ls, "_refresh_library_cache",
-                               return_value={"stats": {"artists": 1, "albums": 2, "tracks": 3}}) as refresh:
-            out = ls._library_reconcile_job(log=[])
-        refresh.assert_called_once()
-        self.assertEqual(out["stats"]["albums"], 2)
-
-
-class ReconcileStormTests(unittest.TestCase):
-    """Production v0.24.0: 102 of the last 200 jobs were "Library disk
-    reconciliation". A walk takes 7 s to 35 min; with a 180 s TTL measured from
-    the walk's end, a polling Library tab restarted it 3 minutes after every
-    finish. The stale window now grows with the walk time."""
-
-    def setUp(self):
-        ls.library_cache.store({"ok": True, "artists": [], "stats": {"artists": 0, "albums": 0, "tracks": 0}})
-        self.addCleanup(ls.library_cache.invalidate)
-        patcher = mock.patch.object(ls, "_last_library_build_seconds", 35 * 60.0)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def poll(self, age, **kw):
-        ls.library_cache.ts = time.time() - age
-        with mock.patch.object(ls, "_schedule_library_reconcile") as sched, \
-             mock.patch.object(ls, "_build_library_payload", side_effect=AssertionError("walked on the request")):
-            payload = ls.get_library_payload(block=False, **kw)
-        return sched, payload
-
-    def test_polls_after_a_long_walk_do_not_restart_it(self):
-        for age in (181, 600, 15 * 60 - 5):
-            sched, payload = self.poll(age)
-            sched.assert_not_called()
-            self.assertIs(payload["reconciling"], False)
-
-    def test_reconciles_again_once_the_capped_window_passes(self):
-        # 4 x 35 min would be 140 min; the cap keeps disk-only changes (Lidarr imports) within 15 min.
-        sched, payload = self.poll(15 * 60 + 5)
-        sched.assert_called_once_with("stale-cache")
-        self.assertIs(payload["reconciling"], True)
-
-    def test_walk_sized_window_below_the_cap(self):
-        with mock.patch.object(ls, "_last_library_build_seconds", 120.0):
-            self.poll(8 * 60 - 5)[0].assert_not_called()
-            self.poll(8 * 60 + 5)[0].assert_called_once_with("stale-cache")
-
-    def test_reconciling_while_a_walk_runs(self):
-        with mock.patch.object(ls.jobs, "find_duplicate", return_value=mock.Mock()) as find:
-            sched, payload = self.poll(60)
-        sched.assert_not_called()
-        self.assertIs(payload["reconciling"], True)
-        find.assert_called_with({"dedupe_key": "library-reconcile"})
-        with mock.patch.object(ls.jobs, "find_duplicate", side_effect=RuntimeError("x")):
-            self.assertIs(self.poll(60)[1]["reconciling"], False)
-
-    def test_short_walk_keeps_the_ttl(self):
-        with mock.patch.object(ls, "_last_library_build_seconds", 7.0):
-            self.poll(ls._LIB_CACHE_TTL - 5)[0].assert_not_called()
-            self.poll(ls._LIB_CACHE_TTL + 5)[0].assert_called_once_with("stale-cache")
-
-    def test_explicit_refresh_and_cold_cache_still_reconcile(self):
-        self.poll(10, force=True)[0].assert_called_once_with("refresh")
-        ls.library_cache.invalidate()  # a library change
-        fast = {"ok": True, "artists": [], "stats": {"artists": 0, "albums": 0, "tracks": 0}}
-        with mock.patch.object(ls, "_schedule_library_reconcile") as sched, \
-             mock.patch.object(ls.library_cache, "fast_tree", return_value=fast), \
-             mock.patch.object(ls, "_with_engine_totals", side_effect=lambda p: p):
-            ls.get_library_payload(block=False)
-        sched.assert_called_once_with("cold-cache")
-
-    def test_refresh_records_the_walk_time(self):
-        with mock.patch.object(ls, "_build_library_payload", return_value={"ok": True, "artists": [], "stats": {}}), \
-             mock.patch.object(ls.time, "monotonic", side_effect=[100.0, 160.0]):
-            ls._refresh_library_cache()
-        self.assertEqual(ls._last_library_build_seconds, 60.0)
-        self.assertEqual(ls._library_reconcile_stale_after(), 240.0)
 
 
 class EngineOfflineTests(unittest.TestCase):
@@ -299,14 +201,15 @@ class EngineOfflineTests(unittest.TestCase):
         ls.library_cache.invalidate()
         self.addCleanup(ls.library_cache.invalidate)
 
-    def test_cold_cache_offline_engine_propagates_for_503(self):
+    def test_no_snapshot_offline_engine_propagates_for_503_and_starts_nothing(self):
         offline = mock.Mock()
         offline.items.side_effect = BeetsUnavailableError("engine down")
         offline.albums.side_effect = BeetsUnavailableError("engine down")
         with mock.patch.object(ls, "lib", offline), \
-             mock.patch.object(ls, "_schedule_library_reconcile"):
+             mock.patch.object(ls, "_start_library_snapshot_job") as start:
             with self.assertRaises(BeetsUnavailableError):
                 ls.get_library_payload(block=False)
+        start.assert_not_called()
 
 
 class RealPluginFieldsPathTests(unittest.TestCase):
@@ -366,25 +269,6 @@ class LibraryVersionStabilityTests(unittest.TestCase):
         ls.library_cache.store({"ok": True, "artists": [],
                                 "stats": {"artists": 0, "albums": 0, "tracks": 0}})
         self.assertNotEqual(v1, ls._build_library_payload_fast()["library_version"])
-
-
-class ColdReconcileSchedulingTests(unittest.TestCase):
-    """QA R2 N3: an offline engine must not queue a doomed reconcile job behind
-    every failed cold page load -- schedule only after a successful fast build."""
-
-    def setUp(self):
-        ls.library_cache.invalidate()
-        self.addCleanup(ls.library_cache.invalidate)
-
-    def test_offline_cold_load_does_not_schedule_reconcile(self):
-        offline = mock.Mock()
-        offline.items.side_effect = BeetsUnavailableError("engine down")
-        offline.albums.side_effect = BeetsUnavailableError("engine down")
-        with mock.patch.object(ls, "lib", offline), \
-             mock.patch.object(ls, "_schedule_library_reconcile") as sched:
-            with self.assertRaises(BeetsUnavailableError):
-                ls.get_library_payload(block=False)
-        sched.assert_not_called()
 
 
 if __name__ == "__main__":

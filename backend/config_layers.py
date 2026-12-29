@@ -176,6 +176,11 @@ APP_KEYS = frozenset({
     "SPOTIFLAC_SERVICES",
     "SPOTIFLAC_AUTO_INSTALL",
     "RECOVER_OWNED_ACCOUNTS",  # read live via os.environ on each recover call
+    "LIBRARY_SNAPSHOT_AUTO",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_FULL_TIME",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_DEFER_MAX_HOURS",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES",  # read live on every use (backend/library_snapshot.py)
     "JOB_STARTUP_LOAD_LIMIT",  # read once at job_engine import (restart)
     "JOB_RETENTION_DAYS",      # read once at job_engine import (restart)
 })

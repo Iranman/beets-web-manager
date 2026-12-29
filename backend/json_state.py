@@ -37,12 +37,19 @@ from typing import Any, Dict
 def atomic_write_text(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` through a same-directory temp file that is
     removed on every failure path, including a refused replace."""
+    atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, data: bytes, *, make_parent: bool = False) -> None:
+    """atomic_write_text for bytes; ``make_parent`` creates the folder first."""
+    if make_parent:
+        path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     # Outside the try: if this name exists it is another writer's file, not ours to remove.
-    fh = open(tmp, "x", encoding="utf-8")
+    fh = open(tmp, "xb")
     try:
         with fh:
-            fh.write(text)
+            fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
