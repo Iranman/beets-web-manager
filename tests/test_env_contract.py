@@ -141,6 +141,7 @@ class SettingMetadataDefaultTests(unittest.TestCase):
 
     READERS = {
         "WEBCONTROL_PORT": "backend/app_runtime.py",
+        "ARTIST_PHOTO_SERVE_VERIFIED_ONLY": "backend/artwork_service.py",
         "DEMO_MODE": "routes_setup.py",
         "BEETS_LOG": "backend/app_runtime.py",
         "BEETS_LONG_OPERATION_MAX_SECONDS": "backend/import_reconciliation_service.py",

@@ -74,6 +74,7 @@ class VerifiedArtistPhotoTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         patches = [mock.patch.object(aws, "ARTIST_IMAGE_CACHE_DIR", Path(self.tmp.name)),
                    mock.patch.object(aws, "_ARTIST_PHOTO_INTERVALS", {}),
+                   mock.patch.object(aws, "_artist_photo_cooldown_until", [0.0]),
                    mock.patch.object(aws, "DISCOGS_TOKEN", "tok-test")]
         for p in patches:
             p.start()
@@ -195,8 +196,8 @@ class VerifiedArtistPhotoTests(unittest.TestCase):
         self.assertTrue(meta["transient"])
 
     # ── provider down / rate limited / negative caching ──
-    def test_provider_down_and_rate_limited_cache_a_short_miss(self):
-        for exc in (urllib.error.URLError("down"), _http(503), _http(429), TimeoutError()):
+    def test_provider_down_caches_a_short_miss(self):
+        for exc in (urllib.error.URLError("down"), _http(503), TimeoutError()):
             with self.subTest(exc=exc):
                 for f in (Path(self.tmp.name) / "verified").glob("*"):
                     f.unlink()
@@ -212,6 +213,34 @@ class VerifiedArtistPhotoTests(unittest.TestCase):
                 aws._artist_image_cache_write_meta(MBID, meta)
                 self._resolve()
                 self.assertTrue(self.calls)  # retried after the short TTL
+
+    def test_rate_limit_pauses_every_lookup_and_caches_nothing(self):
+        exc = urllib.error.HTTPError("https://x", 429, "slow down", {"Retry-After": "120"}, io.BytesIO(b""))
+        self._route(mb=exc)
+        self.assertEqual(self._resolve(), {})
+        self.assertEqual(aws._artist_photo_meta(MBID), {})  # not a miss: retried after the pause
+        self.assertGreater(aws._artist_photo_cooldown_left(), 100)
+        self.calls.clear()
+        self._route()
+        self.assertEqual(self._resolve(), {})
+        self.assertEqual(self._resolve("11111111-1111-1111-1111-111111111111"), {})
+        self.assertEqual(self.calls, [])  # no request to any host during the pause
+        aws._artist_photo_cooldown_until[0] = 0.0
+        self.assertEqual(self._resolve()["source"], "wikimedia")
+
+    def test_rate_limit_without_retry_after_and_absurd_values_are_bounded(self):
+        for headers, low, high in (({}, 50, 61), ({"Retry-After": "999999"}, 800, 901)):
+            with self.subTest(headers=headers):
+                aws._artist_photo_cooldown_until[0] = 0.0
+                self._route(mb=urllib.error.HTTPError("https://x", 429, "x", headers, io.BytesIO(b"")))
+                self._resolve()
+                self.assertTrue(low < aws._artist_photo_cooldown_left() < high)
+
+    def test_rate_limit_on_wikimedia_stops_before_discogs(self):
+        self._route(claims=_http(429))
+        self.assertEqual(self._resolve(), {})
+        self.assertNotIn("api.discogs.com", self._hosts())
+        self.assertEqual(aws._artist_photo_meta(MBID), {})
 
     def test_definitive_miss_is_cached_for_a_week(self):
         self._route(mb=_mb(wikidata=False, discogs=False))
@@ -446,6 +475,7 @@ class QA1015FollowupTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         for p in (mock.patch.object(aws, "ARTIST_IMAGE_CACHE_DIR", Path(self.tmp.name)),
+                  mock.patch.object(aws, "_artist_photo_cooldown_until", [0.0]),
                   mock.patch.object(aws, "_ARTIST_PHOTO_INTERVALS", {})):
             p.start()
             self.addCleanup(p.stop)
@@ -532,7 +562,7 @@ class QA1015FollowupTests(unittest.TestCase):
         from backend.security import OutboundPolicyError
         dns = OutboundPolicyError("outbound host could not be resolved")
         dns.__cause__ = socket.gaierror(-3, "x")
-        for exc in (dns, ConnectionRefusedError(), TimeoutError(), _http(429), _http(503)):
+        for exc in (dns, ConnectionRefusedError(), TimeoutError(), _http(503)):
             with self.subTest(exc=type(exc).__name__):
                 for f in Path(self.tmp.name).glob("verified/*"):
                     f.unlink()

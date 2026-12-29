@@ -153,6 +153,7 @@ APP_KEYS = frozenset({
     "MB_TEXT_USABLE_SCORE",      # import matching clean-retry tuning knob
     "MB_EDITION_PREFERENCE",     # preferred edition format/country/type (secondary to fit)
     "WIKIMEDIA_CONTACT",         # optional contact in the Wikimedia User-Agent (read live)
+    "ARTIST_PHOTO_SERVE_VERIFIED_ONLY",  # auto|true: old name-matched photos until the backfill (read live)
     "AI_BASE_URL",
     "AI_MODEL",
     "PLEX_URL",

@@ -25,16 +25,16 @@ from backend.ai_evidence_service import _ai_suggest_genre
 from backend.item_ai_suggest_service import suggest_for_item, suggestion_failure
 from backend.ai_service import _ai_suggest_album_internal, _ai_suggest_folder_internal, _compact_track_ai_candidate, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, EDITABLE_FIELDS, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, UNMATCHED_DRAFT_ROOT, _ANSI_RE, _DISC_CACHE_TTL, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _app_logger, _path_is_under, _redact_security_text, _s, _safe_path_component, jobs, transactions
-from backend.artwork_service import AlbumArtRequestError, _ALBUM_ART_UPLOAD_MAX_BYTES, _RELEASE_ART_MBID_RE, _album_art_cache, _album_art_cache_lock, _album_art_expected_release_group, _album_art_repair_entry, _album_art_status, _album_dir_for_art, _art_repair_attach_last_run, _art_repair_build_report, _art_repair_save_last, _artist_library_identity, _fetch_album_art, _fetch_verified_artist_photo, _verified_artist_photo_file, _release_art_cache_info, _repair_album_art, _replace_album_art_bytes, _replace_album_art_from_url, _resolve_album_art_request_album, _save_art_to_disk, _usable_album_art_file, _validate_album_art_bytes
+from backend.artwork_service import AlbumArtRequestError, _ALBUM_ART_UPLOAD_MAX_BYTES, _RELEASE_ART_MBID_RE, _album_art_cache, _album_art_cache_lock, _album_art_expected_release_group, _album_art_repair_entry, _album_art_status, _album_dir_for_art, _art_repair_attach_last_run, _art_repair_build_report, _art_repair_save_last, _artist_library_identity, _fetch_album_art, _artist_photo_backfill_state, _fetch_verified_artist_photo, _legacy_artist_cache_present, _legacy_artist_photo_file, artist_photo_serve_mode, artist_photo_verified_only, _legacy_artist_photo_url, _verified_artist_photo_file, _release_art_cache_info, _repair_album_art, _replace_album_art_bytes, _replace_album_art_from_url, _resolve_album_art_request_album, _save_art_to_disk, _usable_album_art_file, _validate_album_art_bytes
 from backend.auth_service import _sanitize_confirmation_reason
 from backend.cleanup_service import album_cleanup_apply_response, _cleanup_artist_alias_source_dirs, _cleanup_template_token_files, _cleanup_template_tokens_for_album
 from backend.dedup_service import _BROWSE_ALLOWED_ROOTS, _album_dedup_quarantine_proven, _album_duplicate_resolver_plan
 from backend.import_reconciliation_service import _run_artist_folder_reconcile_for_alias_merge
 from backend.import_review_service import _metadata_transaction_pending_fields, _redact_unmatched_draft_tracks
 from backend.import_service import _coerce_library_import_all_album, _library_import_all_read_last, _library_import_all_record, _library_import_all_write_last, _start_reimport_disk_job_internal, start_reimport_disk
-from backend.job_service import _wait_for_child_job
+from backend.job_service import _running_job_of_type, _wait_for_child_job
 from backend.library_service import album_tracks_with_disk_files, library_mbid_status_payload, AttachRecordingCancelled, _album_db_folder_from_item_paths, _album_genre_value, _apply_genre_to_album, _artist_id_alias_groups, _fetch_discography, _folder_placeholder_summary, _get_last_scan, _legacy_local_scan_enabled, _library_track_dict, _reconstruct_track_recording_candidates, _release_attach_recording_item, _require_attach_stage_success, _reserve_attach_recording_item, _resolve_artist_alias_mbid, _scan_folder_name_placeholders, _apply_folder_name_placeholders, _apply_folder_mbid_names, _rollback_folder_placeholder_apply, _scan_leaked_db_paths, _strip_year_from_album_name, MISSING_MB_KINDS, MISSING_MB_SORTS, album_dict, get_library_payload, library_missing_mb_payload, item_dict, item_dict_full, start_fetch_missing_art, start_library_fix_genres
-from backend.maintenance_service import _SCAN_STATE, _do_scan_job
+from backend.maintenance_service import ARTIST_PHOTO_BACKFILL_JOB_TYPE, _SCAN_STATE, _do_scan_job, start_artist_photo_backfill
 from backend.matching_service import _ai_api_key, _album_mb_completeness, _album_mb_match_plan, _disc_cache, _disc_cache_discogs, _disc_cache_discogs_lock, _disc_cache_lock, _invalidate_lib_cache, _match_tracks_from_mb, _remove_album_track_items
 from backend.musicbrainz_service import _discogs_artist_discography, _ensure_release_group_art, _mb_release_group_for_release
 from backend.pending_review_store import _is_music_root_path, _queue_folder_for_manual_review
@@ -1060,9 +1060,11 @@ def artist_discography_discogs():
 
 @app.get("/api/artist-image-cache/<key>")
 def artist_image_cache(key):
-    # Only MBID-keyed verified photos are served; the old name-keyed cache
-    # files from the retired Discogs name search stay on disk, unserved.
+    # MBID-keyed verified photos; the old name-keyed files from the retired
+    # Discogs name search only until the backfill switch-over (artwork_service).
     path, mime = _verified_artist_photo_file(key)
+    if not path:
+        path, mime = _legacy_artist_photo_file(key)
     if not path:
         return ("", 404)
     try:
@@ -1141,7 +1143,10 @@ def artist_image_url_api():
                     _artist_identity_cache[key] = (now, (mbid, local_url))
         if mbid and not raw_mbid:
             info = _fetch_verified_artist_photo(mbid)
-        if not info:
+        legacy_url = "" if info else _legacy_artist_photo_url(artist)
+        if legacy_url:
+            info = {"url": legacy_url}
+        elif not info:
             info = {"url": local_url, "source": "local"} if local_url else {}
     return jsonify({
         "ok": True,
@@ -1154,6 +1159,31 @@ def artist_image_url_api():
         "mb_artistid": mbid,
         "cached": bool(info.get("url")),
     })
+
+
+@app.get("/api/library/artist-photo-backfill")
+def artist_photo_backfill_status():
+    """Verified artist-photo backfill: switch-over state and the last run's counts."""
+    state = _artist_photo_backfill_state()
+    running = _running_job_of_type([ARTIST_PHOTO_BACKFILL_JOB_TYPE])
+    return jsonify({
+        "ok": True,
+        "mode": artist_photo_serve_mode(),
+        "verified_only": artist_photo_verified_only(),
+        "legacy_cache_present": _legacy_artist_cache_present(),
+        "complete": bool(state.get("complete")),
+        "completed_at": state.get("completed_at"),
+        "last_run": state.get("last_run") or {},
+        "running_job_id": running.job_id if running else "",
+    })
+
+
+@app.post("/api/library/artist-photo-backfill")
+def artist_photo_backfill_start():
+    """Start (or return the running) verified artist-photo backfill job."""
+    job, already = start_artist_photo_backfill()
+    return jsonify({"ok": True, "job_id": job.job_id, "already_running": already,
+                    "type": ARTIST_PHOTO_BACKFILL_JOB_TYPE, "mutating": False})
 
 
 @app.get("/api/library/art-repair")

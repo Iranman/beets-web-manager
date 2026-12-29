@@ -309,6 +309,8 @@ class ApiContractTests(unittest.TestCase):
             ("/api/clean/artist-consolidation/apply", "clean_artist_consolidation_apply"),
             ("/api/library/artist-id-groups", "library_artist_id_groups"),
             ("/api/system/admission", "api_system_admission_set"),
+            ("/api/library/artist-photo-backfill", "artist_photo_backfill_status"),
+            ("/api/library/artist-photo-backfill", "artist_photo_backfill_start"),
         }
         self.assertEqual(base - live, set())
         self.assertEqual({(rule, endpoint) for rule, endpoint, _m in live - base}, added_since)

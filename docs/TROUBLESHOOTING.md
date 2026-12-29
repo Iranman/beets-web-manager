@@ -220,6 +220,12 @@ See `fpcalc_missing` in [Embedded Beets self-test codes](#embedded-beets-self-te
 
 The Library page serves a cached tree and checks the files on disk in a background "Library disk reconciliation" job. Changes Web Manager makes itself (imports, moves, tag edits) refresh the Library at once. A change made by another program, such as a Lidarr import into the music folder, appears after the next disk walk. A page load starts that walk once the cached tree is older than the longer of 3 minutes and four times the last walk's duration, capped at 15 minutes. On a large library whose walk takes 35 minutes, such a change can therefore take up to about 50 minutes to appear. The trade-off is deliberate: without this window an open Library tab restarted the full walk every 3 minutes, which kept the disk busy and got in the way of backups and deploys. To see a change sooner, request `/api/library?refresh=1`, which starts a walk at once. Each walk's job records `metadata.trigger` (`cold-cache`, `stale-cache` or `refresh`) and `metadata.started_by`.
 
+### 16f. An artist has no photo, or still shows an old photo
+
+* **Why**: artist photos come only from the artist's verified Artist MBID (its MusicBrainz links to Wikidata/Wikimedia Commons, under a free licence, then to the linked Discogs artist when `DISCOGS_TOKEN` is set). An artist with no such link has no photo and shows its placeholder. After an upgrade, photos from the retired Discogs name search are still shown for artists without a verified photo until the **Artist photos: verified backfill** job has checked every Library artist once.
+* **Check**: `GET /api/library/artist-photo-backfill` shows `verified_only`, `complete` and the last run's `verified` / `miss` / `failed` / `remaining` counts; the job is also in the Jobs view. `failed` counts artists whose provider could not be reached (down, timed out, rate limited, or rejected `DISCOGS_TOKEN`); they are retried on the next hourly run, and the switch-over waits until none are left.
+* **Fix**: wait for the next run, or start one with `POST /api/library/artist-photo-backfill`. If a provider keeps failing (for example an invalid `DISCOGS_TOKEN`), fix or remove the token, or set `ARTIST_PHOTO_SERVE_VERIFIED_ONLY=true` to switch to verified photos now. A missing photo is fixed at the source: add the artist's Wikidata or Discogs link on MusicBrainz.
+
 ### Check Container Health
 ```bash
 docker compose ps beets-web-manager

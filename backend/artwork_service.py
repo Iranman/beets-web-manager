@@ -7,7 +7,7 @@ from backend.build_info import build_info
 from backend.json_state import atomic_write_json, load_json_object
 
 import backend.provider_boundary as provider_boundary
-import base64, html, io, json, os, re, threading, time, unicodedata
+import base64, hashlib, html, io, json, os, re, threading, time, unicodedata
 import urllib.error
 from backend.security import OutboundPolicyError, resolve_public_target
 from pathlib import Path
@@ -74,7 +74,8 @@ _IMAGE_FETCH_HEADERS = {"User-Agent": "BeetsWebControl/1.0"}
 # There is no name search anywhere: no verified link means no photo, and the
 # UI shows its placeholder. The cache is keyed by MBID under
 # ARTIST_IMAGE_CACHE_DIR/verified/; the old name-keyed files one level up
-# (from the retired Discogs name search) are left on disk and never served.
+# (from the retired Discogs name search) are left on disk and served only until
+# the backfill switch-over (see artist_photo_verified_only).
 # Photos are presentation-only: never written into music files, tags, Plex
 # or MusicBrainz.
 
@@ -412,31 +413,57 @@ def _artist_image_cache_download(mbid: str, hit: Dict[str, str]) -> bool:
     return True
 
 
-def _fetch_verified_artist_photo(mbid: str) -> Dict[str, Any]:
+# After a provider answers 429, no artist-photo request is made until its
+# Retry-After (default 60 s, at most 15 min) has passed, and nothing is cached
+# for the artist that hit it, so the backfill retries it after the pause.
+# ponytail: one cooldown for all photo hosts; per-host if one provider's limit
+# should stop blocking the others.
+_ARTIST_PHOTO_COOLDOWN_DEFAULT = 60.0
+_ARTIST_PHOTO_COOLDOWN_MAX = 900.0
+_artist_photo_cooldown_until = [0.0]
+
+
+def _artist_photo_cooldown_left() -> float:
+    return max(0.0, _artist_photo_cooldown_until[0] - time.monotonic())
+
+
+def _artist_photo_note_rate_limit(exc: BaseException) -> bool:
+    err = provider_boundary.classify_exception(exc)
+    if err.outcome != provider_boundary.ProviderOutcome.RATE_LIMITED:
+        return False
+    pause = err.retry_after if err.retry_after is not None else _ARTIST_PHOTO_COOLDOWN_DEFAULT
+    _artist_photo_cooldown_until[0] = time.monotonic() + min(_ARTIST_PHOTO_COOLDOWN_MAX, max(1.0, float(pause)))
+    return True
+
+
+def _fetch_verified_artist_photo(mbid: str, *, wait: float = 2) -> Dict[str, Any]:
     """Resolve, cache and return the verified photo for an Artist MBID ({} = none).
 
     Lazy and per artist: a cached photo or a fresh negative entry answers with
-    no request; a miss is cached for a week, a provider failure for an hour."""
+    no request; a miss is cached for a week, a provider failure for an hour,
+    a rate limit not at all (see _artist_photo_note_rate_limit). ``wait`` is
+    how long to wait for another lookup to finish (the backfill job waits)."""
     mbid = _norm_mbid(mbid)
     if not mbid:
         return {}
     cached = _verified_artist_photo_info(mbid)
-    if cached or _artist_photo_miss_fresh(mbid):
+    if cached or _artist_photo_miss_fresh(mbid) or _artist_photo_cooldown_left():
         return cached
-    if not _artist_photo_lock.acquire(timeout=2):
+    if not _artist_photo_lock.acquire(timeout=wait):
         return {}  # busy with another artist: not cached, the next view asks again
     try:
         cached = _verified_artist_photo_info(mbid)
-        if cached or _artist_photo_miss_fresh(mbid):
+        if cached or _artist_photo_miss_fresh(mbid) or _artist_photo_cooldown_left():
             return cached
         (ARTIST_IMAGE_CACHE_DIR / "verified").mkdir(parents=True, exist_ok=True)
-        transient = False
+        transient = limited = False
         try:
             links = _mb_artist_photo_links(mbid)
         except Exception as exc:
             links, transient = {}, _artist_photo_transient(exc)
+            limited = _artist_photo_note_rate_limit(exc)
         for source, fetch in (("wikidata", _wikimedia_artist_photo), ("discogs", _discogs_artist_photo)):
-            if source not in links:
+            if source not in links or limited:
                 continue
             try:
                 hit = fetch(links[source])
@@ -444,9 +471,12 @@ def _fetch_verified_artist_photo(mbid: str) -> Dict[str, Any]:
                     return _verified_artist_photo_info(mbid)
             except Exception as exc:
                 transient = transient or _artist_photo_transient(exc)
+                limited = _artist_photo_note_rate_limit(exc)
                 _app_logger.info("artist photo %s lookup failed for %s: %s", source, mbid,
                                  _redact_security_text(provider_boundary.classify_exception(exc)))
-        _artist_image_cache_write_meta(mbid, {"mbid": mbid, "miss": True, "transient": transient, "checked_at": time.time()})
+        if not limited:
+            _artist_image_cache_write_meta(mbid, {"mbid": mbid, "miss": True, "transient": transient,
+                                                  "checked_at": time.time()})
         return {}
     except Exception as exc:  # cache dir unwritable etc.: no photo, never a page error
         _app_logger.warning("artist photo lookup failed for %s: %s", mbid, _redact_security_text(exc))
@@ -510,12 +540,13 @@ def _artist_entry_mbid(artist: Dict[str, Any]) -> str:
 
 
 def _attach_artist_image_cache_urls(artists: List[Dict[str, Any]]) -> None:
+    legacy = not artist_photo_verified_only()  # once per payload, not per artist
     for artist in artists:
         if not isinstance(artist, dict):
             continue
         mbid = _artist_entry_mbid(artist)
         info = _verified_artist_photo_info(mbid) if mbid else {}
-        url = info.get("url", "")
+        url = info.get("url", "") or (_legacy_artist_photo_url(_s(artist.get("name", "")), gated=True) if legacy else "")
         artist["mb_artistid"] = mbid
         artist["image_url"] = url
         artist["artist_image_url"] = url
@@ -523,6 +554,123 @@ def _attach_artist_image_cache_urls(artists: List[Dict[str, Any]]) -> None:
         artist["image_license"] = info.get("license", "")
         artist["image_attribution"] = info.get("attribution", "")
         artist["image_source_url"] = info.get("source_url", "")
+
+
+# ── Switch-over from the retired name-matched cache ──────────────────────────
+# Existing installs have name-keyed photos from the retired Discogs name search
+# directly under ARTIST_IMAGE_CACHE_DIR. Until the artist-photo backfill job has
+# resolved every Library Artist MBID once (photo or verified "no photo"), an
+# artist with no verified photo keeps its old cached photo, so deploying does
+# not blank the Library. After that (or with ARTIST_PHOTO_SERVE_VERIFIED_ONLY=
+# true, or when there is no old cache, as on a new install) only verified
+# photos are served. The old files are never deleted and never re-fetched.
+_LEGACY_ARTIST_IMAGE_KEY_RE = re.compile(r"\A[a-z0-9][a-z0-9-]{0,120}-[0-9a-f]{12}\Z")
+_LEGACY_ARTIST_IMAGE_MIME = {**_ARTIST_PHOTO_MIME, ".jpeg": "image/jpeg"}
+_ARTIST_PHOTO_BACKFILL_STATE = "backfill-state.json"
+_legacy_artist_cache_memo: List[bool] = []   # [present]; the old cache only ever shrinks
+_artist_photo_backfill_complete_memo = [False]  # sticky once true
+
+
+def _artist_photo_backfill_state() -> Dict[str, Any]:
+    try:
+        return load_json_object(_artist_image_cache_file(_ARTIST_PHOTO_BACKFILL_STATE))
+    except ValueError:
+        return {}
+
+
+def _artist_photo_backfill_save(state: Dict[str, Any]) -> None:
+    atomic_write_json(_artist_image_cache_file(_ARTIST_PHOTO_BACKFILL_STATE), state, indent=2)
+    if state.get("complete"):
+        _artist_photo_backfill_complete_memo[0] = True
+
+
+def _legacy_artist_cache_present() -> bool:
+    if not _legacy_artist_cache_memo:
+        present = False
+        try:
+            with os.scandir(ARTIST_IMAGE_CACHE_DIR) as entries:
+                present = any(e.name.endswith(".json") and _LEGACY_ARTIST_IMAGE_KEY_RE.match(e.name[:-5])
+                              and e.is_file(follow_symlinks=False) for e in entries)
+        except OSError:
+            pass
+        _legacy_artist_cache_memo.append(present)
+    return _legacy_artist_cache_memo[0]
+
+
+def artist_photo_serve_mode() -> str:
+    """ARTIST_PHOTO_SERVE_VERIFIED_ONLY, read live: "true" or "auto" (default)."""
+    raw = (config_layers.legacy_env_value("ARTIST_PHOTO_SERVE_VERIFIED_ONLY") or "auto").strip().lower()
+    return "true" if raw in {"1", "true", "yes", "on"} else "auto"
+
+
+def artist_photo_verified_only() -> bool:
+    if artist_photo_serve_mode() == "true" or _artist_photo_backfill_complete_memo[0]:
+        return True
+    if _artist_photo_backfill_state().get("complete"):
+        _artist_photo_backfill_complete_memo[0] = True
+        return True
+    return not _legacy_artist_cache_present()
+
+
+def _legacy_artist_photo_file(key: str, *, gated: bool = False) -> Tuple[str, str]:
+    """(path, mime) of an old name-keyed photo while the switch-over allows it
+    (``gated``: the caller has just checked artist_photo_verified_only())."""
+    if not _LEGACY_ARTIST_IMAGE_KEY_RE.match(key or "") or (not gated and artist_photo_verified_only()):
+        return "", ""
+    root = os.path.realpath(str(ARTIST_IMAGE_CACHE_DIR))
+    meta = load_json_object(Path(root) / f"{key}.json")
+    image_name = _s(meta.get("image_file", "") or "")
+    ext = Path(image_name).suffix.lower()
+    if not image_name or Path(image_name).name != image_name or ext not in _LEGACY_ARTIST_IMAGE_MIME:
+        return "", ""
+    path = os.path.realpath(os.path.join(root, image_name))
+    if os.path.dirname(path) != root or not os.path.isfile(path):
+        return "", ""
+    return path, _LEGACY_ARTIST_IMAGE_MIME[ext]
+
+
+def _legacy_artist_photo_url(artist_name: str, *, gated: bool = False) -> str:
+    """The old cached photo URL for a Library artist name, or "" (see above)."""
+    if not artist_name or (not gated and artist_photo_verified_only()):
+        return ""
+    base = re.sub(r"[^a-z0-9]+", "-", artist_name.lower()).strip("-")[:80]
+    digest = hashlib.sha1(artist_name.strip().lower().encode("utf-8")).hexdigest()[:12]  # noqa: S324 (cache key, not security)
+    key = f"{base or 'artist'}-{digest}"
+    path, _mime = _legacy_artist_photo_file(key, gated=True)
+    return f"/api/artist-image-cache/{key}?v={int(os.path.getmtime(path))}" if path else ""
+
+
+def _library_artist_mbids() -> List[str]:
+    """Every verified Artist MBID the Library can show a photo for: the single
+    Artist MBID of each single-artist Beets album, plus the (MBID) stamp of
+    each artist folder under MUSIC_ROOT (Lidarr-only artists included).
+    Names are never used; a row without an MBID contributes nothing."""
+    ids = set()
+    fields = ("albumartist", "artist", "mb_albumartistid", "mb_albumartistids")
+    for album in lib.albums([], fields=fields):
+        row = {k: getattr(album, k, "") or "" for k in fields}
+        ids.add(_album_single_artist_mbid({k: (v if k == "mb_albumartistids" else _s(v)) for k, v in row.items()}))
+    try:
+        with os.scandir(MUSIC_ROOT) as entries:
+            for entry in entries:
+                stamp = _ARTIST_FOLDER_STAMP_RE.search(entry.name)
+                if stamp and entry.is_dir(follow_symlinks=False):
+                    ids.add(_norm_mbid(stamp.group(1)))
+    except OSError:
+        pass
+    ids.discard("")
+    return sorted(ids)
+
+
+def _backfill_artist_photo(mbid: str) -> str:
+    """One backfill step: "verified", "miss" (verified: no photo), "failed"
+    (provider could not be asked; retried later) or "rate_limited"."""
+    if _verified_artist_photo_info(mbid) or _fetch_verified_artist_photo(mbid, wait=300):
+        return "verified"
+    if _artist_photo_cooldown_left():
+        return "rate_limited"
+    meta = _artist_photo_meta(mbid)
+    return "miss" if meta.get("miss") and not meta.get("transient") and _artist_photo_miss_fresh(mbid) else "failed"
 
 
 def _artist_library_identity(artist_name: str, mbid: str = "") -> Tuple[str, str]:

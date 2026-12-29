@@ -76,7 +76,7 @@ from backend.transaction_service import (  # noqa: E402
     _install_transaction_job_hooks, start_transaction_reconcile_schedule,
 )
 from backend.maintenance_service import (  # noqa: E402
-    _FULL_SCAN_INTERVAL, start_auto_scan_schedule,
+    _FULL_SCAN_INTERVAL, start_artist_photo_backfill_schedule, start_auto_scan_schedule,
 )
 
 
@@ -472,6 +472,7 @@ def start_background_schedules():
     if _legacy_local_scan_enabled():
         start_auto_scan_schedule()  # jobs.every: stopped by jobs.close()
     _recovery_service.start_recovery_advance_schedule()
+    start_artist_photo_backfill_schedule()  # until the verified-photo switch-over
 
 
 # ── HTML ──────────────────────────────────────────────────────────────────────
