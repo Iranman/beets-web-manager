@@ -6,11 +6,11 @@ The project uses Semantic Versioning.
 
 ## Unreleased
 
-## v0.26.0 - 2026-12-28
+## v0.26.0 - 2026-12-29
 
 ### Upgrade Notes
 
-- `scripts/backup.sh` now needs `python3` on the host to back up while Web Manager runs. A host with only the `sqlite3` command must stop Web Manager and pass `--beets-stopped`. Backups now also include the metadata cache's two trash folders (new `--metadata-cache` option, default `<beets config>/.cache/metadata`), so they can be larger.
+- `scripts/backup.sh` now needs `python3` on the host to back up while Web Manager runs. A host with only the `sqlite3` command must stop Web Manager and pass `--beets-stopped`; if either of the metadata cache's trash folders exists, that is not enough and `python3` must be installed. Backups now also include the metadata cache's two trash folders (new `--metadata-cache` option, default `<beets config>/.cache/metadata`), so they can be larger.
 
 ### Added
 
