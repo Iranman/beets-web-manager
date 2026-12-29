@@ -4036,3 +4036,49 @@ export interface RecoverImportResponse extends ApiOkResponse {
   job_id?: string;
   status?: string;
 }
+
+/** GET /api/library/snapshot/status (System > Maintenance). Times are epoch seconds. */
+export interface LibrarySnapshotRun {
+  scope: 'full' | 'targeted';
+  trigger: string;
+  status: 'running' | 'success' | 'failed' | 'interrupted';
+  started_at?: number | null;
+  finished_at?: number | null;
+  duration_seconds?: number | null;
+  folders_examined?: number;
+  entries_read?: number;
+  top_folders_rescanned?: number;
+  discrepancies?: { missing_files?: number; disk_only_albums?: number; path_unavailable?: number };
+  changes?: { items_added?: number; items_removed?: number; items_moved?: number; folders_changed?: number; paths_reported?: number };
+  snapshot_bytes?: number;
+  error?: string;
+}
+
+export interface LibrarySnapshotStatusResponse extends ApiOkResponse {
+  status: 'initializing' | 'updating' | 'ready';
+  snapshot: { exists: boolean; built_at: number | null; full_built_at: number | null; size_bytes: number; top_level_folders: number };
+  settings: {
+    auto_enabled: boolean;
+    full_time: string;
+    defer_max_hours: number;
+    folder_check_minutes: number;
+    lidarr_poll_minutes: number;
+    lidarr_configured: boolean;
+  };
+  running: { job_id: string; scope: string; trigger: string; started_at: number | null } | null;
+  pending_changes: boolean;
+  next_full_at: number | null;
+  manual_requested_at: number | null;
+  deferred: { since: number; reason: string; until: number } | null;
+  retry: { at: number | null; attempts: number; error: string } | null;
+  last_success_at: number | null;
+  last_full_success_at: number | null;
+  last_run: LibrarySnapshotRun | null;
+  last_folder_check: { at: number; changed: number; ok: boolean } | null;
+  lidarr: { enabled: boolean; last_poll_at: number | null; last_success_at: number | null; next_poll_at: number | null; last_error: string };
+}
+
+export interface LibrarySnapshotRescanResponse extends ApiOkResponse {
+  status: 'started' | 'queued' | 'deferred' | 'busy' | 'already_running';
+  job_id?: string;
+}

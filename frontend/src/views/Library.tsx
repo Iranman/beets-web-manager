@@ -1184,31 +1184,36 @@ export default function Library() {
     void loadLibrary();
   }, [loadLibrary]));
 
-  // The page paints from whatever /api/library returns first, then polls in the
-  // background (bounded, backing off) while that payload is not yet fresh:
-  //   - the fast engine-only tree arrives as `reconciled:false` on a cold cache;
-  //   - a cache served past its TTL arrives with `reconciled:true` AND
-  //     `reconciling:true` -- it looks reconciled but still shows STALE disk
-  //     state while the backend refreshes it in a background job.
-  // Either case means the visible disk state is provisional, so keep polling
-  // until the payload is fresh (reconciled && !reconciling) -- at which point an
-  // advanced engine tree has landed -- then stop. Polls are background fetches so
-  // they never show the blocking spinner. The budget is NOT reset when
-  // library_version changes: a backend that churned the version on every poll
-  // would otherwise poll forever; instead it stops at the budget, and the next visit polls again.
-  // The Library shows no status for this (owner rule: browse-only, no issue indicators).
+  // The page paints from whatever /api/library returns first: the saved Library snapshot, whatever
+  // its age (a page load never walks the music folder). It then polls in the background (bounded,
+  // backing off) while that payload is provisional:
+  //   - `reconciled:false` with `snapshot.status:"initializing"`: no snapshot exists yet (first
+  //     start), so only the engine-only tree is shown while the backend builds one;
+  //   - `reconciled:true` with `reconciling:true`: a targeted update of the folders that changed is
+  //     queued or running, and the saved snapshot is shown until it lands.
+  // Polling stops once the payload is settled (reconciled && !reconciling). Polls are background
+  // fetches so they never show the blocking spinner. The budget is NOT reset when library_version
+  // changes: a backend that churned the version on every poll would otherwise poll forever; instead
+  // it stops at the budget, and the next visit polls again. The first full walk can outlast that
+  // budget, so while the snapshot is initializing the page keeps a slow poll going until it exists.
+  // The only status the Library shows is the "Building library index" notice while initializing;
+  // everything else about the snapshot lives in System > Maintenance (owner rule: browse-only).
   const RECONCILE_POLL_BASE_MS = 2_000;
   const RECONCILE_POLL_MAX_MS = 15_000;
   const MAX_RECONCILE_POLLS = 15;
+  const INITIALIZING_POLL_MS = 30_000;
 
   const needsReconcile = Boolean(data && (data.reconciled === false || data.reconciling === true));
   const tracksIncludedForPoll = Boolean(data?.tracks_included);
   const [reconcilePolls, setReconcilePolls] = useState(0);
 
+  const snapshotInitializing = data?.snapshot?.status === 'initializing';
   const reconcilePollDelay =
     needsReconcile && reconcilePolls < MAX_RECONCILE_POLLS
       ? Math.min(RECONCILE_POLL_BASE_MS * 2 ** reconcilePolls, RECONCILE_POLL_MAX_MS)
-      : null;
+      : snapshotInitializing
+        ? INITIALIZING_POLL_MS
+        : null;
 
   useInterval(() => {
     setReconcilePolls((n) => n + 1);
@@ -1216,8 +1221,8 @@ export default function Library() {
   }, reconcilePollDelay);
 
   // A fresh payload (reconciled && !reconciling) ends one reconcile cycle. Zero
-  // the budget so a LATER cycle on the same mount -- e.g. the cache goes stale
-  // past its 180s TTL and the backend starts reconciling again -- gets its full
+  // the budget so a LATER cycle on the same mount -- e.g. a later library change
+  // queues a targeted update and the backend starts reconciling again -- gets its full
   // poll budget instead of continuing from the previous cycle's leftover count
   // (which could already be exhausted, freezing the page on stale disk state
   // until a remount) (#482). Keyed on `needsReconcile` only, NOT on
@@ -1396,6 +1401,11 @@ export default function Library() {
               <button className="inline-flex min-h-11 min-w-11 items-center text-brass-300 hover:text-brass-200 active:text-brass-400" type="button" onClick={() => { setCountsAttempt((n) => n + 1); void loadLibrary(Boolean(data?.tracks_included)); }}>
                 Retry
               </button>
+            </p>
+          ) : null}
+          {snapshotInitializing ? (
+            <p className="lib-liner-approx" role="status" data-testid="library-snapshot-initializing">
+              <span>Building library index. Albums Beets knows about are shown now; folders on disk that Beets does not track appear when it finishes.</span>
             </p>
           ) : null}
           <div className="lib-liner-meta">

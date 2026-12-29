@@ -16,7 +16,8 @@ The project uses Semantic Versioning.
   - one walk runs at a time; a due full walk waits, for at most 3 hours, while an import, Clean All or Find Music build runs; an interrupted or failed walk is retried after 10, 20, 40 and 80 minutes;
   - the Find Music build reuses the snapshot instead of walking again;
   - `GET /api/library/snapshot/status` reports the last success, the next full walk and the last run's trigger, scope, folders examined, discrepancies, changes and duration;
-  - the walk no longer prunes resolved Review Queue rows (the queue's own reads still do), so it writes nothing.
+  - the walk no longer prunes resolved Review Queue rows (the queue's own reads still do), so it writes nothing;
+  - System > Maintenance > Library folders shows that status (plus any deferral, retry, folder check and Lidarr poll state) and has the **Rescan library folders** button; the Library shows a "Building library index" notice only while no snapshot exists yet.
 
   Measured on a synthetic 1,100-artist, 14,300-album, 100k-file library (`scripts/bench/library_snapshot_day.py`): a day at the old rate read 680,733 folders; the new day (one full walk, 30 imports, 20 edits, 24 date checks) reads 16,825, and 300 page loads read none.
 
