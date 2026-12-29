@@ -275,6 +275,7 @@ class ApiContractTests(unittest.TestCase):
             ("/api/library/untracked-recovery/plan", "library_untracked_recovery_plan"),
             ("/api/import-review/decision", "import_review_decision"),
             ("/api/providers/health", "providers_health"),
+            ("/api/metadata/storage", "metadata_storage_report"),
             ("/api/setup/plugins/recommended", "setup_plugins_recommended_preview"),
             ("/api/setup/plugins/recommended/apply", "setup_plugins_recommended_apply"),
             ("/api/setup/config-overview", "setup_config_overview"),

@@ -12,6 +12,7 @@ Linux/macOS only (POSIX bash, tar); skipped on Windows.
 import datetime
 import hashlib
 import json
+import re
 import os
 import shutil
 import sqlite3
@@ -74,6 +75,8 @@ class BackupRestoreRoundTripTests(unittest.TestCase):
         self.live.execute("PRAGMA wal_autocheckpoint=0")
         self.live.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT)")
         self.live.executemany("INSERT INTO items (title) VALUES (?)", [(f"t{i}",) for i in range(25)])
+        self.live.execute("CREATE TABLE albums (id INTEGER PRIMARY KEY, album TEXT)")
+        self.live.executemany("INSERT INTO albums (album) VALUES (?)", [("a",), ("b",)])
         self.live.commit()
         self.assertGreater(os.path.getsize(self.db + "-wal"), 0, "fixture must have rows still in the WAL")
 
@@ -97,13 +100,19 @@ class BackupRestoreRoundTripTests(unittest.TestCase):
 
     def backup(self, method=None, env_extra=None):
         before_main, before_wal = _sha(self.db), _sha(self.db + "-wal")
-        self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm, "--out", self.out,
+        self.last = self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm, "--out", self.out,
                         method=method, env_extra=env_extra)
         self.assertEqual(_sha(self.db), before_main, "backup must not modify the live database")
         self.assertEqual(_sha(self.db + "-wal"), before_wal, "backup must not modify the live WAL")
         archives = sorted(n for n in os.listdir(self.out) if n.endswith(".tar.gz"))
         self.assertEqual(len(archives), 1, archives)
+        self.assert_no_temp_dirs()
+        self.assertIn("verify: ok", self.last.stdout)
         return os.path.join(self.out, archives[0])
+
+    def assert_no_temp_dirs(self):
+        left = [n for n in os.listdir(self.out) if n.startswith(".beets-backup-")]
+        self.assertEqual(left, [], "staging and verification folders must be removed")
 
     def _round_trip(self, method):
         archive = self.backup(method)
@@ -192,12 +201,10 @@ class BackupRestoreRoundTripTests(unittest.TestCase):
         self.assertGreater(passes[0], 1, "the writer must have rewritten the records during the backups")
 
     def test_backup_succeeds_while_transactions_are_written(self):
-        """#449: the scheduled playlist sync writes records into
-        transactions/ (thousands of files) while the backup tars it, unlike
-        jobs/ which is excluded and copied one by one. tar warns "file
-        changed as we read it" and the create exits 1; the backup must
-        tolerate that and still produce a complete archive with every
-        record, rather than aborting with an empty output folder."""
+        """#449: the scheduled playlist sync rewrites records in
+        transactions/ (thousands of files) while the backup runs. A live tar
+        failed with "file changed as we read it"; the file-by-file copy must
+        produce a complete, verified archive with every record."""
         txns = os.path.join(self.wm, "transactions")
         ids = [f"txn_{i}" for i in range(300)]
         for tid in ids:
@@ -245,39 +252,354 @@ class BackupRestoreRoundTripTests(unittest.TestCase):
             raise errors[0]
         self.assertGreater(passes[0], 1, "the writer must have rewritten the records during the backups")
 
-    def test_tar_file_changed_exit1_is_tolerated(self):
-        """#449 deterministically: GNU tar writes a complete archive and then
-        exits 1 ("file changed as we read it") when a file under
-        web-manager-data changes during the read. The backup must keep that
-        archive and succeed, not abort."""
-        real_tar = shutil.which("tar")
-        self.assertIsNotNone(real_tar)
-        # The web-manager-data create is the only tar call carrying
-        # --exclude=./jobs; run the real tar for it (so a valid archive is
-        # produced) and then exit 1, as GNU tar does on a file-changed race.
-        env = self._shim("tar", f'case " $* " in *" --exclude=./jobs "*) '
-                                f'"{real_tar}" "$@"; echo "tar: ./transactions: file changed as we read it" >&2; '
-                                f'exit 1 ;; esac')
-        archive = self.backup("python", env_extra=env)  # asserts exactly one archive and exit 0
-        with tarfile.open(archive) as tf:
-            self.assertTrue(any(n.endswith("web-manager-data/transactions/txn_1.json") for n in tf.getnames()))
+    def test_backup_succeeds_while_web_manager_databases_churn(self):
+        """Web Manager's own WAL databases (ai_batch_jobs/, recovery_carriers/)
+        are opened and closed constantly, so their -wal/-shm files appear and
+        vanish mid-backup. Each is copied with the online backup API instead
+        of tar; a committed row still only in the -wal must be in the copy."""
+        for d in ("ai_batch_jobs", "recovery_carriers"):
+            os.makedirs(os.path.join(self.wm, d))
+        churn_db = os.path.join(self.wm, "ai_batch_jobs", "ai_batch_state.db")
+        held_db = os.path.join(self.wm, "recovery_carriers", "recovery_carriers.db")
+        for p in (churn_db, held_db):
+            c = sqlite3.connect(p)
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("CREATE TABLE t (x)")
+            c.commit()
+            c.close()
+        Path(self.wm, "ai_batch_jobs", "old.json.migrated.bak").write_text("{}", encoding="utf-8")
+        hold = sqlite3.connect(held_db)
+        hold.execute("PRAGMA wal_autocheckpoint=0")
+        hold.execute("INSERT INTO t VALUES ('in-wal')")
+        hold.commit()
+        stop = threading.Event()
+        passes, errors = [0], []
 
-    def test_real_tar_error_fails_and_cleans_up(self):
-        """A genuine tar error (exit >=2) on the web-manager-data copy must
-        fail the backup and leave neither an archive nor a staging folder
-        behind (#449): only the exit-1 "file changed" warning is tolerated."""
-        # Shim tar to exit 2 for the web-manager-data create (the only tar
-        # call carrying --exclude=./jobs); every other tar call, including the
-        # GNU-tar version probe, runs the real command.
-        env = self._shim("tar", 'for a in "$@"; do if [ "$a" = "--exclude=./jobs" ]; then '
-                                 'echo "tar: simulated fatal error" >&2; exit 2; fi; done')
+        def churn():
+            try:
+                while not stop.is_set():
+                    c = sqlite3.connect(churn_db)
+                    c.execute("INSERT INTO t VALUES (?)", (passes[0],))
+                    c.commit()
+                    c.close()
+                    passes[0] += 1
+            except BaseException as exc:  # surfaced in the main thread below
+                errors.append(exc)
+
+        writer = threading.Thread(target=churn, daemon=True)
+        writer.start()
+        try:
+            while not passes[0] and not errors:
+                stop.wait(0.01)
+            for _ in range(3):
+                archive = self.backup("python")
+                self.assertIn("verify web-manager-data/recovery_carriers/recovery_carriers.db: integrity_check ok",
+                              self.last.stdout)
+                with tempfile.TemporaryDirectory() as d:
+                    with tarfile.open(archive) as tf:
+                        names = tf.getnames()
+                        tf.extractall(d, filter="data")
+                    self.assertFalse([n for n in names if "/web-manager-data/" in n and n.endswith(("-wal", "-shm"))])
+                    self.assertTrue(any(n.endswith("ai_batch_jobs/old.json.migrated.bak") for n in names))
+                    (top,) = os.listdir(d)
+                    c = sqlite3.connect(os.path.join(d, top, "web-manager-data", "recovery_carriers", "recovery_carriers.db"))
+                    try:
+                        self.assertEqual(c.execute("SELECT count(*) FROM t WHERE x = 'in-wal'").fetchone()[0], 1)
+                    finally:
+                        c.close()
+                os.remove(archive)
+        finally:
+            stop.set()
+            writer.join()
+            hold.close()
+        if errors:
+            raise errors[0]
+        self.assertGreater(passes[0], 1, "the writer must have churned during the backups")
+
+    def test_backup_succeeds_while_jobs_and_lock_heartbeats_run(self):
+        """A busy Web Manager: a running job rewrites its record (temp file +
+        os.replace, like job_engine), a resource lock heartbeats (temp +
+        replace onto locks/<key>.lock), and json_state rewrites a settings
+        document, all while three backups run. Every backup must succeed and
+        verify, keep each record whole, and hold no temp or lock file."""
+        os.makedirs(os.path.join(self.wm, "locks"))
+        stop = threading.Event()
+        passes, errors = [0], []
+        targets = (("jobs", "job_busy.json"), ("locks", "library__reconcile.lock"), ("", "playlist_state.json"))
+
+        def busy():
+            try:
+                while not stop.is_set():
+                    for d, name in targets:
+                        tmp = os.path.join(self.wm, d, f".{name}.{passes[0]}.tmp")
+                        Path(tmp).write_text(json.dumps({"n": passes[0], "pad": "x" * (passes[0] % 50 * 100)}),
+                                             encoding="utf-8")
+                        os.replace(tmp, os.path.join(self.wm, d, name))
+                    passes[0] += 1
+                    stop.wait(0.005)
+            except BaseException as exc:  # surfaced in the main thread below
+                errors.append(exc)
+
+        writer = threading.Thread(target=busy, daemon=True)
+        writer.start()
+        try:
+            while not passes[0] and not errors:
+                stop.wait(0.01)
+            for _ in range(3):
+                archive = self.backup("python")
+                with tarfile.open(archive) as tf:
+                    names = tf.getnames()
+                    for n in ("web-manager-data/jobs/job_busy.json", "web-manager-data/playlist_state.json"):
+                        (m,) = [x for x in tf.getmembers() if x.name.endswith(n)]
+                        json.load(tf.extractfile(m))  # whole, never torn
+                self.assertFalse([n for n in names if n.endswith((".tmp", ".lock"))], names)
+                os.remove(archive)
+        finally:
+            stop.set()
+            writer.join()
+        if errors:
+            raise errors[0]
+        self.assertGreater(passes[0], 1)
+
+    def test_no_tar_warning_suppression_or_exit1_tolerance(self):
+        """Drift guard (owner decision 2026-12-28): the backup must never
+        silence tar's file-changed warning or accept tar's exit status 1, and
+        Web Manager's folder is copied file by file, not tarred live. The only
+        tar create is the final archive of the private staging folder."""
+        text = BACKUP.read_text(encoding="utf-8")
+        code = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+        self.assertNotIn("no-file-changed", text)
+        self.assertNotIn("--warning", code)
+        self.assertNotRegex(code, r"-le\s+1\b|-lt\s+2\b|-ne\s+1\b")
+        creates = [line.strip() for line in code.splitlines() if re.search(r"\btar\b.*\s-c", line)]
+        self.assertEqual(creates, ['tar -czf "${ARCHIVE}" -C "${WORK}" "${NAME}"'])
+
+    def assert_no_secrets(self, output):
+        for value in ("token-for-test", "plugin-key-for-test", "pbkdf2:hash", "flask-key", "AI_MODEL"):
+            self.assertNotIn(value, output)
+
+    def _failed_backup(self, env):
         res = self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm,
                               "--out", self.out, method="python", check=False, env_extra=env)
         self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual([n for n in os.listdir(self.out) if n.endswith(".tar.gz")], [],
                          "a failed backup must leave no archive")
-        self.assertEqual([n for n in os.listdir(self.out) if n.startswith(".beets-backup-")], [],
-                         "a failed backup must leave no staging folder")
+        self.assert_no_temp_dirs()
+        self.assertNotIn("verify: ok", res.stdout)
+        self.assert_no_secrets(res.stdout + res.stderr)
+        return res
+
+    def _verify_shim(self, after_extract):
+        """Shim tar: the self-verification extract (tar -xzf ARCHIVE -C DIR)
+        runs the real tar, then `after_extract` (bash; $R = the restored top)."""
+        real_tar = shutil.which("tar")
+        return self._shim("tar", f'if [ "$1" = -xzf ] && [ "$3" = -C ]; then "{real_tar}" "$@" || exit; '
+                                 f'R=$(echo "$4"/beets-backup-*); {after_extract}\nexit 0; fi')
+
+    def test_real_tar_error_fails_and_cleans_up(self):
+        """A tar error while writing the archive fails the backup and leaves
+        neither an archive nor a staging or verification folder behind."""
+        real_tar = shutil.which("tar")
+        self._failed_backup(self._shim("tar", f'if [ "$1" = -czf ]; then "{real_tar}" "$@"; '
+                                              f'echo "tar: simulated fatal error" >&2; exit 2; fi'))
+
+    def test_truncated_archive_fails_the_backup(self):
+        real_tar = shutil.which("tar")
+        res = self._failed_backup(self._shim("tar", f'if [ "$1" = -czf ]; then "{real_tar}" "$@" || exit; '
+                                                    f'head -c 300 "$2" > "$2.t" && mv "$2.t" "$2"; exit 0; fi'))
+        self.assertIn("could not be read back", res.stderr)
+
+    def test_checksum_mismatch_fails_the_backup(self):
+        res = self._failed_backup(self._verify_shim('echo changed >> "$R/beets/config.yaml"'))
+        self.assertIn("verify: checksum mismatch: beets/config.yaml", res.stderr)
+
+    def test_missing_file_fails_the_backup(self):
+        res = self._failed_backup(self._verify_shim('rm -f "$R/web-manager-data/transactions/txn_1.json"'))
+        self.assertIn("verify: missing from the archive: web-manager-data/transactions/txn_1.json", res.stderr)
+
+    def test_missing_unlisted_entry_fails_the_backup(self):
+        """An entry that MANIFEST.txt does not cover (an empty folder) but that
+        was copied is still checked against the copy-time list."""
+        os.makedirs(os.path.join(self.wm, "empty-folder"))
+        res = self._failed_backup(self._verify_shim('rmdir "$R/web-manager-data/empty-folder"'))
+        self.assertIn("verify: missing from the archive: web-manager-data/empty-folder", res.stderr)
+
+    def test_failed_integrity_check_fails_the_backup(self):
+        """A restored database that matches MANIFEST.txt but fails
+        integrity_check fails the backup (the shim rewrites the manifest line,
+        so only the integrity check can catch it)."""
+        corrupt = (
+            "python3 - \"$R\" <<'PY'\n"
+            "import hashlib, sys\n"
+            "r = sys.argv[1]; db = r + '/beets/musiclibrary.blb'\n"
+            "data = bytearray(open(db, 'rb').read())\n"
+            "page = int.from_bytes(data[16:18], 'big') or 65536\n"
+            "data[page:] = b'Z' * (len(data) - page)\n"
+            "open(db, 'wb').write(bytes(data))\n"
+            "m = r + '/MANIFEST.txt'; digest = hashlib.sha256(bytes(data)).hexdigest()\n"
+            "tail = '  ./beets/musiclibrary.blb'\n"
+            "lines = [digest + tail if l.endswith(tail) else l for l in open(m).read().splitlines()]\n"
+            "open(m, 'w').write(chr(10).join(lines) + chr(10))\n"
+            "PY")
+        res = self._failed_backup(self._verify_shim(corrupt))
+        self.assertIn("verify: FAILED -- beets/musiclibrary.blb: integrity_check FAILED", res.stderr)
+
+    def _metadata_trash(self):
+        meta = os.path.join(self.beets, ".cache", "metadata")
+        os.makedirs(os.path.join(meta, "album-art-rebuild-trash", "20261201-101010", "Artist", "Album"))
+        os.makedirs(os.path.join(meta, "album-folder-cleanup-trash", "20261202-111111"))
+        os.makedirs(os.path.join(meta, "release-art"))
+        Path(meta, "album-art-rebuild-trash", "20261201-101010", "Artist", "Album", "cover.jpg").write_bytes(b"\xff\xd8real")
+        Path(meta, "album-folder-cleanup-trash", "20261202-111111", "track.flac").write_bytes(b"fLaC")
+        Path(meta, "release-art", "cached.jpg").write_bytes(b"cache")
+        return meta
+
+    def test_metadata_trash_folders_are_backed_up_verified_and_restored(self):
+        """The two metadata trash folders hold real artwork and files moved
+        out of the library: they are backed up as they are, their name lists
+        are verified, and restore puts them back. The rest of the metadata
+        cache (re-downloadable) is not backed up."""
+        meta = self._metadata_trash()
+        before = {t: _tree(os.path.join(meta, t)) for t in ("album-art-rebuild-trash", "album-folder-cleanup-trash")}
+        archive = self.backup("python")
+        self.assertIn("verify metadata-trash/album-art-rebuild-trash: 4 entries complete", self.last.stdout)
+        self.assertIn("verify metadata-trash/album-folder-cleanup-trash: 2 entries complete", self.last.stdout)
+        with tarfile.open(archive) as tf:
+            names = tf.getnames()
+        self.assertTrue(any(n.endswith("metadata-trash/album-art-rebuild-trash/20261201-101010/Artist/Album/cover.jpg") for n in names))
+        self.assertFalse(any("release-art" in n for n in names), "the re-downloadable cache is not backed up")
+        self.live.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.live.close()
+        shutil.rmtree(os.path.join(meta, "album-art-rebuild-trash"))
+        shutil.rmtree(os.path.join(meta, "album-folder-cleanup-trash"))
+        self.run_script(RESTORE, "--beets-config", self.beets, "--web-manager-data", self.wm, "--yes", archive)
+        for t, tree in before.items():
+            self.assertEqual(_tree(os.path.join(meta, t)), tree)
+
+    def test_missing_metadata_trash_entry_fails_the_backup(self):
+        self._metadata_trash()
+        res = self._failed_backup(self._verify_shim(
+            'rmdir "$R/metadata-trash/album-folder-cleanup-trash/20261202-111111" 2>/dev/null; '
+            'rm -rf "$R/metadata-trash/album-folder-cleanup-trash/20261202-111111"; '
+            'sed -i "/album-folder-cleanup-trash/d" "$R/MANIFEST.txt"'))
+        self.assertIn("verify: missing from the archive: metadata-trash/album-folder-cleanup-trash/20261202-111111", res.stderr)
+
+    def test_links_are_skipped_and_the_backup_restores(self):
+        """A link in web-manager-data or in a trash folder is never copied
+        (restore.sh refuses links, and root must never read through one): it
+        is skipped and counted, and the archive restores."""
+        victim = os.path.join(self.tmp, "outside")
+        os.makedirs(victim)
+        Path(victim, "secret.txt").write_text("OUTSIDE-CONTENT", encoding="utf-8")
+        os.symlink(victim, os.path.join(self.wm, "linked-dir"))
+        os.symlink(os.path.join(victim, "secret.txt"), os.path.join(self.wm, "linked-file.json"))
+        meta = self._metadata_trash()
+        os.symlink(victim, os.path.join(meta, "album-art-rebuild-trash", "20261201-101010", "link"))
+        archive = self.backup("python")
+        self.assertIn("2 links and 0 other entries skipped", self.last.stdout)
+        with tarfile.open(archive) as tf:
+            self.assertFalse([m.name for m in tf.getmembers() if not (m.isfile() or m.isdir())])
+            for m in tf.getmembers():
+                if m.isfile():
+                    self.assertNotIn(b"OUTSIDE-CONTENT", tf.extractfile(m).read())
+        self.live.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.live.close()
+        self.run_script(RESTORE, "--beets-config", self.beets, "--web-manager-data", self.wm, "--yes", archive)
+        self.assertEqual(Path(victim, "secret.txt").read_text(encoding="utf-8"), "OUTSIDE-CONTENT")
+
+    def test_folder_swapped_for_a_link_mid_backup_never_reaches_outside(self):
+        """The container can swap a folder for a link while the backup (root)
+        walks it. Nothing outside web-manager-data may be read into the
+        archive or written to."""
+        victim = os.path.join(self.tmp, "victim")
+        os.makedirs(victim)
+        Path(victim, "y").write_text("VICTIM", encoding="utf-8")
+        real = os.path.join(self.wm, "x")
+        aside = os.path.join(self.wm, "x-real")
+        os.makedirs(real)
+        for i in range(200):
+            Path(real, f"r{i}.json").write_text("{}", encoding="utf-8")
+        Path(real, "y").write_text("{}", encoding="utf-8")
+        stop = threading.Event()
+
+        def swap():
+            while not stop.is_set():
+                try:
+                    os.rename(real, aside)
+                    os.symlink(victim, real)
+                    stop.wait(0.001)
+                    os.remove(real)
+                    os.rename(aside, real)
+                except OSError:
+                    pass
+
+        t = threading.Thread(target=swap, daemon=True)
+        t.start()
+        try:
+            for _ in range(5):
+                res = self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm,
+                                      "--out", self.out, method="python", check=False)
+                for n in os.listdir(self.out):
+                    if n.endswith(".tar.gz"):
+                        with tarfile.open(os.path.join(self.out, n)) as tf:
+                            for m in tf.getmembers():
+                                self.assertTrue(m.isfile() or m.isdir(), m.name)
+                                if m.isfile():
+                                    self.assertNotIn(b"VICTIM", tf.extractfile(m).read())
+                        os.remove(os.path.join(self.out, n))
+                self.assert_no_temp_dirs()
+                self.assertNotIn("VICTIM", res.stdout + res.stderr)
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(Path(victim, "y").read_text(encoding="utf-8"), "VICTIM")
+        self.assertEqual(os.listdir(victim), ["y"])
+
+    def test_link_in_beetsplug_fails_the_backup(self):
+        """restore.sh refuses an archive holding a link, so a backup that
+        would contain one fails instead of reporting a verified backup."""
+        os.symlink("version.py", os.path.join(self.beets, "beetsplug", "webmanager", "alias.py"))
+        res = self._failed_backup({})
+        self.assertIn("verify: link or special file in the archive: beets/beetsplug/webmanager/alias.py", res.stderr)
+
+    def test_relative_backup_folder(self):
+        res = self.run_script(BACKUP, "--beets-config", "beets", "--web-manager-data", "web-manager",
+                              "--out", "backups", method="python")
+        self.assertIn("verify: ok", res.stdout)
+        self.assert_no_temp_dirs()
+
+    def test_without_python_needs_a_stopped_web_manager(self):
+        self.live.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.live.close()
+        os.remove(self.db + "-wal") if os.path.exists(self.db + "-wal") else None
+        env = {"BWM_BACKUP_TEST_NO_PYTHON": "1"}
+        res = self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm,
+                              "--out", self.out, method="stopped", check=False, env_extra=env)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("--beets-stopped", res.stderr)
+        self.assert_no_temp_dirs()
+        res = self.run_script(BACKUP, "--beets-config", self.beets, "--web-manager-data", self.wm,
+                              "--out", self.out, "--beets-stopped", method="stopped", env_extra=env)
+        self.assertIn("verify: ok", res.stdout)
+        self.assertIn("integrity_check not run (no sqlite tool)", res.stdout)
+        (archive,) = [n for n in os.listdir(self.out) if n.endswith(".tar.gz")]
+        with tarfile.open(os.path.join(self.out, archive)) as tf:
+            names = tf.getnames()
+        self.assertTrue(any(n.endswith("web-manager-data/transactions/txn_1.json") for n in names))
+        self.assertFalse(any(n.endswith(".lock") for n in names))
+
+    def test_success_output_is_labelled_digests_and_counts_only(self):
+        archive = self.backup("python")
+        out = self.last.stdout + self.last.stderr
+        self.assert_no_secrets(out)
+        self.assertIn("verify beets/musiclibrary.blb: integrity_check ok albums=2 items=25", out)
+        self.assertIn(f"verify archive: sha256:{_sha(archive)}", out)
+        self.assertIn(f"backup.sh script: sha256:{_sha(BACKUP)}", out)
+        self.assertRegex(out, r"verify beets/musiclibrary\.blb copy: sha256:[0-9a-f]{64}\n")
+        self.assertRegex(out, r"verify manifest: \d+ files match MANIFEST\.txt")
+        # Every 64-hex value printed is a sha256:-labelled digest.
+        for m in re.finditer(r"[0-9a-f]{64}", out):
+            self.assertEqual(out[m.start() - 7:m.start()], "sha256:", out)
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can read any folder")
     def test_unreadable_jobs_folder_fails_the_backup(self):

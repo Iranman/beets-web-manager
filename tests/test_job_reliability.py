@@ -354,6 +354,13 @@ class JobRouteDuplicateStartTests(_RouteEnv):
             p = mock.patch.object(routes_maintenance, name, value)
             p.start()
             self.addCleanup(p.stop)
+        # No checkpoint from an earlier test or run on this host: a cancelled
+        # one makes the non-fresh starts answer 409 cancelled_checkpoint.
+        import backend.maintenance_service as maintenance_service
+        p = mock.patch.object(maintenance_service, "MAINTENANCE_RUNNER_LAST_FILE",
+                              self.data / "maintenance-runner-last.json")
+        p.start()
+        self.addCleanup(p.stop)
         barrier, responses = threading.Barrier(6), []
 
         def post(n):

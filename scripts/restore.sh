@@ -12,6 +12,9 @@
 #   --beets-config DIR       host folder mounted at /config     [BEETS_CONFIG_DIR, default ./beets]
 #   --web-manager-data DIR   host folder mounted at /web-manager-data
 #                                                               [WEB_MANAGER_DATA_DIR, default ./web-manager]
+#   --metadata-cache DIR     host folder of Web Manager's metadata cache, where the
+#                            metadata trash folders go back [METADATA_CACHE_HOST_DIR,
+#                            default <beets config>/.cache/metadata]
 #   --yes                    do not ask for confirmation
 #   --allow-legacy-backup    restore an old backup that has no MANIFEST.txt
 #                            (its files cannot be verified; a warning is printed)
@@ -36,17 +39,19 @@ set -euo pipefail
 
 BEETS_CONFIG_DIR="${BEETS_CONFIG_DIR:-./beets}"
 WEB_MANAGER_DATA_DIR="${WEB_MANAGER_DATA_DIR:-./web-manager}"
+METADATA_CACHE_HOST_DIR="${METADATA_CACHE_HOST_DIR:-}"
 ASSUME_YES=0
 ALLOW_LEGACY_BACKUP=0
 BACKUP_FILE=""
 
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; }
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --beets-config) BEETS_CONFIG_DIR="${2:?--beets-config needs a directory}"; shift 2 ;;
     --web-manager-data) WEB_MANAGER_DATA_DIR="${2:?--web-manager-data needs a directory}"; shift 2 ;;
+    --metadata-cache) METADATA_CACHE_HOST_DIR="${2:?--metadata-cache needs a directory}"; shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     --allow-legacy-backup) ALLOW_LEGACY_BACKUP=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -56,6 +61,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "${BACKUP_FILE}" ] || { usage >&2; exit 1; }
+METADATA_CACHE_EXPLICIT="${METADATA_CACHE_HOST_DIR}"
+METADATA_CACHE_HOST_DIR="${METADATA_CACHE_HOST_DIR:-${BEETS_CONFIG_DIR}/.cache/metadata}"
 [ -f "${BACKUP_FILE}" ] || fail "backup file not found: ${BACKUP_FILE}"
 
 # Everything below reads only a private copy of the archive, so the archive
@@ -252,6 +259,25 @@ if [ -d "${SRC_BEETS}/state" ]; then
     [ -f "$f" ] || continue
     owner="$(move_aside "${BEETS_CONFIG_DIR}" "$(basename "$f")")"
     place "$f" "${BEETS_CONFIG_DIR}" "$(basename "$f")" "" "${owner}"
+  done
+fi
+
+# Metadata trash folders (real artwork and files moved out by art rebuilds and
+# folder cleanups), back into the metadata cache.
+if [ -d "${EXTRACTED}/metadata-trash" ]; then
+  mkdir -p "${METADATA_CACHE_HOST_DIR}"
+  if [ -z "${METADATA_CACHE_EXPLICIT}" ]; then
+    # The default lies below the Beets config folder, which the container can
+    # write: refuse it if a link there points somewhere else.
+    case "$(cd -- "${METADATA_CACHE_HOST_DIR}" && pwd -P)/" in
+      "$(cd -- "${BEETS_CONFIG_DIR}" && pwd -P)/"*) : ;;
+      *) fail "${METADATA_CACHE_HOST_DIR} leads outside ${BEETS_CONFIG_DIR} through a link -- pass --metadata-cache <dir> to restore the metadata trash folders there" ;;
+    esac
+  fi
+  for t in album-art-rebuild-trash album-folder-cleanup-trash; do
+    [ -d "${EXTRACTED}/metadata-trash/${t}" ] || continue
+    owner="$(move_aside "${METADATA_CACHE_HOST_DIR}" "${t}")"
+    place "${EXTRACTED}/metadata-trash/${t}" "${METADATA_CACHE_HOST_DIR}" "${t}" "" "${owner}"
   done
 fi
 
