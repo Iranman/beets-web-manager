@@ -228,6 +228,12 @@ The Library page serves a saved snapshot of the music folder; opening or refresh
 
 Each update is a "Library disk reconciliation" job in Jobs with `metadata.scope` (`full` or `targeted`) and `metadata.trigger` (`initial`, `scheduled`, `manual`, `retry` or `change`); its log line gives the folders read, the items added, removed and moved, the missing files, the disk-only albums and the duration.
 
+### 16f. An artist has no photo, or still shows an old photo
+
+* **Why**: artist photos come only from the artist's verified Artist MBID (its MusicBrainz links to Wikidata/Wikimedia Commons, under a free licence, then to the linked Discogs artist when `DISCOGS_TOKEN` is set). An artist with no such link has no photo and shows its placeholder. After an upgrade, photos from the retired Discogs name search are still shown for artists without a verified photo until the **Artist photos: verified backfill** job has checked every Library artist once.
+* **Check**: `GET /api/library/artist-photo-backfill` shows `verified_only`, `complete` and the last run's `verified` / `miss` / `failed` / `remaining` counts; the job is also in the Jobs view. `failed` counts artists whose provider could not be reached (down, timed out, rate limited, or rejected `DISCOGS_TOKEN`); they are retried on the next hourly run, and the switch-over waits until none are left.
+* **Fix**: wait for the next run, or start one with `POST /api/library/artist-photo-backfill`. If a provider keeps failing (for example an invalid `DISCOGS_TOKEN`), fix or remove the token, or set `ARTIST_PHOTO_SERVE_VERIFIED_ONLY=true` to switch to verified photos now. A missing photo is fixed at the source: add the artist's Wikidata or Discogs link on MusicBrainz.
+
 ### Check Container Health
 ```bash
 docker compose ps beets-web-manager

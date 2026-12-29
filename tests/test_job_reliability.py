@@ -347,7 +347,10 @@ class JobRouteDuplicateStartTests(_RouteEnv):
             return run
         for name, value in (("_run_with_app_context", fake_wrap),
                             # Widen the TOCTOU window: the fast-path check never sees the others.
-                            ("_maintenance_running_job", lambda: None)):
+                            ("_maintenance_running_job", lambda: None),
+                            # Isolation: a cancelled Clean All report left by another
+                            # test in this worker must not turn starts into 409s.
+                            ("_maintenance_load_last_report", lambda: {})):
             p = mock.patch.object(routes_maintenance, name, value)
             p.start()
             self.addCleanup(p.stop)

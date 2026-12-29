@@ -16,6 +16,8 @@ from backend.beets_adapter import BeetsError, BeetsUnavailableError
 import backend.composite_workflows as composite_workflows
 import backend.duplicate_identity as _duplicate_identity
 from backend.app_runtime import jobs
+from job_engine import DuplicateJobError, cancel_requested
+import backend.artwork_service as aws
 from backend.job_service import _root_folder_repair_running_job, _running_job_of_type
 from backend.serializers import _json_from_flask_response
 
@@ -121,6 +123,123 @@ def start_auto_scan_schedule():
     try:
         return jobs.every("legacy-auto-scan", _AUTO_SCAN_TICK_SECONDS, _auto_scan_tick,
                           initial_delay=_AUTO_SCAN_STARTUP_DELAY)
+    except ValueError:
+        return None
+
+
+# ── Artist-photo backfill (verified Artist MBIDs only) ───────────────────────
+ARTIST_PHOTO_BACKFILL_JOB_TYPE = "artist-photo-backfill"
+# Jobs it waits behind (they share the MusicBrainz rate limit): imports,
+# Clean All, the Find Music build. Bounded: past the limit it runs anyway.
+_BACKFILL_DEFER_TYPES = frozenset({"maintenance-runner", "acquisition-queue-build"})
+_BACKFILL_DEFER_MAX_SECONDS = 2 * 3600
+_BACKFILL_DEFER_POLL_SECONDS = 30
+_BACKFILL_RATE_LIMIT_MAX_SECONDS = 2 * 3600   # total 429 pauses per run
+_BACKFILL_TICK_SECONDS = 3600
+_BACKFILL_STARTUP_DELAY = 300
+
+
+def _artist_photo_backfill_blocker() -> Optional[Any]:
+    for job in jobs.all():
+        meta = getattr(job, "metadata", {}) or {}
+        jtype = str(meta.get("type") or "")
+        if job.status == "running" and jtype != ARTIST_PHOTO_BACKFILL_JOB_TYPE and (
+                jtype in _BACKFILL_DEFER_TYPES or "import" in jtype
+                or str(meta.get("category") or "").lower() == "import"):
+            return job
+    return None
+
+
+def _artist_photo_backfill_run(log, cancel, update_state):
+    """Resolve the verified photo of every Library Artist MBID once. Writes
+    only the artist-photo cache; never music files, tags or the Beets DB.
+    Idempotent and resumable: cached photos and fresh misses cost nothing,
+    so a restarted run continues where the last one stopped."""
+    mbids = aws._library_artist_mbids()
+    total = len(mbids)
+    counts = {"verified": 0, "miss": 0, "failed": 0}
+    deferred = paused = 0.0
+    log.append(f"Artist photos: {total} verified Artist MBID(s) in the Library")
+
+    def _publish(done, task):
+        update_state(current_task=task, scanned_count=done, total_count=total,
+                     progress_percent=round(100.0 * done / total, 1) if total else 100.0,
+                     counts={**counts, "remaining": total - done})
+
+    def _wait(seconds) -> bool:
+        return bool(cancel.wait(seconds)) or cancel_requested(cancel)
+
+    cancelled = False
+    done = 0
+    for mbid in mbids:
+        if cancel_requested(cancel):
+            cancelled = True
+            break
+        blocker = _artist_photo_backfill_blocker()
+        while blocker is not None and deferred < _BACKFILL_DEFER_MAX_SECONDS:
+            _publish(done, f"Waiting for {blocker.label or 'another job'} to finish")
+            if _wait(_BACKFILL_DEFER_POLL_SECONDS):
+                cancelled = True
+                break
+            deferred += _BACKFILL_DEFER_POLL_SECONDS
+            blocker = _artist_photo_backfill_blocker()
+        if cancelled:
+            break
+        outcome = aws._backfill_artist_photo(mbid)
+        while outcome == "rate_limited" and paused < _BACKFILL_RATE_LIMIT_MAX_SECONDS:
+            pause = max(1.0, aws._artist_photo_cooldown_left())
+            log.append(f"Rate limited by a photo provider: pausing {int(pause)} s")
+            _publish(done, "Rate limited: paused")
+            if _wait(pause):
+                cancelled = True
+                break
+            paused += pause
+            outcome = aws._backfill_artist_photo(mbid)
+        if cancelled:
+            break
+        counts["failed" if outcome == "rate_limited" else outcome] += 1
+        done += 1
+        _publish(done, "Resolving artist photos")
+    # An empty list proves nothing (unreadable library, empty Beets): never the switch-over.
+    complete = total > 0 and not cancelled and done == total and counts["failed"] == 0
+    previous = aws._artist_photo_backfill_state()
+    state = {**previous, "last_run": {"finished_at": time.time(), "total": total, **counts,
+                                      "remaining": total - done, "cancelled": cancelled}}
+    if complete and not previous.get("complete"):
+        state.update(complete=True, completed_at=time.time())
+    aws._artist_photo_backfill_save(state)
+    _publish(done, "Cancelled" if cancelled else "Done")
+    log.append(f"Artist photos: {counts['verified']} verified, {counts['miss']} with no verified photo, "
+               f"{counts['failed']} not reachable (retried later), {total - done} remaining")
+    if state.get("complete"):
+        log.append("Every Library artist has been checked: only verified photos are served now")
+    if cancelled:
+        log.append("Job cancelled by user.")
+    return {"ok": True, "total": total, **counts, "remaining": total - done, "complete": bool(state.get("complete"))}
+
+
+def start_artist_photo_backfill():
+    """(job, already_running). Deduplicated: one run at a time."""
+    try:
+        return jobs.start_python(_artist_photo_backfill_run, label="Artist photos: verified backfill",
+                                 metadata={"type": ARTIST_PHOTO_BACKFILL_JOB_TYPE, "category": "Library",
+                                           "mutating": False, "dedupe_key": ARTIST_PHOTO_BACKFILL_JOB_TYPE}), False
+    except DuplicateJobError as exc:
+        return exc.job, True
+
+
+def _artist_photo_backfill_tick():
+    if aws.artist_photo_verified_only():
+        return None  # switched over (or nothing to switch from): photos resolve lazily
+    return start_artist_photo_backfill()[0]
+
+
+def start_artist_photo_backfill_schedule():
+    """Hourly until the switch-over: each tick starts the backfill if it is
+    not running, so a run cut short by a restart or an outage resumes."""
+    try:
+        return jobs.every(ARTIST_PHOTO_BACKFILL_JOB_TYPE, _BACKFILL_TICK_SECONDS, _artist_photo_backfill_tick,
+                          initial_delay=_BACKFILL_STARTUP_DELAY)
     except ValueError:
         return None
 
