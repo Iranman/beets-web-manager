@@ -20,6 +20,9 @@ The project uses Semantic Versioning.
 
   Measured on a synthetic 1,100-artist, 14,300-album, 100k-file library (`scripts/bench/library_snapshot_day.py`): a day at the old rate read 680,733 folders; the new day (one full walk, 30 imports, 20 edits, 24 date checks) reads 16,825, and 300 page loads read none.
 
+### Fixed
+- `GET /api/metadata/storage` now answers with the report as it stood when the request decided whether to scan. Before, a small scan could finish on its job thread first, so the response showed a report that the request's own new job had just written. This also made a CI test flaky.
+
 ### Upgrade Notes
 - New settings, all optional and live (Settings or the environment): `LIBRARY_SNAPSHOT_AUTO` (1), `LIBRARY_SNAPSHOT_FULL_TIME` (04:00), `LIBRARY_SNAPSHOT_DEFER_MAX_HOURS` (3), `LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES` (60), `LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES` (5). See `docs/CONFIGURATION.md`.
 - The first start after the upgrade builds the snapshot once in the background (the Library shows the engine's albums until it is ready). Later starts reuse it.

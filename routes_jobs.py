@@ -309,11 +309,16 @@ def metadata_storage_report():
     """Read-only: what each application metadata location holds (bytes,
     files, sha256 duplicate groups, orphans, age range). The scan runs as a
     job; this returns the last report and starts a scan when there is none
-    or ``?refresh=1``. No file contents; paths relative to their root."""
+    or ``?refresh=1``. No file contents; paths relative to their root.
+
+    The report is read once, before any scan starts: a small scan can finish
+    on its job thread before this response is built, and the response must
+    describe the state this request decided on, not a race winner."""
+    report = metadata_storage.last_report()
     running = jobs.get(metadata_storage.job_id() or "")
     if running is not None and running.status != "running":
         running = None
-    if running is None and (metadata_storage.last_report() is None or _truthy_arg("refresh")):
+    if running is None and (report is None or _truthy_arg("refresh")):
         try:
             running = jobs.start_python(_metadata_storage_scan, label="Metadata storage report",
                                         metadata={"type": "metadata-storage-scan", "mutating": False, "transaction": False,
@@ -321,5 +326,5 @@ def metadata_storage_report():
         except DuplicateJobError as exc:
             running = exc.job
         metadata_storage.job_id(running.job_id)
-    return jsonify({"ok": True, "report": metadata_storage.last_report(),
+    return jsonify({"ok": True, "report": report,
                     "job": {"id": running.job_id, "status": running.status} if running is not None else None})

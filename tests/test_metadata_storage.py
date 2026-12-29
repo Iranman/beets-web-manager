@@ -255,6 +255,24 @@ class StorageRouteTests(unittest.TestCase):
         self.assertFalse(meta["mutating"])
         self.assertFalse(meta["transaction"])
 
+    def test_response_describes_the_state_before_a_scan_that_finishes_first(self):
+        # A tiny scan can finish on its job thread before the request thread
+        # builds its response (the CI flake on a loaded runner). Force that
+        # ordering: the response must still describe the state it acted on.
+        real_start = self.store.start_python
+
+        def start_and_finish(*args, **kwargs):
+            job = real_start(*args, **kwargs)
+            self._wait(job.job_id)
+            return job
+
+        with mock.patch.dict(os.environ, {"BEETS_WEB_AUTH_DISABLED": "1"}), \
+                mock.patch.object(self.store, "start_python", side_effect=start_and_finish):
+            first = self.client.get("/api/metadata/storage").get_json()
+        self.assertIsNone(first["report"])
+        self.assertIsNotNone(first["job"])
+        self.assertIsNotNone(ms.last_report())  # the scan did finish
+
 
 class CallerTaggingTests(unittest.TestCase):
     def setUp(self):
