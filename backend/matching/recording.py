@@ -133,18 +133,24 @@ def _norm_id(value: Any) -> str:
 def acoustid_evidence_from_hits(
     hits: Optional[Sequence[Mapping[str, Any]]],
     candidate_recording_id: str,
+    *,
+    release_recording_ids: Optional[Iterable[str]] = None,
+    candidate_title: str = "",
 ) -> AcoustIDRecordingEvidence:
     """Classify a real AcoustID lookup result set against one candidate.
 
     ``hits is None`` means no lookup happened (UNAVAILABLE); an empty list
     means the lookup returned nothing (NO_RESULT). Uses exactly the same
-    per-target classification as album track alignment.
+    per-target classification as album track alignment; pass the target
+    release's recording IDs and the candidate's title to get alignment's
+    release-aware tie handling (track_alignment._acoustid_status_for_hits).
     """
     if hits is None:
         return AcoustIDRecordingEvidence(status=AcoustIDStatus.UNAVAILABLE, provenance="not_attempted", source="hits")
     rows = [dict(hit) for hit in hits if isinstance(hit, Mapping)]
     target = _norm_id(candidate_recording_id)
-    status, _positives, _conflicts = _acoustid_status_for_target({"acoustid_hits": rows}, target)
+    status, _positives, _conflicts = _acoustid_status_for_target(
+        {"acoustid_hits": rows}, target, release_recording_ids=release_recording_ids, target_title=candidate_title)
     scored = sorted(
         ((_hit_recording_id(hit), _hit_score(hit)) for hit in rows if _hit_recording_id(hit)),
         key=lambda row: (-row[1], row[0]),

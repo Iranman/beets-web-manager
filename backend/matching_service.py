@@ -229,6 +229,10 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
     # embedded RG/artist as a hard conflict.
     file_embedded_ids = file_embedded_ids or {}
     wanted_keys = {_wanted_track_key(t) for t in wanted_tracks}
+    # The release's own recordings: a tie with one of them stays ambiguous,
+    # a tie with an off-release mislink of the same version does not (the same
+    # rule the download verifier and the album alignment apply).
+    release_recordings = {_s(t.get("mb_trackid")).strip().lower() for t in mb_tracks if t.get("mb_trackid")}
     used = set(existing_recordings)
     rows: List[Dict[str, Any]] = []
     # NO_RESULT files whose slot is resolved by the shared contract's own
@@ -270,7 +274,9 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
         emb_recording = _s(embedded.get("mb_recording_id") or embedded.get("mb_trackid")).strip().lower()
         if emb_recording:
             row["recording_id"] = emb_recording
-        statuses = [(t, acoustid_evidence_from_hits(hits, t.get("mb_trackid"))) for t in mb_tracks if t.get("mb_trackid")]
+        statuses = [(t, acoustid_evidence_from_hits(hits, t.get("mb_trackid"), release_recording_ids=release_recordings,
+                                                    candidate_title=_s(t.get("title"))))
+                    for t in mb_tracks if t.get("mb_trackid")]
         confirmed = [t for t, ev in statuses if ev.confirmed]
         if not confirmed:
             # A genuine answered-empty AcoustID lookup (NO_RESULT, hits == [])

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .models import AcoustIDStatus, TrackAlignmentResult, TrackAssignment, UnmatchedLocalTrack
 from .normalize import (
@@ -181,16 +181,37 @@ def strong_only_agrees(fn: Callable[[List[Any]], Any], hits: List[Any], default:
     return lean if key(lean) == key(full) or blocks(lean) else default
 
 
-def _acoustid_status_for_target(local: Dict[str, Any], target_recording_id: str) -> Tuple[AcoustIDStatus, List[str], List[str]]:
+def _acoustid_status_for_target(local: Dict[str, Any], target_recording_id: str, *,
+                                release_recording_ids: Optional[Iterable[str]] = None,
+                                target_title: str = "") -> Tuple[AcoustIDStatus, List[str], List[str]]:
     hits = _acoustid_hits(local)
     if hits is None:
         return AcoustIDStatus.UNAVAILABLE, [], []
-    return strong_only_agrees(lambda rows: _acoustid_status_for_hits(rows, target_recording_id), hits,
+    return strong_only_agrees(lambda rows: _acoustid_status_for_hits(
+                                  rows, target_recording_id, release_recording_ids=release_recording_ids,
+                                  target_title=target_title), hits,
                               (AcoustIDStatus.AMBIGUOUS, [], []), key=lambda verdict: verdict[0],
                               blocks=lambda verdict: bool(verdict[2]))
 
 
-def _acoustid_status_for_hits(hits: List[Dict[str, Any]], target_recording_id: str) -> Tuple[AcoustIDStatus, List[str], List[str]]:
+def _tied_hit_is_mislink(hit: Dict[str, Any], target_title: str, release_ids: set) -> bool:
+    """A recording tied with the target at the target's (top) score that does
+    not unprove it: AcoustID links one fingerprint to every recording anyone
+    submitted for it, so off-release recordings at the same score are usually
+    mislinked submissions (canonical rule, recording.verify_audio_against_request).
+    Never tolerated: another recording of THIS release (which track is it?),
+    or a tied recording whose title is unknown or names a different version
+    (remix/edit/live/... -- owner rule: a different version is never auto)."""
+    from .recording import version_markers  # lazy: recording imports this module
+    title = _s(hit.get("title")).strip()
+    return (bool(target_title and title)
+            and _hit_recording_id(hit) not in release_ids
+            and version_markers(title) == version_markers(target_title))
+
+
+def _acoustid_status_for_hits(hits: List[Dict[str, Any]], target_recording_id: str, *,
+                              release_recording_ids: Optional[Iterable[str]] = None,
+                              target_title: str = "") -> Tuple[AcoustIDStatus, List[str], List[str]]:
     positives: List[str] = []
     conflicts: List[str] = []
     if not hits:
@@ -207,6 +228,13 @@ def _acoustid_status_for_hits(hits: List[Dict[str, Any]], target_recording_id: s
     if target_hits:
         target_score = target_hits[0][1]
         close_conflicts = [row for row in high_hits if row[0] != target_recording_id and row[1] >= target_score - 3.0]
+        if close_conflicts and release_recording_ids is not None and target_score >= high_hits[0][1]:
+            # The target holds the top score; tied off-release mislinks of the
+            # same version do not unprove it. Only callers that know the
+            # release's own recordings get this (no context: stays strict).
+            release_ids = {_s(r).strip().lower() for r in release_recording_ids} - {target_recording_id}
+            close_conflicts = [row for row in close_conflicts
+                               if not _tied_hit_is_mislink(row[2], target_title, release_ids)]
         if close_conflicts:
             conflicts.append("acoustid_ambiguous")
             return AcoustIDStatus.AMBIGUOUS, positives, conflicts
@@ -232,14 +260,16 @@ class _CandidateEdge:
     hard_positive: bool = False
 
 
-def _edge_for(local_index: int, target_index: int, local: Dict[str, Any], target: Dict[str, Any], *, trust_model: str) -> _CandidateEdge:
+def _edge_for(local_index: int, target_index: int, local: Dict[str, Any], target: Dict[str, Any], *, trust_model: str,
+              release_recording_ids: Optional[Iterable[str]] = None) -> _CandidateEdge:
     target_rec = _recording_id(target)
     local_rec = _recording_id(local)
     title_score = _title_similarity(local, target)
     artist_score = _artist_similarity(local, target)
     duration_score, duration_delta = _duration_score(local, target)
     pos_score, position_match = _position_score(local, target)
-    acoustid_status, positives, conflicts = _acoustid_status_for_target(local, target_rec)
+    acoustid_status, positives, conflicts = _acoustid_status_for_target(
+        local, target_rec, release_recording_ids=release_recording_ids, target_title=_s(target.get("title")))
     warnings: List[str] = []
     hard_positive = False
 
@@ -420,7 +450,8 @@ def align_tracks_global(
             local_rec = _recording_id(local)
             target_rec = _recording_id(mb_tracks[best_index])
             if local_rec and target_rec and local_rec != target_rec:
-                edge = _edge_for(local_index, best_index, local, mb_tracks[best_index], trust_model=trust_model)
+                edge = _edge_for(local_index, best_index, local, mb_tracks[best_index], trust_model=trust_model,
+                                 release_recording_ids=recording_to_target)
                 conflicts = sorted(set(edge.conflicts + ["recording_id_conflict"]))
                 assignment = TrackAssignment(
                     local_index=local_index,
@@ -444,7 +475,8 @@ def align_tracks_global(
                 continue
         acoustid_target = _acoustid_confirmed_target(local, recording_to_target)
         if acoustid_target is not None and best_index >= 0 and acoustid_target != best_index and best_score >= 0.88:
-            edge = _edge_for(local_index, best_index, local, mb_tracks[best_index], trust_model=trust_model)
+            edge = _edge_for(local_index, best_index, local, mb_tracks[best_index], trust_model=trust_model,
+                                 release_recording_ids=recording_to_target)
             conflicts = sorted(set(edge.conflicts + ["acoustid_conflict"]))
             assignment = TrackAssignment(
                 local_index=local_index,
@@ -471,7 +503,8 @@ def align_tracks_global(
         if local_index in blocked_locals:
             continue
         for target_index, target in enumerate(mb_tracks):
-            edge = _edge_for(local_index, target_index, local, target, trust_model=trust_model)
+            edge = _edge_for(local_index, target_index, local, target, trust_model=trust_model,
+                             release_recording_ids=recording_to_target)
             if edge.conflicts:
                 if edge.title_similarity >= 0.90 or edge.hard_positive:
                     global_conflicts.extend(edge.conflicts)
