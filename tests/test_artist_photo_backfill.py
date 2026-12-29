@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -445,7 +446,8 @@ class BackfillQaEdgeTests(_Base):
         self.fake.routes["musicbrainz.org"] = _http(404)  # A: MusicBrainz has no such artist -> verified miss
         second = self._job([MBID, A])
         self.assertTrue(second["complete"])
-        self.assertTrue(all("musicbrainz.org" in u and A in u for u in self.fake.calls), self.fake.calls)
+        self.assertTrue(all(urllib.parse.urlsplit(u).hostname == "musicbrainz.org" and A in u
+                            for u in self.fake.calls), self.fake.calls)
 
     def test_429_storm_is_bounded_never_caches_a_miss_and_never_completes(self):
         self._write_legacy()
