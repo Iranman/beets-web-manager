@@ -9,7 +9,7 @@ export function NeonSign() {
   return (
     <span aria-label="Beets Web Manager" className="neon-sign" data-testid="neon-sign" role="img">
       <picture>
-        <source media="(min-width: 40rem)" srcSet={NEON_SIGN_SRC} width={2172} height={724} />
+        <source media="(min-width: 40rem)" srcSet={NEON_SIGN_SRC} width={768} height={256} />
         <img alt="" className="neon-sign-art" decoding="async" height={256} src={NEON_ICON_SRC} width={256} />
       </picture>
     </span>

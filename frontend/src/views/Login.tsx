@@ -52,7 +52,7 @@ export default function Login({ onSuccess }: LoginProps) {
             its alt text. */}
         <div className="flex flex-col items-center text-center">
           <h1 className="m-0 w-full">
-            <img alt="Beets Web Manager" className="login-sign" decoding="async" height={724} src={NEON_SIGN_SRC} width={2172} />
+            <img alt="Beets Web Manager" className="login-sign" decoding="async" height={256} src={NEON_SIGN_SRC} width={768} />
           </h1>
           <p className="mt-2 text-sm text-zinc-400">
             Manage your Beets music library
