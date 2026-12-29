@@ -151,31 +151,28 @@ class AlbumTracksWithDiskFilesTests(unittest.TestCase):
         self.assertEqual(ad.full_item_reads, 0)
 
 
-class ArtistLibraryIdentityTests(unittest.TestCase):
-    """GET /api/artist-image-url: Library name -> Beets-stamped Artist MBID, and
-    the artist's own album cover (matched by MBID, never by name)."""
+class ArtistLocalArtUrlTests(unittest.TestCase):
+    """GET /api/artist-image-url's album-cover fallback (Library artist cards)."""
 
-    def test_identity_equal_and_mbid_only(self):
-        a, b, c = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333"
+    def test_urls_equal(self):
         albums = [
-            {"id": 1, "albumartist": "Alpha", "artpath": "", "mb_albumartistid": a, "genre": "x"},
-            {"id": 2, "albumartist": "Alpha", "artpath": "/m/Alpha/cover.jpg", "mb_albumartistid": a},
-            {"id": 3, "albumartist": "Beta", "artpath": "/m/Beta/cover.jpg", "mb_albumartistid": b},
-            {"id": 4, "albumartist": "Beta", "artpath": "", "mb_albumartistid": c},  # two MBIDs: ambiguous
-            {"id": 5, "albumartist": "Gamma", "artpath": "/m/G/cover.jpg"},  # no MBID: nothing
-            # Collaboration: first MBID is Alpha's, but it is not an Alpha-only album.
-            {"id": 6, "albumartist": "Delta", "artpath": "/m/D/cover.jpg", "mb_albumartistid": a,
-             "mb_albumartistids": f"{a};{c}"},
+            {"id": 1, "albumartist": "Alpha", "artpath": "", "mb_albumid": "", "mb_releasegroupid": "",
+             "genre": "x"},
+            {"id": 2, "albumartist": "Alpha", "artpath": "", "mb_albumid": "", "mb_releasegroupid": "rg"},
+            {"id": 3, "albumartist": "Beta", "artpath": "/m/Beta/cover.jpg"},
+            {"id": 4, "albumartist": "", "artist": "Gamma", "artpath": ""},
+            {"id": 5, "albumartist": "beta", "artpath": ""},
+            {"id": 6, "albumartist": "Delta", "artpath": "", "mb_releasegroupid": "rg6"},
+            {"id": 7, "albumartist": "Delta", "artpath": "/m/Delta/cover.jpg"},  # artpath wins
         ]
 
         def run(ad):
             with mock.patch.object(artwork_service, "lib", StockBeetsLibrary(ad)):
-                return [artwork_service._artist_library_identity(n) for n in ("Alpha", "Beta", "Gamma", "Delta")] + \
-                       [artwork_service._artist_library_identity("whatever", b)]
+                return [artwork_service._artist_local_art_url(n) for n in ("Alpha", "Beta", "Gamma", "Delta", "Nobody")]
         (full, _), (projected, reads) = _both(run, [], albums)
         self.assertEqual(projected, full)
         self.assertEqual(reads, 0)
-        self.assertEqual(projected, [(a, "/api/albums/2/art"), ("", ""), ("", ""), ("", ""), (b, "/api/albums/3/art")])
+        self.assertEqual(projected, ["/api/albums/2/art", "/api/albums/3/art", "/api/albums/4/art", "/api/albums/7/art", ""])
 
 
 class ListDistinctItemPathsTests(unittest.TestCase):

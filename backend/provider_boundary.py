@@ -141,7 +141,7 @@ PROVIDER_DISPLAY_NAMES = {
     "musicbrainz": "MusicBrainz", "acoustid": "AcoustID", "discogs": "Discogs", "plex": "Plex",
     "lidarr": "Lidarr", "slskd": "slskd", "spotify": "Spotify", "listenbrainz": "ListenBrainz",
     "artwork": "The artwork source", "ai": "The AI provider", "qbittorrent": "qBittorrent",
-    "ytdlp-po": "The yt-dlp PO token provider", "wikimedia": "Wikimedia",
+    "ytdlp-po": "The yt-dlp PO token provider",
 }
 
 
@@ -270,7 +270,6 @@ POLICIES: Dict[str, ProviderPolicy] = {
     "spotify": ProviderPolicy(2, 1.0),
     "listenbrainz": ProviderPolicy(2, 1.0),
     "artwork": ProviderPolicy(2, 0.5),
-    "wikimedia": ProviderPolicy(2, 1.0),
     "reference-url": ProviderPolicy(1),
     "plex": ProviderPolicy(2, 0.5),
     "lidarr": ProviderPolicy(2, 0.5),

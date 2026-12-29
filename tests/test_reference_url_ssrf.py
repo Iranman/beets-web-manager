@@ -282,8 +282,7 @@ class ProviderBoundaryOpenerTests(unittest.TestCase):
         expected = {
             ("routes_submissions.py", "_fetch_open_graph_metadata"),
             ("backend/artwork_service.py", "_download_album_art_bytes"),
-            ("backend/artwork_service.py", "_artist_image_cache_download"),
-            ("backend/artwork_service.py", "_artist_photo_json"),
+            ("backend/artwork_service.py", "_cache_artist_image"),
             ("backend/musicbrainz_service.py", "_release_art_download"),
         }
         for rel, func_name in expected:
@@ -293,8 +292,7 @@ class ProviderBoundaryOpenerTests(unittest.TestCase):
                      if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                      and getattr(n.func.value, "id", "") == "provider_boundary"]
             with self.subTest(site=f"{rel}:{func_name}"):
-                self.assertTrue(attrs)
-                self.assertEqual(set(attrs), {"opened_public"})
+                self.assertEqual(attrs, ["opened_public"])
 
 if __name__ == "__main__":
     unittest.main()

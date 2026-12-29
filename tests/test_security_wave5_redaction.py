@@ -67,6 +67,7 @@ class DiscogsTokenPlacementTests(unittest.TestCase):
 
     def test_token_is_sent_only_in_the_authorization_header(self):
         calls = [
+            lambda: aws._fetch_artist_image("Artist"),
             lambda: aws._fetch_album_art("Artist", "Album"),
             lambda: mbs._discogs_track_search("Title", "Artist"),
             lambda: mbs._fetch_release_group_art_discogs("Artist", "Album"),
