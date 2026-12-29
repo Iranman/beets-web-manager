@@ -180,10 +180,13 @@ def _tied_mislink_proof(hits: List[Dict[str, Any]], mb_tracks: List[Dict[str, An
     recording IDs set aside) or None (Review). A tie is set aside only when it
     is off the release, has a title, carries the same version markers as the
     target (remix/edit/live/explicit/clean/... never), is not the same title by
-    another artist (a cover), and the file's own titles (original download
+    another artist (a cover), is not a near-identical same-artist sibling
+    ("Pt 2", "Again", "Reprise") unless the file's own title names the target,
+    and the file's own titles (original download
     name and embedded tag, never the circular staged name) do not match it
     better than the target. A
     weakly sourced target never confirms (strong_only_agrees)."""
+    from backend.matching import normalize_title
     from backend.matching.recording import ACOUSTID_MIN_SCORE, ARTIST_STRONG
     from backend.matching.track_alignment import _hit_score, strong_only_agrees
     by_rid = {_s(t.get("mb_trackid")).strip().lower(): t for t in mb_tracks if t.get("mb_trackid")}
@@ -211,12 +214,19 @@ def _tied_mislink_proof(hits: List[Dict[str, Any]], mb_tracks: List[Dict[str, An
             title = _s(r.get("title")).strip()
             if not title or _tied_markers(title) != want_markers:
                 return None
+            if any(_canonical_similarity(t, title) > _canonical_similarity(t, want_title) for t in titles):
+                return None  # the file itself names the tied recording (every tie)
             if _canonical_similarity(title, want_title) >= 0.78:
                 artist = _s(r.get("artist")).strip()
                 if not artist or _canonical_similarity(artist, release_artist) < ARTIST_STRONG:
                     return None  # same song by someone else: a cover, not a mislink
-            elif any(_canonical_similarity(t, title) > _canonical_similarity(t, want_title) for t in titles):
-                return None  # the file itself names the tied recording
+                if (normalize_title(title) != normalize_title(want_title)
+                        and not any(_canonical_similarity(t, want_title) > _canonical_similarity(t, title)
+                                    for t in titles)):
+                    # A near-identical sibling by the same artist ("Pt 2",
+                    # "Again", "Reprise", "II"): a different song only the
+                    # file's own title can tell apart. Without it, Review.
+                    return None
             mislinks.add(rid)
         return track, mislinks
 
