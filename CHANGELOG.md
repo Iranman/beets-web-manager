@@ -6,6 +6,8 @@ The project uses Semantic Versioning.
 
 ## Unreleased
 
+## v0.27.0 - 2026-12-29
+
 ### Changed
 - **The Library is served from a saved snapshot and no longer walks the music folder all day (ARCH-031).** Production ran the full "Library disk reconciliation" walk 17 to 43 times a day (43 walks, about 270 minutes of disk walking on 2026-12-28): any Library page load restarted it once the cached tree was a few minutes old, and every library change threw the whole tree away. Now:
   - page loads, navigation, refreshes and other requests never start a walk; they get the last saved snapshot at once, whatever its age (`?refresh=1` only queues an update of what changed);
