@@ -121,7 +121,12 @@ export default function Shell({ username, onLogout }: ShellProps) {
   };
 
   return (
-    <div className="flex min-h-screen min-w-0 flex-col bg-graphite-950 text-zinc-100">
+    // The archive backdrop (styles.css .archive-room): shelved records behind the content on Library
+    // pages only; elsewhere just the edge cabinets.
+    <div
+      className="archive-room flex min-h-screen min-w-0 flex-col text-zinc-100"
+      data-room={pathname === '/' || pathname.startsWith('/library') ? 'library' : 'ops'}
+    >
       {/* Bypass Blocks (WCAG 2.4.1): the first focusable element lets keyboard users jump the
           header's nav, job badges and System menu straight to the page. Off-screen until focused,
           then it surfaces top-left wearing the global 2px brass focus ring. */}
@@ -132,7 +137,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
         Skip to content
       </a>
       {/* Flat walnut plank: a shelf-edge border, no shadow or blur (DESIGN.md, The Flat Shelf Rule). */}
-      <header className="sticky top-0 z-20 border-b border-graphite-700 bg-graphite-900">
+      <header className="shop-fascia sticky top-0 z-20 border-b border-graphite-700">
         <div className="mx-auto flex h-[var(--bw-header-h)] max-w-full items-center gap-x-1 px-3 sm:px-4 lg:max-w-screen-2xl">
           {/* The neon sign: its walnut feathers into the header, so no divider or frame around it. */}
           <span className="-ml-1 mr-1 flex h-full shrink-0 select-none items-center sm:-ml-2 sm:mr-2">
@@ -151,7 +156,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
                     [
                       'flex shrink-0 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2! sm:px-3 relative',
                       isActive
-                        ? 'border-brass-400 bg-brass-950/60 text-zinc-50'
+                        ? 'border-brass-400 text-zinc-50'
                         : 'border-transparent text-zinc-300 hover:border-brass-700 hover:bg-brass-950/40 hover:text-zinc-50 active:bg-brass-950/70',
                     ].join(' ')
                   }
@@ -181,7 +186,7 @@ export default function Shell({ username, onLogout }: ShellProps) {
             <Menu>
               <MenuButton
                 disabled={restarting}
-                className={`flex h-[var(--bw-header-h)] min-w-11 items-center justify-center gap-2 border-b-2 px-2.5 text-sm font-medium text-brass-300 transition-colors duration-150 hover:bg-brass-950/60 hover:text-brass-200 active:bg-brass-950/80 disabled:opacity-40 focus-visible:-outline-offset-2! data-[open]:bg-brass-950/60 data-[open]:text-brass-200 ${onSystemPage ? 'border-brass-400 bg-brass-950/60 text-brass-200' : 'border-transparent'}`}
+                className={`flex h-[var(--bw-header-h)] min-w-11 items-center justify-center gap-2 border-b-2 px-2.5 text-sm font-medium text-brass-300 transition-colors duration-150 hover:bg-brass-950/60 hover:text-brass-200 active:bg-brass-950/80 disabled:opacity-40 focus-visible:-outline-offset-2! data-[open]:bg-brass-950/60 data-[open]:text-brass-200 ${onSystemPage ? 'border-brass-400 text-brass-200' : 'border-transparent'}`}
                 title="System"
               >
                 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

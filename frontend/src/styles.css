@@ -80,6 +80,17 @@
   --color-danger-text: #f87171;
   --color-success: #4ade80;
   --color-info: #60a5fa;
+  /* Raw state hues used as text: Tailwind's 300/400 steps of these four sit close to 4.5:1 on the
+     raised surfaces. Same hue, lighter; each is at least 4.5:1 on bw-bg..surface-3 (tested).
+     (500-700 are not used as text; state text uses danger-text, warning, success, info.)
+     These steps are for TEXT only: a fill (status dot, border) uses the 500 step so it stays
+     saturated (tested). */
+  --color-red-300: #feaeae;
+  --color-red-400: #feaca9;
+  --color-rose-300: #ffabb5;
+  --color-rose-400: #feadb4;
+  --color-emerald-400: #03dd9c;
+  --color-sky-400: #6accfe;
 }
 
 :root {
@@ -246,7 +257,8 @@ body {
     color: var(--bw-muted);
   }
   .lib-review.is-flag {
-    color: var(--bw-accent);
+    /* brass-300: the brass look with the most room above AA on every surface. */
+    color: var(--color-brass-300);
     border-color: color-mix(in srgb, var(--bw-accent) 55%, transparent);
   }
   .lib-review.is-ok {
@@ -366,6 +378,10 @@ body {
     inset: 0;
     background-image: var(--paper-grain);
     pointer-events: none;
+  }
+  /* Genuine covers show as they are: the paper tooth belongs to the placeholder jacket only. */
+  .sleeve-face:not(:has(.art-ph))::after {
+    content: none;
   }
   /* The Library signature: opening an album pulls its sleeve out and turns it over to the back
      cover. A square sleeve on the dark wood; transform only; the front face is inert and hidden from
@@ -966,7 +982,8 @@ body {
   .cf-cover {
     position: relative;
   }
-  /* Navigation arrows over the shelf's ends: walnut tabs with a brass chevron. */
+  /* Navigation arrows over the shelf's ends: raised walnut tabs (lighter than the wall, with the field
+     edge, 3:1+) and a large brass chevron. */
   .cf-nav {
     position: absolute;
     top: 50%;
@@ -977,12 +994,20 @@ body {
     width: 2.25rem;
     height: 3rem;
     margin-top: -1.5rem;
-    border: 1px solid var(--color-walnut-700);
+    border: 1px solid var(--color-field-border);
     border-radius: 0.375rem;
-    background-color: color-mix(in srgb, var(--color-walnut-900) 88%, transparent);
+    background-color: var(--color-graphite-800);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
     color: var(--color-brass-200);
-    font-size: 1.75rem;
     line-height: 1;
+  }
+  /* On the glyph, not the button: an unlayered `button { font-size: inherit }` reset outranks layered
+     button rules. */
+  .cf-nav > span {
+    font-size: 2.25rem;
+    font-weight: 600;
+    line-height: 1;
+    margin-top: -0.2em;
   }
   /* The arrows stay on the shelf while a turned sleeve grows the stage (top is set inline). */
   .cf-nav.is-prev {
@@ -1089,8 +1114,9 @@ body {
   --ops-sheen: rgba(255, 240, 215, 0.07);
   --ops-edge: rgba(0, 0, 0, 0.45);
   --ops-tonearm: #f6dfae;
-  /* Interim walnut grain until a shared wood material lands: stretched fractal noise, darkening only. */
-  --ops-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005 0.34' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0 0 0 0 0 1.1 -0.38'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  /* Interim walnut grain until a shared wood material lands: stretched fractal noise, darkening only.
+     One 2560px stitched tile: wider than any panel, so no repeat seam shows. */
+  --ops-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2560' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005 0.34' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0 0 0 0 0 1.1 -0.38'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 
 @layer components {
@@ -1355,7 +1381,7 @@ body {
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
     background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 520px 180px, auto;
+    background-size: 2560px 180px, auto;
   }
   .ops-station-head {
     display: flex;
@@ -1513,7 +1539,7 @@ body {
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
     background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 520px 180px, auto;
+    background-size: 2560px 180px, auto;
     overflow: hidden;
   }
   .ops-bin-head {
@@ -1637,7 +1663,7 @@ body {
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
     background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 520px 180px, auto;
+    background-size: 2560px 180px, auto;
   }
   .ops-counter .ops-catalog:empty {
     display: none;
@@ -1950,7 +1976,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2140,7 +2166,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2356,7 +2382,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2432,7 +2458,7 @@ body {
       linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 520px 180px, auto;
+    background-size: 100% 100%, 2560px 180px, auto;
     box-shadow:
       inset 3px 0 0 var(--bw-accent),
       inset 4px 0 0 rgba(246, 223, 174, 0.25),
@@ -2529,6 +2555,8 @@ body {
     --rs-shelf: url("/assets/record-store/walnut-shelf.webp");
     --rs-paper: url("/assets/record-store/sleeve-paper.webp");
     --rs-wood: url("/assets/record-store/walnut-grain.webp");
+    --rs-floorboards: url("/assets/record-store/header-walnut-floorboards.webp");
+    --rs-archive: url("/assets/record-store/private-record-archive-background.webp");
     --rs-wall: #15110e;
     --rs-cream: #f1dfbf;
     --rs-ink: #2c1c11;
@@ -2545,6 +2573,57 @@ body {
     display: flex;
     align-items: center;
   }
+  /* The header is a run of dark walnut floorboards (the owner's plank texture, as supplied), boards
+     about 37px tall so two seams cross the 72px bar; the neon's warm spill lies on the wood near the
+     sign. Linear light only (#612). */
+  .shop-fascia {
+    background-color: var(--color-walnut-900);
+    background-image:
+      linear-gradient(90deg, rgb(255 110 50 / 0.16), rgb(255 150 70 / 0.06) 28rem, transparent 44rem),
+      var(--rs-floorboards);
+    background-size: 100% 100%, auto 184px;
+    background-position: 0 0, 0 -54px;
+    background-repeat: no-repeat, repeat-x;
+  }
+
+  /* The private record archive behind the app: recessed walnut cabinets of record spines at the
+     outer edges and, on Library pages, very faint shelved records behind the content. One fixed,
+     decorative layer sized to the viewport height; it reserves no width and never scrolls. The
+     cabinets show whole where the viewport leaves margin, as a faint edge strip on a laptop, and not
+     at all on a phone. Outside the Library a near-black band covers the middle, so operational
+     pages keep plain surfaces. */
+  .archive-room {
+    position: relative;
+    isolation: isolate;
+  }
+  @media (min-width: 48rem) {
+    .archive-room::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background: var(--bw-bg) var(--rs-archive) center top / auto 100vh no-repeat;
+    }
+    .archive-room:not([data-room="library"])::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      /* The cabinets' inner edge: 118 of the image's 1672px from each side, at 100vh / 941px. */
+      background: linear-gradient(90deg,
+        transparent calc(50% - 76.3vh), var(--bw-bg) calc(50% - 76.3vh),
+        var(--bw-bg) calc(50% + 76.3vh), transparent calc(50% + 76.3vh));
+    }
+  }
+  /* No spare margin (the content runs to the edge): the cabinets recede to a faint strip. */
+  @media (min-width: 48rem) and (max-width: 99.99rem) {
+    .archive-room::before {
+      opacity: 0.45;
+    }
+  }
+
   /* Phone: the record at 40px. Its right edge cuts a red glow: feathered. */
   .neon-sign-art {
     display: block;
@@ -2552,17 +2631,20 @@ body {
     height: 2.5rem;
     object-fit: cover;
     mask-image: linear-gradient(90deg, #000 72%, transparent);
+    /* The sign's own walnut is darker than the header boards: lighten lets the boards show through
+       it while the neon (always brighter) stays as drawn. */
+    mix-blend-mode: lighten;
   }
   @media (min-width: 40rem) {
     /* The sign scaled up about 13% and cropped top and bottom by the box (object-fit: cover keeps its
-       proportions), so WEB MANAGER reads larger; the walnut fades out over the outer 9% at each end
+       proportions), so WEB MANAGER reads larger; the walnut fades out over the outer 14% (5% after WEB MANAGER)
        and along the edges, so the sign sits in the header rather than on a plate. */
     .neon-sign-art {
       width: calc(var(--bw-header-h) * 3.4);
       height: var(--bw-header-h);
       object-fit: cover;
       mask-image:
-        linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent),
+        linear-gradient(90deg, transparent, #000 14%, #000 95%, transparent),
         linear-gradient(180deg, transparent, #000 10%, #000 85%, transparent);
       mask-composite: intersect;
     }
@@ -2805,7 +2887,8 @@ body {
   .crate-bins {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: clamp(0.25rem, 1vw, 1rem) clamp(0.375rem, 1vw, 1rem);
+    /* Physical bins standing side by side: a thin seam, not a gutter. */
+    gap: 0.1875rem;
   }
   @media (min-width: 40rem) {
     .crate-bins {
@@ -2825,8 +2908,10 @@ body {
     min-height: 2.75rem;
     padding: 0;
     color: var(--rs-ink);
-    background: var(--rs-crate) center / 100% 100% no-repeat;
-    filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    /* The bin's front plank stops ~1.4% short of the image edge (transparent padding): scaled 2.9% so
+       the plank meets the seam; the extra height is the image's own transparent margin. */
+    background: var(--rs-crate) center / 102.9% auto no-repeat;
+    filter: drop-shadow(0 3px 2px rgb(0 0 0 / 0.6));
     /* Type scales with the crate, so the letter always fits the card face. */
     container-type: inline-size;
     transition: transform var(--dur-hover) var(--ease-out), filter var(--dur-hover) var(--ease-out);
@@ -2840,7 +2925,7 @@ body {
     display: grid;
     place-items: center;
     font-family: var(--font-display);
-    font-size: max(1rem, 15cqi);
+    font-size: max(1rem, 17cqi);
     font-weight: 700;
     line-height: 1;
   }
@@ -2852,7 +2937,7 @@ body {
     left: 8%;
     display: grid;
     place-items: center;
-    font-size: max(0.625rem, min(6.5cqi, 0.875rem));
+    font-size: max(0.6875rem, min(8cqi, 1.0625rem));
     font-weight: 600;
     line-height: 1.1;
     color: #fff0d5;
@@ -3125,6 +3210,7 @@ body {
   .sleeve-flip-icon {
     display: none;
   }
+  @media (pointer: coarse), (max-width: 39.99rem) {
   @container (max-width: 22rem) {
     .sleeve-flip-button {
       min-width: 2.75rem;
@@ -3143,6 +3229,7 @@ body {
       clip-path: inset(50%);
       white-space: nowrap;
     }
+  }
   }
 
   /* The in-place flip: the centred sleeve lifts a little off the plank as it turns over, using the
@@ -3268,7 +3355,8 @@ body {
     white-space: nowrap;
     font-size: clamp(0.625rem, 6.5cqi, 1.1rem);
     line-height: 1.2;
-    opacity: 0.72;
+    /* Quieter than the title but readable: 6.6:1 on the ivory stock, 5.0:1 on its darkest tone. */
+    opacity: 0.85;
   }
   /* The catalogue card's name sits over a short brass rule, like a typed index card. */
   .art-ph-artist .art-ph-print::after {

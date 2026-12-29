@@ -86,7 +86,7 @@ export function SetupCompleteNotice({ warnings }: { warnings: SetupCompleteWarni
           <a href="/" className="mt-3 inline-block text-sm font-semibold text-brass-300 underline">Continue to the library</a>
         </>
       ) : (
-        <p className="mt-1 text-sm text-emerald-400/90">Redirecting to library dashboard…</p>
+        <p className="mt-1 text-sm text-success">Redirecting to library dashboard…</p>
       )}
     </div>
   );

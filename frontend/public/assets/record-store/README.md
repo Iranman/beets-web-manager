@@ -16,8 +16,20 @@ the images themselves are decorative. One URL each, under `/assets/record-store/
 | `walnut-shelf.webp` | 1600×132 | 42802 | `58c016d4782ed13139362119e84c1d72b7b28ade361bce907e31a5ebb592d509` | Recently added ledge and the Cover Flow shelf |
 | `walnut-grain.webp` | 1000×333 | 45710 | `5fa4ed1fcec29c322011538c144f4dded4b4b6ac7cb56d5880b37351f7f3c656` | Divider bin rails and front lip |
 | `sleeve-paper.webp` | 800×800 | 50168 | `fa9e7f41ceceb84b342b7e500f79c8d4fbfb488bc51f53ff98ac73a624aaebac` | The album back cover |
+| `private-record-archive-background.webp` | 1672×941 | 49022 | `7f19ada6486f189a837b7915775f264a37fa78afc47052ed1ed1d47c4685a2da` | The archive backdrop: edge cabinets, faint shelved records (Library) |
+| `header-walnut-floorboards.webp` | 1086×362 | 71108 | `8ea0ecd9ff16c9efef0d926fa613824fec59a2d64b64d7eed7fe3189ca40794d` | Header floorboards (derived, see below) |
 
-Total 323,852 bytes. `frontend/tests/RecordStoreAssets.test.tsx` checks each file against this table.
+Total 443,982 bytes.
+
+The last two come from the owner's final Private Record Archive handoff (2026-12-28), background-only
+images derived there from the owner-approved references. The archive backdrop ships byte for byte. The
+header floorboards are the one file not shipped as supplied: the handoff's `header-walnut-floorboards.webp`
+(2172×724, sha256 `2965b8be579a9d09717e4a437504bae807c4e534c10babe2586207e4629763e0`) re-cut so it tiles
+across any header width. Each board is rotated sideways by its own offset (the tile edge is then
+continuous on every board, and the image's one end discontinuity becomes a staggered butt joint, marked in
+the board seam's own tone), then halved to 1086×362 (2× its 184px display height), then brightened by one linear-light gain of
+1.95 on R, G and B (same chromaticity, so the hue is unchanged) so the plain wood reads at the final
+mockup's L* ≈ 14 instead of the supplied file's L* ≈ 8. No pixels are invented. `frontend/tests/RecordStoreAssets.test.tsx` checks each file against this table.
 
 ## Placeholders (`placeholders/`)
 

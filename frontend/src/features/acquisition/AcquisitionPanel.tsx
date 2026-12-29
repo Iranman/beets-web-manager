@@ -426,7 +426,7 @@ function AcquisitionRow({
       {jobId || jobError ? (
         <div className="mt-3 rounded border border-graphite-800 bg-graphite-950/70 p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            {running ? <span className="inline-block size-2 motion-safe:animate-pulse rounded-full bg-sky-400" /> : null}
+            {running ? <span className="inline-block size-2 motion-safe:animate-pulse rounded-full bg-sky-500" /> : null}
             <span className="font-medium text-zinc-200">{jobLabel}</span>
             {job?.status && !jobError ? (
               <Chip
