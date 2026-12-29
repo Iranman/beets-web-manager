@@ -1691,6 +1691,7 @@ _SNAPSHOT_DEDUPE_KEY = "library-snapshot"   # full and targeted updates share it
 _SNAPSHOT_JOB_TYPE = "library-snapshot"
 _SNAPSHOT_TICK_SECONDS = 10.0
 _SNAPSHOT_STARTUP_DELAY = 5.0
+_SNAPSHOT_MAX_SLOT_AHEAD = 25 * 3600.0 + 60  # the next daily slot is never further (a 25 h DST day)
 # A due full walk waits while one of these runs (bounded by LIBRARY_SNAPSHOT_DEFER_MAX_HOURS).
 _SNAPSHOT_CONFLICT_TYPES = frozenset({"maintenance-runner", "acquisition-queue-build"})
 # Mutated in place, never rebound. ``listings`` is the folder-listing memo the
@@ -2066,19 +2067,27 @@ def _ensure_snapshot_loaded() -> None:
             if last.get("status") == "running":
                 last.update(status="interrupted", finished_at=now, error="interrupted by a restart")
                 state["last_run"] = last
-        if not state.get("next_full_at") or float(state["next_full_at"]) <= now:
+        if not state.get("next_full_at") or float(state["next_full_at"]) <= now \
+                or float(state["next_full_at"]) > now + _SNAPSHOT_MAX_SLOT_AHEAD:
             # A run missed while Web Manager was stopped waits for the next slot:
             # a start never walks the whole library while a snapshot exists.
             state["next_full_at"] = library_snapshot.next_daily(now, *library_snapshot.full_time())
         _snapshot_runtime["state"] = state
         record = library_snapshot.load_snapshot() if _snapshot_runtime["persist"] else None
         if record is not None and library_cache.snapshot()[0] is None:
-            library_cache.store(record["payload"], ts=float(record.get("built_at") or now))
-            _snapshot_store.update(
-                listings=library_snapshot.decode_listings(record.get("listings")),
-                item_paths={str(k): _s(v) for k, v in (record.get("item_paths") or {}).items()},
-                top_mtimes={str(k): int(v) for k, v in (record.get("top_mtimes") or {}).items()},
-                full_built_at=float(record.get("full_built_at") or 0.0))
+            try:
+                restored = dict(
+                    listings=library_snapshot.decode_listings(record.get("listings")),
+                    item_paths={str(k): _s(v) for k, v in (record.get("item_paths") or {}).items()},
+                    top_mtimes={str(k): int(v) for k, v in (record.get("top_mtimes") or {}).items()},
+                    full_built_at=float(record.get("full_built_at") or 0.0))
+                built_at = float(record.get("built_at") or now)
+            except (AttributeError, TypeError, ValueError) as exc:  # damaged fields: rebuild, never fail page loads
+                _app_logger.warning("Library snapshot file damaged (%s); it will be rebuilt", type(exc).__name__)
+                record = None
+            if record is not None:
+                library_cache.store(record["payload"], ts=built_at)
+                _snapshot_store.update(**restored)
         _snapshot_runtime["loaded"] = True
 
 
@@ -2254,6 +2263,9 @@ def _maybe_start_full(now: float) -> Optional[str]:
     import, Clean All or Find Music build runs and the deferral bound has not
     passed. Returns what happened, or None when no full walk is due."""
     state = _snapshot_state()
+    if float(state.get("next_full_at") or 0) > now + _SNAPSHOT_MAX_SLOT_AHEAD:  # the clock was set back
+        with _snapshot_state_lock:
+            state["next_full_at"] = library_snapshot.next_daily(now, *library_snapshot.full_time())
     if state.get("manual_requested_at"):
         trigger = "manual"
     elif state.get("retry_at") and now >= float(state["retry_at"]):
