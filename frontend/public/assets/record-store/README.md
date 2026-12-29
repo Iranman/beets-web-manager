@@ -2,34 +2,55 @@
 
 Provenance: original assets generated for this project and supplied by the owner. Source: the owner's
 design kit (Beets Record Store Production Assets). The masters, reference mockups and source files are
-kept locally and are not part of the repository. No third-party textures are used.
+kept locally and are not part of the repository. The one third-party texture is the CC0 wood albedo in
+`alphabet-crate.webp` (below).
 
-Each file is shipped unmodified. All text, counts and controls are live HTML laid over these images;
+Each file is shipped unmodified unless noted below. All text, counts and controls are live HTML laid over these images;
 the images themselves are decorative. One URL each, under `/assets/record-store/`.
 
 | File | Pixels | Bytes | sha256 | Used for |
 | --- | --- | --- | --- | --- |
-| `neon-sign.webp` | 1086×362 | 96082 | `97f5bcf8a82c338b17c7c202c5c0a6a89614f1254e75f3dca2a1a0f6d7230330` | Header sign, sm and up |
-| `neon-icon.webp` | 256×256 | 18590 | `6a050eee5c441044564a79de96b55782276973e4a2bdf1a280bd37e201181465` | Header sign on a phone |
-| `alphabet-crate.webp` | 720×288 | 43120 | `8d9a353d24969fc1c870df981f53d537dbe92ea5e6ed6db8116d6c162212c4e5` | The # and A–Z crates |
+| `neon-sign.webp` | 1086×362 | 71392 | `95e912da3b5732a8c462874b5423d62dac5b929e41e67aed90e187d2e93a1325` | Header sign, sm and up (derived, see below) |
+| `neon-icon.webp` | 256×256 | 19768 | `39d30873e6b0bfabb20c69c4e72e5ffafed1cb86e42a30740c64e25ffca5aacc` | Header sign on a phone (derived, see below) |
+| `alphabet-crate.webp` | 720×288 | 49604 | `cac13e3ba31d963c911b0272b5071a90380d9d27218bc930d26418f982e8ba8f` | The # and A–Z crates (derived, see below) |
 | `artist-divider.webp` | 1000×274 | 27380 | `d0801f429608a7d8a393f602311f206efa7381c2b8f172b3b7376cf18300cb33` | Artist divider cards in an open crate |
 | `walnut-shelf.webp` | 1600×132 | 42802 | `58c016d4782ed13139362119e84c1d72b7b28ade361bce907e31a5ebb592d509` | Recently added ledge and the Cover Flow shelf |
 | `walnut-grain.webp` | 1000×333 | 45710 | `5fa4ed1fcec29c322011538c144f4dded4b4b6ac7cb56d5880b37351f7f3c656` | Divider bin rails and front lip |
 | `sleeve-paper.webp` | 800×800 | 50168 | `fa9e7f41ceceb84b342b7e500f79c8d4fbfb488bc51f53ff98ac73a624aaebac` | The album back cover |
 | `private-record-archive-background.webp` | 1672×941 | 49022 | `7f19ada6486f189a837b7915775f264a37fa78afc47052ed1ed1d47c4685a2da` | The archive backdrop: edge cabinets, faint shelved records (Library) |
-| `header-walnut-floorboards.webp` | 1086×362 | 71108 | `8ea0ecd9ff16c9efef0d926fa613824fec59a2d64b64d7eed7fe3189ca40794d` | Header floorboards (derived, see below) |
+| `header-walnut-floorboards.webp` | 1086×362 | 72902 | `64709cb3cd8db9756329720a346443226ced2f6842a15dff4ec6947b3a8b700c` | Header floorboards (derived, see below) |
 
-Total 443,982 bytes.
+Total 428,748 bytes.
 
 The last two come from the owner's final Private Record Archive handoff (2026-12-28), background-only
 images derived there from the owner-approved references. The archive backdrop ships byte for byte. The
-header floorboards are the one file not shipped as supplied: the handoff's `header-walnut-floorboards.webp`
-(2172×724, sha256 `2965b8be579a9d09717e4a437504bae807c4e534c10babe2586207e4629763e0`) re-cut so it tiles
-across any header width. Each board is rotated sideways by its own offset (the tile edge is then
-continuous on every board, and the image's one end discontinuity becomes a staggered butt joint, marked in
-the board seam's own tone), then halved to 1086×362 (2× its 184px display height), then brightened by one linear-light gain of
-1.95 on R, G and B (same chromaticity, so the hue is unchanged) so the plain wood reads at the final
-mockup's L* ≈ 14 instead of the supplied file's L* ≈ 8. No pixels are invented. `frontend/tests/RecordStoreAssets.test.tsx` checks each file against this table.
+header floorboards are the handoff's `header-walnut-floorboards.webp` (2172×724, sha256
+`2965b8be579a9d09717e4a437504bae807c4e534c10babe2586207e4629763e0`) re-cut so it tiles across any header
+width, at its own exposure: each board is rotated sideways by its own offset (the tile edge is then
+continuous on every board, and the image's one end discontinuity becomes a staggered butt joint, a 1px line
+in the board seam's own tone), then halved to 1086×362 (2× its 184px display height). No brightness change
+(the earlier 1.95× gain is gone, so the plain wood is back at the supplied L* ≈ 7) and no pixels invented.
+
+Derived in the dark-materials pass (owner direction 2026-12-28: genuinely dark materials, no brightness
+filters, light only from real sources):
+
+- `neon-sign.webp` and `neon-icon.webp` are crops of the owner's reference neon, "Glowing Beets neon on
+  walnut" (PNG 2175×723, sha256 `0eadcd36d8061b66c7a81a6bfbfabc8327715ff9aa8e59df7a72016b0e395618`; kept
+  locally, not in the repository). The sign is the centre 2169×723 (exactly 3:1, 3px off each end)
+  downscaled to 1086×362; the icon is the 386×386 square around the record ring (x 68–454, y 158–544)
+  downscaled to 256×256. Lanczos downscale and WebP only (sharp, quality 86/88, smart subsampling: mean
+  error on the tube pixels under 3 levels at 2× display size). Nothing painted, so the earlier sign's
+  baked-in streaks under BEETS, detached reflections and heavy bloom are gone.
+- `alphabet-crate.webp` keeps the earlier crate's geometry byte for byte in alpha (same 720×288 canvas,
+  same transparent padding, records and blank divider card untouched). Only the wood changed: its albedo
+  is a genuinely dark, satin, fine-grain stained hardwood photograph, ambientCG **Wood067** (CC0 1.0,
+  https://ambientcg.com/a/Wood067, `Wood067_1K-JPG_Color.jpg`, sha256
+  `91a758b06ee054a80735da449434da8b3b264c272e8c3f2763195551ef351076`), multiplied by the old crate's own
+  shading (its luminance, smoothed on the plank face so its light-wood grain does not double up, kept sharp
+  on the bevels). The plank face renders at the texture's own exposure, L* ≈ 14 (the old honey crate was
+  L* ≈ 23); no gain or darkening filter was applied to a light texture.
+
+`frontend/tests/RecordStoreAssets.test.tsx` checks each file against this table.
 
 ## Placeholders (`placeholders/`)
 
