@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Missing-track fills: a download AcoustID confirms is no longer sent to Review as "identity not verified" when the file corroborates it.** AcoustID often links one fingerprint to several MusicBrainz recordings at the same score, most of them mislinked submissions of other songs. The download check already accepted a file whose fingerprint names the requested recording at the top score, but the missing-track proof treated any other recording within 3 points as ambiguous, so the same file was refused (`reason_code=file_unverified`) and queued for Review. The missing-track proof (only; whole-album matching is unchanged) now sets such ties aside only on positive corroboration: exactly one track of the album's release holds the top score; the file's own title as its source named it (the Soulseek original file name, or the YouTube/SoundCloud title after Web Manager's requested-track prefix; never the staged name, and never the embedded title, which the download stage stamps) names that track exactly; the measured file length is within 4 s of it; and every tied recording is off the release, titled, the same version (remix, edit, live, explicit, clean, ... never), not the track's song by another artist, not what the file names, and, when it has the very same title, passes the equivalent-recording rule (length, score and MusicBrainz disambiguation; unknown fails closed). Anything short of that, including a file with no independent title or no measured length, still goes to Review. The set-aside recordings are recorded with the proven file (`tied_mislinks`). No score threshold changed.
+
 ## v0.29.0 - 2026-12-29
 
 ### Upgrade Notes
