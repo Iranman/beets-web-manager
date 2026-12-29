@@ -1267,7 +1267,7 @@ export function LibraryHealthPanel({ active = true, autoLoad = true }: LibraryHe
             <JobStatusCard job={mbFixJob} runningLabel="Fixing MB ID gaps…" logLines={3} className="mt-2" />
             {mbFixJob?.status === 'success' && ((mbFixJob.result as MbidStickingRepairResult | undefined)?.unresolved_albums?.length ?? 0) > 0 && (
               <div className="mt-2 space-y-1 rounded border border-amber-900/50 bg-amber-950/20 p-2">
-                <div className="text-xs font-semibold text-amber-500">Needs manual review</div>
+                <div className="text-xs font-semibold text-warning">Needs manual review</div>
                 {(mbFixJob.result as MbidStickingRepairResult).unresolved_albums!.slice(0, 8).map((u) => (
                   <div key={u.album_id} className="text-xs text-zinc-400">
                     {u.label} <span className="text-muted">id={u.album_id}</span> — {u.reason}

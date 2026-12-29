@@ -1,8 +1,8 @@
 /**
  * Edition candidate cards show a release-level Cover Art Archive thumbnail,
  * fetched-and-stored via getReleaseArt(mbid, artist, album, 'release'). The
- * thumbnail is purely visual; on {ok:false} / no id it shows the calm blank
- * sleeve placeholder, never a broken-image icon.
+ * thumbnail is purely visual; on {ok:false} / no id it shows the ivory jacket
+ * placeholder, never a broken-image icon, and nothing while the art is asked for.
  */
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -43,13 +43,13 @@ describe('EditionArtThumb', () => {
     const { container } = render(<EditionArtThumb mbid={REL} album="B" artist="A" />);
     await waitFor(() => expect(mockArt).toHaveBeenCalled());
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('svg')).toBeTruthy();
+    expect(container.querySelector('[data-testid="sleeve-placeholder"]')).toBeTruthy();
   });
 
   it('never fetches for a non-UUID id and shows the placeholder', () => {
     const { container } = render(<EditionArtThumb mbid="not-an-mbid" album="B" />);
     expect(mockArt).not.toHaveBeenCalled();
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('svg')).toBeTruthy();
+    expect(container.querySelector('[data-testid="sleeve-placeholder"]')).toBeTruthy();
   });
 });

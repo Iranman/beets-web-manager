@@ -158,6 +158,8 @@ export interface LibraryAlbum {
   folder_fragment_of?: number;
   /** The artist's "Singles & loose tracks" card: singletons and loose files, not an album. */
   singles_bucket?: boolean;
+  /** A collaboration card shown under a credited artist who does not own the album. */
+  virtual_appearance?: boolean;
   artpath?: string;
   disk_art?: string;
   tracks?: LibraryTrack[];
@@ -210,10 +212,12 @@ export interface LibraryResponse {
   library_version: number;
   tracks_included?: boolean;
   /** True once the payload includes disk state: missing-on-disk flags plus
-   * disk-only/not-imported items. False when only the fast engine-only tree is
-   * served (cold cache) while a background disk reconciliation runs. */
+   * disk-only/not-imported items. False only when no Library snapshot exists yet
+   * (first start) and the engine-only tree is served while the snapshot is built. */
   reconciled?: boolean;
-  /** True when a background disk reconciliation was just scheduled; the client
-   * should keep polling /api/library until `reconciled` becomes true. */
+  /** True while a targeted snapshot update is queued or running: the served
+   * snapshot is still shown, and the client may poll for the updated one. */
   reconciling?: boolean;
+  /** The saved Library snapshot this response was served from. */
+  snapshot?: { status: 'initializing' | 'updating' | 'ready'; built_at: number | null };
 }

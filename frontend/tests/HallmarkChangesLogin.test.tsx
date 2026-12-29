@@ -61,13 +61,13 @@ describe('Hallmark Login', () => {
   it('is a main landmark with one serif title, labelled fields and an announced error', async () => {
     vi.mocked(login).mockResolvedValue({ ok: false, error: 'Too many attempts. Try again in 60 seconds.' } as Awaited<ReturnType<typeof login>>);
     const { container } = render(<Login onSuccess={() => {}} />);
-    // Bolder Shelf: scoped .login-bolder root, lit-walnut .login-panel surface, decorative record ring.
+    // Bolder Shelf: scoped .login-bolder root, plain .login-panel surface; the brand is the owner's neon
+    // sign file (not a text wordmark or a drawn mark), and its alt text names the one h1.
     expect(screen.getByRole('main').className).toContain('login-bolder');
     expect(container.querySelector('.login-panel')).toBeTruthy();
-    const ring = container.querySelector('.record-ring');
-    expect(ring).toBeTruthy();
-    expect(ring?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.getByRole('heading', { level: 1, name: 'Beets Web Manager' }).className).toContain('font-display');
+    expect(container.querySelector('.record-ring')).toBeNull();
+    const heading = screen.getByRole('heading', { level: 1, name: 'Beets Web Manager' });
+    expect(heading.querySelector('img')?.getAttribute('src')).toBe('/assets/record-store/neon-sign.webp');
     expect(screen.getByLabelText('Username').id).toBe('login-username');
     const password = screen.getByLabelText('Password');
     expect(password.id).toBe('login-password');

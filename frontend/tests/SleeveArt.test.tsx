@@ -38,7 +38,7 @@ describe('albumArtSources', () => {
 });
 
 describe('SleeveArt', () => {
-  it('lazy-loads at a fixed size and falls back to the next source, then the blank sleeve', () => {
+  it('lazy-loads at a fixed size and falls back to the next source, then the ivory jacket', () => {
     const { container } = render(<SleeveArt size={40} sources={['/a', '/b']} />);
     const img = () => container.querySelector('img');
     expect(img()?.getAttribute('src')).toBe('/a');
@@ -48,7 +48,8 @@ describe('SleeveArt', () => {
     expect(img()?.getAttribute('src')).toBe('/b');
     fireEvent.error(img()!);
     expect(img()).toBeNull();
-    expect(container.querySelector('svg')).toBeTruthy();
+    expect(container.querySelector('[data-testid="sleeve-placeholder"]')).toBeTruthy();
+    expect(container.querySelector('svg')).toBeNull();
   });
 
   it('is decorative unless given alt text', () => {

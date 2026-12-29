@@ -9,6 +9,7 @@ import type { LibraryAlbum, LibraryResponse } from '../src/types/api';
 // a placeholder sleeve when there is no art, and the existing actions still reachable.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
   getStats: vi.fn(() => new Promise(() => {})),
@@ -28,7 +29,11 @@ const album = (overrides: Partial<LibraryAlbum>): LibraryAlbum => ({
 });
 
 // These cover the crate grid, now the alternate view behind the Cover Flow / Grid toggle.
-beforeEach(() => localStorage.setItem('library.view', 'grid'));
+// These cover the artist grid (the List view); the record-store crates have their own tests.
+beforeEach(() => {
+  localStorage.setItem('library.view', 'grid');
+  localStorage.setItem('library.browse', 'list');
+});
 afterEach(cleanup);
 
 describe('Library cover-art grid', () => {
@@ -52,8 +57,8 @@ describe('Library cover-art grid', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
 
     const tiles = screen.getAllByRole('article');
-    const okc = tiles.find((t) => within(t).queryByText('OK Computer'))!;
-    const loose = tiles.find((t) => within(t).queryByText('Loose Folder'))!;
+    const okc = tiles.find((t) => within(t).queryByRole('heading', { name: 'OK Computer' }))!;
+    const loose = tiles.find((t) => within(t).queryByRole('heading', { name: 'Loose Folder' }))!;
 
     const img = within(okc).getByRole('img', { name: 'OK Computer cover' });
     expect(img.getAttribute('src')).toMatch(/^\/api\/albums\/5\/art/);
@@ -81,7 +86,7 @@ describe('Library cover-art grid', () => {
     await act(async () => {});
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
 
-    const tile = screen.getAllByRole('article').find((t) => within(t).queryByText('Kid A'))!;
+    const tile = screen.getAllByRole('article').find((t) => within(t).queryByRole('heading', { name: 'Kid A' }))!;
     fireEvent.error(within(tile).getByRole('img', { name: 'Kid A cover' }));
     expect(within(tile).getByTestId('sleeve-placeholder')).toBeTruthy();
   });
@@ -98,7 +103,7 @@ describe('Library cover-art grid', () => {
     await act(async () => {});
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
 
-    const tile = screen.getAllByRole('article').find((t) => within(t).queryByText('Amnesiac'))!;
+    const tile = screen.getAllByRole('article').find((t) => within(t).queryByRole('heading', { name: 'Amnesiac' }))!;
     const img = within(tile).getByRole('img', { name: 'Amnesiac cover' });
     expect(img.getAttribute('src')).toMatch(/^\/api\/albums\/7\/art/);
     fireEvent.error(img);
@@ -108,7 +113,7 @@ describe('Library cover-art grid', () => {
     expect(within(tile).getByTestId('sleeve-placeholder')).toBeTruthy();
   });
 
-  it('keeps the artist card named by its artwork when initials stand in for the image', async () => {
+  it('names the artist card by its catalogue card when there is no photo', async () => {
     vi.mocked(apiGet).mockResolvedValue({
       ok: true,
       reconciled: true,
@@ -120,8 +125,11 @@ describe('Library cover-art grid', () => {
     await act(async () => {});
 
     const card = await screen.findByRole('button', { name: /Radiohead artwork/ });
+    // No photo and no album art to borrow: the oxblood card stands in, printed with the full name.
     expect(card.querySelector('img')).toBeNull();
-    expect(within(card).getByRole('img', { name: 'Radiohead artwork' }).textContent).toBe('R');
+    const placeholder = within(card).getByRole('img', { name: 'Radiohead artwork, no photo' });
+    expect(placeholder.textContent).toBe('Radiohead');
+    expect(placeholder.classList.contains('art-ph-artist')).toBe(true);
   });
 
   it('shows both cards of one Beets album that lives in two folders', async () => {
