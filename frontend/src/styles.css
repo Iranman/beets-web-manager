@@ -157,20 +157,9 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  /* Walnut room, lit from above (DESIGN "walnut texture + directional light"). A fine static grain,
-     a warm brass light from the top, and a soft side-and-floor vignette (linear only — no radial
-     glow, per #612) sit on the deep walnut base. All static (fixed to the viewport, no animation):
-     art and text lead; the texture is barely there. The grain is an inlined SVG data URI (CSP
-     img-src allows data:), so nothing is downloaded. */
+  /* The near-black room (DESIGN "Owner artwork only"): a flat colour, no generated grain, no light
+     and no vignette of its own. The owner's archive backdrop (.archive-room) is the only room art. */
   background-color: var(--bw-bg);
-  background-image:
-    linear-gradient(180deg, rgba(226, 178, 92, 0.07) 0%, transparent 30%),
-    linear-gradient(90deg, rgba(8, 5, 3, 0.5) 0%, transparent 13%, transparent 87%, rgba(8, 5, 3, 0.5) 100%),
-    linear-gradient(180deg, transparent 72%, rgba(8, 5, 3, 0.4) 100%),
-    var(--app-grain);
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
-  background-size: 100% 100%, 100% 100%, 100% 100%, 220px 220px;
-  background-attachment: fixed, fixed, fixed, fixed;
 }
 
 button,
@@ -266,8 +255,7 @@ body {
   }
 }
 
-/* Crate materials (DESIGN.md "Crate materials"): dark walnut for the crates, paper grain for sleeves.
-   Both are authored SVG turbulence, inlined as data URIs (img-src allows data:), no image download. */
+/* Crate materials: the walnut palette. Wood surfaces use the owner's walnut-grain.webp (--rs-wood). */
 @theme {
   --color-walnut-950: #140d08;
   --color-walnut-900: #1d130c;
@@ -275,23 +263,18 @@ body {
   --color-walnut-700: #3b2716;
 }
 :root {
-  /* Long horizontal grain: stretched fractal noise, low alpha, so art and text stay the focus. */
-  --wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0025 0.12' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.22 0 0 0 0 0.14 0 0 0 0 0.08 0 0 0 0.55 -0.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  /* Old card stock for the back cover: fibre tooth plus slow foxing blotches, printed in brown. */
-  --cardstock-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='720' height='720'%3E%3Cfilter id='t'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.36 0 0 0 0 0.25 0 0 0 0 0.14 0 0 0 0.5 -0.12'/%3E%3C/filter%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.32 0 0 0 0 0.16 0 0 0 0.9 -0.42'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3Crect width='100%25' height='100%25' filter='url(%23t)'/%3E%3C/svg%3E");
-  --wear-speckle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' seed='9' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3 0 0 0 -1.35'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
-  /* Fine paper tooth for sleeves. */
+  /* Fine paper tooth for the playlist mixtape J-cards only (not owner art). */
   --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.95 0 0 0 0 0.9 0 0 0 0 0.8 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
-  /* Very fine app-background grain: near-black warm speckle at ~4% alpha, barely perceptible. */
-  --app-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='2' seed='17' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.16 0 0 0 0 0.10 0 0 0 0 0.05 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)'/%3E%3C/svg%3E");
 }
 
 @layer components {
-  /* A crate: walnut boards with their grain; text on it stays >= 4.5:1 (zinc-100 on walnut-800 ~ 14:1). */
+  /* A crate: the owner's walnut-grain.webp at its own exposure, scaled uniformly to at least the crate
+     width and repeated only downwards (the file runs on top to bottom; it is not seamless across). */
   .crate {
     background-color: var(--color-walnut-900);
-    background-image: var(--wood-grain);
-    background-size: 100% 240px;
+    background-image: var(--rs-wood);
+    background-size: max(100%, 1000px) auto;
+    background-repeat: repeat-y;
     border-top: 1px solid var(--color-walnut-700);
     border-bottom: 3px solid var(--color-walnut-950);
   }
@@ -303,9 +286,8 @@ body {
     min-height: 2rem;
     padding: 0 0.875rem;
     border-radius: 0.375rem 0.375rem 0 0;
-    background-color: var(--color-walnut-700);
-    background-image: var(--wood-grain);
-    color: var(--color-brass-200);
+    background: var(--color-walnut-700) var(--rs-divider) center / cover no-repeat;
+    color: var(--rs-ink);
     font-family: var(--font-display);
     font-weight: 600;
     font-size: 1.125rem;
@@ -321,7 +303,7 @@ body {
     border-radius: 0 0 0.125rem 0.125rem;
     color: var(--color-brass-200);
     background-color: var(--color-walnut-700);
-    background-image: var(--wood-grain);
+    background-image: var(--rs-wood);
     box-shadow: 2px 0 0 var(--color-walnut-950);
   }
   .crate-divider-card > .crate-divider {
@@ -336,7 +318,7 @@ body {
   .crate-tab {
     border-radius: 0.375rem 0.375rem 0 0;
     background-color: var(--color-walnut-900);
-    background-image: var(--wood-grain);
+    background-image: var(--rs-wood);
     color: var(--color-zinc-200);
   }
   .crate-tab:hover:not(:disabled) {
@@ -358,7 +340,7 @@ body {
     cursor: not-allowed;
   }
 
-  /* Sleeves have depth: two sleeves showing behind in the crate, paper tooth on the face. */
+  /* Sleeves have depth: two sleeves showing behind in the crate. */
   .sleeve {
     position: relative;
     overflow: hidden;
@@ -372,25 +354,9 @@ body {
   .sleeve-face {
     position: relative;
   }
-  .sleeve-face::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image: var(--paper-grain);
-    pointer-events: none;
-  }
-  /* Genuine covers show as they are: the paper tooth belongs to the placeholder jacket only. */
-  .sleeve-face:not(:has(.art-ph))::after {
-    content: none;
-  }
   /* The Library signature: opening an album pulls its sleeve out and turns it over to the back
      cover. A square sleeve on the dark wood; transform only; the front face is inert and hidden from
      assistive tech. Closing turns it back over before the dialog goes. */
-  .sleeve-table {
-    background-color: color-mix(in srgb, var(--color-walnut-950) 94%, transparent);
-    background-image: var(--wood-grain);
-    background-size: max(100%, 1200px) 240px;
-  }
   .flip-card {
     width: min(100%, 40rem, calc(100dvh - 3rem));
     aspect-ratio: 1;
@@ -417,10 +383,9 @@ body {
   }
   .flip-front {
     background-color: var(--color-walnut-900);
-    background-image: var(--wood-grain);
   }
 
-  /* The back cover: aged card stock with a soft vignette (an inset shadow), printed in brown ink. Ink colours keep WCAG AA against the paper, corners included. */
+  /* The back cover, printed in brown ink (the record-store block lays sleeve-paper.webp under the print). Ink colours keep WCAG AA against the paper, corners included. */
   .flip-back {
     --sleeve-ink: #2b2118;
     --sleeve-ink-soft: #5b4733;
@@ -441,56 +406,14 @@ body {
     color: var(--sleeve-ink);
     font-family: var(--sleeve-font);
     font-stretch: condensed;
-    background: var(--cardstock-grain), var(--sleeve-paper);
+    background: var(--sleeve-paper);
   }
   .flip-face.flip-back {
     box-shadow: 0 30px 60px -24px #000, 0 2px 0 var(--color-walnut-950), inset 0 0 4.5rem rgb(92 64 34 / 0.3);
   }
-  /* Worn corners and edges: a pale scuff masked to speckles, so the edge reads rubbed, not drawn. */
-  .flip-back::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    border: 5px solid rgb(250 244 228 / 0.7);
-    border-radius: inherit;
-    mask-image: var(--wear-speckle);
-    pointer-events: none;
-  }
-  .flip-back > :not(.sleeve-back-art) {
+  .flip-back > * {
     position: relative;
     z-index: 3;
-  }
-  /* With cover art, the back is the cover blurred and darkened toward walnut under a scrim, and the
-     print turns pale. The scrim alone keeps light ink above 4.5:1 even over white art. */
-  .flip-back.has-art {
-    --sleeve-ink: #f3ead6;
-    --sleeve-ink-soft: #d9cbb0;
-    --sleeve-ink-mark: #ffa58f;
-    --sleeve-paper: var(--color-walnut-950);
-    background: var(--color-walnut-950);
-  }
-  .flip-back.has-art::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: var(--cardstock-grain), color-mix(in srgb, var(--color-walnut-950) 62%, transparent);
-    box-shadow: inset 0 0 5rem rgb(0 0 0 / 0.45);
-    pointer-events: none;
-  }
-  .flip-back.has-art::before {
-    border-color: rgb(250 244 228 / 0.28);
-  }
-  .sleeve-back-art {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: blur(18px) saturate(0.9) brightness(0.6) sepia(0.2);
-    transform: scale(1.15);
   }
 
   .sleeve-head {
@@ -890,24 +813,11 @@ body {
     user-select: none;
     border-radius: 0.25rem;
     background-color: var(--color-walnut-950);
-    background-image: var(--wood-grain);
-    background-size: max(100%, 1200px) 240px;
   }
-  /* The shelf: a thin walnut plank under the sleeves, its lit top face and darker front edge
-     split by a seam, casting a soft shadow down the stage. */
   .cf-floor {
     position: absolute;
     right: 0;
     left: 0;
-    height: 1.375rem;
-    border-top: 1px solid color-mix(in srgb, var(--color-brass-300) 22%, var(--color-walnut-700));
-    background:
-      linear-gradient(180deg, rgb(255 226 178 / 0.12), transparent 38%),
-      linear-gradient(180deg, transparent 44%, rgb(8 5 3 / 0.55) 44%, rgb(8 5 3 / 0.55) 50%, rgb(8 5 3 / 0.22) 50%),
-      var(--wood-grain),
-      var(--color-walnut-700);
-    background-size: 100% 100%, 100% 100%, max(100%, 1200px) 240px, auto;
-    box-shadow: 0 16px 24px -12px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 236 200 / 0.1);
   }
   /* Its own stacking context: the sleeves' and arrows' z-index never climb over a dialog. */
   .cf-frame {
@@ -1065,34 +975,6 @@ body {
     margin: 0.5rem auto 0;
     accent-color: var(--bw-accent);
   }
-  /* No cover: a lettered placard on sleeve paper over walnut, the name set in the serif. */
-  .cf-placard {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 12%;
-    background-color: var(--color-walnut-800);
-    background-image: var(--wood-grain);
-  }
-  .cf-placard > span {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    padding: 0.5rem;
-    overflow: hidden;
-    border-radius: 2px;
-    background-color: var(--color-brass-200);
-    background-image: var(--paper-grain);
-    color: var(--color-walnut-900);
-    font-family: var(--font-display);
-    font-size: 1.125rem;
-    font-weight: 600;
-    line-height: 1.15;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
   .cf.is-reduced .cf-item {
     transition: none;
   }
@@ -1111,12 +993,8 @@ body {
   --ops-paper-ink: #8a7660;
   --ops-vinyl: #0b0806;
   --ops-groove: #241c16;
-  --ops-sheen: rgba(255, 240, 215, 0.07);
   --ops-edge: rgba(0, 0, 0, 0.45);
   --ops-tonearm: #f6dfae;
-  /* Interim walnut grain until a shared wood material lands: stretched fractal noise, darkening only.
-     One 2560px stitched tile: wider than any panel, so no repeat seam shows. */
-  --ops-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2560' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005 0.34' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0 0 0 0 0 1.1 -0.38'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 
 @layer components {
@@ -1380,8 +1258,6 @@ body {
     border-radius: 10px;
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
-    background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 2560px 180px, auto;
   }
   .ops-station-head {
     display: flex;
@@ -1448,7 +1324,7 @@ body {
     place-items: center;
     border-radius: 50%;
     background-color: var(--ops-vinyl);
-    background-image: conic-gradient(from 20deg, transparent 0 18%, var(--ops-sheen) 24%, transparent 31% 66%, var(--ops-sheen) 72%, transparent 79%);
+    background-image: conic-gradient(from 20deg, transparent 0 18%, rgba(255, 240, 215, 0.07) 24%, transparent 31% 66%, rgba(255, 240, 215, 0.07) 72%, transparent 79%);
     box-shadow: 0 0 0 1px var(--ops-edge);
   }
   .ops-grooves {
@@ -1538,8 +1414,6 @@ body {
     border-radius: 10px;
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
-    background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 2560px 180px, auto;
     overflow: hidden;
   }
   .ops-bin-head {
@@ -1662,8 +1536,6 @@ body {
     border-radius: 10px;
     border: 1px solid var(--ops-wood-rule);
     background-color: var(--ops-wood);
-    background-image: var(--ops-grain), linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 2560px 180px, auto;
   }
   .ops-counter .ops-catalog:empty {
     display: none;
@@ -1754,7 +1626,7 @@ body {
   .brass-rail { box-shadow: inset 3px 0 0 var(--bw-accent), inset 4px 0 0 rgba(246, 223, 174, 0.25); }
 
   /* Album art as hero (Library-scoped, so Playlists' .sleeve is untouched). A record-sleeve
-     treatment on the crate/flow sleeves: an inner edge highlight, a spine strip down the left, and
+     treatment on the crate/flow sleeves: an inner edge highlight and,
      on hover a 4px lift with a soft shadow and a thin brass edge. */
   .lib-sleeve {
     transition:
@@ -1770,18 +1642,6 @@ body {
       3px 3px 0 -1px var(--color-graphite-850),
       6px 6px 0 -2px var(--color-graphite-900),
       0 10px 18px -8px color-mix(in srgb, var(--color-zinc-950) 60%, transparent);
-  }
-  /* The spine: a 3px strip down the left edge, reading as the record's spine in the crate. */
-  .lib-sleeve::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 3px;
-    z-index: 2;
-    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(0, 0, 0, 0.35));
-    pointer-events: none;
   }
   @media (prefers-reduced-motion: no-preference) {
     button.lib-sleeve:hover,
@@ -1972,11 +1832,7 @@ body {
      station can hold the running feed, and glass never sits behind a list (DESIGN). */
   .jobs-bolder .ops-station {
     border-color: color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
-      var(--ops-grain),
-      linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-image: none;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2091,11 +1947,12 @@ body {
      over the deep walnut base — the same material language as the Library crate and Jobs station. */
   .playlists-bolder .crate {
     border-top-color: color-mix(in srgb, var(--bw-accent) 18%, var(--color-walnut-700));
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 30%),
-      var(--wood-grain);
-    background-size: 100% 100%, 100% 240px;
+    background-image: none;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
+  }
+  /* Operational tabs: plain near-black (the walnut-grain tabs belong to the Library List view). */
+  .playlists-bolder .crate-tab {
+    background-image: none;
   }
 
   /* The mixtape J-card gets the record-sleeve treatment: an inner top highlight and bottom shade
@@ -2162,16 +2019,12 @@ body {
      and the Jobs station. No glass: the counter holds the Known/Needs/Optional lists. */
   .submissions-bolder .ops-counter {
     border-color: color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
-      var(--ops-grain),
-      linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-image: none;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
   /* The release laid on the counter, shown large: the record-sleeve treatment — an inner top
-     highlight and bottom shade, a patina edge, and a spine strip down the left, so the sleeve reads
+     highlight and bottom shade, and a patina edge, so the sleeve reads
      as a pressed record set down on the wood. The set-down motion stays the ops base's one moment. */
   .submissions-bolder .ops-counter-sleeve {
     box-shadow:
@@ -2179,17 +2032,6 @@ body {
       inset 0 -16px 26px -18px rgba(0, 0, 0, 0.85),
       0 10px 20px -10px color-mix(in srgb, var(--color-zinc-950) 60%, transparent);
     outline-color: color-mix(in srgb, var(--bw-patina) 70%, var(--ops-edge));
-  }
-  .submissions-bolder .ops-counter-sleeve::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 3px;
-    z-index: 2;
-    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(0, 0, 0, 0.35));
-    pointer-events: none;
   }
 
   /* The release title is the counter's focal name: the display serif pulled a touch tighter. */
@@ -2234,17 +2076,20 @@ body {
 /* ── Bolder Login (views/Login.tsx) ──────────────────────────────────────────────────────────────
    The front door raised into the Bolder Shelf world, scoped to .login-bolder so nothing else moves.
    It stays a plain, trustworthy sign-in: no card shadow stack, no intro motion, no custom cursor.
-   It reuses only what the foundation shipped — the shared RecordRing mark, the display serif in pale
-   brass for the wordmark, the walnut room light with a hairline brass edge on the panel, the brass
+   It reuses only what the foundation shipped — the owner's neon sign as the brand, a hairline brass
+   edge on the plain near-black panel, the brass
    primary action's polished sheen (--bw-accent-polish, the same gradient theme.ts gives contained
    buttons), and the motion tokens (<= --dur-lift, reduced-motion-aware). The panel is this view's one
    measured frosted-glass moment: there is no data behind it, only the textured room, and a near-opaque
    walnut fallback keeps cream text WCAG AA where backdrop-filter is unsupported. */
 @layer components {
-  /* The wordmark: the display serif pulled up to front-door scale, pale brass like the shelf brand. */
-  .login-bolder .login-wordmark {
-    font-size: clamp(1.5rem, 1.35rem + 0.9vw, 1.85rem);
-    letter-spacing: -0.015em;
+  /* The brand at the front door (and on first-run): the owner's neon sign file at its own 3:1, scaled
+     uniformly; never filtered, blended or masked. */
+  .login-sign {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 4px;
   }
 
   /* Lit walnut panel with a hairline brass edge — the same material language as the Library liner and
@@ -2254,10 +2099,7 @@ body {
     border: 1px solid color-mix(in srgb, var(--bw-accent) 20%, var(--bw-border));
     /* Solid fallback: near-opaque dark walnut, so labels and the error clear AA without the blur. */
     background-color: color-mix(in srgb, var(--bw-surface) 93%, #000);
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 34%),
-      var(--app-grain);
-    background-size: 100% 100%, 220px 220px;
+    background-image: none;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.12);
   }
   .login-bolder .login-panel::after {
@@ -2332,10 +2174,7 @@ body {
      walnut-900 stays >= 14:1; the ~8% warm overlay barely shifts luminance, so WCAG AA holds. */
   .system-bolder .crate {
     border-top-color: color-mix(in srgb, var(--bw-accent) 18%, var(--color-walnut-700));
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 30%),
-      var(--wood-grain);
-    background-size: 100% 100%, 100% 240px;
+    background-image: none;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 }
@@ -2378,16 +2217,12 @@ body {
      station and the Submissions counter. No glass: the bin holds the arrivals and the divider tabs. */
   .workbench-bolder .ops-bin {
     border-color: color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
-      var(--ops-grain),
-      linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-image: none;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
   /* The latest imports leaning in the bin wear the record-sleeve treatment: an inner top highlight
-     and bottom shade, a patina edge and a left spine, so each arrival reads as a pressed record set
+     and bottom shade, and a patina edge, so each arrival reads as a pressed record set
      down in the bin. They are presentational (not interactive), so there is no hover lift. */
   .workbench-bolder .ops-arrivals .ops-sleeve {
     box-shadow:
@@ -2395,17 +2230,6 @@ body {
       inset 0 -14px 22px -16px rgba(0, 0, 0, 0.85),
       0 8px 16px -10px color-mix(in srgb, var(--color-zinc-950) 60%, transparent);
     outline-color: color-mix(in srgb, var(--bw-patina) 70%, var(--ops-edge));
-  }
-  .workbench-bolder .ops-arrivals .ops-sleeve::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 3px;
-    z-index: 2;
-    background: linear-gradient(180deg, rgba(255, 246, 228, 0.22), rgba(0, 0, 0, 0.35));
-    pointer-events: none;
   }
 
   /* The selected section divider stands proud of the bin (the pull-up stays the ops base's one
@@ -2433,8 +2257,8 @@ body {
    ops-* surfaces (the Workbench bin above it, Submissions) stay untouched. Nothing new is invented:
    this reuses only what the foundation shipped — brass in its defined role (--bw-accent for the
    selected transaction's rail and the one Approve fill, which is already theme.ts's polished-brass
-   contained button), the aged --bw-patina edge, the walnut room light (--ops-wood / --ops-grain /
-   --ops-sheen) with a hairline brass edge on the one focal panel, the figure labels as .liner-label
+   contained button), the aged --bw-patina edge, the plain near-black panel (--ops-wood
+   ) with a hairline brass edge on the one focal panel, the figure labels as .liner-label
    small-caps over sans tabular values, and the shared RecordRing as the loading spinner. Operate
    filter: scanability first, so the ledger stays open composition on rules and the walnut sits only
    on the one focal object — the selected transaction, the record pulled from the shelf — never
@@ -2454,11 +2278,7 @@ body {
   .changes-bolder .changes-record {
     border: 1px solid color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
     background-color: var(--ops-wood);
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
-      var(--ops-grain),
-      linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-image: none;
     box-shadow:
       inset 3px 0 0 var(--bw-accent),
       inset 4px 0 0 rgba(246, 223, 174, 0.25),
@@ -2531,12 +2351,7 @@ body {
      list, and the Bolder Shelf keeps glass off lists and off form fields. */
   .settings-bolder .crate {
     border-top-color: color-mix(in srgb, var(--bw-accent) 18%, var(--color-walnut-700));
-    background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 30%),
-      var(--wood-grain),
-      linear-gradient(180deg, var(--ops-sheen), transparent 46%);
-    background-repeat: no-repeat, repeat, no-repeat;
-    background-size: 100% 100%, 100% 240px, 100% 100%;
+    background-image: none;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 }
@@ -2573,30 +2388,28 @@ body {
     display: flex;
     align-items: center;
   }
-  /* The header is a run of dark walnut floorboards (the owner's plank texture, as supplied), boards
-     about 37px tall so two seams cross the 72px bar; the neon's warm spill lies on the wood near the
-     sign. Linear light only (#612). */
+  /* The header is a run of dark walnut floorboards: the owner's original plank tile at its own
+     exposure, re-cut only so it tiles (README), boards about 37px tall so two seams cross the 72px
+     bar. No wash or light of its own: the sign's own glow is the only light on the boards. */
   .shop-fascia {
     background-color: var(--color-walnut-900);
-    background-image:
-      linear-gradient(90deg, rgb(255 110 50 / 0.16), rgb(255 150 70 / 0.06) 28rem, transparent 44rem),
-      var(--rs-floorboards);
-    background-size: 100% 100%, auto 184px;
-    background-position: 0 0, 0 -54px;
-    background-repeat: no-repeat, repeat-x;
+    background-image: var(--rs-floorboards);
+    background-size: auto 184px;
+    background-position: 0 -54px;
+    background-repeat: repeat-x;
   }
 
   /* The private record archive behind the app: recessed walnut cabinets of record spines at the
      outer edges and, on Library pages, very faint shelved records behind the content. One fixed,
-     decorative layer sized to the viewport height; it reserves no width and never scrolls. The
-     cabinets show whole where the viewport leaves margin, as a faint edge strip on a laptop, and not
-     at all on a phone. Outside the Library a near-black band covers the middle, so operational
+     decorative layer sized to the viewport height; it reserves no width and never scrolls. It is
+     shown at full strength (never dimmed) where the viewport leaves margin beside the content
+     (100rem and wider) and not at all where it does not. Outside the Library a near-black band covers the middle, so operational
      pages keep plain surfaces. */
   .archive-room {
     position: relative;
     isolation: isolate;
   }
-  @media (min-width: 48rem) {
+  @media (min-width: 100rem) {
     .archive-room::before {
       content: "";
       position: fixed;
@@ -2617,12 +2430,6 @@ body {
         var(--bw-bg) calc(50% + 76.3vh), transparent calc(50% + 76.3vh));
     }
   }
-  /* No spare margin (the content runs to the edge): the cabinets recede to a faint strip. */
-  @media (min-width: 48rem) and (max-width: 99.99rem) {
-    .archive-room::before {
-      opacity: 0.45;
-    }
-  }
 
   /* Phone: the record at 40px. Its right edge cuts a red glow: feathered. */
   .neon-sign-art {
@@ -2631,8 +2438,10 @@ body {
     height: 2.5rem;
     object-fit: cover;
     mask-image: linear-gradient(90deg, #000 72%, transparent);
-    /* The sign's own walnut is darker than the header boards: lighten lets the boards show through
-       it while the neon (always brighter) stays as drawn. */
+    /* INTERIM (asset audit C1, owner-accepted): the sign's own baked walnut is darker than the header
+       boards, so lighten lets the boards show through it while the neon stays as drawn. It shifts the
+       sign's glow pixels slightly. Remove this blend and the feathering masks once the owner's
+       transparent neon (REQ-4: tubes and glow on transparency, no wood) lands in docs/design/approved/. */
     mix-blend-mode: lighten;
   }
   @media (min-width: 40rem) {
@@ -2794,7 +2603,8 @@ body {
     bottom: 0;
     left: 0;
     height: clamp(1.75rem, 4.2vw, 3.75rem);
-    background: var(--rs-shelf) center / 100% 100% no-repeat;
+    /* Uniform scale (never stretched), cropped from the back edge so the front lip stays whole. */
+    background: var(--rs-shelf) center bottom / cover no-repeat;
     filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.6));
     pointer-events: none;
   }
@@ -2946,8 +2756,9 @@ body {
   }
   .crate-bin:hover:not(:disabled),
   .crate-bin:focus-visible {
+    /* A lift and a deeper shadow, never a brightness filter on the art. */
     transform: translateY(-2px);
-    filter: brightness(1.1) drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
   }
   .crate-bin:active:not(:disabled) {
     transform: translateY(0);
@@ -2957,7 +2768,8 @@ body {
   }
   .crate-bin:disabled {
     cursor: default;
-    filter: grayscale(0.55) brightness(0.62) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    /* Empty: the bin recedes as a whole (opacity, a state cue); the art is never filtered. */
+    opacity: 0.5;
   }
 
   /* The open crate: heading and the way back on one row, then the printed letter strip. */
@@ -3035,8 +2847,26 @@ body {
   /* Artist dividers stand in walnut bins: wooden side rails, a dark interior, one shared front lip.
      Each divider is the kit's paper card with its sleeve edges peeking above, a live button. */
   .divider-bins {
+    position: relative;
+    isolation: isolate;
     display: grid;
     gap: clamp(0.75rem, 2vw, 1.5rem);
+  }
+  /* The open crate's lamp: a soft pool of plain light (alpha only, no blend mode) on the dark room
+     behind and above the bins. It sits under the bins, so it never paints over the art; the A-Z crate
+     grid stays unlit. A blurred shape, not a radial gradient (#612). */
+  .divider-bins::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: -3rem;
+    left: 20%;
+    width: 60%;
+    height: min(18rem, 70%);
+    border-radius: 50%;
+    background: rgb(255 190 120 / 0.12);
+    filter: blur(48px);
+    pointer-events: none;
   }
   @media (min-width: 40rem) {
     .divider-bins {
@@ -3048,8 +2878,9 @@ body {
     position: relative;
     padding: 0.75rem 0.5rem 0;
     border-inline: 0.75rem solid #4a2a17;
-    border-image: var(--rs-wood) 30 stretch;
-    background: linear-gradient(90deg, #1e120b, #2a190e 50%, #170f0b);
+    /* Rails: the owner's walnut-grain, scaled uniformly to the rail width and repeated (never stretched). */
+    border-image: var(--rs-wood) 30 repeat;
+    background: var(--color-walnut-950);
     box-shadow: 0 10px 18px -8px rgb(0 0 0 / 0.8);
   }
   .divider-bin::after {
@@ -3058,8 +2889,8 @@ body {
     height: 1.375rem;
     margin: 0 -1.25rem;
     border-radius: 2px;
-    background: linear-gradient(rgb(255 255 255 / 0.12), transparent 18%, rgb(0 0 0 / 0.4)), var(--rs-wood) center / cover;
-    box-shadow: 0 6px 9px rgb(0 0 0 / 0.55), inset 0 1px 1px rgb(220 163 99 / 0.5);
+    background: var(--rs-wood) center / cover;
+    box-shadow: 0 6px 9px rgb(0 0 0 / 0.55);
   }
   .divider-card {
     position: relative;
@@ -3073,7 +2904,9 @@ body {
     padding: clamp(1.4rem, 2.8vw, 2.4rem) 8% 2.5rem;
     color: var(--rs-ink);
     text-align: left;
-    background: var(--rs-divider) center / 100% 100% no-repeat;
+    /* Uniform scale (never stretched), anchored at the top so the sleeve edges above the card stay;
+       the foot is cropped and the next card overlaps it. */
+    background: var(--rs-divider) center top / cover no-repeat;
     filter: drop-shadow(0 3px 2px rgb(0 0 0 / 0.55));
     transition: transform var(--dur-hover) var(--ease-out), filter var(--dur-hover) var(--ease-out);
   }
@@ -3082,14 +2915,14 @@ body {
   }
   .divider-card:focus-visible {
     z-index: 1;
-    filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
   }
   /* S4: the lift only where there is a hover; a tap never leaves a card raised. */
   @media (hover: hover) {
     .divider-card:hover {
       z-index: 1;
       transform: translateY(-2px);
-      filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+      filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
     }
     .divider-card:active {
       transform: translateY(0);
@@ -3131,7 +2964,8 @@ body {
   .cf-floor {
     height: clamp(1.75rem, 3.6vw, 3.25rem);
     border: 0;
-    background: var(--rs-shelf) center / 100% 100% no-repeat;
+    /* Uniform scale (never stretched), cropped from the back edge so the front lip stays whole. */
+    background: var(--rs-shelf) center bottom / cover no-repeat;
     box-shadow: none;
     filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.65));
     /* The jackets stand on the top face; the front lip stays in view below them. */
@@ -3149,10 +2983,9 @@ body {
     border-color: var(--color-walnut-800);
   }
 
-  /* The back cover: the kit's sleeve paper inset in a darker jacket edge (the album's own art, blurred,
-     when there is art). Always printed in the brown ink, so the print reads the same on every album. */
-  .flip-back,
-  .flip-back.has-art {
+  /* The back cover: the kit's sleeve paper inset in a plain dark jacket edge (a flat colour; the
+     album's art is never blurred or darkened for it). Printed in the brown ink on every album. */
+  .flip-back {
     --sleeve-ink: #2b1d12;
     --sleeve-ink-soft: #5a4431;
     --sleeve-ink-mark: #8a2c1d;
@@ -3161,23 +2994,15 @@ body {
     padding: calc(var(--sleeve-jacket) + clamp(0.75rem, 3.4cqi, 1.5rem));
     background: #2c302d;
   }
-  .flip-back::after,
-  .flip-back.has-art::after {
+  .flip-back::after {
     content: "";
     position: absolute;
     inset: var(--sleeve-jacket);
     z-index: 1;
     border-radius: 2px;
     background: var(--rs-paper) center / cover, var(--sleeve-paper);
-    box-shadow: inset 0 0 0 1px #876647, inset 0 0 2.5rem rgb(92 64 34 / 0.28);
+    box-shadow: inset 0 0 0 1px #876647;
     pointer-events: none;
-  }
-  .flip-back.has-art::before,
-  .flip-back::before {
-    border-color: rgb(250 244 228 / 0.22);
-  }
-  .sleeve-back-art {
-    filter: blur(10px) saturate(1.05) brightness(0.55);
   }
   .sleeve-track {
     padding: 0.3rem 0;

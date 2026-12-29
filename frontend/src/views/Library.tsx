@@ -892,7 +892,6 @@ function AlbumFlow({
             back: (
               <SleeveBack
                 error={details.error}
-                libraryVersion={libraryVersion}
                 loading={details.loading}
                 row={details.row}
                 tracks={details.tracks}
@@ -1087,7 +1086,7 @@ function SleeveSide({
   );
 }
 
-// The back cover: the tracklist printed on card stock (or over the blurred cover art), with the
+// The back cover: the tracklist printed on the kit's sleeve paper in a plain jacket edge, with the
 // listening controls and the small print. The one back, turned up in place on the Cover Flow shelf
 // (the Grid opens its album there); `onClose` turns the sleeve back over (then runs `after`, if given).
 function SleeveBack({
@@ -1095,7 +1094,6 @@ function SleeveBack({
   tracks,
   loading,
   error,
-  libraryVersion,
   onClose,
   onCleanAlbum,
   onReplaceTrack,
@@ -1104,7 +1102,6 @@ function SleeveBack({
   tracks: LibraryTrack[];
   loading: boolean;
   error: string;
-  libraryVersion?: number;
   onClose: (after?: () => void) => void;
   onCleanAlbum?: (row: AlbumRow) => void;
   onReplaceTrack?: (track: LibraryTrack) => void;
@@ -1112,15 +1109,11 @@ function SleeveBack({
   const { album, artist } = row;
   const title = displayAlbumTitle(album);
   const artistName = displayArtistName(artist);
-  // The back cover is printed over the album's own art (the same URL as the front, so no new
-  // fetch); when there is no art, or it fails, it falls back to plain aged paper.
-  const [backArtFailures, setBackArtFailures] = useState(0);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const player = useSleevePlayer();
   const resetPlayer = player.reset;
 
   useEffect(() => {
-    setBackArtFailures(0);
     resetPlayer();
   }, [row, resetPlayer]);
 
@@ -1130,9 +1123,6 @@ function SleeveBack({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const coverUrl = albumArtUrl(album, libraryVersion);
-  const coverFallbackUrl = albumDiskArtFallbackUrl(album, libraryVersion);
-  const backArt = backArtFailures === 0 ? coverUrl : backArtFailures === 1 ? coverFallbackUrl : '';
   const multiDisc = tracks.some((track) => Number(track.disc || 1) > 1);
   const half = Math.ceil(tracks.length / 2);
   const totalSeconds = tracks.reduce((sum, track) => sum + (Number.isFinite(track.length) ? Number(track.length) : 0), 0);
@@ -1140,16 +1130,9 @@ function SleeveBack({
   const replaceable = onReplaceTrack ? tracks.filter((track) => track.id && track.path && !track.missing) : [];
 
   return (
-    <div className={cx('flip-face flip-back', backArt && 'has-art')}>
-      {backArt ? (
-        <img
-          alt=""
-          aria-hidden="true"
-          className="sleeve-back-art"
-          src={backArt}
-          onError={() => setBackArtFailures((n) => n + 1)}
-        />
-      ) : null}
+    // The back is the kit's sleeve paper in a plain jacket edge: the album's own art is never blurred or
+    // darkened behind it (asset rule, DESIGN.md).
+    <div className="flip-face flip-back">
       {/* Decorative sleeve header, not a page landmark: a plain div so it adds no
           second `banner` landmark (WCAG 1.3.1; the Shell owns banner). */}
       <div className="sleeve-head">

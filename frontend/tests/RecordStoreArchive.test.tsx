@@ -104,8 +104,14 @@ describe('record store archive', () => {
     expect(css).toMatch(/\.archive-room:not\(\[data-room="library"\]\)::after \{[^}]*var\(--bw-bg\)/);
   });
 
-  it('prints the paper grain on placeholder jackets only, never over a genuine cover', () => {
-    expect(css).toMatch(/\.sleeve-face:not\(:has\(\.art-ph\)\)::after \{\s*content: none;\s*\}/);
+  it('prints no generated paper grain over any jacket: the placeholder carries its own paper', () => {
+    expect(css).not.toMatch(/\.sleeve-face::after/);
+  });
+
+  it('shows the archive backdrop at full strength where there is margin, and not at all where there is none', () => {
+    expect(css).toMatch(/@media \(min-width: 100rem\) \{\s*\.archive-room::before \{/);
+    expect(css.match(/\.archive-room::before \{[^}]*\}/)![0]).not.toMatch(/opacity/);
+    expect(css).not.toMatch(/\.archive-room::before \{\s*opacity/);
   });
 
   it('shows visible Cover Flow neighbours at full strength', () => {

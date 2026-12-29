@@ -174,7 +174,7 @@ describe('Hallmark Library', () => {
     expect(within(dialog).getByText('12 tracks', { exact: true })).toBeTruthy();
   });
 
-  it('prints the back cover over the album art when there is art, and on plain paper when there is none', async () => {
+  it('prints the back cover on the sleeve paper in a plain jacket, never over a blurred copy of the art', async () => {
     vi.mocked(apiGet).mockResolvedValue({
       ok: true,
       reconciled: true,
@@ -189,21 +189,16 @@ describe('Hallmark Library', () => {
     await act(async () => {});
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
 
+    // An album with art and one without get the same back: no image behind the print at all.
     let { dialog } = await openAlbum('OK Computer');
-    const back = dialog.querySelector('.flip-back')!;
-    const art = back.querySelector('img.sleeve-back-art')!;
-    expect(back.classList.contains('has-art')).toBe(true);
-    // The same URL the front sleeve uses: no new request.
-    expect(art.getAttribute('src')).toBe(dialog.querySelector('.flip-front img')!.getAttribute('src'));
-    expect(art.getAttribute('alt')).toBe('');
-    fireEvent.error(art);
-    expect(back.classList.contains('has-art')).toBe(false);
+    expect(dialog.querySelector('.flip-front img')).toBeTruthy();
+    expect(dialog.querySelector('.flip-back img')).toBeNull();
+    expect(dialog.querySelector('.flip-back')!.classList.contains('has-art')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: /Back to Grid/ }));
     await waitFor(() => expect(screen.queryByRole('group', { name: /back cover/ })).toBeNull());
 
     ({ dialog } = await openAlbum('Loose Folder'));
-    expect(dialog.querySelector('.flip-back')!.classList.contains('has-art')).toBe(false);
-    expect(dialog.querySelector('img.sleeve-back-art')).toBeNull();
+    expect(dialog.querySelector('.flip-back img')).toBeNull();
   });
 
   it('keeps the sleeve square, scrolls long tracklists inside it, and crossfades under reduced motion', () => {

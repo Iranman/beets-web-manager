@@ -1,7 +1,7 @@
 import { errorMessage } from '../lib/errors';
 import { useState } from 'react';
 import { login } from '../api/client';
-import { RecordRing } from '../components/RecordRing';
+import { NEON_SIGN_SRC } from '../components/layout/NeonSign';
 
 interface LoginProps {
   onSuccess?: () => void;
@@ -48,16 +48,15 @@ export default function Login({ onSuccess }: LoginProps) {
   return (
     <main className="login-bolder flex min-h-screen flex-col items-center justify-center px-4 py-12 text-zinc-100">
       <div className="w-full max-w-sm">
-        <div className="flex items-center gap-3.5">
-          <RecordRing className="login-mark size-12" />
-          <div className="min-w-0">
-            <h1 className="login-wordmark font-display leading-tight font-semibold text-brass-200">
-              Beets Web Manager
-            </h1>
-            <p className="mt-0.5 text-sm text-zinc-400">
-              Manage your Beets music library
-            </p>
-          </div>
+        {/* The owner's neon sign is the brand here too (the actual file, unaltered); the h1's name is
+            its alt text. */}
+        <div className="flex flex-col items-center text-center">
+          <h1 className="m-0 w-full">
+            <img alt="Beets Web Manager" className="login-sign" decoding="async" height={362} src={NEON_SIGN_SRC} width={1086} />
+          </h1>
+          <p className="mt-2 text-sm text-zinc-400">
+            Manage your Beets music library
+          </p>
         </div>
 
         <form

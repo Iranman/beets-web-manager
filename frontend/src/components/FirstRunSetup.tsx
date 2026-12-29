@@ -1,7 +1,7 @@
 import { errorMessage } from '../lib/errors';
 import { DEFAULT_AI_BASE_URL, aiSetupEnv, effectiveAiBaseUrl } from '../lib/aiSetup';
 import { useEffect, useRef, useState } from 'react';
-import { RecordMark } from './RecordMark';
+import { NEON_SIGN_SRC } from './layout/NeonSign';
 import { WarningIcon } from './WarningIcon';
 import {
   completeSetup,
@@ -382,7 +382,8 @@ export default function FirstRunSetup() {
       <div className="w-full max-w-2xl space-y-6">
         {/* Header */}
         <div className="flex flex-col items-center text-center">
-          <RecordMark className="size-12" />
+          {/* The owner's neon sign (the actual file, unaltered); the h1 below names the page. */}
+          <img alt="" className="login-sign w-64 max-w-full" decoding="async" height={362} src={NEON_SIGN_SRC} width={1086} />
           <h1 className="mt-3 font-display text-2xl font-semibold text-graphite-50 sm:text-3xl">
             Beets Web Manager Setup
           </h1>
