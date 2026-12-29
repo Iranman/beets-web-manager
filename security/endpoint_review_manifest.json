@@ -4990,6 +4990,23 @@
    ]
   },
   {
+   "method": "GET",
+   "endpoint": "metadata_storage_report",
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": false,
+   "destructive_or_high_impact": false,
+   "purpose": "Read-only storage report of the metadata cache root and an allowlist of Web Manager data files: sizes, counts, sha256 duplicate groups, orphans, age range. Never follows symlinks, never returns contents; paths relative to their root. One deduplicated read-only scan job.",
+   "existing_security_tests": [
+    "tests/test_metadata_storage.py"
+   ]
+  },
+  {
    "method": "POST",
    "endpoint": "setup_beets_config_include_paths",
    "security_classification": "ADMIN_ONLY",

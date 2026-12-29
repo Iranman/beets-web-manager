@@ -2008,7 +2008,10 @@ def _mb_release_tracklist_cache_path(mb_albumid: str) -> Optional[Path]:
     return _MB_RELEASE_TRACKLIST_CACHE_DIR / release_id[:2] / f"{release_id}.json"
 
 
-def _mb_release_tracklist_read_disk(mb_albumid: str, now: float) -> Optional[Dict[str, Any]]:
+def _mb_release_tracklist_read_disk(mb_albumid: str, now: float, *,
+                                    any_age: bool = False) -> Optional[Dict[str, Any]]:
+    """The disk copy while it is fresh, or at any age with ``any_age``
+    (stale-if-error: only when MusicBrainz could not be asked)."""
     if _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL <= 0:
         return None
     cache_path = _mb_release_tracklist_cache_path(mb_albumid)
@@ -2023,7 +2026,7 @@ def _mb_release_tracklist_read_disk(mb_albumid: str, now: float) -> Optional[Dic
         # before the target preview needed Beets' artist names; both are refetched.
         if (isinstance(payload, dict) and payload.get("release_artist")
                 and payload.get("beets_release")
-                and (now - ts) < _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL):
+                and (any_age or (now - ts) < _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL)):
             return copy.deepcopy(payload)
     except Exception:
         pass
@@ -2137,6 +2140,20 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
         # 404 is an answer (no such release); everything else means MusicBrainz
         # could not be asked -- reported as such, never as "no tracks".
         outcome = ProviderOutcome.NO_RESULT if fetched.status_code == 404 else fetched.outcome
+        if outcome in provider_boundary.RETRYABLE:
+            # Stale-if-error: MusicBrainz is down, throttling or timing out,
+            # so an expired copy beats no tracklist. A definitive answer (404,
+            # other 4xx) or an auth/policy failure never falls back to it.
+            stale = _mb_release_tracklist_read_disk(mb_albumid, now, any_age=True)
+            if stale is not None:
+                if log is not None:
+                    log.append(f"  MusicBrainz lookup {outcome.value}; using the stored tracklist.")
+                _app_logger.warning("MusicBrainz release lookup %s; serving the stored copy", outcome.value)
+                stale["stale"] = True
+                with _MB_RELEASE_TRACKLIST_CACHE_LOCK:
+                    # Held for the memory TTL so an outage is not retried on every call.
+                    _MB_RELEASE_TRACKLIST_CACHE[mb_albumid] = {"ts": now, "payload": copy.deepcopy(stale)}
+                return stale
         if log is not None:
             log.append(f"  MB fetch failed: MusicBrainz lookup {outcome.value}.")
         _app_logger.error("MusicBrainz release lookup failed: %s", outcome.value)
