@@ -336,6 +336,10 @@ def main() -> None:
     if args.no_frontend:
         app_module.REACT_DIST_DIR = root / "no-such-build"
     beets_embedded.status()
+    # The Library snapshot's scheduler (app.py __main__ starts it with the other
+    # schedules): without it a snapshot built once is never updated.
+    from backend.library_service import start_library_snapshot_schedule
+    start_library_snapshot_schedule()
     from waitress import serve
     print(f"E2E harness on http://127.0.0.1:{args.port} (root {root})", flush=True)
     serve(app_module.app, host=args.host, port=args.port, threads=8)
