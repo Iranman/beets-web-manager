@@ -69,39 +69,29 @@ def _function_source(src: str, start_marker: str, end_marker: str) -> str:
 
 
 class LibraryPayloadExtractionTests(unittest.TestCase):
-    def test_build_library_payload_is_a_separate_pure_function(self):
-        self.assertIn("def _build_library_payload() -> dict:", APP_SOURCE)
+    """The Library snapshot (ARCH-031) superseded the TTL/quick-tick warming:
+    page loads serve the saved snapshot and never walk; walks are job_engine
+    jobs under one dedupe key (tests/test_library_snapshot.py covers behaviour)."""
 
-    def test_refresh_library_cache_builds_and_stores(self):
-        fn = _function_source(
-            APP_SOURCE, "def _refresh_library_cache() -> dict:", "\n\ndef _build_library_payload"
-        )
-        self.assertIn("payload = _build_library_payload()", fn)
-        self.assertIn("library_cache.store(payload)", fn)
-        self.assertIn("return payload", fn)
+    def test_build_library_payload_is_a_separate_pure_function(self):
+        self.assertIn("def _build_library_payload(listings: Optional[Dict[str, Any]] = None", APP_SOURCE)
 
     def test_page_load_path_never_walks_disk_synchronously(self):
-        # The page-load path (block=False) must not build the full disk-walked
-        # payload inline: it serves the cache or an engine-only fast tree and
-        # schedules the NFS reconciliation as a background job. A synchronous
-        # _build_library_payload()/_refresh_library_cache() on this path was the
-        # confirmed cause of the ~120s /api/library load on NFS.
-        fn = _function_source(APP_SOURCE, "def get_library_payload(", "\n\ndef _refresh_library_cache")
-        self.assertIn("_schedule_library_reconcile(", fn)
+        fn = _function_source(APP_SOURCE, "def _get_library_payload(", "\n\ndef _build_snapshot_inline")
         self.assertIn("library_cache.fast_tree(_build_library_payload_fast)", fn)
-        # It must not contain the inline disk-walk build logic.
+        self.assertNotIn("_start_library_snapshot_job(", fn)
+        self.assertNotIn("_refresh_library_cache()", fn)
         self.assertNotIn("path_to_id:   Dict[str, int] = {}", fn)
-        # The synchronous full rebuild stays available only under block=True
-        # (in-process callers off the page-load path, e.g. acquisition).
-        self.assertIn("if block:", fn)
-        self.assertIn("_refresh_library_cache()", fn)
+        # Only an in-process block=True caller with no snapshot builds one inline.
+        self.assertIn("if cached_payload is None and block:", fn)
+        self.assertIn("_build_snapshot_inline(", fn)
 
-    def test_reconcile_runs_as_a_deduped_background_job(self):
+    def test_walks_run_as_a_deduped_background_job(self):
         fn = _function_source(
-            APP_SOURCE, "def _schedule_library_reconcile(trigger: str) -> None:", "\n\ndef _build_library_payload_fast"
+            APP_SOURCE, "def _start_library_snapshot_job(scope: str, trigger: str)", "\n\ndef _maybe_start_full"
         )
         self.assertIn("jobs.start_python(", fn)
-        self.assertIn('"dedupe_key": "library-reconcile"', fn)
+        self.assertIn('"dedupe_key": _SNAPSHOT_DEDUPE_KEY', fn)
         self.assertIn("except DuplicateJobError:", fn)
 
     def test_fast_builder_does_no_disk_access(self):
@@ -112,59 +102,34 @@ class LibraryPayloadExtractionTests(unittest.TestCase):
             self.assertNotIn(forbidden, fn)
 
     def test_builder_does_not_reference_flask_request_object(self):
-        # Must be safe to call with no Flask request context (from the
-        # background auto-scan thread).
         fn = _function_source(
-            APP_SOURCE, "def _build_library_payload() -> dict:", "\n\n# ── Acquisition queue"
+            APP_SOURCE, "def _build_library_payload(listings", "\n\n# ── Acquisition queue"
         )
         self.assertNotIn("request.", fn)
 
 
-class AutoScanLoopRebuildsInsteadOfJustInvalidatingTests(unittest.TestCase):
+class AutoScanLoopNoLongerWalksTests(unittest.TestCase):
     def setUp(self):
         self.fn = _function_source(APP_SOURCE, "def _auto_scan_tick():", "\n\ndef start_auto_scan_schedule")
 
-    def test_quick_tick_calls_refresh_not_bare_invalidate(self):
-        self.assertIn("_refresh_library_cache()", self.fn)
-
-    def test_quick_tick_no_longer_only_invalidates(self):
-        # The old bug: the quick-tick branch's only cache action was a bare
-        # _invalidate_lib_cache() call with no rebuild anywhere nearby.
-        tick_start = self.fn.index("Quick tick (every 2 min)")
-        tick_block = self.fn[tick_start:tick_start + 1000]
-        self.assertIn("_refresh_library_cache()", tick_block)
+    def test_legacy_tick_does_not_rebuild_the_library(self):
+        # The snapshot schedule owns the Library; the legacy scan no longer
+        # walks the music folder every 2 minutes.
+        self.assertNotIn("_refresh_library_cache()", self.fn)
+        self.assertNotIn("Quick tick", self.fn)
 
     def test_loop_is_opt_in_before_starting_background_daemon_thread(self):
-        # The tick runs on the job store's scheduler (jobs.every), started
-        # only when opted in -- never an ad hoc thread.
         startup = _function_source(APP_SOURCE, "if _legacy_local_scan_enabled():", "\n\n")
         self.assertIn("start_auto_scan_schedule()", startup)
         self.assertNotIn("threading.Thread", startup)
         self.assertNotIn("threading.Thread", self.fn)
 
 
-
-class RecordScanRebuildsTests(unittest.TestCase):
-    def test_record_scan_rebuilds_with_fallback_to_invalidate(self):
+class RecordScanMarksChangesTests(unittest.TestCase):
+    def test_record_scan_marks_changes_instead_of_walking(self):
         fn = _function_source(APP_SOURCE, "def _record_scan():", "\n\ndef _do_scan_job")
-        self.assertIn("_refresh_library_cache()", fn)
-        self.assertIn("except Exception:", fn)
         self.assertIn("_invalidate_lib_cache()", fn)
-
-
-class CacheTtlTests(unittest.TestCase):
-    def test_ttl_exceeds_the_background_rebuild_cadence(self):
-        ttl_line = next(line for line in APP_SOURCE.splitlines() if line.startswith("_LIB_CACHE_TTL ="))
-        ttl_value = float(ttl_line.split("=", 1)[1].split("#", 1)[0].strip())
-        interval_line = next(
-            line for line in APP_SOURCE.splitlines() if line.strip().startswith("_QUICK_SCAN_INTERVAL =")
-        )
-        interval_value = float(interval_line.split("=", 1)[1].split("#", 1)[0].strip())
-        self.assertGreater(
-            ttl_value, interval_value,
-            "TTL must exceed the background rebuild cadence, or a page visit can still "
-            "land in the gap and pay for a synchronous rebuild.",
-        )
+        self.assertNotIn("_refresh_library_cache()", fn)
 
 
 class ResponseCompressionTests(unittest.TestCase):

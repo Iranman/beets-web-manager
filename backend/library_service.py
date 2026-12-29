@@ -23,8 +23,8 @@ from helpers_mb import _mb_recording_search, _mb_release_search, _clean_for_mb, 
 from backend.beets_adapter import beets_adapter, lib, BeetsError, BeetsUnavailableError, BeetsAuthError, BeetsBadRequestError, BeetsNotFoundError
 import backend.composite_workflows as composite_workflows
 from backend.ai_batch_state_service import _load_album_mb_suggestions
-from backend.auth_service import request_auth_audit
 from backend.library_cache import library_cache
+import backend.library_snapshot as library_snapshot
 from backend.library_paths import PathRootResolver, is_not_imported, path_key, spellings, to_absolute
 from backend.listenbrainz_mapping import listenbrainz_recording_candidates
 import backend.recording_review as recording_review
@@ -1685,28 +1685,23 @@ def _apply_collaboration_album_views(result: List[Dict[str, Any]]) -> None:
 SINGLES_BUCKET_LABEL = "Singles & loose tracks"
 _SINGLES_ENTRY = object()  # _build_library_payload's walk entry for that bucket
 
-_LIB_CACHE_TTL = 180.0  # comfortably longer than _auto_scan_loop's 2-min proactive rebuild tick, so a page visit essentially never has to pay for a synchronous rebuild
-# A page load reconciles a stale cache in the background at most once per
-# max(_LIB_CACHE_TTL, min(this x the last walk's duration, the cap)) after that
-# walk finished: a 35-minute walk on a large NFS library otherwise restarted 3
-# minutes after it ended while a Library tab polled (production v0.24.0:
-# 102 of 200 jobs). The cap bounds how late a disk-only change (a Lidarr
-# import) shows up. A library change still invalidates the cache at once.
-_LIB_RECONCILE_WALK_FACTOR = 4.0
-_LIB_RECONCILE_MAX_STALE = 15 * 60.0
-_last_library_build_seconds = 0.0
-
-
-def _library_reconcile_stale_after() -> float:
-    return max(_LIB_CACHE_TTL, min(_LIB_RECONCILE_WALK_FACTOR * _last_library_build_seconds,
-                                   _LIB_RECONCILE_MAX_STALE))
-
-
-def _library_reconcile_running() -> bool:
-    try:
-        return jobs.find_duplicate({"dedupe_key": "library-reconcile"}) is not None
-    except Exception:  # a status hint only; never breaks a page load
-        return False
+# The Library snapshot (backend/library_snapshot.py; ARCH-031). Page loads
+# serve it and never walk the disk; jobs below keep it current.
+_SNAPSHOT_DEDUPE_KEY = "library-snapshot"   # full and targeted updates share it: one walk at a time
+_SNAPSHOT_JOB_TYPE = "library-snapshot"
+_SNAPSHOT_TICK_SECONDS = 10.0
+_SNAPSHOT_STARTUP_DELAY = 5.0
+_SNAPSHOT_MAX_SLOT_AHEAD = 25 * 3600.0 + 60  # the next daily slot is never further (a 25 h DST day)
+# A due full walk waits while one of these runs (bounded by LIBRARY_SNAPSHOT_DEFER_MAX_HOURS).
+_SNAPSHOT_CONFLICT_TYPES = frozenset({"maintenance-runner", "acquisition-queue-build"})
+# Mutated in place, never rebound. ``listings`` is the folder-listing memo the
+# builder reuses, ``item_paths`` the Beets item paths the snapshot was built
+# from and ``top_mtimes`` the top-level folder dates it saw.
+_snapshot_store: Dict[str, Any] = {"listings": {}, "item_paths": {}, "top_mtimes": {}, "full_built_at": 0.0}
+_snapshot_runtime: Dict[str, Any] = {"loaded": False, "persist": False, "state": {}, "last_targeted_at": 0.0,
+                                     "targeted_failures": 0}
+_snapshot_walk_lock = threading.Lock()     # every walk, job or inline
+_snapshot_state_lock = threading.RLock()
 
 
 def _library_no_mb_album_matches_folder(album_id: int, folder_path: str) -> bool:
@@ -2036,55 +2031,409 @@ def _library_track_dict(item, resolver: Optional[PathRootResolver] = None) -> Di
     return row
 
 
-def _library_reconcile_job(log, cancel_event=None) -> dict:
-    """Background job body: rebuild the full disk-reconciled library payload
-    (the NFS tree walk in _build_library_payload) and store it in the shared
-    cache. Kept off the page-load request path -- a page load serves the cache
-    or the engine-only fast tree and schedules this instead of walking the
-    disk synchronously (the confirmed cause of the 120s /api/library load)."""
-    log.append("Reconciling the library tree with files on disk...")
-    payload = _refresh_library_cache()
-    stats = payload.get("stats") or {}
-    log.append(
-        f"Reconciled {stats.get('artists', 0)} artists / {stats.get('albums', 0)} albums / "
-        f"{stats.get('tracks', 0)} tracks on disk."
-    )
-    return payload
+# ── Library snapshot: updates, schedule, status ──────────────────────────────
+
+def _snapshot_root() -> str:
+    return str(MUSIC_ROOT).replace("\\", "/").rstrip("/") or "/"
 
 
-def _schedule_library_reconcile(trigger: str) -> None:
-    """Start the disk-reconciliation job via job_engine, deduped so N
-    concurrent page loads on a cold/stale cache start at most one NFS walk.
-    A DuplicateJobError just means one is already running -- its result warms
-    the cache for the next load, so nothing more to do here. ``trigger``
-    ("cold-cache", "stale-cache" or "refresh") and ``started_by`` say why and
-    for whom each walk ran, so an unexpected run can be traced."""
+def _snapshot_state() -> Dict[str, Any]:
+    return _snapshot_runtime["state"]
+
+
+def _snapshot_save_state() -> None:
+    if _snapshot_runtime["persist"]:
+        with _snapshot_state_lock:
+            library_snapshot.save_state(dict(_snapshot_state()))
+
+
+def _ensure_snapshot_loaded() -> None:
+    """Load the saved snapshot and schedule state once per process. Writes
+    nothing (the tick saves the state). A walk the last process died in is
+    recorded as failed, and its retry is put behind the backoff."""
+    if _snapshot_runtime["loaded"]:
+        return
+    with _snapshot_state_lock:
+        if _snapshot_runtime["loaded"]:
+            return
+        now = time.time()
+        state = library_snapshot.load_state() if _snapshot_runtime["persist"] else {}
+        if state.get("full_running_since"):
+            attempts = int(state.get("attempts") or 0) + 1
+            delay = library_snapshot.retry_delay(attempts)
+            state.update(attempts=attempts, last_error="interrupted by a restart", full_running_since=None,
+                         retry_at=(now + delay) if delay is not None else None)
+            last = dict(state.get("last_run") or {})
+            if last.get("status") == "running":
+                last.update(status="interrupted", finished_at=now, error="interrupted by a restart")
+                state["last_run"] = last
+        if not state.get("next_full_at") or float(state["next_full_at"]) <= now \
+                or float(state["next_full_at"]) > now + _SNAPSHOT_MAX_SLOT_AHEAD:
+            # A run missed while Web Manager was stopped waits for the next slot:
+            # a start never walks the whole library while a snapshot exists.
+            state["next_full_at"] = library_snapshot.next_daily(now, *library_snapshot.full_time())
+        _snapshot_runtime["state"] = state
+        record = library_snapshot.load_snapshot() if _snapshot_runtime["persist"] else None
+        if record is not None and library_cache.snapshot()[0] is None:
+            try:
+                restored = dict(
+                    listings=library_snapshot.decode_listings(record.get("listings")),
+                    item_paths={str(k): _s(v) for k, v in (record.get("item_paths") or {}).items()},
+                    top_mtimes={str(k): int(v) for k, v in (record.get("top_mtimes") or {}).items()},
+                    full_built_at=float(record.get("full_built_at") or 0.0))
+                built_at = float(record.get("built_at") or now)
+            except (AttributeError, TypeError, ValueError) as exc:  # damaged fields: rebuild, never fail page loads
+                _app_logger.warning("Library snapshot file damaged (%s); it will be rebuilt", type(exc).__name__)
+                record = None
+            if record is not None:
+                library_cache.store(record["payload"], ts=built_at)
+                _snapshot_store.update(**restored)
+        _snapshot_runtime["loaded"] = True
+
+
+def _library_snapshot_running() -> Optional[Any]:
     try:
-        jobs.start_python(
-            _library_reconcile_job,
-            label="Library disk reconciliation",
-            metadata={"type": "library-reconcile", "mutating": False,
-                      "dedupe_key": "library-reconcile", "trigger": trigger,
-                      "started_by": request_auth_audit()},
-        )
+        return jobs.find_duplicate({"dedupe_key": _SNAPSHOT_DEDUPE_KEY})
+    except Exception:  # a status hint only
+        return None
+
+
+def _snapshot_conflicting_job() -> Optional[Any]:
+    """A running import, Clean All or Find Music build (a full walk waits for it)."""
+    for job in jobs.all():
+        if job.status != "running":
+            continue
+        meta = getattr(job, "metadata", {}) or {}
+        jtype = _s(meta.get("type"))
+        if jtype in _SNAPSHOT_CONFLICT_TYPES or "import" in jtype or _s(meta.get("category")) == "import":
+            return job
+    return None
+
+
+def _drop_listings_under(listings: Dict[str, Any], root: str, tops: Iterable[str]) -> None:
+    prefixes = [f"{root}/{t}" for t in tops if t]
+    if not prefixes:
+        return
+    for key in list(listings):
+        norm = key.replace("\\", "/")  # the builder keys by str(Path): backslashes on Windows
+        if any(norm == pre or norm.startswith(pre + "/") for pre in prefixes):
+            del listings[key]
+
+
+def _run_library_snapshot_update(scope: str, trigger: str, log: List[str]) -> Dict[str, Any]:
+    """Build the snapshot (scope "full": every folder; "targeted": only the
+    top-level folders that changed) and store it. The caller holds
+    _snapshot_walk_lock. Changes recorded after this starts stay pending, so
+    exactly one follow-up update applies them."""
+    _ensure_snapshot_loaded()
+    root = _snapshot_root()
+    started, t0 = time.time(), time.monotonic()
+    state = _snapshot_state()
+    with _snapshot_state_lock:
+        state["last_run"] = {"scope": scope, "trigger": trigger, "status": "running", "started_at": started}
+        if scope == "full":
+            state["full_running_since"] = started
+    _snapshot_save_state()
+    _pending, named = library_cache.take_pending()
+    dirty: set = set()
+    try:
+        items = list(lib.items([], fields=_LIBRARY_ITEM_FIELDS))
+        new_paths = {str(int(getattr(i, "id", 0) or 0)): _s(i.path) for i in items}
+        old_paths = _snapshot_store["item_paths"]
+        added = set(new_paths) - set(old_paths)
+        removed = set(old_paths) - set(new_paths)
+        moved = {k for k in set(new_paths) & set(old_paths) if new_paths[k] != old_paths[k]}
+        mtimes = library_snapshot.top_level_mtimes(root) or {}
+        folders_changed = library_snapshot.changed_top_folders(_snapshot_store["top_mtimes"], mtimes)
+        if scope == "full":
+            listings: Dict[str, Any] = {}
+        else:
+            listings = dict(_snapshot_store["listings"])
+            for p in named:
+                dirty.add(library_snapshot.top_folder(p, root))
+            for k in added | moved:
+                dirty.add(library_snapshot.top_folder(new_paths[k], root))
+            for k in removed | moved:
+                dirty.add(library_snapshot.top_folder(old_paths[k], root))
+            dirty |= folders_changed
+            dirty.discard(None)
+            dirty.discard("")
+            _drop_listings_under(listings, root, dirty)
+            listings.pop(root, None)
+            listings.pop(str(MUSIC_ROOT), None)
+        io: Dict[str, int] = {}
+        payload = _build_library_payload(listings=listings, items=items, io=io)
+    except Exception as exc:
+        library_cache.requeue(named)  # nothing applied: the next update retries them
+        finished = time.time()
+        with _snapshot_state_lock:
+            state["last_run"] = {**state["last_run"], "status": "failed", "finished_at": finished,
+                                 "duration_seconds": round(finished - started, 2), "error": type(exc).__name__}
+            if scope == "full":
+                attempts = int(state.get("attempts") or 0) + 1
+                delay = library_snapshot.retry_delay(attempts)
+                if delay is None and library_cache.snapshot()[0] is None:
+                    delay = library_snapshot.retry_delay(library_snapshot.RETRY_MAX_ATTEMPTS)
+                state.update(attempts=attempts, last_error=type(exc).__name__, full_running_since=None,
+                             retry_at=(finished + delay) if delay is not None else None, deferred_since=None,
+                             deferred_reason="",
+                             next_full_at=max(float(state.get("next_full_at") or 0),
+                                              library_snapshot.next_daily(finished, *library_snapshot.full_time())))
+            else:
+                _snapshot_runtime["targeted_failures"] += 1
+                _snapshot_runtime["last_targeted_at"] = finished
+        _snapshot_save_state()
+        raise
+    library_cache.store(payload)
+    built_at = library_cache.ts
+    _snapshot_store.update(listings=listings, item_paths=new_paths, top_mtimes=mtimes)
+    if scope == "full":
+        _snapshot_store["full_built_at"] = built_at
+    size = 0
+    if _snapshot_runtime["persist"]:
+        try:
+            size = library_snapshot.save_snapshot({
+                "built_at": built_at, "full_built_at": _snapshot_store["full_built_at"], "payload": payload,
+                "listings": library_snapshot.encode_listings(listings), "item_paths": new_paths,
+                "top_mtimes": mtimes})
+        except (OSError, TypeError, ValueError) as exc:
+            _app_logger.warning("Library snapshot not saved: %s", type(exc).__name__)
+    stats = _library_stats_for_artists(payload.get("artists") or [])
+    finished = time.time()
+    run = {
+        "scope": scope, "trigger": trigger, "status": "success", "started_at": started, "finished_at": finished,
+        "duration_seconds": round(time.monotonic() - t0, 2),
+        "folders_examined": int(io.get("folders_listed", 0)), "entries_read": int(io.get("entries_read", 0)),
+        "top_folders_rescanned": len(mtimes) if scope == "full" else len(dirty),
+        "discrepancies": {
+            "missing_files": sum(int(a.get("missing") or 0) for a in payload.get("artists") or []),
+            "disk_only_albums": stats["disk_only_albums"],
+            "path_unavailable": stats["path_unavailable_tracks"]},
+        "changes": {"items_added": len(added), "items_removed": len(removed), "items_moved": len(moved),
+                    "folders_changed": len(folders_changed), "paths_reported": len(named)},
+        "snapshot_bytes": size or library_snapshot.snapshot_file_size(),
+    }
+    with _snapshot_state_lock:
+        state["last_run"] = run
+        state["last_success_at"] = finished
+        if scope == "full":
+            state.update(last_full_success_at=finished, attempts=0, retry_at=None, last_error="",
+                         full_running_since=None, deferred_since=None, deferred_reason="",
+                         next_full_at=max(float(state.get("next_full_at") or 0),
+                                          library_snapshot.next_daily(finished, *library_snapshot.full_time())))
+            if float(state.get("manual_requested_at") or 0) <= started:
+                state["manual_requested_at"] = None
+        else:
+            _snapshot_runtime["last_targeted_at"] = finished
+            _snapshot_runtime["targeted_failures"] = 0
+    _snapshot_save_state()
+    log.append(
+        f"{'Full rescan' if scope == 'full' else 'Update'} ({trigger}): {run['folders_examined']} folder(s) read, "
+        f"{run['top_folders_rescanned']} top-level folder(s) rescanned, {len(added)} item(s) added, "
+        f"{len(removed)} removed, {len(moved)} moved; {run['discrepancies']['missing_files']} missing file(s), "
+        f"{stats['disk_only_albums']} disk-only album(s); {run['duration_seconds']} s.")
+    return {k: v for k, v in run.items() if k != "status"}
+
+
+def _library_snapshot_job(scope: str, trigger: str):
+    def body(log, cancel_event=None):
+        with _snapshot_walk_lock:
+            return _run_library_snapshot_update(scope, trigger, log)
+    return body
+
+
+def _start_library_snapshot_job(scope: str, trigger: str) -> Optional[Any]:
+    """Start a full or targeted update as a job_engine job; None when one is
+    already running (the shared dedupe key) or admission is draining."""
+    try:
+        return jobs.start_python(
+            _library_snapshot_job(scope, trigger),
+            label="Library disk reconciliation (full)" if scope == "full" else "Library disk reconciliation (changed folders)",
+            metadata={"type": _SNAPSHOT_JOB_TYPE, "category": "library", "mutating": False,
+                      "dedupe_key": _SNAPSHOT_DEDUPE_KEY, "scope": scope, "trigger": trigger})
     except DuplicateJobError:
-        pass
-    except Exception as ex:  # scheduling must never break a page load
-        _app_logger.warning("Library reconcile could not be scheduled: %s", ex)
+        return None
+    except Exception as exc:  # AdmissionDrainingError and friends: the next tick tries again
+        _app_logger.info("Library snapshot update not started: %s", type(exc).__name__)
+        return None
+
+
+def _maybe_start_full(now: float) -> Optional[str]:
+    """Start the full walk that is due (manual, retry or scheduled), unless an
+    import, Clean All or Find Music build runs and the deferral bound has not
+    passed. Returns what happened, or None when no full walk is due."""
+    state = _snapshot_state()
+    if float(state.get("next_full_at") or 0) > now + _SNAPSHOT_MAX_SLOT_AHEAD:  # the clock was set back
+        with _snapshot_state_lock:
+            state["next_full_at"] = library_snapshot.next_daily(now, *library_snapshot.full_time())
+    if state.get("manual_requested_at"):
+        trigger = "manual"
+    elif state.get("retry_at") and now >= float(state["retry_at"]):
+        trigger = "retry"
+    elif library_snapshot.auto_enabled() and now >= float(state.get("next_full_at") or 0):
+        trigger = "scheduled"
+    else:
+        return None
+    conflict = _snapshot_conflicting_job()
+    with _snapshot_state_lock:
+        since = state.get("deferred_since")
+        if conflict is not None and (not since or now - float(since) < library_snapshot.defer_max_seconds()):
+            if not since:
+                state["deferred_since"] = now
+            state["deferred_reason"] = _s(conflict.label or (conflict.metadata or {}).get("type"))
+            changed = True
+        else:
+            changed = False
+    if changed:
+        _snapshot_save_state()
+        return "deferred"
+    if _start_library_snapshot_job("full", trigger) is None:
+        return "busy"
+    if trigger == "scheduled":
+        with _snapshot_state_lock:
+            state["next_full_at"] = library_snapshot.next_daily(now, *library_snapshot.full_time())
+        _snapshot_save_state()
+    return "started"
+
+
+def _library_snapshot_tick(now: Optional[float] = None) -> str:
+    """One scheduler tick (jobs.every). Cheap when nothing is due: it reads no
+    folder. Returns what it did (for tests and the log)."""
+    _ensure_snapshot_loaded()
+    now = time.time() if now is None else now
+    state = _snapshot_state()
+    root = _snapshot_root()
+    have_snapshot = library_cache.snapshot()[0] is not None
+    saved = False
+    if have_snapshot and library_snapshot.auto_enabled():
+        interval = library_snapshot.mtime_check_seconds()
+        check = state.get("last_folder_check") or {}
+        if interval > 0 and now - float(check.get("at") or 0) >= interval:
+            current = library_snapshot.top_level_mtimes(root)
+            changed = sorted(library_snapshot.changed_top_folders(_snapshot_store["top_mtimes"], current)) \
+                if current is not None else []
+            state["last_folder_check"] = {"at": now, "changed": len(changed), "ok": current is not None}
+            if changed:
+                library_cache.mark_changed(f"{root}/{name}" for name in changed)
+            saved = True
+        poll = library_snapshot.lidarr_poll_seconds()
+        lid = state.get("lidarr") or {}
+        if poll > 0 and library_snapshot.lidarr_configured() and now >= float(lid.get("next_poll_at") or 0):
+            touched = library_snapshot.poll_lidarr(state, _snapshot_store["top_mtimes"].keys(), now=now)
+            if touched:
+                library_cache.mark_changed(f"{root}/{name}" for name in touched)
+            saved = True
+    if saved:
+        _snapshot_save_state()
+    if _library_snapshot_running() is not None:
+        return "running"
+    if not have_snapshot:
+        retry_at = state.get("retry_at")
+        if retry_at and now < float(retry_at):
+            return "waiting-retry"
+        return "started-initial" if _start_library_snapshot_job("full", "initial") is not None else "busy"
+    full = _maybe_start_full(now)
+    if full in ("started", "busy"):
+        return f"full-{full}"
+    if library_cache.has_pending() and now - float(_snapshot_runtime["last_targeted_at"]) \
+            >= library_snapshot.targeted_gap(_snapshot_runtime["targeted_failures"]):
+        return "started-targeted" if _start_library_snapshot_job("targeted", "change") is not None else "busy"
+    return full or "idle"
+
+
+def start_library_snapshot_schedule():
+    """Server entrypoint: persist the snapshot and keep it current on the job
+    store's scheduler. A second call is a no-op."""
+    if not _snapshot_runtime["persist"]:
+        _snapshot_runtime.update(persist=True, loaded=False)  # (re)load the saved snapshot and state
+    try:
+        return jobs.every(_SNAPSHOT_JOB_TYPE, _SNAPSHOT_TICK_SECONDS, _library_snapshot_tick,
+                          initial_delay=_SNAPSHOT_STARTUP_DELAY)
+    except ValueError:
+        return None
+
+
+def request_library_full_rescan() -> Dict[str, Any]:
+    """POST /api/library/snapshot/rescan: ask for a full walk now. It runs at
+    once, or after the running update, or (deferred, bounded) after a running
+    import, Clean All or Find Music build."""
+    _ensure_snapshot_loaded()
+    running = _library_snapshot_running()
+    if running is not None and _s((running.metadata or {}).get("scope")) == "full":
+        return {"ok": True, "status": "already_running", "job_id": running.job_id}
+    with _snapshot_state_lock:
+        _snapshot_state()["manual_requested_at"] = time.time()
+    _snapshot_save_state()
+    if running is not None:
+        return {"ok": True, "status": "queued"}
+    outcome = _maybe_start_full(time.time())
+    job = _library_snapshot_running()
+    return {"ok": True, "status": outcome or "queued", **({"job_id": job.job_id} if job is not None else {})}
+
+
+def library_snapshot_status() -> Dict[str, Any]:
+    """GET /api/library/snapshot/status (System > Maintenance)."""
+    _ensure_snapshot_loaded()
+    state = dict(_snapshot_state())
+    payload, built_at = library_cache.snapshot()
+    running = _library_snapshot_running()
+    lid = dict(state.get("lidarr") or {})
+    return {
+        "ok": True,
+        "status": _snapshot_status_word(payload is not None, running),
+        "snapshot": {"exists": payload is not None, "built_at": built_at or None,
+                     "full_built_at": _snapshot_store["full_built_at"] or None,
+                     "size_bytes": library_snapshot.snapshot_file_size(),
+                     "top_level_folders": len(_snapshot_store["top_mtimes"])},
+        "settings": library_snapshot.settings(),
+        "running": ({"job_id": running.job_id, "scope": (running.metadata or {}).get("scope"),
+                     "trigger": (running.metadata or {}).get("trigger"),
+                     "started_at": getattr(running, "started_at", None)} if running is not None else None),
+        "pending_changes": library_cache.has_pending(),
+        "next_full_at": state.get("next_full_at") if library_snapshot.auto_enabled() else None,
+        "manual_requested_at": state.get("manual_requested_at"),
+        "deferred": ({"since": state.get("deferred_since"), "reason": state.get("deferred_reason") or "",
+                      "until": float(state["deferred_since"]) + library_snapshot.defer_max_seconds()}
+                     if state.get("deferred_since") else None),
+        "retry": ({"at": state.get("retry_at"), "attempts": int(state.get("attempts") or 0),
+                   "error": state.get("last_error") or ""} if state.get("retry_at") or state.get("attempts") else None),
+        "last_success_at": state.get("last_success_at"),
+        "last_full_success_at": state.get("last_full_success_at"),
+        "last_run": state.get("last_run"),
+        "last_folder_check": state.get("last_folder_check"),
+        "lidarr": {"enabled": library_snapshot.lidarr_configured() and library_snapshot.lidarr_poll_seconds() > 0,
+                   "last_poll_at": lid.get("last_poll_at"), "last_success_at": lid.get("last_success_at"),
+                   "next_poll_at": lid.get("next_poll_at"), "last_error": lid.get("last_error") or ""},
+    }
+
+
+def _snapshot_status_word(have_snapshot: bool, running: Optional[Any]) -> str:
+    if not have_snapshot:
+        return "initializing"
+    if running is not None or library_cache.has_pending():
+        return "updating"
+    return "ready"
+
+
+def _snapshot_brief() -> Dict[str, Any]:
+    """What a Library response says about the snapshot it served."""
+    payload, built_at = library_cache.snapshot()
+    return {"status": _snapshot_status_word(payload is not None, _library_snapshot_running()),
+            "built_at": built_at or None}
 
 
 def _build_library_payload_fast() -> dict:
-    """Engine-only Library tree built with no music-tree/NFS disk walk.
+    """Engine-only Library tree built with no walk of the music tree.
 
     (It never scans or walks the music tree directories. It still reads the
     small local artist-image cache via _attach_artist_image_cache_urls; that
-    touches only the cache dir, never the NFS music tree.)
+    touches only the cache dir, never the music tree.)
 
-    Served on a cold cache so the page loads immediately instead of blocking on
-    the NFS tree walk in _build_library_payload(). Disk-derived facts -- files
-    missing on disk (shown red) and disk-only/not-imported files -- are not
-    known here; the background reconciliation job (_library_reconcile_job) fills
-    them in and stores the full payload in library_cache, which later loads
+    Served only while no Library snapshot exists (the first start), so the page
+    loads immediately instead of waiting for the walk in _build_library_payload().
+    Disk-derived facts -- files missing on disk (shown red) and disk-only/not-imported
+    files -- are not known here; the snapshot job (_run_library_snapshot_update)
+    builds them and stores the full payload in library_cache, which later loads
     serve. Until then every imported item is reported optimistically as present
     (ok/imported) and every album as fully imported (missing=0, not_imported=0).
     Request-free: safe to call with no Flask request context.
@@ -2288,62 +2637,49 @@ def get_library_payload(*, force: bool = False, include_tracks: bool = False,
 
 def _get_library_payload(*, force: bool = False, include_tracks: bool = False,
                          include_disk_only: bool = False, block: bool = True) -> Dict[str, Any]:
-    """Library page payload (ARCH-001). Request-free service behind GET /api/library.
+    """Library page payload (ARCH-001, ARCH-031). Request-free service behind GET /api/library.
 
-    block=True (the default, pre-existing synchronous behavior): serve a fresh
-    cache, else build the full disk-walked payload inline. In-process callers
-    that need disk-reconciled data and already run off the page-load path (e.g.
-    the acquisition-queue build job) keep this default untouched.
+    Serves the saved Library snapshot whatever its age; nothing here walks the
+    music folder or starts a full walk. The snapshot job keeps it current
+    (targeted updates for changes, one full walk a day; see
+    _library_snapshot_tick). ``force`` (``?refresh=1``) only asks for a
+    targeted update of what changed.
 
-    block=False (the GET /api/library page-load path): never walks the NFS music
-    tree on the request thread. Serves the cached full payload if present (even
-    if stale), otherwise an engine-only fast tree, and schedules the disk
-    reconciliation as a background job_engine job when the cache is cold, stale,
-    or force-refreshed. The response carries ``reconciled``: True once the served
-    payload includes disk state (missing/disk-only), False while only the fast
-    tree is available."""
-    now = time.time()
-    cached_payload, cached_ts = library_cache.snapshot()
-    fresh = bool(cached_payload) and (now - cached_ts) < _LIB_CACHE_TTL
-
-    if block:
-        if force or not fresh:
-            cached_payload = _refresh_library_cache()
-        return _library_payload_for_response(cached_payload, include_tracks, include_disk_only)
-
+    With no snapshot yet (the first start), ``block=False`` (the page load)
+    serves an engine-only fast tree with ``reconciled: False`` while the
+    scheduler builds the snapshot in the background. ``block=True`` (in-process
+    callers that need the disk state, e.g. the Find Music build, already in a
+    job) waits for that build, or builds it, under the one walk lock."""
+    _ensure_snapshot_loaded()
+    cached_payload, _cached_ts = library_cache.snapshot()
+    if cached_payload is None and block:
+        cached_payload = _build_snapshot_inline("find-music")
     if cached_payload is not None:
-        stale = (now - cached_ts) >= _library_reconcile_stale_after()
-        if force or stale:
-            _schedule_library_reconcile("refresh" if force else "stale-cache")
+        if force:
+            library_cache.mark_changed()
         out = _library_payload_for_response(cached_payload, include_tracks, include_disk_only)
         out["reconciled"] = True
-        # True while a walk runs too, so a polling page waits for its result.
-        out["reconciling"] = bool(force or stale or _library_reconcile_running())
+        # True while an update runs or is queued, so a polling page picks up its result.
+        out["reconciling"] = bool(library_cache.has_pending() or _library_snapshot_running() is not None)
+        out["snapshot"] = _snapshot_brief()
         return out
-    # Cold cache: build the engine-only tree FIRST, then schedule the disk
-    # reconcile. If the engine is offline the fast build raises (-> 503), so we
-    # must not leave a doomed reconcile job queued behind every failed load.
+    # No snapshot: the engine-only tree. If the engine is offline the fast build
+    # raises (-> 503).
     fast = library_cache.fast_tree(_build_library_payload_fast)
-    _schedule_library_reconcile("refresh" if force else "cold-cache")
-    return _library_payload_for_response(fast, include_tracks, include_disk_only)
+    out = _library_payload_for_response(fast, include_tracks, include_disk_only)
+    out["snapshot"] = _snapshot_brief()
+    return out
 
 
-def _refresh_library_cache() -> dict:
-    """Build a fresh library payload and store it as the shared cache.
-
-    Safe to call from a request handler or the background auto-scan loop
-    below -- no Flask request context needed. Splitting this out of
-    library_full() lets the background loop proactively rebuild the cache
-    on its own schedule instead of just invalidating it, so a page visit
-    almost always hits an already-warm cache instead of paying for a full
-    rebuild synchronously (a large library's cold build can take ~25s+).
-    """
-    global _last_library_build_seconds
-    started = time.monotonic()
-    payload = _build_library_payload()
-    _last_library_build_seconds = time.monotonic() - started
-    library_cache.store(payload)
-    return payload
+def _build_snapshot_inline(trigger: str) -> Optional[dict]:
+    """The snapshot, building it in the calling thread when none exists. Waits
+    for a walk already running (the walk lock), so there is never a second."""
+    with _snapshot_walk_lock:
+        payload = library_cache.snapshot()[0]
+        if payload is None:
+            _run_library_snapshot_update("full", trigger, [])
+            payload = library_cache.snapshot()[0]
+        return payload
 
 
 # ARCH-031: the only Beets fields _build_library_payload reads. Fetching just
@@ -2398,12 +2734,20 @@ def _folder_fragment_cards(card: Dict[str, Any], albums_by_id: Dict[int, dict]) 
     return out
 
 
-def _build_library_payload() -> dict:
-    """Walk /data/media/music on disk + inject library items whose files are
-    missing (shown in red). Pure builder -- no caching or request handling,
-    so both library_full() and the background cache-warmer can call it.
+def _build_library_payload(listings: Optional[Dict[str, Any]] = None, items: Optional[list] = None,
+                           io: Optional[Dict[str, int]] = None) -> dict:
+    """Walk MUSIC_ROOT on disk + inject library items whose files are
+    missing (shown in red). Pure builder -- no caching or request handling;
+    the library snapshot job (_run_library_snapshot_update) calls it.
     Do not change this traversal logic without running the parity suite
     (tests/test_arch012_missing_album_library_parity.py).
+
+    ``listings`` is the folder-listing memo (folder -> (sub-folder names,
+    file names) or None). A folder already in it is not read again, so the
+    snapshot's targeted update passes the stored memo minus the folders that
+    changed and only those are listed. ``items`` are the Beets item rows when
+    the caller has already read them. ``io`` counts what was read from disk
+    (``folders_listed``, ``entries_read``).
     """
     # Build lookup: file path → beets item (for import-status annotation)
     # Beets stores paths relative to the music root (e.g. "Artist/Album/song.flac").
@@ -2413,22 +2757,28 @@ def _build_library_payload() -> dict:
                    "broadcast": 4, "other": 5, "": 6}
     path_to_id:   Dict[str, int] = {}
     path_to_item: Dict[str, Any] = {}
-    all_lib_items = list(lib.items([], fields=_LIBRARY_ITEM_FIELDS))
+    all_lib_items = list(items) if items is not None else list(lib.items([], fields=_LIBRARY_ITEM_FIELDS))
 
     # ARCH-031: one scandir per folder, shared by the item existence check and
     # the walk below. DirEntry types come with the directory read, so neither
     # stats every file (a stat per item and per walked entry made a cold build
     # cost one syscall per file, plus six cover-art probes per album).
-    listings: Dict[str, Optional[Tuple[List[str], set]]] = {}
+    if listings is None:
+        listings = {}
+    counters = io if io is not None else {}
+    counters.setdefault("folders_listed", 0)
+    counters.setdefault("entries_read", 0)
 
     def _listing(folder: str) -> Optional[Tuple[List[str], set]]:
         """(sub-folder names, file names) of ``folder``, or None if unreadable."""
         if folder not in listings:
+            counters["folders_listed"] += 1
             try:
                 dirs: List[str] = []
                 files: set = set()
                 with os.scandir(folder) as entries:
                     for entry in entries:
+                        counters["entries_read"] += 1
                         if entry.is_dir():
                             dirs.append(entry.name)
                         elif entry.is_file():
@@ -2569,7 +2919,10 @@ def _build_library_payload() -> dict:
     try:
         _review_paths: set = {
             _s((item or {}).get("path", "")).strip().rstrip("/\\")
-            for item in (_load_pending_reviews() or [])
+            # Read only: pruning resolved rows writes the Review Queue file, and
+            # this builder runs in the read-only snapshot job. The queue's own
+            # reads still prune (pending_review_store).
+            for item in (_load_pending_reviews(prune_resolved=False) or [])
         } - {""}
     except Exception:
         _review_paths = set()
@@ -3137,14 +3490,8 @@ def _record_scan():
         _SCAN_STATE_FILE.write_text(str(time.time()))
     except Exception:
         pass
-    # Rebuild here (in this background watcher thread) rather than just
-    # invalidating -- otherwise the cache sits cold for up to
-    # _QUICK_SCAN_INTERVAL until the next auto-scan tick, and the next
-    # visitor pays for the rebuild synchronously.
-    try:
-        _refresh_library_cache()
-    except Exception:
-        _invalidate_lib_cache()
+    # The snapshot applies what the scan found as a targeted update.
+    _invalidate_lib_cache()
 
 
 def _album_genre_value_by_id(album_id: int) -> str:

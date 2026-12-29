@@ -9,14 +9,25 @@ import { Link } from 'react-router';
 import { RecordRing } from '../components/RecordRing';
 import {
   completeSetup,
+  getLibrarySnapshotStatus,
   getSetupStatus,
+  rescanLibrarySnapshot,
   testSetupAcoustid,
   testSetupAi,
   testSetupMusicBrainz,
   testSetupPlex,
   verifyPlugins,
 } from '../api/client';
-import type { BeetsPluginsReport, SetupIntegrationTestResponse, SetupStatusResponse } from '../api/types';
+import type {
+  BeetsPluginsReport,
+  LibrarySnapshotRescanResponse,
+  LibrarySnapshotRun,
+  LibrarySnapshotStatusResponse,
+  SetupIntegrationTestResponse,
+  SetupStatusResponse,
+} from '../api/types';
+import { formatAge, formatEpochDateTime } from '../lib/dates';
+import { useInterval } from '../lib/hooks';
 import { EnvEditor, SECURITY_SECTION } from '../features/system/EnvEditor';
 
 // System is the diagnostics page: one health line, then integrations and paths as rows, then
@@ -147,6 +158,222 @@ function Disclosure({ title, hint, children }: { title: string; hint?: ReactNode
       </summary>
       <div className="pb-4 pl-6">{children}</div>
     </details>
+  );
+}
+
+// ── Maintenance › Library folders ─────────────────────────────────────────────
+// The Library is served from a saved snapshot of the music folder; the backend owns the schedule,
+// deferral and retries. This panel only reports that state and asks for a full rescan.
+
+const SNAPSHOT_POLL_MS = 5_000;
+
+const TRIGGER_LABELS: Record<string, string> = {
+  initial: 'first start',
+  scheduled: 'daily schedule',
+  manual: 'manual rescan',
+  retry: 'automatic retry',
+  change: 'library change',
+};
+
+const LIDARR_ERRORS: Record<string, string> = {
+  unavailable: 'Lidarr did not respond',
+  rate_limited: 'Lidarr rate-limited the request',
+  authentication_error: 'Lidarr rejected the API key; check LIDARR_API_KEY',
+  transient_error: 'a temporary error reading Lidarr',
+  rejected: 'Lidarr refused the request',
+  bad_data: 'Lidarr returned history Web Manager could not read',
+};
+
+const RESCAN_MESSAGES: Record<LibrarySnapshotRescanResponse['status'], string> = {
+  started: 'Full rescan started. The Library keeps showing the saved snapshot until it finishes.',
+  queued: 'Full rescan queued. It starts when the Library update that is running now finishes.',
+  deferred: 'Full rescan requested. It waits for the running import, Clean All or Find Music build, and runs anyway once the wait limit passes.',
+  busy: 'Full rescan requested. Another Library update is finishing; the rescan starts right after it.',
+  already_running: 'A full rescan is already running.',
+};
+
+const triggerLabel = (trigger?: string | null) => (trigger ? TRIGGER_LABELS[trigger] ?? trigger : 'unknown trigger');
+
+const when = (epoch?: number | null) => (epoch ? formatEpochDateTime(epoch) : '');
+const whenAgo = (epoch?: number | null) => (epoch ? `${formatEpochDateTime(epoch)} (${formatAge(Date.now() / 1000 - epoch)})` : 'never');
+
+export function formatDurationSeconds(seconds?: number | null): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '';
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ${Math.round(seconds % 60)} s`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** "Full walk · manual rescan · 6 min 2 s · 15,000 folders examined" plus the counts that are not zero. */
+export function snapshotRunSummary(run: LibrarySnapshotRun): string[] {
+  const head = [
+    run.scope === 'full' ? 'Full walk' : 'Targeted update',
+    triggerLabel(run.trigger),
+    formatDurationSeconds(run.duration_seconds),
+    run.folders_examined !== undefined ? `${plural(run.folders_examined, 'folder')} examined` : '',
+  ].filter(Boolean).join(' · ');
+  const d = run.discrepancies ?? {};
+  const c = run.changes ?? {};
+  const found = [
+    d.missing_files ? plural(d.missing_files, 'file missing on disk', 'files missing on disk') : '',
+    d.disk_only_albums ? plural(d.disk_only_albums, 'disk-only album folder') : '',
+    d.path_unavailable ? plural(d.path_unavailable, 'path unavailable', 'paths unavailable') : '',
+  ].filter(Boolean);
+  const changed = [
+    c.items_added ? `${plural(c.items_added, 'track')} added` : '',
+    c.items_removed ? `${plural(c.items_removed, 'track')} removed` : '',
+    c.items_moved ? `${plural(c.items_moved, 'track')} moved` : '',
+    c.folders_changed ? `${plural(c.folders_changed, 'folder')} changed` : '',
+    c.paths_reported ? `${plural(c.paths_reported, 'path')} reported` : '',
+  ].filter(Boolean);
+  return [
+    head,
+    found.length ? `Found: ${found.join(', ')}.` : 'No discrepancies found.',
+    ...(changed.length ? [`Changes: ${changed.join(', ')}.`] : []),
+  ];
+}
+
+export function LibrarySnapshotPanel() {
+  const engineOffline = useEngineOffline();
+  const [snap, setSnap] = useState<LibrarySnapshotStatusResponse | null>(null);
+  const [error, setError] = useState('');
+  const [rescanning, setRescanning] = useState(false);
+  const [rescanMsg, setRescanMsg] = useState('');
+  const [rescanError, setRescanError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setSnap(await getLibrarySnapshotStatus());
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const active = Boolean(snap && (snap.status !== 'ready' || snap.running || snap.manual_requested_at));
+  useInterval(() => void load(), active ? SNAPSHOT_POLL_MS : null);
+
+  const rescan = async () => {
+    setRescanning(true);
+    setRescanMsg('');
+    setRescanError('');
+    try {
+      const res = await rescanLibrarySnapshot();
+      setRescanMsg(RESCAN_MESSAGES[res.status] ?? `Rescan request answered: ${res.status}.`);
+      await load();
+    } catch (err) {
+      setRescanError(`The rescan could not be requested: ${errorMessage(err)}. The saved snapshot is unchanged; try again, or check System status above.`);
+    } finally {
+      setRescanning(false);
+    }
+  };
+
+  const fullRunning = snap?.running?.scope === 'full';
+  const run = snap?.last_run ?? null;
+  const settings = snap?.settings;
+
+  return (
+    <div className="min-w-0 space-y-2">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <h3 className="m-0 font-display text-base font-semibold text-zinc-100">Library folders</h3>
+        <Button variant="outlined" size="small" onClick={() => void rescan()} disabled={rescanning || !snap || fullRunning}>
+          {rescanning ? 'Requesting…' : fullRunning ? 'Rescan running…' : 'Rescan library folders'}
+        </Button>
+      </div>
+      <p className="m-0 text-xs text-muted">
+        The Library shows a saved snapshot of the music folder. Changes Web Manager makes and Lidarr imports update only the
+        folders they touch; a full walk of every folder runs once a day.
+      </p>
+      {rescanMsg && <Alert severity="info">{rescanMsg}</Alert>}
+      {rescanError && <Alert severity="error">{rescanError}</Alert>}
+      {panelError(error, engineOffline) && (
+        <Alert severity="error">{`Library snapshot status could not be loaded: ${error}. The Library still shows its saved snapshot.`}</Alert>
+      )}
+      {snap && (
+        <ul aria-label="Library snapshot" className="crate m-0 list-none divide-y divide-walnut-950 rounded-sm p-0">
+          <Row
+            name="Snapshot"
+            tone={snap.status === 'ready' ? 'ok' : 'neutral'}
+            state={snap.status === 'initializing' ? 'Building' : snap.status === 'updating' ? 'Updating' : 'Ready'}
+          >
+            {snap.snapshot.exists
+              ? `Saved ${whenAgo(snap.snapshot.built_at)} · ${plural(snap.snapshot.top_level_folders, 'top-level folder')} · ${(snap.snapshot.size_bytes / 1_000_000).toFixed(1)} MB`
+              : 'No saved snapshot yet. The first full walk builds it in the background; until then the Library shows the albums Beets knows about.'}
+          </Row>
+          {snap.running && (
+            <Row name="Running" tone="neutral" state={snap.running.scope === 'full' ? 'Full walk' : 'Targeted update'}>
+              {`Started ${whenAgo(snap.running.started_at)} by ${triggerLabel(snap.running.trigger)}.`}
+            </Row>
+          )}
+          <Row name="Last full walk" tone={snap.last_full_success_at ? 'ok' : 'neutral'} state={snap.last_full_success_at ? 'ok' : 'none yet'}>
+            {snap.last_full_success_at ? whenAgo(snap.last_full_success_at) : 'No full walk has finished yet.'}
+            {snap.last_success_at && snap.last_success_at !== snap.last_full_success_at ? ` Last update of any kind: ${whenAgo(snap.last_success_at)}.` : ''}
+          </Row>
+          <Row name="Next full walk" tone="neutral" state={snap.next_full_at ? 'scheduled' : 'off'}>
+            {snap.next_full_at
+              ? `${when(snap.next_full_at)} (daily at ${settings?.full_time ?? '04:00'})`
+              : 'Automatic updates are off (LIBRARY_SNAPSHOT_AUTO). Changes Web Manager makes are still applied; use Rescan for outside changes.'}
+          </Row>
+          {run && (
+            <Row
+              name="Last run"
+              tone={run.status === 'success' ? 'ok' : run.status === 'running' ? 'neutral' : 'warn'}
+              state={run.status === 'success' ? 'succeeded' : run.status}
+            >
+              {snapshotRunSummary(run).map((line) => <span key={line} className="block">{line}</span>)}
+              {run.error ? <span className="block text-warning">{`Reason: ${run.error}`}</span> : null}
+            </Row>
+          )}
+          {snap.deferred && (
+            <Row name="Deferred" tone="neutral" state="waiting">
+              {`Waiting for ${snap.deferred.reason || 'a running job'} since ${when(snap.deferred.since)}; runs anyway by ${when(snap.deferred.until)}.`}
+            </Row>
+          )}
+          {snap.retry && (
+            <Row name="Retry" tone="warn" state={plural(snap.retry.attempts, 'failed attempt')}>
+              {`Last error: ${snap.retry.error || 'unknown'}. `}
+              {snap.retry.at
+                ? `It retries automatically at ${when(snap.retry.at)}.`
+                : 'Automatic retries are used up; it waits for the next daily walk.'}
+              {' If it keeps failing, check that the music folder is mounted (Paths above) and read the container log.'}
+            </Row>
+          )}
+          {snap.last_folder_check && (
+            <Row name="Folder check" tone={snap.last_folder_check.ok ? 'ok' : 'warn'} state={snap.last_folder_check.ok ? 'ok' : 'failed'}>
+              {snap.last_folder_check.ok
+                ? `${whenAgo(snap.last_folder_check.at)}: ${plural(snap.last_folder_check.changed, 'folder')} changed.`
+                : `${whenAgo(snap.last_folder_check.at)}: the music folder could not be read. Check that it is mounted.`}
+              {settings?.folder_check_minutes ? ` Every ${settings.folder_check_minutes} min.` : ' Turned off.'}
+            </Row>
+          )}
+          <Row
+            name="Lidarr imports"
+            tone={snap.lidarr.last_error ? 'warn' : snap.lidarr.enabled ? 'ok' : 'neutral'}
+            state={snap.lidarr.last_error ? 'error' : snap.lidarr.enabled ? 'polling' : 'off'}
+          >
+            {!settings?.lidarr_configured
+              ? 'Lidarr is not configured; its imports show after the daily walk or the folder check.'
+              : !snap.lidarr.enabled
+                ? 'Polling is off (LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES is 0).'
+                : [
+                    `Last read ${whenAgo(snap.lidarr.last_success_at)}.`,
+                    snap.lidarr.last_error ? `Last attempt failed: ${LIDARR_ERRORS[snap.lidarr.last_error] ?? snap.lidarr.last_error}.` : '',
+                    snap.lidarr.next_poll_at ? `Next read ${when(snap.lidarr.next_poll_at)}.` : '',
+                  ].filter(Boolean).join(' ')}
+          </Row>
+        </ul>
+      )}
+      <p className="m-0 text-xs text-muted">
+        The daily time, the wait limit and the check intervals are the LIBRARY_SNAPSHOT_* settings under Environment variables below.
+      </p>
+    </div>
   );
 }
 
@@ -362,6 +589,11 @@ export default function System() {
           </section>
         </div>
       )}
+
+      <section aria-labelledby="system-maintenance" className="min-w-0 space-y-2">
+        <h2 id="system-maintenance" className="m-0 font-display text-lg font-semibold text-zinc-100">Maintenance</h2>
+        <LibrarySnapshotPanel />
+      </section>
 
       <section aria-label="Reference" className="divide-y divide-graphite-800 border-y border-graphite-800">
         {beets && (

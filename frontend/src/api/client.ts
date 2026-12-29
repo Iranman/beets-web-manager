@@ -44,6 +44,8 @@ import type {
   ImportWithIdPayload,
   JobResponse,
   JobStartResponse,
+  LibrarySnapshotRescanResponse,
+  LibrarySnapshotStatusResponse,
   UnattendedCleanupStatus,
   AttachRecordingResponse,
   DownloadAlbumPayload,
@@ -1428,6 +1430,14 @@ export function startMaintenanceRunner(options?: { forceFresh?: boolean; resume?
   // A cancelled checkpoint is resumed only on an explicit resume: true (the backend refuses a plain start with 409).
   const body = options?.forceFresh ? { force_fresh: true } : options?.resume ? { resume: true } : undefined;
   return apiJson<JobStartResponse>('/api/jobs/maintenance-runner', jsonRequest('POST', body));
+}
+
+export function getLibrarySnapshotStatus(): Promise<LibrarySnapshotStatusResponse> {
+  return apiJson<LibrarySnapshotStatusResponse>('/api/library/snapshot/status');
+}
+
+export function rescanLibrarySnapshot(): Promise<LibrarySnapshotRescanResponse> {
+  return apiJson<LibrarySnapshotRescanResponse>('/api/library/snapshot/rescan', jsonRequest('POST'));
 }
 
 export function startCleanAll(options?: { forceFresh?: boolean; resume?: boolean }): Promise<JobStartResponse> {

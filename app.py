@@ -46,7 +46,7 @@ from backend.ai_service import (  # noqa: E402
     _AI_BATCH_STATE_DIR, _AI_REVIEW_DECISIONS_FILE,
 )
 from backend.library_service import (  # noqa: E402
-    _legacy_local_scan_enabled,
+    _legacy_local_scan_enabled, start_library_snapshot_schedule,
 )
 from backend.playlist_service import (  # noqa: E402
     _start_playlist_auto_sync_worker, _start_playlist_index_warm_worker,
@@ -220,7 +220,7 @@ def _compress_response(response):
     Content-Encoding at all -- confirmed via curl that Accept-Encoding: gzip
     from the client was simply never honored. JSON compresses very well
     (typically 5-10x), so this targets the actual "page feels slow" residual
-    once the server-side cache-warming fix (see _refresh_library_cache)
+    once the server-side Library cache (now the Library snapshot)
     eliminated the synchronous rebuild. Applies to every JSON/text response,
     not just /api/library -- general-purpose, zero risk to response content
     (bytes in, same bytes out after decompression), skips anything already
@@ -469,6 +469,7 @@ def start_background_schedules():
     downloaded/stuck carrier advances without a manual POST (no-op if disabled
     via env)."""
     start_transaction_reconcile_schedule()  # #631: was registered at import
+    start_library_snapshot_schedule()  # the Library snapshot (ARCH-031): daily full walk, targeted updates
     if _legacy_local_scan_enabled():
         start_auto_scan_schedule()  # jobs.every: stopped by jobs.close()
     _recovery_service.start_recovery_advance_schedule()
