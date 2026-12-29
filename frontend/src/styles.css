@@ -157,20 +157,19 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  /* Walnut room, lit from above (DESIGN "walnut texture + directional light"). A fine static grain,
-     a warm brass light from the top, and a soft side-and-floor vignette (linear only — no radial
+  /* Walnut room (DESIGN "Dark materials, lit from real sources"): no light of its own. A fine static grain
+     and a soft side-and-floor vignette (linear only — no radial
      glow, per #612) sit on the deep walnut base. All static (fixed to the viewport, no animation):
      art and text lead; the texture is barely there. The grain is an inlined SVG data URI (CSP
      img-src allows data:), so nothing is downloaded. */
   background-color: var(--bw-bg);
   background-image:
-    linear-gradient(180deg, rgba(226, 178, 92, 0.07) 0%, transparent 30%),
     linear-gradient(90deg, rgba(8, 5, 3, 0.5) 0%, transparent 13%, transparent 87%, rgba(8, 5, 3, 0.5) 100%),
     linear-gradient(180deg, transparent 72%, rgba(8, 5, 3, 0.4) 100%),
     var(--app-grain);
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
-  background-size: 100% 100%, 100% 100%, 100% 100%, 220px 220px;
-  background-attachment: fixed, fixed, fixed, fixed;
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-size: 100% 100%, 100% 100%, 220px 220px;
+  background-attachment: fixed, fixed, fixed;
 }
 
 button,
@@ -1111,7 +1110,7 @@ body {
   --ops-paper-ink: #8a7660;
   --ops-vinyl: #0b0806;
   --ops-groove: #241c16;
-  --ops-sheen: rgba(255, 240, 215, 0.07);
+  --ops-sheen: transparent; /* satin: no top sheen on the panels (dark materials, 2026-12-28) */
   --ops-edge: rgba(0, 0, 0, 0.45);
   --ops-tonearm: #f6dfae;
   /* Interim walnut grain until a shared wood material lands: stretched fractal noise, darkening only.
@@ -1448,7 +1447,7 @@ body {
     place-items: center;
     border-radius: 50%;
     background-color: var(--ops-vinyl);
-    background-image: conic-gradient(from 20deg, transparent 0 18%, var(--ops-sheen) 24%, transparent 31% 66%, var(--ops-sheen) 72%, transparent 79%);
+    background-image: conic-gradient(from 20deg, transparent 0 18%, rgba(255, 240, 215, 0.07) 24%, transparent 31% 66%, rgba(255, 240, 215, 0.07) 72%, transparent 79%);
     box-shadow: 0 0 0 1px var(--ops-edge);
   }
   .ops-grooves {
@@ -1967,16 +1966,15 @@ body {
     letter-spacing: -0.012em;
   }
 
-  /* Walnut, lit. The station carries the room's warm light from the top and a hairline brass edge,
+  /* Walnut, lit. The station carries a hairline brass edge (no light of its own),
      over the deep walnut base — the same material language as the Library crate. No glass here: the
      station can hold the running feed, and glass never sits behind a list (DESIGN). */
   .jobs-bolder .ops-station {
     border-color: color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-size: 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2087,14 +2085,13 @@ body {
     letter-spacing: -0.012em;
   }
 
-  /* Walnut, lit. The crate carries the room's warm light from the top and a hairline brass edge,
+  /* Walnut, lit. The crate carries a hairline brass edge (no light of its own),
      over the deep walnut base — the same material language as the Library crate and Jobs station. */
   .playlists-bolder .crate {
     border-top-color: color-mix(in srgb, var(--bw-accent) 18%, var(--color-walnut-700));
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 30%),
       var(--wood-grain);
-    background-size: 100% 100%, 100% 240px;
+    background-size: 100% 240px;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2157,16 +2154,15 @@ body {
     letter-spacing: -0.012em;
   }
 
-  /* The checking counter is the focal walnut surface: the room's warm light from the top and a
+  /* The checking counter is the focal walnut surface: no light of its own, a
      hairline brass edge over the deep walnut base — the same material language as the Library crate
      and the Jobs station. No glass: the counter holds the Known/Needs/Optional lists. */
   .submissions-bolder .ops-counter {
     border-color: color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-size: 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2255,9 +2251,8 @@ body {
     /* Solid fallback: near-opaque dark walnut, so labels and the error clear AA without the blur. */
     background-color: color-mix(in srgb, var(--bw-surface) 93%, #000);
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 34%),
       var(--app-grain);
-    background-size: 100% 100%, 220px 220px;
+    background-size: 220px 220px;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.12);
   }
   .login-bolder .login-panel::after {
@@ -2327,15 +2322,14 @@ body {
     letter-spacing: -0.02em;
   }
 
-  /* Walnut, lit. The diagnostics crates carry the room's warm light from the top and a hairline
+  /* Walnut, lit. The diagnostics crates carry a hairline (no light of their own)
      brass top edge over the deep walnut grain — the same treatment as the Jobs station. Text on
      walnut-900 stays >= 14:1; the ~8% warm overlay barely shifts luminance, so WCAG AA holds. */
   .system-bolder .crate {
     border-top-color: color-mix(in srgb, var(--bw-accent) 18%, var(--color-walnut-700));
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 30%),
       var(--wood-grain);
-    background-size: 100% 100%, 100% 240px;
+    background-size: 100% 240px;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 }
@@ -2373,16 +2367,15 @@ body {
     letter-spacing: -0.012em;
   }
 
-  /* The bin is the page's one focal walnut surface: the room's warm light from the top and a hairline
+  /* The bin is the page's one focal walnut surface: a hairline
      brass edge over the deep walnut base — the same material language as the Library crate, the Jobs
      station and the Submissions counter. No glass: the bin holds the arrivals and the divider tabs. */
   .workbench-bolder .ops-bin {
     border-color: color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-size: 2560px 180px, auto;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 
@@ -2448,17 +2441,16 @@ body {
   }
 
   /* The selected transaction is the record pulled from the shelf: the one focal walnut surface, with
-     the room's warm light from the top, the interim walnut grain, a hairline brass edge, and the
+     the interim walnut grain (no light of its own), a hairline brass edge, and the
      shared brass left-rail (.brass-rail) marking it as the selected record. The ledger rows and the
      metadata/filesystem diffs stay open on rules below — walnut never sits behind that data. */
   .changes-bolder .changes-record {
     border: 1px solid color-mix(in srgb, var(--bw-accent) 18%, var(--ops-wood-rule));
     background-color: var(--ops-wood);
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.1), transparent 32%),
       var(--ops-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 45%);
-    background-size: 100% 100%, 2560px 180px, auto;
+    background-size: 2560px 180px, auto;
     box-shadow:
       inset 3px 0 0 var(--bw-accent),
       inset 4px 0 0 rgba(246, 223, 174, 0.25),
@@ -2525,18 +2517,17 @@ body {
     }
   }
 
-  /* The one wooden surface: the preferred-format order crate carries the room's warm light from the
-     top and a hairline brass edge over the walnut base — the same material language as the Library
+  /* The one wooden surface: the preferred-format order crate carries no light of its own, a
+     hairline brass edge over the walnut base — the same material language as the Library
      crate and the Jobs station. The rank badge is already pale brass (markup). No glass: it holds a
      list, and the Bolder Shelf keeps glass off lists and off form fields. */
   .settings-bolder .crate {
     border-top-color: color-mix(in srgb, var(--bw-accent) 18%, var(--color-walnut-700));
     background-image:
-      linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 30%),
       var(--wood-grain),
       linear-gradient(180deg, var(--ops-sheen), transparent 46%);
-    background-repeat: no-repeat, repeat, no-repeat;
-    background-size: 100% 100%, 100% 240px, 100% 100%;
+    background-repeat: repeat, no-repeat;
+    background-size: 100% 240px, 100% 100%;
     box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.1);
   }
 }
@@ -2561,6 +2552,7 @@ body {
     --rs-cream: #f1dfbf;
     --rs-ink: #2c1c11;
     --rs-rule: rgb(173 133 77 / 0.44);
+    --rs-lamp: rgb(255 204 140 / 0.3);
   }
 
   /* Header sign: the record crop on a phone, the full sign at its native 3:1 from sm up. */
@@ -2574,16 +2566,14 @@ body {
     align-items: center;
   }
   /* The header is a run of dark walnut floorboards (the owner's plank texture, as supplied), boards
-     about 37px tall so two seams cross the 72px bar; the neon's warm spill lies on the wood near the
-     sign. Linear light only (#612). */
+     about 37px tall so two seams cross the 72px bar; the sign's own light is the only light on the
+     boards (no CSS wash). */
   .shop-fascia {
     background-color: var(--color-walnut-900);
-    background-image:
-      linear-gradient(90deg, rgb(255 110 50 / 0.16), rgb(255 150 70 / 0.06) 28rem, transparent 44rem),
-      var(--rs-floorboards);
-    background-size: 100% 100%, auto 184px;
-    background-position: 0 0, 0 -54px;
-    background-repeat: no-repeat, repeat-x;
+    background-image: var(--rs-floorboards);
+    background-size: auto 184px;
+    background-position: 0 -54px;
+    background-repeat: repeat-x;
   }
 
   /* The private record archive behind the app: recessed walnut cabinets of record spines at the
@@ -2826,7 +2816,7 @@ body {
     width: 48%;
     height: 34%;
     border-radius: 50%;
-    background: rgb(255 172 92 / 0.5);
+    background: rgb(255 172 92 / 0.3);
     filter: blur(16px);
     pointer-events: none;
   }
@@ -2946,8 +2936,9 @@ body {
   }
   .crate-bin:hover:not(:disabled),
   .crate-bin:focus-visible {
+    /* A lift and a deeper shadow, never a brightness filter on the wood. */
     transform: translateY(-2px);
-    filter: brightness(1.1) drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
   }
   .crate-bin:active:not(:disabled) {
     transform: translateY(0);
@@ -2957,7 +2948,8 @@ body {
   }
   .crate-bin:disabled {
     cursor: default;
-    filter: grayscale(0.55) brightness(0.62) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    /* Empty: the bin recedes as a whole (opacity), the wood is never filtered. */
+    opacity: 0.5;
   }
 
   /* The open crate: heading and the way back on one row, then the printed letter strip. */
@@ -3035,8 +3027,31 @@ body {
   /* Artist dividers stand in walnut bins: wooden side rails, a dark interior, one shared front lip.
      Each divider is the kit's paper card with its sleeve edges peeking above, a live button. */
   .divider-bins {
+    position: relative;
+    isolation: isolate;
+    /* The lamp blends only with what is in the crate; the gap between bins stays the dark room. */
+    background: var(--bw-bg);
     display: grid;
     gap: clamp(0.75rem, 2vw, 1.5rem);
+  }
+  /* The one lamp over the open crate: a soft pool from above on the front dividers, falling off down
+     the crate. A blurred shape (never a radial gradient), soft-light so the ink stays dark and the
+     A-Z crates stay unlit. */
+  .divider-bins::before {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    top: -4rem;
+    left: 18%;
+    width: 64%;
+    height: min(26rem, 62%);
+    /* The pool starts at the crate's top edge: nothing above the crate is lit. */
+    clip-path: inset(4rem -50% -50% -50%);
+    border-radius: 50%;
+    background: var(--rs-lamp);
+    filter: blur(56px);
+    mix-blend-mode: soft-light;
+    pointer-events: none;
   }
   @media (min-width: 40rem) {
     .divider-bins {
@@ -3049,7 +3064,7 @@ body {
     padding: 0.75rem 0.5rem 0;
     border-inline: 0.75rem solid #4a2a17;
     border-image: var(--rs-wood) 30 stretch;
-    background: linear-gradient(90deg, #1e120b, #2a190e 50%, #170f0b);
+    background: var(--color-walnut-950);
     box-shadow: 0 10px 18px -8px rgb(0 0 0 / 0.8);
   }
   .divider-bin::after {
@@ -3082,14 +3097,14 @@ body {
   }
   .divider-card:focus-visible {
     z-index: 1;
-    filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
   }
   /* S4: the lift only where there is a hover; a tap never leaves a card raised. */
   @media (hover: hover) {
     .divider-card:hover {
       z-index: 1;
       transform: translateY(-2px);
-      filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+      filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
     }
     .divider-card:active {
       transform: translateY(0);
@@ -3124,7 +3139,7 @@ body {
     width: 56%;
     height: 48%;
     border-radius: 50%;
-    background: rgb(190 118 58 / 0.2);
+    background: rgb(190 118 58 / 0.14);
     filter: blur(48px);
     pointer-events: none;
   }

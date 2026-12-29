@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { coverOpacity } from '../src/components/CoverFlow';
 
@@ -102,6 +103,69 @@ describe('record store archive', () => {
     expect(room).toMatch(/var\(--rs-archive\)/);
     // Outside the Library a near-black band hides the shelved records behind the content.
     expect(css).toMatch(/\.archive-room:not\(\[data-room="library"\]\)::after \{[^}]*var\(--bw-bg\)/);
+  });
+
+  it('lights the header only from the sign: the floorboards carry no wash, the room no warm light', () => {
+    const fascia = css.match(/\.shop-fascia \{[^}]*\}/)![0];
+    expect(fascia).not.toMatch(/gradient/);
+    const body = css.match(/\nbody \{[^}]*\}/)![0];
+    expect(body).not.toMatch(/rgba\(226, 178, 92/);
+    // No panel carries the old brass "room light" wash, and the panels are satin (no top sheen).
+    expect(css).not.toMatch(/linear-gradient\(180deg, rgba\(226, 178, 92, 0\.(?:1|08)\), transparent/);
+    expect(css).toMatch(/--ops-sheen: transparent;/);
+  });
+
+  it('lights the open crate with one lamp, and leaves the A-Z crates unlit', () => {
+    expect(css.match(/\.divider-bins::before \{[^}]*\}/)![0]).toMatch(/filter: blur\([^)]+\)[\s\S]*mix-blend-mode: soft-light/);
+    expect(css).not.toMatch(/\.crate-bins?::(?:before|after)/);
+  });
+
+  it('builds the crates from dark wood, with the letter and the count clear on it', async () => {
+    const { data, info } = await sharp(resolve(__dirname, '../public/assets/record-store/alphabet-crate.webp'))
+      .raw().ensureAlpha().toBuffer({ resolveWithObject: true });
+    const region = (x0: number, y0: number, x1: number, y1: number) => {
+      const lums: number[] = [];
+      for (let y = Math.round(y0 * info.height); y < y1 * info.height; y += 1) {
+        for (let x = Math.round(x0 * info.width); x < x1 * info.width; x += 1) {
+          const i = (y * info.width + x) * 4;
+          if (data[i + 3] < 250) continue;
+          lums.push(0.2126 * lin(data[i] / 255) + 0.7152 * lin(data[i + 1] / 255) + 0.0722 * lin(data[i + 2] / 255));
+        }
+      }
+      return lums.sort((a, b) => a - b);
+    };
+    const at = (l: number[], q: number) => l[Math.floor(q * (l.length - 1))];
+    const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const toL = (y: number) => (y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y);
+    // The front plank (where the count is printed, CSS centre 50% / 82%): genuinely dark wood.
+    const plank = region(0.08, 0.74, 0.92, 0.95);
+    expect(toL(at(plank, 0.5))).toBeLessThanOrEqual(18);
+    // The count's cream on the plank's lightest tenth, and the ink letter on the card's darkest tenth.
+    expect(ratio(lum('#fff0d5'), at(plank, 0.9))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(lum('#2c1c11'), at(region(0.25, 0.32, 0.75, 0.62), 0.1))).toBeGreaterThanOrEqual(7);
+  });
+
+  it('never filters the wood: crate, divider and shelf states use lift, shadow and opacity only', () => {
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, sel]) => /crate|divider|recent-wall|cf-floor|shop-fascia/.test(sel));
+    expect(rules.length).toBeGreaterThan(10);
+    for (const [, sel, body] of rules) expect(body, sel.trim()).not.toMatch(/filter:[^;]*(?:brightness|grayscale|sepia|saturate)\(/);
+  });
+
+  it('stands the covers on a dark wood shelf', async () => {
+    const { data, info } = await sharp(resolve(__dirname, '../public/assets/record-store/walnut-shelf.webp'))
+      .raw().ensureAlpha().toBuffer({ resolveWithObject: true });
+    const lums: number[] = [];
+    // The top face, where the covers stand (rows 16-72 of 132, clear of the rounded ends).
+    for (let y = 16; y <= 72; y += 1) {
+      for (let x = 60; x < info.width - 60; x += 2) {
+        const i = (y * info.width + x) * 4;
+        lums.push(0.2126 * lin(data[i] / 255) + 0.7152 * lin(data[i + 1] / 255) + 0.0722 * lin(data[i + 2] / 255));
+      }
+    }
+    lums.sort((a, b) => a - b);
+    const y = lums[Math.floor(lums.length / 2)];
+    expect(116 * Math.cbrt(y) - 16).toBeLessThanOrEqual(16);
   });
 
   it('prints the paper grain on placeholder jackets only, never over a genuine cover', () => {
