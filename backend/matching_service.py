@@ -164,33 +164,77 @@ def _tied_rid(hit: Dict[str, Any]) -> str:
     return _s(hit.get("recording_id") or hit.get("mb_recording_id") or hit.get("mb_trackid")).strip().lower()
 
 
-def _tied_markers(title: str) -> set:
+def _tied_markers(title: str, disambiguation: str = "") -> set:
     from backend.matching.recording import recording_version_markers
-    return set(_version_markers(title)) | set(recording_version_markers(title))
+    return set(_version_markers(title)) | set(recording_version_markers(title, disambiguation))
+
+
+# ponytail: presentation suffixes of video/stream titles only; anything else
+# in brackets stays part of the title (and so blocks an exact name).
+_TIED_PRESENTATION_RE = re.compile(
+    r"\s*[(\[]\s*(?:official\s+)?(?:music\s+|lyric\s+)?(?:audio|video|lyrics|visuali[sz]er|hd|hq|4k)\s*[)\]]\s*$",
+    re.IGNORECASE)
+_TIED_TRACKNO_RE = re.compile(r"^\s*(?:\d{1,2}\s*[-_. ]+\s*)?\d{1,3}\s*[-_. ]+")
+_TIED_REQUEST_PREFIX_RE = re.compile(r"^\s*(?:\d{3}|\d{1,2}\s*-\s*\d{1,3})\s+")
+
+
+def _tied_independent_titles(path: str, original_name: str) -> List[str]:
+    """The file's own title as its SOURCE named it, never as we did. Only two
+    names qualify: the slskd sidecar's original (pre-rename) name, and the
+    source tail of a yt-dlp/SoundCloud name ("<NN-NN> <requested title> -
+    <source title>"; the requested part is ours). Any other on-disk name may be
+    our staging rename ("NN <target>", whose sidecar write is best effort), so
+    it counts for nothing and the tie goes to Review. Variants: the whole text
+    and its last " - " segment, without presentation suffixes."""
+    if original_name:
+        stem = _TIED_TRACKNO_RE.sub("", Path(_s(original_name)).stem)
+    else:
+        stem = Path(_s(path)).stem
+        if not (_TIED_REQUEST_PREFIX_RE.match(stem) and " - " in stem):
+            return []
+        stem = stem.split(" - ", 1)[1]
+    out: List[str] = []
+    for text in (stem, stem.rsplit(" - ", 1)[-1]):
+        text = _TIED_PRESENTATION_RE.sub("", text).strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def _tied_mislink_proof(hits: List[Dict[str, Any]], mb_tracks: List[Dict[str, Any]], release_recordings: set,
-                        release_artist: str, local_titles: List[str]) -> Optional[Tuple[Dict[str, Any], set]]:
-    """Missing-track proof only: the file's fingerprint names exactly one track
-    of the target release at AcoustID's top score, tied with other recordings
-    AcoustID links to the same fingerprint (mislinked submissions, e.g. the Al
-    Green "I Can't Get Next to You" fingerprint also linked to "Take Me to the
-    River"). The download verifier (verify_audio_against_request) already
-    accepts this; full-album alignment stays strict. Returns (track, the tied
-    recording IDs set aside) or None (Review). A tie is set aside only when it
-    is off the release, has a title, carries the same version markers as the
-    target (remix/edit/live/explicit/clean/... never), is not the same title by
-    another artist (a cover), is not a near-identical same-artist sibling
-    ("Pt 2", "Again", "Reprise") unless the file's own title names the target,
-    and the file's own titles (original download
-    name and embedded tag, never the circular staged name) do not match it
-    better than the target. A
-    weakly sourced target never confirms (strong_only_agrees)."""
+                        release_artist: str, *, independent_titles: List[str], other_titles: List[str],
+                        file_duration_s: float) -> Optional[Tuple[Dict[str, Any], set]]:
+    """Missing-track proof only. AcoustID links one fingerprint to every
+    recording anyone submitted for it, so the requested recording can share
+    the top score with mislinked ones (Al Green "I Can't Get Next to You" also
+    linked to "Take Me to the River"). The download verifier accepts that;
+    full-album alignment stays strict. This ALLOWLIST sets the ties aside only
+    on positive corroboration of the target; anything short of it is Review:
+
+    * exactly one release track holds the top score (>= the AcoustID floor);
+      every tied recording is off the release, titled, and carries the target's
+      version markers (title + MB disambiguation); the strong hits alone must
+      agree (a weakly sourced target never confirms);
+    * the file's own independent title (_tied_independent_titles: never the
+      staged name, never the embedded title we stamp at download) names the
+      target exactly (normalize_title); no local title, embedded included,
+      names a tie;
+    * the measured file length is within DURATION_MATCH_SECONDS of the target;
+    * a tie by another artist whose core title is the target's (a cover or a
+      "feat." variant) is refused;
+    * a tie with the target's exact title is set aside only when it passes the
+      canonical equivalence rule (artist, length, score, MusicBrainz
+      disambiguation; unknown fails closed).
+    Returns (track, the tied recording IDs set aside) or None."""
+    import helpers_mb  # late lookup: tests patch mb_recording_disambiguation
     from backend.matching import normalize_title
-    from backend.matching.recording import ACOUSTID_MIN_SCORE, ARTIST_STRONG
+    from backend.matching.normalize import normalize_track_title_for_matching as _core
+    from backend.matching.recording import (ACOUSTID_MIN_SCORE, ARTIST_STRONG, DURATION_MATCH_SECONDS,
+                                            _equivalence)
     from backend.matching.track_alignment import _hit_score, strong_only_agrees
     by_rid = {_s(t.get("mb_trackid")).strip().lower(): t for t in mb_tracks if t.get("mb_trackid")}
-    titles = [t for t in (_s(x).strip() for x in local_titles) if t]
+    own = {normalize_title(t) for t in independent_titles} - {""}
+    every_local = own | ({normalize_title(t) for t in other_titles} - {""})
 
     def run(rows):
         high = sorted(((r, _hit_score(r)) for r in rows if _tied_rid(r) and _hit_score(r) >= ACOUSTID_MIN_SCORE),
@@ -203,30 +247,38 @@ def _tied_mislink_proof(hits: List[Dict[str, Any]], mb_tracks: List[Dict[str, An
         targets = [r for r, sc in high if sc >= top and _tied_rid(r) in release_recordings]
         if len(on_release) != 1 or len({_tied_rid(r) for r in targets}) != 1:
             return None
-        track = by_rid[_tied_rid(targets[0])]
+        target_rid = _tied_rid(targets[0])
+        track = by_rid[target_rid]
         want_title = _s(track.get("title"))
-        want_markers = _tied_markers(want_title)
+        want_key = normalize_title(want_title)
+        want_ms = float(track.get("duration_ms") or 0)
+        if not (want_key in own and want_ms and file_duration_s
+                and abs(want_ms / 1000.0 - float(file_duration_s)) <= DURATION_MATCH_SECONDS):
+            return None
+        want_markers = _tied_markers(want_title, _s(track.get("disambiguation")))
         mislinks = set()
         for r in tier:
             rid = _tied_rid(r)
             if rid in on_release:
                 continue
             title = _s(r.get("title")).strip()
-            if not title or _tied_markers(title) != want_markers:
+            key = normalize_title(title)
+            if not key or _tied_markers(title, _s(r.get("disambiguation"))) != want_markers:
                 return None
-            if any(_canonical_similarity(t, title) > _canonical_similarity(t, want_title) for t in titles):
-                return None  # the file itself names the tied recording (every tie)
-            if _canonical_similarity(title, want_title) >= 0.78:
-                artist = _s(r.get("artist")).strip()
-                if not artist or _canonical_similarity(artist, release_artist) < ARTIST_STRONG:
-                    return None  # same song by someone else: a cover, not a mislink
-                if (normalize_title(title) != normalize_title(want_title)
-                        and not any(_canonical_similarity(t, want_title) > _canonical_similarity(t, title)
-                                    for t in titles)):
-                    # A near-identical sibling by the same artist ("Pt 2",
-                    # "Again", "Reprise", "II"): a different song only the
-                    # file's own title can tell apart. Without it, Review.
-                    return None
+            if key != want_key and key in every_local:
+                return None  # the file itself names the tied recording
+            artist = _s(r.get("artist")).strip()
+            same_artist = bool(artist) and _canonical_similarity(artist, release_artist) >= ARTIST_STRONG
+            if not same_artist and _core(title) == _core(want_title):
+                return None  # the target's song by someone else: a cover or a variant
+            if key == want_key:
+                eq = _equivalence([r], expected=target_rid, expected_title=want_title,
+                                  expected_artist=release_artist, expected_duration_ms=want_ms,
+                                  expected_disambiguation=_s(track.get("disambiguation")),
+                                  embedded_recording_id="", file_duration_s=file_duration_s,
+                                  disambiguation_fn=helpers_mb.mb_recording_disambiguation)
+                if not eq["accepted"]:
+                    return None  # same title, not proven the same recording
             mislinks.add(rid)
         return track, mislinks
 
@@ -356,9 +408,11 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
         confirmed = [t for t, ev in statuses if ev.confirmed]
         tied = None if confirmed or not hits else _tied_mislink_proof(
             hits, mb_tracks, release_recordings, release_artist,
-            # Independent local titles only: the staged name was set by us
-            # to the target and is circular evidence.
-            [original_name, _s(row.get("embedded_title"))])
+            independent_titles=_tied_independent_titles(path, original_name),
+            # The embedded title is stamped from the requested title at
+            # download, so it can only refuse (name a tie), never corroborate.
+            other_titles=[_s(row.get("embedded_title"))],
+            file_duration_s=measured)
         if tied:
             # Confirmed with the tolerated mislinks set aside; the evaluator
             # below sees only the remaining hits, and the evidence is kept.
