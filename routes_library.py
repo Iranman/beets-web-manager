@@ -33,7 +33,7 @@ from backend.import_reconciliation_service import _run_artist_folder_reconcile_f
 from backend.import_review_service import _metadata_transaction_pending_fields, _redact_unmatched_draft_tracks
 from backend.import_service import _coerce_library_import_all_album, _library_import_all_read_last, _library_import_all_record, _library_import_all_write_last, _start_reimport_disk_job_internal, start_reimport_disk
 from backend.job_service import _running_job_of_type, _wait_for_child_job
-from backend.library_service import album_tracks_with_disk_files, library_mbid_status_payload, AttachRecordingCancelled, _album_db_folder_from_item_paths, _album_genre_value, _apply_genre_to_album, _artist_id_alias_groups, _fetch_discography, _folder_placeholder_summary, _get_last_scan, _legacy_local_scan_enabled, _library_track_dict, _reconstruct_track_recording_candidates, _release_attach_recording_item, _require_attach_stage_success, _reserve_attach_recording_item, _resolve_artist_alias_mbid, _scan_folder_name_placeholders, _apply_folder_name_placeholders, _apply_folder_mbid_names, _rollback_folder_placeholder_apply, _scan_leaked_db_paths, _strip_year_from_album_name, MISSING_MB_KINDS, MISSING_MB_SORTS, album_dict, get_library_payload, library_missing_mb_payload, item_dict, item_dict_full, start_fetch_missing_art, start_library_fix_genres
+from backend.library_service import library_snapshot_status, request_library_full_rescan, album_tracks_with_disk_files, library_mbid_status_payload, AttachRecordingCancelled, _album_db_folder_from_item_paths, _album_genre_value, _apply_genre_to_album, _artist_id_alias_groups, _fetch_discography, _folder_placeholder_summary, _get_last_scan, _legacy_local_scan_enabled, _library_track_dict, _reconstruct_track_recording_candidates, _release_attach_recording_item, _require_attach_stage_success, _reserve_attach_recording_item, _resolve_artist_alias_mbid, _scan_folder_name_placeholders, _apply_folder_name_placeholders, _apply_folder_mbid_names, _rollback_folder_placeholder_apply, _scan_leaked_db_paths, _strip_year_from_album_name, MISSING_MB_KINDS, MISSING_MB_SORTS, album_dict, get_library_payload, library_missing_mb_payload, item_dict, item_dict_full, start_fetch_missing_art, start_library_fix_genres
 from backend.maintenance_service import ARTIST_PHOTO_BACKFILL_JOB_TYPE, _SCAN_STATE, _do_scan_job, start_artist_photo_backfill
 from backend.matching_service import _ai_api_key, _album_mb_completeness, _album_mb_match_plan, _disc_cache, _disc_cache_discogs, _disc_cache_discogs_lock, _disc_cache_lock, _invalidate_lib_cache, _match_tracks_from_mb, _remove_album_track_items
 from backend.musicbrainz_service import _discogs_artist_discography, _ensure_release_group_art, _mb_release_group_for_release
@@ -2342,15 +2342,16 @@ def library_missing_mb_ids_batch_apply():
 
 @app.get("/api/library")
 def library_full():
-    """Library listing, served without a synchronous NFS disk walk on the request.
+    """Library listing, served without walking the music folder on the request.
 
     With ?limit=N(&offset=M): fast paginated flat item rows straight from the engine.
-    Without a limit: the artists/albums tree from the shared cache if warm, else an
-    engine-only fast tree built with no disk access; either way the disk reconciliation
-    (files missing on disk -> red, disk-only/not-imported files) runs as a background
-    job_engine job and warms the cache for subsequent loads. The response's
-    ``reconciled`` flag is True once the served payload includes that disk state.
-    ?refresh=1 schedules a background rebuild (it no longer blocks the request).
+    Without a limit: the artists/albums tree from the saved Library snapshot
+    (files missing on disk -> red, disk-only/not-imported files), whatever its age;
+    with no snapshot yet, an engine-only fast tree built with no disk access while the
+    snapshot is built in the background. A page load never starts a walk of the music
+    folder. The response's ``reconciled`` flag is True once the served payload includes
+    the disk state; ``snapshot.status`` is initializing / updating / ready.
+    ?refresh=1 asks for a targeted update of what changed, never a full walk.
     """
     limit_arg = request.args.get("limit")
     if limit_arg is not None:
@@ -2978,6 +2979,22 @@ def library_import_all_retry_failed():
         json={"albums": albums, "retry_failed": True},
     ):
         return library_import_all()
+
+
+@app.get("/api/library/snapshot/status")
+def library_snapshot_status_route():
+    """The Library snapshot: when it was built, the next full walk, the last
+    run's trigger, scope, folders examined, discrepancies, changes and
+    duration, and the settings (System > Maintenance). Read only."""
+    return jsonify(library_snapshot_status())
+
+
+@app.post("/api/library/snapshot/rescan")
+def library_snapshot_rescan_route():
+    """Ask for a full walk of the music folder now. It starts at once, after
+    the running update, or -- deferred, bounded -- after a running import,
+    Clean All or Find Music build."""
+    return jsonify(request_library_full_rescan())
 
 
 @app.post("/api/library/scan")

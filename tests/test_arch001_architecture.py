@@ -267,6 +267,8 @@ class ApiContractTests(unittest.TestCase):
             ("/api/dedup/reviewed-cleanup/plan", "dedup_reviewed_cleanup_plan"),
             ("/api/library/album-duplicate-analysis", "library_album_duplicate_analysis_last"),
             ("/api/library/album-duplicate-analysis", "library_album_duplicate_analysis_run"),
+            ("/api/library/snapshot/status", "library_snapshot_status_route"),
+            ("/api/library/snapshot/rescan", "library_snapshot_rescan_route"),
             ("/api/library/untracked-inventory", "library_untracked_inventory_last"),
             ("/api/library/untracked-inventory", "library_untracked_inventory_run"),
             ("/api/library/album-duplicate-analysis/plan-merge", "library_album_row_merge_plan"),

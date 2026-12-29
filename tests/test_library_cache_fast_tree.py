@@ -64,11 +64,11 @@ class FastTreeTests(unittest.TestCase):
         fast = {"ok": True, "artists": [], "stats": {}, "reconciled": False, "reconciling": True}
         with mock.patch.object(ls, "library_cache", cache), \
              mock.patch.object(ls, "_build_library_payload_fast", return_value=fast) as build, \
-             mock.patch.object(ls, "_schedule_library_reconcile") as schedule:
+             mock.patch.object(ls, "_start_library_snapshot_job") as start:
             ls._get_library_payload(block=False)
             ls._get_library_payload(block=False)
         self.assertEqual(build.call_count, 1)
-        self.assertEqual(schedule.call_count, 2)  # deduped by job_engine, as before
+        start.assert_not_called()  # the scheduler tick builds the snapshot, never a page load
 
 
 if __name__ == "__main__":

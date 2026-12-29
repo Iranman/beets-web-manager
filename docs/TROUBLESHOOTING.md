@@ -218,7 +218,15 @@ See `fpcalc_missing` in [Embedded Beets self-test codes](#embedded-beets-self-te
 
 ### 16e. A Lidarr import (or another change made outside Web Manager) is not in the Library yet
 
-The Library page serves a cached tree and checks the files on disk in a background "Library disk reconciliation" job. Changes Web Manager makes itself (imports, moves, tag edits) refresh the Library at once. A change made by another program, such as a Lidarr import into the music folder, appears after the next disk walk. A page load starts that walk once the cached tree is older than the longer of 3 minutes and four times the last walk's duration, capped at 15 minutes. On a large library whose walk takes 35 minutes, such a change can therefore take up to about 50 minutes to appear. The trade-off is deliberate: without this window an open Library tab restarted the full walk every 3 minutes, which kept the disk busy and got in the way of backups and deploys. To see a change sooner, request `/api/library?refresh=1`, which starts a walk at once. Each walk's job records `metadata.trigger` (`cold-cache`, `stale-cache` or `refresh`) and `metadata.started_by`.
+The Library page serves a saved snapshot of the music folder; opening or refreshing the page never walks the disk. System > Maintenance shows when the snapshot was built, when the next full walk runs and what the last update did.
+
+* Changes Web Manager makes (imports, moves, deletes, tag edits) update the folders they touched within about half a minute.
+* A Lidarr import shows within `LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES` (5) when Lidarr is configured: Web Manager reads Lidarr's import history and rescans the artist folders it names. If the status shows a Lidarr error (`unavailable`, `rate_limited`, `authentication_error`, `bad_data`), the poll waits longer each time, up to an hour; check `LIDARR_URL` and `LIDARR_KEY`.
+* Other changes made outside Web Manager (copying files in, the `beet` command line, another tool) show after the next check of the top-level folder dates (`LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES`, 60). A file replaced inside an existing album folder does not change its artist folder's date: it shows after the daily full walk (`LIBRARY_SNAPSHOT_FULL_TIME`, 04:00).
+* To see everything at once, use System > Maintenance > Rescan library folders (`POST /api/library/snapshot/rescan`). It waits, for at most `LIBRARY_SNAPSHOT_DEFER_MAX_HOURS` (3), while an import, Clean All or Find Music build runs.
+* With `LIBRARY_SNAPSHOT_AUTO=0` only Web Manager's own changes and manual rescans update the snapshot.
+
+Each update is a "Library disk reconciliation" job in Jobs with `metadata.scope` (`full` or `targeted`) and `metadata.trigger` (`initial`, `scheduled`, `manual`, `retry` or `change`); its log line gives the folders read, the items added, removed and moved, the missing files, the disk-only albums and the duration.
 
 ### 16f. An artist has no photo, or still shows an old photo
 
