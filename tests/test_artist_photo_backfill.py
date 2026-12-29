@@ -386,5 +386,92 @@ class BackfillJobStoreTests(_Base):
         self.assertEqual(start.call_count, 1)
 
 
+class BackfillQaEdgeTests(_Base):
+    """QA (#1015 @ 35d38756): restart, 429 storm, sticky flag, stamps, no deletes."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = _FakeProviders()
+        p = mock.patch.object(aws.provider_boundary, "opened_public", side_effect=self.fake.opened_public)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _job(self, mbids, cancel=None):
+        with mock.patch.object(aws, "_library_artist_mbids", return_value=mbids):
+            return ms._artist_photo_backfill_run([], cancel or _Cancel(), lambda **kw: None)
+
+    def test_restart_mid_run_resumes_without_re_asking_and_then_completes(self):
+        self._write_legacy()
+
+        class _CancelAfterFirst(_Cancel):
+            def __init__(self):
+                super().__init__()
+                self.checks = 0
+
+            @property
+            def requested(self):
+                self.checks += 1
+                return self.checks > 1  # first artist runs, then "the container stops"
+
+        first = self._job([MBID, A], _CancelAfterFirst())
+        self.assertEqual((first["verified"], first["remaining"], first["complete"]), (1, 1, False))
+        self.assertFalse(aws.artist_photo_verified_only())
+        self.fake.calls.clear()
+        aws._artist_photo_backfill_complete_memo[0] = False
+        aws._legacy_artist_cache_memo.clear()  # a new process
+        self.fake.routes["musicbrainz.org"] = _http(404)  # A: MusicBrainz has no such artist -> verified miss
+        second = self._job([MBID, A])
+        self.assertTrue(second["complete"])
+        self.assertTrue(all("musicbrainz.org" in u and A in u for u in self.fake.calls), self.fake.calls)
+
+    def test_429_storm_is_bounded_never_caches_a_miss_and_never_completes(self):
+        self._write_legacy()
+        self.fake.routes["musicbrainz.org"] = urllib.error.HTTPError(
+            "https://x", 429, "x", {"Retry-After": "600"}, io.BytesIO(b""))
+        mbids = sorted({f"{i:08d}-1111-1111-1111-111111111111" for i in range(30)})
+        with mock.patch.object(ms, "_BACKFILL_RATE_LIMIT_MAX_SECONDS", 1200):
+            result = self._job(mbids)
+        # cooldown is never expired in simulated time: one request, then nothing
+        self.assertEqual(len(self.fake.calls), 1)
+        self.assertEqual((result["failed"], result["complete"]), (30, False))
+        self.assertFalse(list((self.root / "verified").glob("*-1111-*.json")))
+        self.assertFalse(aws.artist_photo_verified_only())
+
+    def test_beets_read_failure_never_sets_complete(self):
+        self._write_legacy()
+        with mock.patch.object(aws, "_library_artist_mbids", side_effect=RuntimeError("beets down")):
+            with self.assertRaises(RuntimeError):
+                ms._artist_photo_backfill_run([], _Cancel(), lambda **kw: None)
+        self.assertFalse(aws._artist_photo_backfill_state().get("complete"))
+        self.assertFalse(aws.artist_photo_verified_only())
+
+    def test_legacy_files_survive_a_full_run_and_the_switch(self):
+        key = self._write_legacy()
+        before = sorted(p.name for p in self.root.iterdir() if p.is_file())
+        self.assertTrue(self._job([MBID])["complete"])
+        self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.is_file()), before)
+        self.assertEqual(aws._legacy_artist_photo_file(key), ("", ""))
+
+    def test_malformed_folder_stamps_contribute_nothing(self):
+        from tests.test_projected_reads import _Adapter
+        from backend.beets_adapter import StockBeetsLibrary
+        music = self.root / "music"
+        music.mkdir()
+        good = "44444444-4444-4444-4444-444444444444"
+        for name in (f"Lidarr Only ({good.upper()})", "Short (1234-5678)", f"Trailing ({A}) extra",
+                     f"No Parens {B}", f"Bad Hex (zzzzzzzz-{A[9:]})", f"Too Long ({A}0)", "()", f"Brace {{{C}}}"):
+            (music / name).mkdir()
+        with mock.patch.object(aws, "lib", StockBeetsLibrary(_Adapter([], [], True))), \
+                mock.patch.object(aws, "MUSIC_ROOT", music):
+            self.assertEqual(aws._library_artist_mbids(), sorted([good, C]))
+
+    def test_auto_gate_without_legacy_files_serves_nothing_old(self):
+        (self.root / "verified").mkdir()
+        (self.root / "verified" / f"{A}.json").write_text("{}", encoding="utf-8")
+        (self.root / "notes.json").write_text("{}", encoding="utf-8")  # not a legacy key
+        self.assertTrue(aws.artist_photo_verified_only())
+        self.assertIsNone(ms._artist_photo_backfill_tick())
+
+
 if __name__ == "__main__":
     unittest.main()
