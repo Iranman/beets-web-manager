@@ -21,6 +21,7 @@ from backend.beets_adapter import BeetsAdapter, BeetsAdapterError, BeetsAdapterN
 JAY = "f82bcf78-5b69-4622-a5ef-73800768d9ac"
 YE = "164f0d73-1234-4e2c-8743-d77bf2191051"
 LID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+EWF = "535afeda-2538-435d-9dd1-5e10be586774"
 
 
 def setUpModule():
@@ -46,11 +47,18 @@ class CollaborationListFieldTests(unittest.TestCase):
         beets_web_app.config["INCLUDE_PATHS"] = True
         beets_web_app.config["TESTING"] = True
         # Beets' real layout: credit folders stamped with the FIRST artist's MBID.
-        for name, ids, rg, folder in (("Jay-Z & Kanye West", [JAY, YE], "1", f"Jay-Z & Kanye West ({JAY})"),
-                                      ("Jay-Z feat. Kanye West", [JAY, YE], "2", f"Jay-Z feat. Kanye West ({JAY})"),
-                                      ("Jay-Z", [JAY], "3", f"Jay-Z ({JAY})"),
-                                      ("Legacy & Partner", [], "4", "Legacy & Partner")):
-            album = Album(album=f"A{rg}", albumartist=name, mb_albumartistid=JAY, mb_albumartistids=ids,
+        rows = (("Jay-Z & Kanye West", [JAY, YE], "1", f"Jay-Z & Kanye West ({JAY})"),
+                ("Jay-Z feat. Kanye West", [JAY, YE], "2", f"Jay-Z feat. Kanye West ({JAY})"),
+                ("Jay-Z", [JAY], "3", f"Jay-Z ({JAY})"),
+                ("Legacy & Partner", [], "4", "Legacy & Partner"),
+                # NB-1: legacy rows (no mb_albumartistids) with "," and "vs." credits.
+                ("Drake, Rihanna", [], "5", "Drake, Rihanna"),
+                ("Drake vs. Rihanna", [], "6", "Drake vs. Rihanna"),
+                # A band name with a comma whose row DOES carry its one MBID keeps it.
+                ("Earth, Wind & Fire", [EWF], "7", f"Earth, Wind & Fire ({EWF})"))
+        for name, ids, rg, folder in rows:
+            album = Album(album=f"A{rg}", albumartist=name, mb_albumartistid=EWF if rg == "7" else JAY,
+                          mb_albumartistids=ids,
                           mb_releasegroupid=f"00000000-0000-0000-0000-00000000000{rg}")
             self.lib.add(album)
             art = self.root / folder / f"A{rg}" / "cover.jpg"
@@ -92,6 +100,9 @@ class CollaborationListFieldTests(unittest.TestCase):
             self.assertEqual(aws._artist_library_identity("Jay-Z & Kanye West"), ("", ""))
             self.assertEqual(aws._artist_library_identity("Jay-Z feat. Kanye West"), ("", ""))
             self.assertEqual(aws._artist_library_identity("Legacy & Partner"), ("", ""))  # NB-A
+            self.assertEqual(aws._artist_library_identity("Drake, Rihanna"), ("", ""))  # NB-1
+            self.assertEqual(aws._artist_library_identity("Drake vs. Rihanna"), ("", ""))  # NB-1
+            self.assertEqual(aws._artist_library_identity("Earth, Wind & Fire")[0], EWF)
             self.assertEqual(aws._artist_library_identity("Jay-Z"), (JAY, f"/api/albums/{self.solo_id}/art"))
 
     def test_library_payload_entries(self):
@@ -129,6 +140,8 @@ class CollaborationListFieldTests(unittest.TestCase):
                 self.assertEqual(ids[name], "", name)
         self.assertIn("Jay-Z feat. Kanye West", ids)
         self.assertIn("Legacy & Partner", ids)
+        self.assertEqual((ids.get("Drake, Rihanna"), ids.get("Drake vs. Rihanna")), ("", ""))  # NB-1
+        self.assertEqual(ids.get("Earth, Wind & Fire"), EWF)
         self.assertEqual(ids["Jay-Z"], JAY)
         self.assertEqual(ids.get("Lidarr Only"), LID)
 

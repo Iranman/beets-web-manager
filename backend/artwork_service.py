@@ -466,7 +466,10 @@ def _mbid_values(value: Any) -> List[str]:
     return [m.lower() for m in _ANY_UUID_RE.findall(_s(value))]
 
 
-_FEAT_CREDIT_RE = re.compile(r"\s(?:feat\.?|ft\.?|featuring)\s", re.IGNORECASE)
+# Legacy rows only (no mb_albumartistids): any of these reads as two or more
+# artists. "Tyler, The Creator" / "Earth, Wind & Fire" in that state lose the
+# photo too: withholding beats showing another artist's.
+_FEAT_CREDIT_RE = re.compile(r"\s(?:feat\.?|ft\.?|featuring|vs\.?|/)\s|,\s", re.IGNORECASE)
 
 
 def _album_is_collaboration(album: Dict[str, Any]) -> bool:
