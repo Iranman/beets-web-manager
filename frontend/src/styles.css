@@ -101,6 +101,7 @@
   --bw-accent-polish: linear-gradient(180deg, #e9bd68 0%, #d39e3f 52%, #bc8a33 100%);
   --bw-accent-sheen: linear-gradient(180deg, rgba(255, 244, 222, 0.42), rgba(255, 244, 222, 0) 46%);
   --bw-patina: #8f6420;
+  /* 56px on a phone (the neon record), 72px from sm up (the full sign at its native 3:1). */
   --bw-header-h: 3.5rem;
   /* Motion tokens: one small set. Hover is quick, press quicker, a lift is the longest at 180ms.
      The global prefers-reduced-motion rule already caps all transitions to ~0ms, so these are the
@@ -119,6 +120,20 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+@media (min-width: 40rem) {
+  :root {
+    --bw-header-h: 4.5rem;
+  }
+}
+  /* Under 360px the tabs tighten (12.5px type, 2px padding) so all four fit beside the
+     record and the System button at 320px; the row still scrolls if a label grows. */
+  @media (max-width: 22.49rem) {
+    [data-testid='primary-nav'] > a {
+      padding-inline: 0.125rem;
+      font-size: 0.78125rem;
+    }
+  }
 
 /* Backstop only (#607): overflowing elements are fixed at their source. `clip`
    (unlike `hidden`) creates no scroll container, so position: sticky still works. */
@@ -331,26 +346,6 @@ body {
     cursor: not-allowed;
   }
 
-  /* No artist portrait: initials on a record label ringed by grooves. */
-  .lib-groove {
-    border-radius: inherit;
-    /* Grooves drawn as concentric SVG rings (zinc-800 on zinc-950), not a gradient. */
-    background: var(--color-zinc-950) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%232e2721' stroke-width='1'%3E%3Ccircle cx='50' cy='50' r='10'/%3E%3Ccircle cx='50' cy='50' r='13'/%3E%3Ccircle cx='50' cy='50' r='16'/%3E%3Ccircle cx='50' cy='50' r='19'/%3E%3Ccircle cx='50' cy='50' r='22'/%3E%3Ccircle cx='50' cy='50' r='25'/%3E%3Ccircle cx='50' cy='50' r='28'/%3E%3Ccircle cx='50' cy='50' r='31'/%3E%3Ccircle cx='50' cy='50' r='34'/%3E%3Ccircle cx='50' cy='50' r='37'/%3E%3Ccircle cx='50' cy='50' r='40'/%3E%3Ccircle cx='50' cy='50' r='43'/%3E%3Ccircle cx='50' cy='50' r='46'/%3E%3Ccircle cx='50' cy='50' r='49'/%3E%3Ccircle cx='50' cy='50' r='52'/%3E%3Ccircle cx='50' cy='50' r='55'/%3E%3Ccircle cx='50' cy='50' r='58'/%3E%3Ccircle cx='50' cy='50' r='61'/%3E%3Ccircle cx='50' cy='50' r='64'/%3E%3Ccircle cx='50' cy='50' r='67'/%3E%3Ccircle cx='50' cy='50' r='70'/%3E%3C/g%3E%3C/svg%3E") center / cover no-repeat;
-  }
-  .lib-label {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 58%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: var(--color-brass-900);
-    color: var(--color-brass-200);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1;
-  }
-
   /* Sleeves have depth: two sleeves showing behind in the crate, paper tooth on the face. */
   .sleeve {
     position: relative;
@@ -500,7 +495,7 @@ body {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     font-family: var(--font-display);
     font-size: clamp(1.125rem, 6cqi, 2rem);
     font-weight: 600;
@@ -547,7 +542,8 @@ body {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem 1.75rem;
   }
-  @container (min-width: 28rem) {
+  /* Two columns only on a wide back, so a long title keeps a readable measure. */
+  @container (min-width: 36rem) {
     .sleeve-sides {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -754,30 +750,6 @@ body {
     to { opacity: 1; }
   }
 
-  /* A cover blown up and tinted behind a header; the walnut ground shows when there is no art. */
-  .lib-backdrop {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    overflow: hidden;
-    background-color: var(--color-walnut-900);
-    background-image: var(--wood-grain);
-  }
-  .lib-backdrop > img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: blur(40px) saturate(1.2);
-    transform: scale(1.3);
-    opacity: 0.6;
-  }
-  .lib-backdrop::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--color-graphite-950) 92%, transparent) 0%, color-mix(in srgb, var(--color-graphite-950) 55%, transparent) 60%, color-mix(in srgb, var(--color-graphite-950) 75%, transparent) 100%);
-  }
-
   /* Header shelf: a few sleeves leaning on a walnut ledge. */
   .lib-shelf {
     display: flex;
@@ -905,15 +877,21 @@ body {
     background-image: var(--wood-grain);
     background-size: max(100%, 1200px) 240px;
   }
-  /* The shelf: a dark lacquered board under the sleeves; the reflections sit on its gloss. */
+  /* The shelf: a thin walnut plank under the sleeves, its lit top face and darker front edge
+     split by a seam, casting a soft shadow down the stage. */
   .cf-floor {
     position: absolute;
     right: 0;
-    bottom: 0;
     left: 0;
-    background: color-mix(in srgb, var(--color-zinc-950) 82%, transparent);
+    height: 1.375rem;
     border-top: 1px solid color-mix(in srgb, var(--color-brass-300) 22%, var(--color-walnut-700));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-zinc-50) 8%, transparent);
+    background:
+      linear-gradient(180deg, rgb(255 226 178 / 0.12), transparent 38%),
+      linear-gradient(180deg, transparent 44%, rgb(8 5 3 / 0.55) 44%, rgb(8 5 3 / 0.55) 50%, rgb(8 5 3 / 0.22) 50%),
+      var(--wood-grain),
+      var(--color-walnut-700);
+    background-size: 100% 100%, 100% 100%, max(100%, 1200px) 240px, auto;
+    box-shadow: 0 16px 24px -12px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 236 200 / 0.1);
   }
   /* Its own stacking context: the sleeves' and arrows' z-index never climb over a dialog. */
   .cf-frame {
@@ -965,7 +943,7 @@ body {
     margin-top: 2px;
     overflow: hidden;
     transform: scaleY(-1);
-    opacity: 0.32;
+    opacity: 0.18;
     pointer-events: none;
     mask-image: linear-gradient(to top, #000, transparent 45%);
   }
@@ -1006,6 +984,7 @@ body {
     font-size: 1.75rem;
     line-height: 1;
   }
+  /* The arrows stay on the shelf while a turned sleeve grows the stage (top is set inline). */
   .cf-nav.is-prev {
     left: 0.5rem;
   }
@@ -1352,7 +1331,7 @@ body {
     box-shadow: inset 0 2px 0 var(--bw-accent);
   }
 
-  /* Sleeves: the album cover at a fixed size, or authored sleeve paper with a record half out. */
+  /* Sleeves: the album cover at a fixed size, or the ivory stock jacket (.art-ph) when there is none. */
   .ops-sleeve {
     position: relative;
     display: inline-flex;
@@ -1369,31 +1348,6 @@ body {
     height: 100%;
     object-fit: cover;
   }
-  .ops-sleeve-blank {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-  .ops-sleeve-blank .ops-vinyl {
-    fill: var(--ops-vinyl);
-  }
-  .ops-sleeve-blank .ops-groove {
-    fill: none;
-    stroke: var(--ops-groove);
-    stroke-width: 1;
-  }
-  .ops-sleeve-blank .ops-label {
-    fill: var(--bw-accent);
-  }
-  .ops-sleeve-blank .ops-paper {
-    fill: var(--ops-paper);
-  }
-  .ops-sleeve-blank .ops-print {
-    stroke: var(--ops-paper-ink);
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-
   /* The listening station: the page's one wooden surface, the running job on its platter. */
   .ops-station {
     padding: clamp(1.25rem, 1rem + 1.5vw, 2.25rem);
@@ -1491,7 +1445,7 @@ body {
     grid-area: 1 / 1;
     position: relative;
   }
-  .ops-record-label .ops-sleeve-blank {
+  .ops-record-label .art-ph {
     display: none;
   }
   .ops-spindle {
@@ -1773,95 +1727,6 @@ body {
      the selected row"). Patina edge plus a polished inner glow, so selection reads as signal. */
   .brass-rail { box-shadow: inset 3px 0 0 var(--bw-accent), inset 4px 0 0 rgba(246, 223, 174, 0.25); }
 
-  /* The liner-note stat header: a page-top band of oversized display counts over the shelf behind
-     it. The ONE frosted-glass moment (warm glass, a seasoning): a translucent walnut panel that
-     blurs the album art and texture behind it. A near-opaque solid is the fallback where
-     backdrop-filter is unsupported; the fill stays dark enough that cream text clears WCAG AA over
-     any cover. Glass lives on this frame only, never behind the lists below. */
-  .lib-liner {
-    position: relative;
-    overflow: hidden;
-    border-radius: 16px;
-    border: 1px solid var(--bw-border);
-    /* Solid fallback: a dark walnut, essentially opaque. */
-    background-color: color-mix(in srgb, var(--bw-surface) 94%, #000);
-    background-image: linear-gradient(180deg, rgba(226, 178, 92, 0.08), transparent 42%), var(--app-grain);
-    background-size: 100% 100%, 220px 220px;
-    box-shadow: inset 0 1px 0 rgba(246, 223, 174, 0.14), 0 18px 40px -28px #000;
-    padding: clamp(1.1rem, 0.8rem + 1.6vw, 2rem) clamp(1.1rem, 0.8rem + 1.6vw, 2.25rem);
-    transition: padding var(--dur-lift) var(--ease-out);
-  }
-  /* A hairline brass edge along the top: the lamp glancing off the frame. */
-  .lib-liner::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    box-shadow: inset 0 0 0 1px rgba(246, 223, 174, 0.1);
-  }
-  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .lib-liner {
-      /* Warm glass: translucent enough to read the art behind, opaque enough to keep text AA. */
-      background-color: color-mix(in srgb, var(--bw-surface) 74%, transparent);
-      -webkit-backdrop-filter: blur(18px) saturate(1.15);
-      backdrop-filter: blur(18px) saturate(1.15);
-    }
-  }
-  .lib-liner-figures {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.4rem 2.25rem;
-  }
-  /* Oversized, confident display counts (Framer-level type scale). Each count stays one text node
-     ("N artists") so it reads as a unit; serif on big counters is allowed in this direction. */
-  .lib-liner-figure {
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: clamp(1.9rem, 1.2rem + 3.2vw, 3.1rem);
-    line-height: 1.02;
-    letter-spacing: -0.01em;
-    color: var(--bw-text);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .lib-liner-figure.is-unknown { color: var(--bw-muted); }
-  /* Why the counts are approximate, and the way to re-read them. Stays visible when the band
-     collapses: the marker on the counts must always have its explanation in reach. */
-  .lib-liner-approx {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 1rem;
-    margin-top: 0.5rem;
-    font-size: 0.875rem;
-    color: var(--bw-muted);
-  }
-  .lib-liner-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1.25rem;
-    margin-top: 0.9rem;
-    transition: opacity var(--dur-hover) var(--ease-out), max-height var(--dur-lift) var(--ease-out);
-    max-height: 3rem;
-    overflow: hidden;
-  }
-  /* Collapsed (on scroll, or narrow): the band tightens and the metadata line folds away, leaving
-     the counts as one compact row. Scanability first. */
-  .lib-liner.is-collapsed {
-    padding-top: clamp(0.65rem, 0.5rem + 0.6vw, 0.9rem);
-    padding-bottom: clamp(0.65rem, 0.5rem + 0.6vw, 0.9rem);
-  }
-  .lib-liner.is-collapsed .lib-liner-figure {
-    font-size: clamp(1.35rem, 1.05rem + 1.2vw, 1.75rem);
-  }
-  .lib-liner.is-collapsed .lib-liner-meta {
-    max-height: 0;
-    margin-top: 0;
-    opacity: 0;
-  }
-
   /* Album art as hero (Library-scoped, so Playlists' .sleeve is untouched). A record-sleeve
      treatment on the crate/flow sleeves: an inner edge highlight, a spine strip down the left, and
      on hover a 4px lift with a soft shadow and a thin brass edge. */
@@ -1908,21 +1773,6 @@ body {
       0 0 0 2px color-mix(in srgb, var(--bw-accent) 88%, transparent),
       0 18px 32px -12px #000,
       0 2px 0 var(--color-walnut-950);
-  }
-
-  /* Designed placeholder (no art): the blank sleeve keeps the album initial in the display serif. */
-  .lib-sleeve-initial {
-    position: absolute;
-    left: 10%;
-    bottom: 9%;
-    z-index: 3;
-    font-family: var(--font-display);
-    font-size: clamp(1.25rem, 0.9rem + 2.4vw, 2.5rem);
-    font-weight: 600;
-    line-height: 1;
-    color: var(--color-brass-200);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-    pointer-events: none;
   }
 
   /* Cover Flow: the centred sleeve wears the brass edge, so the active one reads as selected. */
@@ -2665,3 +2515,812 @@ body {
   }
 }
 /* ── end Bolder Settings ─────────────────────────────────────────────────────────────────────── */
+
+/* ── Record store Library (DESIGN.md "Record store Library") ──────────────────────────────────────
+   The header's neon sign on walnut, the Recently Added wall, the # and A-Z crates, the artist divider
+   cards and the in-place sleeve flip on the Cover Flow shelf. The physical materials are the owner's
+   record-store kit (frontend/public/assets/record-store); every word on them is live HTML. */
+@layer components {
+  /* Runtime assets: the owner's record-store kit (frontend/public/assets/record-store, README there).
+     One shared URL each; every letter, count, name and control is live HTML laid over them. */
+  :root {
+    --rs-crate: url("/assets/record-store/alphabet-crate.webp");
+    --rs-divider: url("/assets/record-store/artist-divider.webp");
+    --rs-shelf: url("/assets/record-store/walnut-shelf.webp");
+    --rs-paper: url("/assets/record-store/sleeve-paper.webp");
+    --rs-wood: url("/assets/record-store/walnut-grain.webp");
+    --rs-wall: #15110e;
+    --rs-cream: #f1dfbf;
+    --rs-ink: #2c1c11;
+    --rs-rule: rgb(173 133 77 / 0.44);
+  }
+
+  /* Header sign: the record crop on a phone, the full sign at its native 3:1 from sm up. */
+  .neon-sign {
+    display: block;
+    height: var(--bw-header-h);
+    line-height: 0;
+  }
+  .neon-sign {
+    display: flex;
+    align-items: center;
+  }
+  /* Phone: the record at 40px. Its right edge cuts a red glow: feathered. */
+  .neon-sign-art {
+    display: block;
+    width: 2.5rem;
+    height: 2.5rem;
+    object-fit: cover;
+    mask-image: linear-gradient(90deg, #000 72%, transparent);
+  }
+  @media (min-width: 40rem) {
+    /* The sign scaled up about 13% and cropped top and bottom by the box (object-fit: cover keeps its
+       proportions), so WEB MANAGER reads larger; the walnut fades out over the outer 9% at each end
+       and along the edges, so the sign sits in the header rather than on a plate. */
+    .neon-sign-art {
+      width: calc(var(--bw-header-h) * 3.4);
+      height: var(--bw-header-h);
+      object-fit: cover;
+      mask-image:
+        linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent),
+        linear-gradient(180deg, transparent, #000 10%, #000 85%, transparent);
+      mask-composite: intersect;
+    }
+  }
+
+  /* Page head: the title with one quiet line of counts, and the view switch at its right. */
+  .lib-liner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem 1rem;
+  }
+  .lib-liner-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* Inside an artist: the title and counts are read by screen readers only; the switch stays. */
+  .lib-liner.is-artist {
+    display: contents;
+  }
+  .lib-liner.is-artist .lib-liner-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lib-liner .lib-title {
+    font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.75rem);
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--rs-cream);
+  }
+  .lib-liner-figures {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.25rem;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--color-zinc-300);
+  }
+  .lib-liner-figure {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .lib-liner-figure + .lib-liner-figure::before,
+  .lib-liner-scope::before {
+    content: "\00b7";
+    margin: 0 0.4rem;
+    color: var(--bw-muted);
+  }
+  .lib-liner-figure.is-unknown {
+    color: var(--bw-muted);
+  }
+  .lib-liner-scope {
+    color: var(--bw-muted);
+  }
+  @media (max-width: 39.99rem) {
+    .lib-liner-figures {
+      font-size: 0.8125rem;
+    }
+    .lib-liner-scope {
+      flex-basis: 100%;
+      font-size: 0.75rem;
+    }
+    .lib-liner-scope::before {
+      content: none;
+    }
+  }
+  .lib-liner-approx {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    font-size: 0.875rem;
+    color: var(--bw-muted);
+  }
+
+  /* Search leads; Scope and Sort are compact beside it, and fold behind Filters on a phone. */
+  .lib-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .lib-filters-toggle {
+    min-height: 2.5rem;
+    padding: 0 0.875rem;
+    border: 1px solid var(--bw-border);
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    color: var(--color-brass-200);
+  }
+  .lib-filters-toggle[aria-expanded="true"] {
+    border-color: var(--color-brass-500);
+  }
+  .lib-filters {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  .lib-filters[data-open="false"] {
+    display: none;
+  }
+  .lib-search-progress {
+    grid-column: 1 / -1;
+  }
+  .lib-search-trailing {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+  @media (min-width: 40rem) {
+    .lib-search {
+      grid-template-columns: minmax(0, 1fr) 9rem 11rem;
+    }
+    .lib-search.has-trailing {
+      grid-template-columns: minmax(0, 1fr) 9rem 11rem auto;
+    }
+    .lib-search-trailing {
+      grid-column: auto;
+    }
+    .lib-filters-toggle {
+      display: none;
+    }
+    .lib-filters,
+    .lib-filters[data-open="false"] {
+      display: contents;
+    }
+  }
+
+  /* Recently added: covers stand on the walnut ledge against the dark wall, each under a small pool
+     of warm light (a blurred shape, never a radial gradient), with a contact shadow on the shelf. */
+  .recent-wall {
+    position: relative;
+    isolation: isolate;
+    padding: 0 clamp(0.25rem, 1.2vw, 1rem) clamp(1.5rem, 3vw, 2.6rem);
+  }
+  .recent-wall::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: clamp(1.75rem, 4.2vw, 3.75rem);
+    background: var(--rs-shelf) center / 100% 100% no-repeat;
+    filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.6));
+    pointer-events: none;
+  }
+  .recent-wall-row {
+    display: flex;
+    gap: clamp(0.625rem, 1.3vw, 1.25rem);
+    overflow-x: auto;
+    padding: 2.25rem 0.25rem 0.25rem;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-walnut-700) transparent;
+    /* The scroller clips the lamps' glow at its top edge: fade that edge instead of cutting it. */
+    mask-image: linear-gradient(180deg, transparent, #000 1.5rem);
+  }
+  .recent-wall-row > li {
+    position: relative;
+    isolation: isolate;
+    flex: 1 0 clamp(6.25rem, 11.5vw, 11rem);
+    max-width: 13rem;
+    scroll-snap-align: start;
+  }
+  /* The lamp over each cover. */
+  .recent-wall-row > li::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: -1.5rem;
+    left: 26%;
+    width: 48%;
+    height: 34%;
+    border-radius: 50%;
+    background: rgb(255 172 92 / 0.5);
+    filter: blur(16px);
+    pointer-events: none;
+  }
+  .recent-cover {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 1px;
+    outline-offset: 3px;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 2px 3px 5px rgb(0 0 0 / 0.55), 0 9px 14px rgb(0 0 0 / 0.6);
+    transition: transform var(--dur-hover) var(--ease-out);
+  }
+  .recent-cover:hover,
+  .recent-cover:focus-visible {
+    transform: translateY(-3px);
+  }
+  .recent-cover:active {
+    transform: translateY(-1px);
+  }
+  .recent-cover-caption {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 1.5rem 0.5rem 0.4rem;
+    background: linear-gradient(180deg, transparent, rgb(10 7 5 / 0.88) 55%);
+    color: var(--color-zinc-100);
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-align: left;
+    opacity: 0;
+    transition: opacity var(--dur-hover) var(--ease-out);
+  }
+  .recent-cover-caption > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .recent-cover-title {
+    font-weight: 600;
+  }
+  .recent-cover:hover .recent-cover-caption,
+  .recent-cover:focus-visible .recent-cover-caption {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .recent-cover-caption {
+      opacity: 1;
+    }
+  }
+
+  /* The # and A-Z crates: the kit's physical bin, one shared image, with the live letter printed on its
+     blank divider card (centre 50% / 47%) and the count on its front plank (centre 50% / 82%). */
+  .crate-bins {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(0.25rem, 1vw, 1rem) clamp(0.375rem, 1vw, 1rem);
+  }
+  @media (min-width: 40rem) {
+    .crate-bins {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 64rem) {
+    .crate-bins {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+  .crate-bin {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 720 / 288;
+    min-height: 2.75rem;
+    padding: 0;
+    color: var(--rs-ink);
+    background: var(--rs-crate) center / 100% 100% no-repeat;
+    filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    /* Type scales with the crate, so the letter always fits the card face. */
+    container-type: inline-size;
+    transition: transform var(--dur-hover) var(--ease-out), filter var(--dur-hover) var(--ease-out);
+  }
+  .crate-bin-letter {
+    position: absolute;
+    top: 27%;
+    right: 18%;
+    bottom: 33%;
+    left: 18%;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-display);
+    font-size: max(1rem, 15cqi);
+    font-weight: 700;
+    line-height: 1;
+  }
+  .crate-bin-count {
+    position: absolute;
+    top: 72%;
+    right: 8%;
+    bottom: 5%;
+    left: 8%;
+    display: grid;
+    place-items: center;
+    font-size: max(0.625rem, min(6.5cqi, 0.875rem));
+    font-weight: 600;
+    line-height: 1.1;
+    color: #fff0d5;
+    text-shadow: 0 1px 2px #260e05;
+    white-space: nowrap;
+  }
+  .crate-bin:hover:not(:disabled),
+  .crate-bin:focus-visible {
+    transform: translateY(-2px);
+    filter: brightness(1.1) drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
+  }
+  .crate-bin:active:not(:disabled) {
+    transform: translateY(0);
+  }
+  .crate-bin:focus-visible {
+    outline-offset: 3px;
+  }
+  .crate-bin:disabled {
+    cursor: default;
+    filter: grayscale(0.55) brightness(0.62) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+  }
+
+  /* The open crate: heading and the way back on one row, then the printed letter strip. */
+  .crate-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+  }
+  .crate-head > :first-child {
+    flex: 1 1 auto;
+  }
+  .crate-crumbs {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    font-size: 0.875rem;
+    color: var(--color-zinc-400);
+  }
+  .crate-crumbs > button {
+    min-height: 2rem;
+    color: var(--color-brass-300);
+  }
+  .crate-crumbs > button:hover {
+    color: var(--color-brass-200);
+  }
+  .crate-crumbs > [aria-current] {
+    color: var(--color-zinc-200);
+  }
+  .crate-title {
+    font-family: var(--font-display);
+    font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.75rem);
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--rs-cream);
+  }
+  .crate-head > .crate-filter {
+    flex: 0 1 18rem;
+  }
+  @media (max-width: 39.99rem) {
+    .crate-head > .crate-filter {
+      flex-basis: 100%;
+      order: 3;
+    }
+  }
+  .letter-strip {
+    display: flex;
+    gap: 0.125rem;
+    overflow-x: auto;
+    padding: 0.375rem 0;
+    border-block: 1px solid var(--rs-rule);
+    scrollbar-width: none;
+  }
+  .letter-strip-key {
+    flex: 1 0 2.25rem;
+    min-height: 2.25rem;
+    border-radius: 3px;
+    font-family: var(--font-display);
+    font-size: 1rem;
+    color: var(--color-zinc-200);
+  }
+  .letter-strip-key:hover:not(:disabled) {
+    color: var(--color-brass-200);
+  }
+  .letter-strip-key[aria-pressed="true"] {
+    background: var(--color-brass-300);
+    color: var(--color-brass-950);
+    font-weight: 700;
+  }
+  .letter-strip-key:disabled {
+    color: var(--color-zinc-600);
+  }
+
+  /* Artist dividers stand in walnut bins: wooden side rails, a dark interior, one shared front lip.
+     Each divider is the kit's paper card with its sleeve edges peeking above, a live button. */
+  .divider-bins {
+    display: grid;
+    gap: clamp(0.75rem, 2vw, 1.5rem);
+  }
+  @media (min-width: 40rem) {
+    .divider-bins {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+  .divider-bin {
+    position: relative;
+    padding: 0.75rem 0.5rem 0;
+    border-inline: 0.75rem solid #4a2a17;
+    border-image: var(--rs-wood) 30 stretch;
+    background: linear-gradient(90deg, #1e120b, #2a190e 50%, #170f0b);
+    box-shadow: 0 10px 18px -8px rgb(0 0 0 / 0.8);
+  }
+  .divider-bin::after {
+    content: "";
+    display: block;
+    height: 1.375rem;
+    margin: 0 -1.25rem;
+    border-radius: 2px;
+    background: linear-gradient(rgb(255 255 255 / 0.12), transparent 18%, rgb(0 0 0 / 0.4)), var(--rs-wood) center / cover;
+    box-shadow: 0 6px 9px rgb(0 0 0 / 0.55), inset 0 1px 1px rgb(220 163 99 / 0.5);
+  }
+  .divider-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    width: 100%;
+    min-height: 6.5rem;
+    justify-content: flex-start;
+    padding: clamp(1.4rem, 2.8vw, 2.4rem) 8% 2.5rem;
+    color: var(--rs-ink);
+    text-align: left;
+    background: var(--rs-divider) center / 100% 100% no-repeat;
+    filter: drop-shadow(0 3px 2px rgb(0 0 0 / 0.55));
+    transition: transform var(--dur-hover) var(--ease-out), filter var(--dur-hover) var(--ease-out);
+  }
+  .divider-card + .divider-card {
+    margin-top: -2.25rem;
+  }
+  .divider-card:focus-visible {
+    z-index: 1;
+    filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+  }
+  /* S4: the lift only where there is a hover; a tap never leaves a card raised. */
+  @media (hover: hover) {
+    .divider-card:hover {
+      z-index: 1;
+      transform: translateY(-2px);
+      filter: brightness(1.05) sepia(0.25) drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
+    }
+    .divider-card:active {
+      transform: translateY(0);
+    }
+  }
+  .divider-card:focus-visible {
+    outline-offset: -4px;
+  }
+  .divider-card-name {
+    font-family: var(--font-display);
+    font-size: clamp(1.125rem, 2.1vw, 2rem);
+    font-weight: 700;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+  .divider-card-meta {
+    font-size: clamp(0.8125rem, 1vw, 0.9375rem);
+    line-height: 1.3;
+    color: #503b2b;
+  }
+
+  /* Cover Flow: jackets in front of the dark wall, lit from above, standing on the kit's walnut shelf.
+     No grain across the wall, no mirror reflections on the wood. */
+  .cf-stage {
+    background: var(--rs-wall);
+  }
+  .cf-stage::before {
+    content: "";
+    position: absolute;
+    top: -12%;
+    left: 22%;
+    width: 56%;
+    height: 48%;
+    border-radius: 50%;
+    background: rgb(190 118 58 / 0.2);
+    filter: blur(48px);
+    pointer-events: none;
+  }
+  .cf-floor {
+    height: clamp(1.75rem, 3.6vw, 3.25rem);
+    border: 0;
+    background: var(--rs-shelf) center / 100% 100% no-repeat;
+    box-shadow: none;
+    filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.65));
+    /* The jackets stand on the top face; the front lip stays in view below them. */
+    transform: translateY(-38%);
+  }
+  .cf-reflection {
+    display: none;
+  }
+  .cf:not(.is-reduced) .cf-stage {
+    transition: height 620ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  /* The artist's album Grid hangs on the same dark wall, without the grain streaks. */
+  .crate.lib-album-wall {
+    background: var(--rs-wall);
+    border-color: var(--color-walnut-800);
+  }
+
+  /* The back cover: the kit's sleeve paper inset in a darker jacket edge (the album's own art, blurred,
+     when there is art). Always printed in the brown ink, so the print reads the same on every album. */
+  .flip-back,
+  .flip-back.has-art {
+    --sleeve-ink: #2b1d12;
+    --sleeve-ink-soft: #5a4431;
+    --sleeve-ink-mark: #8a2c1d;
+    --sleeve-paper: #eadcc0;
+    --sleeve-jacket: clamp(0.5rem, 2.6cqi, 0.875rem);
+    padding: calc(var(--sleeve-jacket) + clamp(0.75rem, 3.4cqi, 1.5rem));
+    background: #2c302d;
+  }
+  .flip-back::after,
+  .flip-back.has-art::after {
+    content: "";
+    position: absolute;
+    inset: var(--sleeve-jacket);
+    z-index: 1;
+    border-radius: 2px;
+    background: var(--rs-paper) center / cover, var(--sleeve-paper);
+    box-shadow: inset 0 0 0 1px #876647, inset 0 0 2.5rem rgb(92 64 34 / 0.28);
+    pointer-events: none;
+  }
+  .flip-back.has-art::before,
+  .flip-back::before {
+    border-color: rgb(250 244 228 / 0.22);
+  }
+  .sleeve-back-art {
+    filter: blur(10px) saturate(1.05) brightness(0.55);
+  }
+  .sleeve-track {
+    padding: 0.3rem 0;
+    border-bottom: 1px solid rgb(109 76 51 / 0.2);
+  }
+  .sleeve-track-title {
+    font-family: var(--font-display);
+    font-stretch: normal;
+    font-size: 0.875rem;
+  }
+  /* No reserved blank line on the back: the status line only takes room while it says something. */
+  /* Out of flow while silent (still a live region in the accessibility tree), so no flex gap is kept for it. */
+  .sleeve-now:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* A phone-sized back: the number column narrows so a title keeps most of the row. */
+  @container (max-width: 22rem) {
+    .sleeve-track {
+      grid-template-columns: var(--sleeve-play-w) 1.25rem minmax(0, 1fr) auto;
+      gap: 0.375rem;
+    }
+    .sleeve-print-button {
+      font-size: 0.625rem;
+    }
+  }
+  .sleeve-flip-icon {
+    display: none;
+  }
+  @container (max-width: 22rem) {
+    .sleeve-flip-button {
+      min-width: 2.75rem;
+      justify-content: center;
+    }
+    .sleeve-flip-icon {
+      display: inline;
+      font-size: 1.125rem;
+      line-height: 1;
+    }
+    .sleeve-flip-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  /* The in-place flip: the centred sleeve lifts a little off the plank as it turns over, using the
+     sleeve flip (.flip-inner / .flip-face) for the turn itself. Starts and ends exactly over the
+     sleeve on the shelf (--cf-flip-from, --cf-flip-dy, set by CoverFlow). */
+  .cf-flip {
+    position: absolute;
+    left: 50%;
+    z-index: 150;
+  }
+  .cf-flip-card {
+    width: 100%;
+    height: 100%;
+    perspective: 1800px;
+    animation: cf-lift 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .cf-flip-card.is-closing {
+    animation: cf-settle 620ms cubic-bezier(0.7, 0, 0.84, 0) both;
+  }
+  /* A small back cover (the phone's in-place flip): tighter print so the tracklist keeps the room. */
+  @container (max-width: 22rem) {
+    .sleeve-head {
+      gap: 0.5rem;
+    }
+    .sleeve-artist {
+      letter-spacing: 0.1em;
+      overflow-wrap: anywhere;
+    }
+    .sleeve-print-button {
+      padding: 0.125rem 0.375rem;
+      letter-spacing: 0.06em;
+    }
+  }
+  @keyframes cf-lift {
+    from { transform: translateY(var(--cf-flip-dy)) scale(var(--cf-flip-from)); }
+    to { transform: none; }
+  }
+  @keyframes cf-settle {
+    from { transform: none; }
+    to { transform: translateY(var(--cf-flip-dy)) scale(var(--cf-flip-from)); }
+  }
+}
+
+/* Reduced motion: no lift (the back cover crossfades, per the sleeve flip's own rule). */
+@media (prefers-reduced-motion: reduce) {
+  .cf-flip-card,
+  .cf-flip-card.is-closing {
+    animation: none;
+  }
+}
+/* ── end Record store Library ──────────────────────────────────────────────────────────────────── */
+
+/* Artwork stand-ins (record-store placeholder kit). One system for every album and artist frame:
+   the ivory stock jacket for a missing cover, the oxblood catalogue card for a missing artist photo,
+   with the real names printed as live text. The frame is the size container, so the type and the
+   texture follow the frame: the 256px textures on thumbnails, text hidden where it cannot be read.
+   Presentation only: these images are never written anywhere or counted as real art. */
+:root {
+  --art-ph-ink: #39271c;
+  --art-ph-ivory: #f3e8cf;
+}
+@layer components {
+  .art-ph {
+    container-type: inline-size;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .art-ph-face {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 13%;
+    overflow: hidden;
+    text-align: center;
+    background-position: center;
+    background-size: cover;
+  }
+  .art-ph-album .art-ph-face {
+    background-color: #eddbb4;
+    background-image: url("/assets/record-store/placeholders/album-placeholder-ivory.webp");
+    color: var(--art-ph-ink);
+  }
+  .art-ph-artist .art-ph-face {
+    background-color: #4a221c;
+    background-image: url("/assets/record-store/placeholders/artist-placeholder-oxblood.webp");
+    color: var(--art-ph-ivory);
+  }
+  .art-ph-print {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.55em;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .art-ph-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    max-width: 100%;
+    overflow: hidden;
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.005em;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+    text-wrap: balance;
+    font-size: clamp(0.625rem, 11cqi, 2.75rem);
+  }
+  .art-ph-title[data-scale="xs"] { font-size: clamp(0.75rem, 27cqi, 6rem); line-height: 1; letter-spacing: -0.02em; }
+  .art-ph-title[data-scale="s"] { font-size: clamp(0.7rem, 15cqi, 3.75rem); }
+  .art-ph-title[data-scale="l"] { font-size: clamp(0.625rem, 9cqi, 2.25rem); }
+  .art-ph-title[data-scale="xl"] { font-size: clamp(0.625rem, 7.5cqi, 1.875rem); -webkit-line-clamp: 5; line-clamp: 5; }
+  /* The artist under an album title: the body face, smaller and quieter, one line. */
+  .art-ph-by {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: clamp(0.625rem, 6.5cqi, 1.1rem);
+    line-height: 1.2;
+    opacity: 0.72;
+  }
+  /* The catalogue card's name sits over a short brass rule, like a typed index card. */
+  .art-ph-artist .art-ph-print::after {
+    content: "";
+    width: 2.25em;
+    height: 1px;
+    background: color-mix(in srgb, var(--color-brass-400) 80%, transparent);
+    font-size: clamp(0.625rem, 8cqi, 2rem);
+  }
+  @container (max-width: 9rem) {
+    .art-ph-by,
+    .art-ph-artist .art-ph-print::after {
+      display: none;
+    }
+    .art-ph-face {
+      padding: 11%;
+    }
+  }
+  @container (max-width: 8rem) {
+    .art-ph-album .art-ph-face {
+      background-image: url("/assets/record-store/placeholders/album-placeholder-ivory-small.webp");
+    }
+    .art-ph-artist .art-ph-face {
+      background-image: url("/assets/record-store/placeholders/artist-placeholder-oxblood-small.webp");
+    }
+    .art-ph-title {
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+    }
+  }
+  /* Thumbnails: the label beside the sleeve names it, so the jacket goes unprinted. */
+  @container (max-width: 3rem) {
+    .art-ph-print {
+      display: none;
+    }
+  }
+  /* The photo credit under an artist's name: small, quiet, there when someone looks for it. */
+  .lib-photo-credit {
+    margin-top: 0.25rem;
+    font-size: 0.6875rem;
+    line-height: 1.3;
+    color: var(--color-muted);
+    overflow-wrap: anywhere;
+  }
+  .lib-photo-credit a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--color-muted) 50%, transparent);
+    text-underline-offset: 2px;
+  }
+  .lib-photo-credit a:hover,
+  .lib-photo-credit a:focus-visible {
+    color: var(--color-brass-200);
+  }
+}

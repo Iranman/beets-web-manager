@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Shell from '../src/components/layout/Shell';
 
 // Hallmark shell redesign: the badge says what its colour means, failures stay
-// visible while a job runs, the record mark's tonearm marks a running job, and
+// visible while a job runs, the running and failed counts carry job state, and
 // the System menu reads as current on the pages it holds.
 afterEach(cleanup);
 
@@ -34,22 +34,22 @@ function renderAt(path: string) {
 }
 
 describe('Hallmark app shell', () => {
-  it('on a phone the Jobs tab shows a short visible label; its accessible name stays whole (WB-01 Q1-D15)', () => {
+  it('below lg the Jobs tab shows a short visible label (the 72px sign takes the room); its accessible name stays whole (WB-01 Q1-D15)', () => {
     jobs.running = 0;
     jobs.failed = 0;
     renderAt('/library');
     const link = screen.getByRole('link', { name: /^Jobs & Cleanup$/ });
     const short = link.querySelector('[aria-hidden="true"]');
     expect(short?.textContent).toBe('Jobs');
-    expect(short?.className).toContain('sm:hidden');
+    expect(short?.className).toContain('lg:hidden');
   });
 
-  it('on a phone the header running/failed text gives way to the nav; the Jobs badge keeps the counts (WB-01 Q1-D15)', () => {
+  it('below lg the header running/failed text gives way to the nav (the 72px sign takes the room); the Jobs badge keeps the counts (WB-01 Q1-D15)', () => {
     jobs.running = 2;
     jobs.failed = 67;
     renderAt('/library');
-    expect(screen.getByText('2 running').className).toMatch(/\bhidden\b.*\bsm:inline\b/);
-    expect(screen.getByText('67 failed').className).toMatch(/\bhidden\b.*\bsm:inline\b/);
+    expect(screen.getByText('2 running').className).toMatch(/\bhidden\b.*\blg:inline\b/);
+    expect(screen.getByText('67 failed').className).toMatch(/\bhidden\b.*\blg:inline\b/);
     expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(2 running\)\s*\(67 failed\)$/ })).toBeTruthy();
   });
 
@@ -91,10 +91,11 @@ describe('Hallmark app shell', () => {
     expect(screen.getByRole('link', { name: /^Jobs & Cleanup\s*\(2 running\)\s*\(1 failed\)$/ })).toBeTruthy();
     expect(screen.getByText('2 running')).toBeTruthy();
     expect(screen.getByText('1 failed')).toBeTruthy();
-    expect(screen.getByTestId('record-tonearm')).toBeTruthy();
+    // The neon sign is the approved logo, with no tonearm: the counts carry the running state.
+    expect(screen.queryByTestId('record-tonearm')).toBeNull();
   });
 
-  it('lifts the tonearm and drops the badge when nothing runs', () => {
+  it('drops the badge when nothing runs', () => {
     jobs.running = 0;
     jobs.failed = 0;
     renderAt('/library');
