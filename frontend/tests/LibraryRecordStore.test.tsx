@@ -371,7 +371,7 @@ describe('Neon sign', () => {
     const source = sign.querySelector('picture source')!;
     expect(source.getAttribute('srcset')).toBe('/assets/record-store/neon-sign.webp');
     expect(source.getAttribute('media')).toBe('(min-width: 40rem)');
-    expect([source.getAttribute('width'), source.getAttribute('height')]).toEqual(['1086', '362']);
+    expect([source.getAttribute('width'), source.getAttribute('height')]).toEqual(['2172', '724']);
     const img = sign.querySelector('img')!;
     expect(img.getAttribute('src')).toBe('/assets/record-store/neon-icon.webp');
     // Decorative pixels: the wrapper alone is named, so the name is read once.

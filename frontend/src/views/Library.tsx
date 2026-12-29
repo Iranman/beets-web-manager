@@ -445,7 +445,7 @@ function ArtistCard({
       </span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-semibold text-zinc-100 group-hover:text-brass-200">{name}</span>
-        <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-400">
+        <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-300">
           <span className="tabular-nums">
             {countLabel(albumCount(artist.albums), 'album')} - {countLabel(countTracks(artist), 'track')}
           </span>
@@ -907,7 +907,7 @@ function AlbumFlow({
           onIndexChange={changeIndex}
         />
       ) : (
-        <div className="crate rounded-sm p-4 text-sm text-zinc-400">No matching albums.</div>
+        <div className="crate rounded-sm p-4 text-sm text-zinc-300">No matching albums.</div>
       )}
     </section>
   );

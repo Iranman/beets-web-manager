@@ -31,29 +31,19 @@ describe('owner artwork rule', () => {
     expect(artRules.length).toBeGreaterThan(20);
   });
 
-  it('never filters owner art: depth shadows only', () => {
+  it('never filters or shadows owner art: no filter of any kind, drop-shadow included', () => {
     for (const { sel, body } of artRules) {
-      for (const [, value] of body.matchAll(/(?:^|[;\s])filter:\s*([^;]+)/g)) {
-        expect(value.replace(/drop-shadow\((?:[^()]|\([^()]*\))*\)/g, '').trim(), `${sel}: filter ${value}`).toBe('');
-      }
-      expect(body, sel).not.toMatch(/backdrop-filter/);
+      expect(body, sel).not.toMatch(/(?:^|[;\s])(?:backdrop-)?filter:/);
     }
   });
 
-  it('never blends owner art, except the neon interim until the transparent neon arrives (C1 / REQ-4)', () => {
-    const blended = artRules.filter(({ body }) => /mix-blend-mode/.test(body)).map(({ sel }) => sel);
-    expect(blended).toEqual(['.neon-sign-art']);
-    expect(css.match(/mix-blend-mode:\s*([a-z-]+)/g)).toEqual(['mix-blend-mode: lighten']);
-  });
-
-  it('masks no owner art, except the neon feathered edges until the transparent neon arrives (C1 / REQ-4)', () => {
-    const masked = [...new Set(artRules.filter(({ body }) => /mask-image/.test(body)).map(({ sel }) => sel))];
-    expect(masked).toEqual(['.neon-sign-art']);
+  it('composites owner art normally: no blend mode anywhere, no mask on the art', () => {
+    expect(css).not.toMatch(/mix-blend-mode/);
+    for (const { sel, body } of artRules) expect(body, sel).not.toMatch(/mask(?:-image|-composite)?:/);
   });
 
   it('lays no generated texture, wash or gradient over owner art', () => {
-    for (const { sel, body: raw } of artRules) {
-      const body = raw.replace(/mask-(?:image|composite):[^;]*;/g, '');
+    for (const { sel, body } of artRules) {
       expect(body, sel).not.toMatch(/data:image\/svg\+xml/);
       expect(body, sel).not.toMatch(/(?:linear|radial|conic)-gradient\(/);
       // No soft inset light or vignette (an inset shadow paints over the background image). A hard

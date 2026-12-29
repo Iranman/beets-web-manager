@@ -383,7 +383,7 @@ export default function FirstRunSetup() {
         {/* Header */}
         <div className="flex flex-col items-center text-center">
           {/* The owner's neon sign (the actual file, unaltered); the h1 below names the page. */}
-          <img alt="" className="login-sign w-64 max-w-full" decoding="async" height={362} src={NEON_SIGN_SRC} width={1086} />
+          <img alt="" className="login-sign w-64 max-w-full" decoding="async" height={724} src={NEON_SIGN_SRC} width={2172} />
           <h1 className="mt-3 font-display text-2xl font-semibold text-graphite-50 sm:text-3xl">
             Beets Web Manager Setup
           </h1>

@@ -2431,31 +2431,21 @@ body {
     }
   }
 
-  /* Phone: the record at 40px. Its right edge cuts a red glow: feathered. */
+  /* The owner's transparent neon (REQ-4), composited normally over the floorboards: no blend, mask,
+     filter or shadow. Phone: the record ring (a crop of the same file) at 40px. */
   .neon-sign-art {
     display: block;
     width: 2.5rem;
     height: 2.5rem;
     object-fit: cover;
-    mask-image: linear-gradient(90deg, #000 72%, transparent);
-    /* INTERIM (asset audit C1, owner-accepted): the sign's own baked walnut is darker than the header
-       boards, so lighten lets the boards show through it while the neon stays as drawn. It shifts the
-       sign's glow pixels slightly. Remove this blend and the feathering masks once the owner's
-       transparent neon (REQ-4: tubes and glow on transparency, no wood) lands in docs/design/approved/. */
-    mix-blend-mode: lighten;
   }
   @media (min-width: 40rem) {
-    /* The sign scaled up about 13% and cropped top and bottom by the box (object-fit: cover keeps its
-       proportions), so WEB MANAGER reads larger; the walnut fades out over the outer 14% (5% after WEB MANAGER)
-       and along the edges, so the sign sits in the header rather than on a plate. */
+    /* The full sign at its own 3:1 (object-fit: cover keeps its proportions; the box trims only a
+       few px of transparent glow margin top and bottom). */
     .neon-sign-art {
       width: calc(var(--bw-header-h) * 3.4);
       height: var(--bw-header-h);
       object-fit: cover;
-      mask-image:
-        linear-gradient(90deg, transparent, #000 14%, #000 95%, transparent),
-        linear-gradient(180deg, transparent, #000 10%, #000 85%, transparent);
-      mask-composite: intersect;
     }
   }
 
@@ -2605,7 +2595,6 @@ body {
     height: clamp(1.75rem, 4.2vw, 3.75rem);
     /* Uniform scale (never stretched), cropped from the back edge so the front lip stays whole. */
     background: var(--rs-shelf) center bottom / cover no-repeat;
-    filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.6));
     pointer-events: none;
   }
   .recent-wall-row {
@@ -2721,10 +2710,9 @@ body {
     /* The bin's front plank stops ~1.4% short of the image edge (transparent padding): scaled 2.9% so
        the plank meets the seam; the extra height is the image's own transparent margin. */
     background: var(--rs-crate) center / 102.9% auto no-repeat;
-    filter: drop-shadow(0 3px 2px rgb(0 0 0 / 0.6));
     /* Type scales with the crate, so the letter always fits the card face. */
     container-type: inline-size;
-    transition: transform var(--dur-hover) var(--ease-out), filter var(--dur-hover) var(--ease-out);
+    transition: transform var(--dur-hover) var(--ease-out);
   }
   .crate-bin-letter {
     position: absolute;
@@ -2756,9 +2744,8 @@ body {
   }
   .crate-bin:hover:not(:disabled),
   .crate-bin:focus-visible {
-    /* A lift and a deeper shadow, never a brightness filter on the art. */
+    /* A lift only: no filter or shadow on the art. */
     transform: translateY(-2px);
-    filter: drop-shadow(0 6px 4px rgb(0 0 0 / 0.6));
   }
   .crate-bin:active:not(:disabled) {
     transform: translateY(0);
@@ -2904,25 +2891,23 @@ body {
     padding: clamp(1.4rem, 2.8vw, 2.4rem) 8% 2.5rem;
     color: var(--rs-ink);
     text-align: left;
-    /* Uniform scale (never stretched), anchored at the top so the sleeve edges above the card stay;
-       the foot is cropped and the next card overlaps it. */
-    background: var(--rs-divider) center top / cover no-repeat;
-    filter: drop-shadow(0 3px 2px rgb(0 0 0 / 0.55));
-    transition: transform var(--dur-hover) var(--ease-out), filter var(--dur-hover) var(--ease-out);
+    /* Uniform scale to the card width (never stretched, the whole card shape kept), anchored at the
+       top so the sleeve edges above the card stay; a taller card's foot is cropped and the next card
+       overlaps it, a shorter one leaves the bin's dark interior below. */
+    background: var(--rs-divider) center top / 100% auto no-repeat;
+    transition: transform var(--dur-hover) var(--ease-out);
   }
   .divider-card + .divider-card {
     margin-top: -2.25rem;
   }
   .divider-card:focus-visible {
     z-index: 1;
-    filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
   }
   /* S4: the lift only where there is a hover; a tap never leaves a card raised. */
   @media (hover: hover) {
     .divider-card:hover {
       z-index: 1;
       transform: translateY(-2px);
-      filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.6));
     }
     .divider-card:active {
       transform: translateY(0);
@@ -2967,7 +2952,6 @@ body {
     /* Uniform scale (never stretched), cropped from the back edge so the front lip stays whole. */
     background: var(--rs-shelf) center bottom / cover no-repeat;
     box-shadow: none;
-    filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.65));
     /* The jackets stand on the top face; the front lip stays in view below them. */
     transform: translateY(-38%);
   }
