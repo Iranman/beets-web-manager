@@ -97,6 +97,10 @@
       "CANONICAL_FINAL_DECISION",
       "Invokes build_album_matching_decision; ok requires canonical action_allowed, tracklist heuristics only narrow."
     ],
+    "backend/matching_service.py::_tied_mislink_proof": [
+      "CANONICAL_FINAL_DECISION",
+      "Missing-track proof only: sets aside off-release, same-version, non-cover tied AcoustID mislinks of a top-score release track (the verify_audio_against_request rule); the proof still requires build_album_matching_decision action_allowed."
+    ],
     "backend/matching_service.py::_missing_track_recording_proof": [
       "CANONICAL_FINAL_DECISION",
       "Per-file AcoustID proof via canonical acoustid_evidence_from_hits; acceptance requires build_album_matching_decision action_allowed."
