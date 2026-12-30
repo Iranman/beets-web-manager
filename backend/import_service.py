@@ -1379,6 +1379,8 @@ def _reimport_preflight_failed(ctx: _ReimportContext, aldir: str, mb_albumid: st
             f"folder artist {preflight.get('folder_artist')!r}"
             if not preflight.get("artist_ok", True) else ""
         )
+        + ("; AcoustID fingerprints point to a different release"
+           if preflight.get("acoustid_mismatch") else "")
         + "). "
         "Verify the release before retagging."
     )
@@ -2100,7 +2102,10 @@ def start_reimport_disk(payload_in: Dict[str, Any], *, human_review: bool = Fals
             if existing_album_id and wanted_tracks and not source_is_music_library and not replace_existing:
                 aldir, wanted_tracks, source_is_music_library, staged_missing_import_ok = _reimport_stage_missing_fill(
                     ctx, aldir, mb_albumid, existing_album_id, wanted_tracks, source_is_music_library)
-            if not preflight.get("ok") and not staged_missing_import_ok:
+            # Fingerprints naming another release send a passing tracklist to
+            # Review too (never set for fills or recoveries).
+            if (not preflight.get("ok") or preflight.get("acoustid_mismatch")) \
+                    and not staged_missing_import_ok:
                 if _reimport_preflight_failed(ctx, aldir, mb_albumid, existing_album_id, wanted_tracks, preflight):
                     return
             if existing_album_id and not replace_existing and int(preflight.get("matches") or 0) >= int(preflight.get("expected") or 0):

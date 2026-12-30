@@ -40,7 +40,7 @@ class FingerprintShortcutThroughImportAllGate(unittest.TestCase):
         self.folder = Path(tmp.name)
         self.preflight_mock = mock.Mock()
 
-    def _run(self, preflight, existing_album_id=0, fingerprint_hits=None, wanted_tracks=None):
+    def _run(self, preflight, existing_album_id=0, fingerprint_hits=None, wanted_tracks=None, cand=_CAND):
         ev = {"audio_files": [str(self.folder / "01.flac")], "folder_track_count": 9,
               "nested_audio_count": 0, "guessed_artist": "Folder Artist",
               "guessed_artist_mbid": "", "guessed_album": "Forever",
@@ -53,7 +53,7 @@ class FingerprintShortcutThroughImportAllGate(unittest.TestCase):
             mock.patch.object(ai_service, "_acoustid_multi_file",
                               return_value={REL: 3} if fingerprint_hits is None else fingerprint_hits),
             mock.patch.object(ai_service, "_acoustid_lookup_cached_outcome", return_value=None),
-            mock.patch.object(ai_service, "_mb_release_search", return_value=[dict(_CAND)]),
+            mock.patch.object(ai_service, "_mb_release_search", return_value=[dict(cand)]),
             mock.patch.object(ai_service, "_mb_release_search_by_folder_tracks", return_value=[]),
             mock.patch.object(ai_service, "_fetch_mb_release_candidate", return_value={}),
             mock.patch.object(ai_service, "_score_mb_release_candidate",
@@ -89,22 +89,43 @@ class FingerprintShortcutThroughImportAllGate(unittest.TestCase):
         self.preflight_mock.assert_called_with(str(self.folder), REL, 0, None)
 
     def test_shortcut_sets_identity_fields_explicitly(self):
-        sug = self._run(_OK_PF)["suggestion"]
+        sug = self._run(_OK_PF, cand=dict(_CAND, artist="Folder Artist"))["suggestion"]
         self.assertIn("AcoustID", sug["reason"])
         self.assertIs(sug["identity_validated"], True)
         self.assertEqual(sug["candidate_identity_error"], "")
 
+    def test_shortcut_applies_the_artist_gate(self):
+        # Fingerprint hits do not outrank a wrong folder artist (#1041 QA).
+        out = self._run(_OK_PF)
+        self.assertIs(out["suggestion"]["identity_validated"], False)
+        self.assertIn("artist mismatch", out["suggestion"]["candidate_identity_error"])
+        self.assertFalse(routes_library._import_all_discovery_accepted(out))
+
     def test_failed_preflight_is_refused_by_import_all(self):
-        out = self._run(_FAILED_PF)
+        out = self._run(_FAILED_PF, cand=dict(_CAND, artist="Folder Artist"))
         sug = out["suggestion"]
         self.assertEqual(sug["confidence"], "medium")  # was enough to pass before #520
+        self.assertIs(sug["identity_validated"], True)
         self.assertIs(sug["preflight"]["ok"], False)
         self.assertFalse(routes_library._import_all_discovery_accepted(out))
 
     def test_passing_preflight_is_accepted(self):
-        out = self._run(_OK_PF)
+        out = self._run(_OK_PF, cand=dict(_CAND, artist="Folder Artist"))
         self.assertEqual(out["suggestion"]["confidence"], "high")
         self.assertTrue(routes_library._import_all_discovery_accepted(out))
+
+    def test_acoustid_mismatch_on_a_passing_preflight_is_refused(self):
+        # Tracklist and artist pass, but the fingerprints name another release.
+        mismatch = dict(_OK_PF, acoustid_mismatch=True)
+        same_artist = dict(_CAND, artist="Folder Artist")
+        for hits in (None, {}):  # fingerprint shortcut, then the MusicBrainz path
+            with self.subTest(fingerprint_hits=hits):
+                out = self._run(mismatch, fingerprint_hits=hits, cand=same_artist)
+                sug = out["suggestion"]
+                self.assertIs(sug["identity_validated"], True)
+                self.assertEqual(sug["confidence"], "low")
+                self.assertIn("AcoustID points to a different release", sug["reason"])
+                self.assertFalse(routes_library._import_all_discovery_accepted(out))
 
 
 class ImportAllRouteHonoursGate(unittest.TestCase):
@@ -216,14 +237,38 @@ class ImportAllDiscoveryGate(unittest.TestCase):
         sug.pop("preflight")
         self.assertTrue(_accepted(sug))
 
+    def test_preflight_note_reports_a_mismatch_as_failed(self):
+        note = ai_service._ai_preflight_note(dict(_OK_PF, acoustid_mismatch=True))
+        self.assertTrue(note.startswith("Preflight failed"), note)
+        self.assertTrue(ai_service._ai_preflight_note(_OK_PF).startswith("Preflight passed"))
+
     def test_refusals(self):
         for change in ({"preflight": {"ok": False}}, {"identity_validated": False},
+                       {"preflight": {"ok": True, "acoustid_mismatch": True}},
                        {"mb_valid": False}, {"confidence": "low"}, {"mb_albumid": " "}):
             with self.subTest(change=change):
                 self.assertFalse(_accepted({**self.BASE, **change}))
         self.assertFalse(_accepted(dict(self.BASE), ok=False))
         self.assertFalse(routes_library._import_all_discovery_accepted({"ok": True}))
         self.assertFalse(routes_library._import_all_discovery_accepted(None))
+
+
+class ReimportDiskRoutesAcoustidMismatchToReview(unittest.TestCase):
+    """The repair job itself never imports a folder whose fingerprints name
+    another release, even when its tracklist passed."""
+
+    def test_passing_preflight_with_mismatch_goes_to_review(self):
+        import tests.test_import_jobs_characterization as chz
+        spec = dict(payload=chz._existing(), overrides={
+            "_folder_release_preflight": dict(chz.FULL, acoustid_mismatch=True)})
+        out = chz._run("reimport", spec)
+        self.assertIn("queued for Review", out["error"][1])
+        calls = [t[1] for t in out["trace"] if t[0] == "call"]
+        self.assertIn("_queue_folder_for_manual_review", calls)
+        self.assertFalse([c for c in calls if c.startswith("cw.") and c not in (
+            "cw.inspect_import_source", "cw.get_album")], calls)
+        review = next(t for t in out["trace"] if t[1] == "_queue_folder_for_manual_review")
+        self.assertIn("AcoustID fingerprints point to a different release", review[2][2])
 
 
 if __name__ == "__main__":

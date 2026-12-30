@@ -649,7 +649,9 @@ def build_recording_matching_decision(
     resolved_recording_id = "" if recording_id_source_conflict else next(iter(distinct_deterministic), "")
 
     # ---- Release / release-group ID provenance: independent sources ----
-    candidate_release_id = _uuid(candidate.get("mb_albumid") or next(iter(candidate.get("mb_albumids") or []), ""))
+    # A release list (AcoustID's is unordered) names a release only when it has one.
+    _listed = {_uuid(r) for r in candidate.get("mb_albumids") or []} - {""}
+    candidate_release_id = _uuid(candidate.get("mb_albumid") or (next(iter(_listed)) if len(_listed) == 1 else ""))
     details_release_id = _uuid(details.get("mb_albumid"))
     selected_release_id = _uuid(release.get("release_id"))
     candidate_rg_id = _uuid(candidate.get("mb_releasegroupid"))

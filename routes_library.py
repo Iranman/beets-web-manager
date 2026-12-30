@@ -2725,7 +2725,9 @@ def _import_all_discovery_accepted(result: Optional[Dict[str, Any]]) -> bool:
     (``identity_validated is True``: artist gate passed, or the AcoustID
     shortcut) and whose preflight did not fail. An unresolved identity
     (``None``, #584) or a failed preflight goes to Import Review instead of
-    relying only on the child job's own preflight.
+    relying only on the child job's own preflight. So does a preflight whose
+    AcoustID fingerprints point to a different release, even when its
+    tracklist passed (fills and recoveries never carry that flag).
     """
     result = result or {}
     sug = result.get("suggestion") or {}
@@ -2737,6 +2739,7 @@ def _import_all_discovery_accepted(result: Optional[Dict[str, Any]]) -> bool:
         and sug.get("mb_valid")
         and sug.get("identity_validated") is True
         and preflight.get("ok") is not False
+        and not preflight.get("acoustid_mismatch")
     )
 
 

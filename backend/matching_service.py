@@ -1048,6 +1048,8 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
         if log is not None:
             log.append(f"  [preflight] AcoustID warning: {ex}")
     if acoustid_release_hits:
+        filling = bool(result.get("recovery_mode")) or bool(
+            existing_album_id and len(audio_files) < int(result.get("expected") or 0))
         target_mbid = _s(mb_albumid).strip().lower()
         target_hits = sum(
             int(hits or 0)
@@ -1063,8 +1065,13 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
             "acoustid_target_hits": int(target_hits or 0),
             "acoustid_top_release": top_release,
             "acoustid_top_hits": int(top_hits or 0),
+            # Release membership says which album a folder is, not which
+            # track a file is (MI-7): a fill of an existing album, or a
+            # single-track recovery, is judged by its recording-level proof,
+            # so the release-level mismatch applies to whole folders only.
             "acoustid_mismatch": bool(
-                target_mbid
+                not filling
+                and target_mbid
                 and top_release
                 and _s(top_release).strip().lower() != target_mbid
                 and int(target_hits or 0) == 0

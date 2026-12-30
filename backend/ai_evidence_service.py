@@ -285,7 +285,8 @@ def _enrich_track_ai_candidate(current: Dict[str, Any], candidate: Dict[str, Any
     details = details or {}
     mb_trackid = _s(candidate.get("mb_trackid") or details.get("recording_id") or "").strip().lower()
     if mb_trackid and not details:
-        preferred_albumid = _s(candidate.get("mb_albumid") or next(iter(candidate.get("mb_albumids") or []), "")).strip()
+        # Not AcoustID's (unordered) first release; "" lets MusicBrainz pick album-first.
+        preferred_albumid = _s(candidate.get("mb_albumid")).strip()
         details = _fetch_mb_recording_details(mb_trackid, preferred_albumid)
 
     selected_release = _track_ai_best_linked_release(current, candidate, details) or {}
