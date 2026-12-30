@@ -3769,8 +3769,12 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         found = table.get(key)
         if not found:
             return None
+        # A Lidarr-only row keeps its release group on its wanted row: without
+        # it, every same-titled Lidarr album (an album and its title single)
+        # folded into the first one and vanished from the list.
         found_rgid = _s(found.get("mb_releasegroupid")
-                        or (found.get("local") or {}).get("mb_releasegroupid") or "").strip().lower()
+                        or (found.get("local") or {}).get("mb_releasegroupid")
+                        or (found.get("wanted") or {}).get("mb_releasegroupid") or "").strip().lower()
         # Two different release groups that share a title are different albums.
         return None if (rgid and found_rgid and found_rgid != rgid) else found
 
@@ -3823,6 +3827,10 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             else:
                 _add(item)
 
+    # Every wanted row is shown or counted here with its reason, so the list
+    # reconciles with Lidarr's wanted total.
+    placed: List[Dict[str, Any]] = []
+    hidden = {"in_library": 0, "awaiting_import": 0, "combined": 0, "no_release_group": 0}
     for wanted in wanted_rows:
         artist_name = _s(wanted.get("artist") or "Unknown artist")
         album_name = _s(wanted.get("album") or "Untitled album")
@@ -3838,6 +3846,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
                 # A last good (cached) Lidarr row is unconfirmed: it never widens an album into a download.
                 widened = None if lidarr_rows_cached else _acq_widen_to_wanted(complete, wanted)
                 if widened is None:
+                    hidden["in_library"] += 1
                     continue
                 if widened:
                     existing = complete
@@ -3856,6 +3865,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             if "lidarr" not in existing["sources"]:
                 existing["sources"].append("lidarr")
             existing["actions"] = _acq_action_flags(existing)
+            placed.append(existing)
             continue
         item = {
             "key": identity,
@@ -3879,12 +3889,22 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
             item["lidarr_cached"] = True
         item["actions"] = _acq_action_flags(item)
         _add(item)
+        placed.append(item)
 
     items = sorted(
         [row for row in by_identity.values()
          if (row.get("actions") or {}).get("can_download") or row.get("edition_differs")],
         key=lambda row: row.get("sort_key") or "",
     )
+    shown, seen = {id(row) for row in items}, set()
+    for row in placed:
+        if id(row) not in shown:
+            # _acq_can_download refuses only files on disk not imported, or no ID at all.
+            on_disk = int(((row.get("local") or {}).get("health") or {}).get("not_imported") or 0) > 0
+            hidden["awaiting_import" if on_disk else "no_release_group"] += 1
+        elif id(row) in seen:
+            hidden["combined"] += 1
+        seen.add(id(row))
     timings["merge"] = round(time.monotonic() - started, 2)
     return {
         "ok": True,
@@ -3899,6 +3919,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         "lidarr_rows": wanted_rows,
         "lidarr_rows_cached": lidarr_rows_cached,
         "lidarr_partial": lidarr_partial,
+        "wanted_hidden": hidden,
         "lidarr_progress": dict(fetched),
         "library_version": library_payload.get("library_version"),
         "include_unmonitored": bool(include_unmonitored),
@@ -4158,6 +4179,7 @@ def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[s
         "lidarr_rows": list(payload.get("lidarr_rows") or []),
         "lidarr_rows_cached": bool(payload.get("lidarr_rows_cached")),
         "lidarr_partial": payload.get("lidarr_partial"),
+        "wanted_hidden": payload.get("wanted_hidden"),
         "library_error": "",
         "wanted_error": wanted_error,
         "library_version": payload.get("library_version"),

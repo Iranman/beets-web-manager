@@ -2395,7 +2395,20 @@ export interface AcquisitionQueueResponse extends ApiOkResponse {
   wanted_error?: string;
   /** The Lidarr side of the list (WB-01 T1.2); absent on older servers. */
   lidarr?: LidarrWantedStatus;
+  /** Lidarr wanted albums not on the list, by reason; absent on older servers. */
+  wanted_hidden?: AcquisitionWantedHidden | null;
   library_version?: number;
+}
+
+export interface AcquisitionWantedHidden {
+  /** A complete album in the library already covers it. */
+  in_library: number;
+  /** Its files are on disk but not imported: Review imports them. */
+  awaiting_import: number;
+  /** Folded into another wanted row for the same library album. */
+  combined: number;
+  /** Lidarr sent no release group ID, so it cannot be downloaded. */
+  no_release_group: number;
 }
 
 export type LidarrWantedState = 'available' | 'stale' | 'unavailable' | 'not_configured';
