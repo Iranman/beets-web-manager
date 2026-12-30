@@ -39,6 +39,7 @@ TRASH_DIRS = frozenset({"album-art-rebuild-trash", "album-folder-cleanup-trash"}
 WEB_MANAGER_DATA_FILES = (
     "canonical_artist_names.json",
     "acquisition_queue_cache.json",
+    "lidarr_wanted_walk.json",
     "album_duplicate_analysis.json",
     "ai_match_history.json",
     "ai_review_decisions.json",

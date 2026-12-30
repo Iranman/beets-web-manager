@@ -2412,6 +2412,9 @@ export interface LidarrWantedStatus {
   /** Unavailable, but the list still holds Lidarr's rows from its last good fetch (the backend's
    * flag, never re-derived here): those rows, and every total that counts them, are not fresh. */
   rows_from_last_good?: boolean;
+  /** The latest fetch stopped part-way and the next one resumes it: rows read so far and Lidarr's
+   * count (null when unknown). The list shows those rows, plus any last good rows they do not replace. */
+  partial?: { rows: number; total: number | null } | null;
 }
 
 export interface LidarrRetryResponse extends ApiOkResponse {

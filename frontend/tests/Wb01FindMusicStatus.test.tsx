@@ -1236,6 +1236,18 @@ describe('Find Music Lidarr status (WB-01 T1.2)', () => {
     await waitFor(() => expect(mocked.retryLidarrWanted).toHaveBeenCalledTimes(1));
   });
 
+  it('says a partly read Lidarr list is partial and resumes, with how much was read', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      counts: { all: 1, beets: 1, lidarr: null, merged: null, unmonitored: null },
+      lidarr: { state: 'unavailable', wanted_count: null, error: 'over budget', age_seconds: null, retryable: true, last_good: null,
+        rows_from_last_good: true, partial: { rows: 49000, total: 68000 } },
+    }));
+    renderPanel();
+    expect(await screen.findByText(new RegExp(`only partly read: ${(49000).toLocaleString()} of ${(68000).toLocaleString()} wanted albums so far`))).toBeTruthy();
+    expect(screen.getByText(/reading resumes in the background where it stopped/)).toBeTruthy();
+    expect(screen.queryByText(/last good list,/)).toBeNull();
+  });
+
   it('says how old a stale Lidarr list is', async () => {
     mocked.getAcquisitionQueue.mockResolvedValue(response({
       lidarr: { state: 'stale', wanted_count: 4, error: 'timeout', age_seconds: 7200, retryable: true, last_good: null },

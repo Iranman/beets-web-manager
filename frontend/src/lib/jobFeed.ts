@@ -91,7 +91,11 @@ function partialTitle(job: Pick<Job, 'result' | 'result_summary'>) {
     ? `Partial: the Lidarr wanted list stopped at the ${Math.round(limit / 60)}-minute limit after ${numberFmt.format(pages)} page${pages === 1 ? '' : 's'} (${numberFmt.format(n('lidarr_rows') ?? 0)} of ${numberFmt.format(n('lidarr_total') ?? 0)} wanted albums)`
     : 'Partial: the Lidarr wanted list could not be read';
   const tail = lastGood ? `; the last complete Lidarr list is from ${new Date(lastGood * 1000).toLocaleString()}` : '';
-  return `${head}. Find Music lists library albums only${tail}.`;
+  const shown = n('lidarr_rows_shown') ?? 0;
+  const body = shown > 0
+    ? `Find Music lists library albums and ${numberFmt.format(shown)} Lidarr album${shown === 1 ? '' : 's'} read so far or kept from the last good list`
+    : 'Find Music lists library albums only';
+  return `${head}. ${body}${tail}.`;
 }
 
 function jobReasonCode(job: Pick<Job, 'result' | 'result_summary'>) {

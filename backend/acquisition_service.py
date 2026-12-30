@@ -3134,16 +3134,32 @@ def _acq_local_issue(album: Dict[str, Any], health: Dict[str, Any]) -> str:
     return _s(health.get("label") or "Needs acquisition")
 
 
-# Lidarr builds each record with its full artist (includeArtist, needed for
-# the artist name), so a 1000-record page can take longer than the timeout on
-# a large library; 250 keeps each page well inside it.
-_LIDARR_WANTED_PAGE_SIZE = 250
-_LIDARR_WANTED_MAX_PAGES = 400  # 100,000 wanted albums; a paging bug must not loop forever
+# Lidarr's wanted/missing costs mostly per request, not per record (production,
+# 2026-12: 4-34 s for a 10-record page, about 6.6 s for 250), so large pages
+# are what spares Lidarr. includeArtist is not sent: Lidarr then maps the full
+# artist into every record; names come from one /api/v1/artist read instead
+# (lidarr_artist_index), and only when a record carries no artist.
+_LIDARR_WANTED_PAGE_SIZE = 1000
+_LIDARR_WANTED_MAX_PAGES = 100  # 100,000 wanted albums; a paging bug must not loop forever
 _LIDARR_WANTED_PAGE_TIMEOUT = 60.0  # seconds per page; the lidarr policy retries once
 LIDARR_WANTED_CANCELLED = "Lidarr wanted-list fetch was cancelled"
 #: F6: the overall budget ran out with Lidarr still answering; not a read timeout.
 LIDARR_WANTED_OVER_BUDGET = "Lidarr did not send the whole wanted list within the time limit"
-
+#: The pass was read twice and both times came up short of totalRecords.
+LIDARR_WANTED_CHANGED = "Lidarr's wanted list changed while it was being read"
+# An unfinished walk is kept on disk (one JSON file, rewritten at most every
+# _LIDARR_WALK_SAVE_EVERY seconds and when a fetch stops), so the next fetch,
+# also after a restart, resumes at its page instead of starting over.
+_LIDARR_WALK_FILE = WEB_MANAGER_DATA_DIR / "lidarr_wanted_walk.json"
+_LIDARR_WALK_FORMAT = 1
+_LIDARR_WALK_SAVE_EVERY = 30.0
+_LIDARR_WALK_MAX_AGE = 24 * 3600.0  # an older unfinished walk starts over
+# ponytail: one Find Music build reads at most this many budgets (2 h at the
+# 600 s default) before it publishes a partial list; the next build resumes.
+_LIDARR_WALK_MAX_ROUNDS = 12
+_LIDARR_ARTIST_INDEX_TTL = 600.0
+_lidarr_artist_index_lock = threading.Lock()
+_lidarr_artist_index_cache: Dict[str, Any] = {"at": 0.0, "url": "", "artists": None}
 
 def _lidarr_wanted_error(exc: BaseException) -> str:
     """A fixed, user-facing reason (IA-08); never the provider's body."""
@@ -3168,13 +3184,13 @@ def _lidarr_wanted_error(exc: BaseException) -> str:
     return "Could not reach Lidarr"
 
 
-def _lidarr_wanted_page(page: int, monitored: bool) -> Tuple[List[Any], int]:
+def _lidarr_wanted_page(page: int, monitored: bool, page_size: int = 0) -> Tuple[List[Any], int]:
     """One wanted/missing page: (records, totalRecords). Raises on any
     transport failure or malformed body."""
     url = (
         f"{LIDARR_URL}/api/v1/wanted/missing?page={page}"
-        f"&pageSize={_LIDARR_WANTED_PAGE_SIZE}&sortKey=releaseDate&sortDirection=descending"
-        f"&includeArtist=true&monitored={'true' if monitored else 'false'}"
+        f"&pageSize={page_size or _LIDARR_WANTED_PAGE_SIZE}&sortKey=releaseDate&sortDirection=descending"
+        f"&monitored={'true' if monitored else 'false'}"
     )
     req = _ur.Request(url, headers={"X-Api-Key": LIDARR_KEY})
     with provider_boundary.opened("lidarr", req, timeout=_LIDARR_WANTED_PAGE_TIMEOUT) as r:
@@ -3187,13 +3203,40 @@ def _lidarr_wanted_page(page: int, monitored: bool) -> Tuple[List[Any], int]:
     return data["records"], total
 
 
-def _lidarr_wanted_row(rec: Any) -> Optional[Dict[str, Any]]:
+def lidarr_artist_index(*, max_age: float = _LIDARR_ARTIST_INDEX_TTL) -> List[Dict[str, Any]]:
+    """Every Lidarr artist as ``{"id", "name", "path", "mbid"}``, read from
+    /api/v1/artist at most once per ``max_age`` seconds (the full list takes
+    2-23 s on a large library). One reader at a time; a failure raises and is
+    not cached."""
+    with _lidarr_artist_index_lock:
+        cached = _lidarr_artist_index_cache
+        if (cached["artists"] is not None and cached["url"] == LIDARR_URL
+                and time.monotonic() - cached["at"] < max_age):
+            return cached["artists"]
+        req = _ur.Request(f"{LIDARR_URL}/api/v1/artist", headers={"X-Api-Key": LIDARR_KEY,
+                                                                 "Accept": "application/json"})
+        with provider_boundary.opened("lidarr", req, timeout=_LIDARR_WANTED_PAGE_TIMEOUT) as r:
+            data = json.loads(r.read())
+        if not isinstance(data, list):
+            raise ValueError("unexpected artist list")
+        artists = [{"id": a["id"], "name": _s(a.get("artistName") or ""), "path": _s(a.get("path") or ""),
+                    "mbid": _s(a.get("foreignArtistId") or "").strip().lower()}
+                   for a in data if isinstance(a, dict) and type(a.get("id")) is int]
+        cached.update(at=time.monotonic(), url=LIDARR_URL, artists=artists)
+        return artists
+
+
+def _lidarr_wanted_row(rec: Any, artist_names: Optional[Dict[int, str]] = None) -> Optional[Dict[str, Any]]:
     """The fields the acquisition queue needs, taken from one record (the
     rest of the record is dropped at once). ``foreignAlbumId`` is a
-    MusicBrainz release group, so it is ``mb_releasegroupid`` (IA-07)."""
+    MusicBrainz release group, so it is ``mb_releasegroupid`` (IA-07). The
+    artist name is the record's own artist, else ``artist_names[artistId]``."""
     if not isinstance(rec, dict):
         return None
     artist_obj = rec.get("artist") if isinstance(rec.get("artist"), dict) else {}
+    artist_name = _s(artist_obj.get("artistName") or "")
+    if not artist_name and artist_names and type(rec.get("artistId")) is int:
+        artist_name = artist_names.get(rec["artistId"], "")
     rgid = _s(rec.get("foreignAlbumId") or "").strip().lower()
     if rgid and not _MB_UUID_RE.match(rgid):
         rgid = ""
@@ -3210,7 +3253,7 @@ def _lidarr_wanted_row(rec: Any) -> Optional[Dict[str, Any]]:
                         if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 1000), 0)
     release_id = _s(release.get("foreignReleaseId") or "").strip().lower()
     return {
-        "artist": _s(artist_obj.get("artistName") or ""),
+        "artist": artist_name,
         "album": _s(rec.get("title") or ""),
         "year": _s(rec.get("releaseDate") or "")[:4],
         "type": _s(rec.get("albumType") or ""),
@@ -3250,111 +3293,218 @@ def _acq_widen_to_wanted(item: Dict[str, Any], wanted: Dict[str, Any]) -> Option
     return True
 
 
+def lidarr_wanted_walk_new(include_unmonitored: bool = False) -> Dict[str, Any]:
+    """A fresh wanted-list walk: where the next page read starts, and every
+    row read so far. JSON-serialisable, so it can be saved between fetches."""
+    now = time.time()
+    return {"format": _LIDARR_WALK_FORMAT, "url": LIDARR_URL, "include_unmonitored": bool(include_unmonitored),
+            "page_size": _LIDARR_WANTED_PAGE_SIZE, "started_at": now, "updated_at": now, "done": False,
+            "pass": 0, "attempt": 1, "page": 1, "prev_total": None, "total": None, "max_read": 0,
+            "reads": 0, "noid": 0, "earlier_total": 0, "pass_start": 0,
+            "rows": [], "seen_ids": [], "pass_ids": []}
+
+
+def _lidarr_walk_load(include_unmonitored: bool) -> Dict[str, Any]:
+    """The saved unfinished walk when it is for this Lidarr, these settings
+    and recent enough; otherwise a fresh walk."""
+    try:
+        data = json.loads(_LIDARR_WALK_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return lidarr_wanted_walk_new(include_unmonitored)
+    except Exception as exc:
+        _app_logger.warning("Lidarr wanted-list checkpoint unreadable (%s); starting over", type(exc).__name__)
+        return lidarr_wanted_walk_new(include_unmonitored)
+    fresh = lidarr_wanted_walk_new(include_unmonitored)
+    ok = (isinstance(data, dict) and not data.get("done")
+          and all(data.get(k) == fresh[k] for k in ("format", "url", "include_unmonitored", "page_size"))
+          and all(type(data.get(k)) is type(fresh[k]) for k in fresh if fresh[k] is not None)
+          and all(isinstance(r, dict) for r in data["rows"])
+          and all(data.get(k) is None or type(data.get(k)) is int for k in ("prev_total", "total"))
+          and isinstance(data.get("updated_at"), (int, float)) and 0 <= time.time() - data["updated_at"] < _LIDARR_WALK_MAX_AGE)
+    return data if ok else fresh
+
+
+def _lidarr_walk_save(walk: Dict[str, Any]) -> None:
+    try:
+        _LIDARR_WALK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        config_layers.replace_private_file(_LIDARR_WALK_FILE, json.dumps(walk, ensure_ascii=False,
+                                                                         separators=(",", ":")))
+    except Exception as exc:  # the walk still finishes in memory
+        _app_logger.warning("Lidarr wanted-list checkpoint not saved: %s", type(exc).__name__)
+
+
+def _lidarr_walk_clear() -> None:
+    with contextlib.suppress(OSError):
+        _LIDARR_WALK_FILE.unlink()
+
+
+def lidarr_wanted_walk_pending() -> bool:
+    """An unfinished walk is saved (a stat, never a read: page loads call this)."""
+    try:
+        return time.time() - _LIDARR_WALK_FILE.stat().st_mtime < _LIDARR_WALK_MAX_AGE
+    except OSError:
+        return False
+
+
 def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None,
                         cancel: Optional[Callable[[], bool]] = None,
-                        include_unmonitored: bool = False) -> Tuple[List[Dict[str, Any]], str]:
-    """Every wanted/missing album as ``(rows, "")``, or ``([], reason)`` --
-    never a partial list presented as complete (ACQ-8/9/11).
+                        include_unmonitored: bool = False,
+                        walk: Optional[Dict[str, Any]] = None,
+                        checkpoint: Optional[Callable[[Dict[str, Any]], None]] = None,
+                        ) -> Tuple[List[Dict[str, Any]], str]:
+    """Every wanted/missing album as ``(rows, "")``; otherwise ``(rows read
+    so far, reason)``. A non-empty reason always means the list is not
+    complete (ACQ-8/9/11); callers show such rows as partial, never as the
+    whole list.
 
     Needs no request context, so a background job can call it. Pages of
-    250 are read until ``totalRecords`` is covered, each through
-    provider_boundary with a 60 s timeout (the lidarr policy retries a
-    timeout or 5xx once), under an overall wall-clock budget
-    (``LIDARR_WANTED_DEADLINE_SECONDS``) so a slow Lidarr cannot page for
-    tens of minutes; exceeding it returns ``LIDARR_WANTED_OVER_BUDGET``. Rows are
-    de-duplicated by Lidarr album id.
-    Fewer distinct records than the last page's ``totalRecords`` is an
-    error, also when the list changed during the fetch.
+    ``_LIDARR_WANTED_PAGE_SIZE`` are read in order through provider_boundary
+    (one request at a time, 60 s timeout, the lidarr policy retries a timeout
+    or 5xx once) under an overall wall-clock budget
+    (``LIDARR_WANTED_DEADLINE_SECONDS``).
 
-    ``progress(done, total)`` is called after each page. ``cancel()`` is
-    checked before each page; True ends the fetch with
-    ``([], LIDARR_WANTED_CANCELLED)``. ``include_unmonitored`` adds Lidarr's
-    ``monitored=false`` list (a second paging pass). ``reason`` is one of
-    ``_lidarr_wanted_error``'s fixed texts, "LIDARR_API_KEY not configured"
-    ``LIDARR_WANTED_CANCELLED`` or ``LIDARR_WANTED_OVER_BUDGET``."""
+    ``walk`` (``lidarr_wanted_walk_new``) holds the cursor and the rows read
+    so far and is updated in place: pass the same walk again and the fetch
+    resumes where it stopped -- after the budget ran out, a failure or a
+    cancel. ``checkpoint(walk)`` is called every ``_LIDARR_WALK_SAVE_EVERY``
+    seconds and whenever the fetch returns; ``walk["done"]`` is True once the
+    whole list was read.
+
+    The list may move while it is read (Lidarr imports and new releases). Rows
+    are de-duplicated by Lidarr album id, so a row pushed onto a later page is
+    not counted twice. When totalRecords drops, rows from later pages may
+    have moved onto pages already read, so the walk steps back that many rows
+    (rounded up to pages) and reads them again. A pass that still ends with
+    fewer distinct records than its final totalRecords is read once more;
+    short twice is ``LIDARR_WANTED_CHANGED``. ponytail: an addition and a
+    removal between two reads cancel out in totalRecords, so the one row that
+    removal shifted can still be missed; the next walk picks it up.
+
+    ``progress(done, total)`` is called after each page; ``cancel()`` before
+    each page (True returns ``([], LIDARR_WANTED_CANCELLED)``).
+    ``include_unmonitored`` adds Lidarr's ``monitored=false`` list (a second
+    pass). ``reason`` is one of ``_lidarr_wanted_error``'s fixed texts,
+    "LIDARR_API_KEY not configured", ``LIDARR_WANTED_CANCELLED``,
+    ``LIDARR_WANTED_OVER_BUDGET`` or ``LIDARR_WANTED_CHANGED``."""
     if not LIDARR_KEY:
         return [], "LIDARR_API_KEY not configured"
-    results: List[Dict[str, Any]] = []
-    seen_ids: set = set()
-    earlier_passes = 0
-    # Overall budget across every page: a slow-but-answering Lidarr must not page
-    # for tens of minutes and hang the whole Find Music build (the per-page
-    # timeout alone bounds one page, not the cumulative loop). When the budget is
-    # spent the build degrades to the library side. ponytail: a page already in
-    # flight can overshoot by up to one page's timeout+retry; raise the budget
-    # (LIDARR_WANTED_DEADLINE_SECONDS) for very large libraries.
+    walk = walk if walk is not None else lidarr_wanted_walk_new(include_unmonitored)
+    passes = (True, False) if walk["include_unmonitored"] else (True,)
+    size = int(walk["page_size"])
+    rows: List[Dict[str, Any]] = walk["rows"]
+    seen_ids, pass_ids = set(walk["seen_ids"]), set(walk["pass_ids"])
+    artist_names: Optional[Dict[int, str]] = None
+    index_reread = False
+    # The budget bounds this call, not the walk: the next call resumes. ponytail:
+    # a page already in flight can overshoot by up to one page's timeout+retry.
     deadline_at = time.monotonic() + LIDARR_WANTED_DEADLINE_SECONDS
-    for monitored in ((True, False) if include_unmonitored else (True,)):
-        # ARCH-028 N2: a pass during which totalRecords moved may have lost a
-        # row across a page boundary even when the count matches, so it is
-        # read once more; a second moving pass falls back to the count check.
-        for attempt in (1, 2):
-            page, pages, total, pass_records, moved = 1, 1, 0, 0, False
-            prev_total: Optional[int] = None
-            pass_rows: List[Dict[str, Any]] = []
-            pass_ids: set = set()
-            while page <= pages:
-                if cancel is not None and cancel():
-                    return [], LIDARR_WANTED_CANCELLED
-                if time.monotonic() >= deadline_at:
-                    _app_logger.warning("Lidarr wanted-list fetch exceeded its %.0fs budget at page %d; "
-                                        "degrading to the library side", LIDARR_WANTED_DEADLINE_SECONDS, page)
-                    return [], LIDARR_WANTED_OVER_BUDGET
+    saved_at = time.monotonic()
+
+    def _save() -> None:
+        walk.update(seen_ids=sorted(seen_ids), pass_ids=sorted(pass_ids), updated_at=time.time())
+        if checkpoint is not None:
+            checkpoint(walk)
+
+    def _names(rec: Any) -> Optional[Dict[int, str]]:
+        # Only a record without its own artist needs the artist index; one
+        # read per call, again only when an artist id is not in it (added since).
+        nonlocal artist_names, index_reread
+        if not isinstance(rec, dict) or (isinstance(rec.get("artist"), dict) and rec["artist"].get("artistName")):
+            return artist_names
+        aid = rec.get("artistId")
+        if type(aid) is int and (artist_names is None or (aid not in artist_names and not index_reread)):
+            index_reread = artist_names is not None
+            artist_names = {a["id"]: a["name"] for a in lidarr_artist_index(
+                max_age=0.0 if index_reread else _LIDARR_ARTIST_INDEX_TTL)}
+        return artist_names
+
+    try:
+        while walk["pass"] < len(passes):
+            if cancel is not None and cancel():
+                _save()
+                return [], LIDARR_WANTED_CANCELLED
+            if time.monotonic() >= deadline_at:
+                _app_logger.warning("Lidarr wanted-list fetch used its %.0fs budget at page %d (%d rows so far); "
+                                    "the next fetch resumes there", LIDARR_WANTED_DEADLINE_SECONDS, walk["page"],
+                                    len(rows))
+                _save()
+                return list(rows), LIDARR_WANTED_OVER_BUDGET
+            page, prev = int(walk["page"]), walk["prev_total"]
+            records, total = _lidarr_wanted_page(page, passes[walk["pass"]], size)
+            pages = -(-total // size)
+            if pages > _LIDARR_WANTED_MAX_PAGES:
+                raise ValueError("wanted/missing has too many pages")
+            moved = prev is not None and total != prev
+            # A short page is only legitimate when the list changed under
+            # us (totalRecords moved); otherwise rows would silently go missing.
+            if len(records) < min(size, total - (page - 1) * size) and not moved:
+                raise ValueError("wanted/missing page is short of totalRecords")
+            first_read = page > walk["max_read"]
+            # Converting each record stays inside the failure boundary: a
+            # pathological field is bad data, so the fetch degrades to a reason
+            # instead of hard-failing the Find Music job (IA-08).
+            for rec in records:
+                names = _names(rec)  # outside the record guard: its failure is Lidarr's, not the record's
                 try:
-                    records, total = _lidarr_wanted_page(page, monitored)
-                    pages = -(-total // _LIDARR_WANTED_PAGE_SIZE)
-                    if pages > _LIDARR_WANTED_MAX_PAGES:
-                        raise ValueError("wanted/missing has too many pages")
-                    # A short page is only legitimate when the list changed under
-                    # us (totalRecords moved); otherwise rows would silently go missing.
-                    expected = min(_LIDARR_WANTED_PAGE_SIZE, total - (page - 1) * _LIDARR_WANTED_PAGE_SIZE)
-                    if len(records) < expected and prev_total in (None, total):
-                        raise ValueError("wanted/missing page is short of totalRecords")
-                    moved = moved or prev_total not in (None, total)
-                    prev_total = total
-                    # Converting each record stays inside the failure boundary: a
-                    # pathological field (e.g. a numeric id that overflows int())
-                    # is bad data, so the fetch degrades to ([], reason) and the
-                    # build falls back to the library side -- it must not propagate
-                    # out and hard-fail the Find Music job (IA-08; bad data degrades).
-                    for rec in records:
-                        try:
-                            row = _lidarr_wanted_row(rec)
-                        except Exception as row_exc:  # any per-record raise is bad data
-                            raise ValueError("unexpected wanted/missing record") from row_exc
-                        if row is not None and row["lidarr_id"]:
-                            if row["lidarr_id"] in seen_ids or row["lidarr_id"] in pass_ids:
-                                continue  # the list moved between pages
-                            pass_ids.add(row["lidarr_id"])
-                        pass_records += 1  # a record Lidarr counted, kept or not
-                        if row is not None:
-                            pass_rows.append(row)
-                except Exception as exc:
-                    reason = _lidarr_wanted_error(exc)
-                    _app_logger.warning("Lidarr wanted-list fetch failed: %s (%s)", reason, type(exc).__name__)
-                    return [], reason
-                if progress is not None:
-                    progress(len(results) + len(pass_rows), earlier_passes + total)
-                page += 1
-            if not moved:
-                break
-            _app_logger.info("Lidarr wanted list changed during the read (pass %d); reading it again", attempt)
-        results.extend(pass_rows)
-        seen_ids |= pass_ids
-        # QA #379 N3: when totalRecords moved between pages, the list shifted
-        # under the paging and rows can fall between two pages. Fewer distinct
-        # records than the final totalRecords is an incomplete list.
-        if pass_records < total:
-            _app_logger.warning("Lidarr wanted-list fetch incomplete: %d of %d records (the list changed "
-                                "during the fetch)", pass_records, total)
-            return [], "Lidarr returned an unexpected response"
-        earlier_passes += total
-    return results, ""
+                    row = _lidarr_wanted_row(rec, names)
+                except Exception as row_exc:  # any per-record raise is bad data
+                    raise ValueError("unexpected wanted/missing record") from row_exc
+                if row is not None and row["lidarr_id"]:
+                    if row["lidarr_id"] in seen_ids or row["lidarr_id"] in pass_ids:
+                        continue  # the list moved between pages, or a page read again
+                    pass_ids.add(row["lidarr_id"])
+                    rows.append(row)
+                elif first_read:  # no id to de-duplicate by: taken from a page's first read only
+                    walk["noid"] += 1
+                    if row is not None:
+                        rows.append(row)
+            walk["max_read"] = max(int(walk["max_read"]), page)
+            walk["reads"] += 1
+            if walk["reads"] > 3 * pages + 10:
+                raise ValueError("wanted/missing keeps moving")
+            back = -(-(prev - total) // size) if moved and total < prev else 0
+            walk.update(page=max(1, page - back) if back else page + 1, prev_total=total, total=total)
+            if progress is not None:
+                progress(len(rows), walk["earlier_total"] + total)
+            if walk["page"] > pages:  # the pass is read
+                if len(pass_ids) + walk["noid"] < total:
+                    if walk["attempt"] >= 2:
+                        _app_logger.warning("Lidarr wanted list incomplete twice: %d of %d records",
+                                            len(pass_ids) + walk["noid"], total)
+                        walk["done"] = True  # the next walk starts over
+                        _save()
+                        return list(rows), LIDARR_WANTED_CHANGED
+                    _app_logger.info("Lidarr wanted list changed during the read; reading it again")
+                    del rows[walk["pass_start"]:]
+                    pass_ids = set()
+                    walk.update(attempt=2, page=1, prev_total=None, max_read=0, reads=0, noid=0)
+                    continue
+                seen_ids |= pass_ids
+                pass_ids = set()
+                walk.update(earlier_total=walk["earlier_total"] + total, pass_start=len(rows), attempt=1, page=1,
+                            prev_total=None, max_read=0, reads=0, noid=0)
+                walk["pass"] += 1
+            if time.monotonic() - saved_at >= _LIDARR_WALK_SAVE_EVERY:
+                _save()
+                saved_at = time.monotonic()
+    except Exception as exc:
+        reason = _lidarr_wanted_error(exc)
+        _app_logger.warning("Lidarr wanted-list fetch failed: %s (%s)", reason, type(exc).__name__)
+        _save()
+        return list(rows), reason
+    walk["done"] = True
+    _save()
+    return list(rows), ""
 
 
 def _acq_fetch_lidarr_wanted(**kwargs: Any) -> Tuple[List[Dict[str, Any]], str]:
-    return fetch_lidarr_wanted(**kwargs)
-
+    """fetch_lidarr_wanted with its walk kept on disk: resumes a saved
+    unfinished walk, and removes the file once the list is read whole."""
+    walk = _lidarr_walk_load(bool(kwargs.get("include_unmonitored")))
+    rows, reason = fetch_lidarr_wanted(walk=walk, checkpoint=_lidarr_walk_save, **kwargs)
+    if walk.get("done"):
+        _lidarr_walk_clear()
+    return rows, reason
 
 def _acq_item_mbid(item: Dict[str, Any]) -> str:
     local = item.get("local") or {}
@@ -3466,11 +3616,20 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
     # A slow or failed Lidarr keeps its last good wanted rows on the list (merged with
     # the library read just now) instead of dropping every Lidarr-only album; the
     # status stays "unavailable" with last_good's time, so the UI can say how old they are.
+    # An unfinished fetch returns the rows it read (the next fetch resumes the
+    # walk): they are listed with the last good rows they do not replace, all
+    # marked cached (no bulk or automatic download), so the list is partial, never empty.
     lidarr_rows_cached = False
+    lidarr_partial = None
     if wanted_error and wanted_error not in (LIDARR_WANTED_CANCELLED, _LIDARR_NOT_CONFIGURED):
         with _acq_queue_lock:
             _acq_queue_load()
-            cached_rows = _acq_cached_lidarr_rows(_acq_queue["snapshot"])
+            cached_rows = _acq_cached_lidarr_rows(_acq_queue["snapshot"]) or []
+        if wanted_rows:
+            lidarr_partial = {"rows": len(wanted_rows), "total": fetched["total"] or None}
+            read = {row.get("lidarr_id") for row in wanted_rows if row.get("lidarr_id")}
+            cached_rows = wanted_rows + [row for row in cached_rows
+                                         if row.get("lidarr_id") and row.get("lidarr_id") not in read]
         if cached_rows:
             wanted_rows, lidarr_rows_cached = cached_rows, True
     started = time.monotonic()
@@ -3619,6 +3778,7 @@ def _build_acquisition_queue_payload(force: bool = False, *, include_unmonitored
         "lidarr_fetched_at": lidarr_fetched_at,
         "lidarr_rows": wanted_rows,
         "lidarr_rows_cached": lidarr_rows_cached,
+        "lidarr_partial": lidarr_partial,
         "lidarr_progress": dict(fetched),
         "library_version": library_payload.get("library_version"),
         "include_unmonitored": bool(include_unmonitored),
@@ -3752,13 +3912,28 @@ def acquisition_queue_snapshot() -> Tuple[Optional[Dict[str, Any]], Dict[str, An
 def _acq_queue_build_job(force: bool, include_unmonitored: bool,
                          reuse_library: bool = False) -> Callable[..., Dict[str, Any]]:
     def _do(log, cancel_event, update_state):
+        # A Lidarr wanted list too long for one budget is read in rounds: each
+        # round resumes the saved walk, then publishes the list with every row
+        # read so far, so Find Music fills in while the walk goes on.
         started = time.time()
-        log.append(f"Building the Find Music list (library refresh: {'yes' if force else 'no'}, "
+        reuse = reuse_library
+        for round_no in range(1, _LIDARR_WALK_MAX_ROUNDS + 1):
+            result = _round(log, cancel_event, update_state, started, force and round_no == 1, reuse)
+            if result.get("wanted_error") != LIDARR_WANTED_OVER_BUDGET or not result.get("lidarr_pages"):
+                return result  # complete, failed, or no page read this round: stop
+            if round_no < _LIDARR_WALK_MAX_ROUNDS:
+                log.append(f"Lidarr wanted list: {result.get('lidarr_rows') or 0:,} of "
+                           f"{result.get('lidarr_total') or 0:,} read so far; continuing")
+            reuse = True  # later rounds re-merge against the library side already read
+        return result
+
+    def _round(log, cancel_event, update_state, started, force_now, reuse):
+        log.append(f"Building the Find Music list (library refresh: {'yes' if force_now else 'no'}, "
                    f"unmonitored: {'yes' if include_unmonitored else 'no'})")
         try:
-            payload = _build_acquisition_queue_payload(force, include_unmonitored=include_unmonitored,
+            payload = _build_acquisition_queue_payload(force_now, include_unmonitored=include_unmonitored,
                                                        update_state=update_state, cancel=cancel_event.is_set,
-                                                       reuse_library=reuse_library)
+                                                       reuse_library=reuse)
         except Exception:
             with _acq_queue_lock:
                 _acq_queue.update(last_error="The Find Music list could not be built", last_error_at=time.time())
@@ -3837,13 +4012,15 @@ def _acq_partial_outcome(payload: Dict[str, Any], snapshot: Dict[str, Any], want
     text = (f"the Lidarr wanted list stopped at the {LIDARR_WANTED_DEADLINE_SECONDS // 60}-minute limit after "
             f"{pages} page(s) ({rows:,} of {total:,} wanted albums)" if over_budget
             else f"the Lidarr wanted list could not be read ({wanted_error})")
-    text += "; Find Music lists library albums only"
+    text += ("; Find Music lists library albums and the Lidarr albums read so far or kept from the last good list"
+             if payload.get("lidarr_rows_cached") else "; Find Music lists library albums only")
     if good_at:
         text += "; the last complete Lidarr list is from " + time.strftime("%Y-%m-%d %H:%M", time.localtime(good_at))
     return {"outcome": "partial", "reason_code": "lidarr_over_budget" if over_budget else "lidarr_wanted_failed",
             "lidarr_pages": pages, "lidarr_rows": rows, "lidarr_total": total,
             "lidarr_deadline_seconds": LIDARR_WANTED_DEADLINE_SECONDS if over_budget else None,
-            "lidarr_last_good_at": good_at, "partial_summary": text}
+            "lidarr_last_good_at": good_at, "lidarr_rows_shown": len(payload.get("lidarr_rows") or []),
+            "partial_summary": text}
 
 
 def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[str, bool], wanted_error: str,
@@ -3860,6 +4037,7 @@ def _acq_publish_build(payload: Dict[str, Any], done: List[Any], checked: Dict[s
         # ponytail: the raw rows roughly double the snapshot file; keep only ids if it grows too large.
         "lidarr_rows": list(payload.get("lidarr_rows") or []),
         "lidarr_rows_cached": bool(payload.get("lidarr_rows_cached")),
+        "lidarr_partial": payload.get("lidarr_partial"),
         "library_error": "",
         "wanted_error": wanted_error,
         "library_version": payload.get("library_version"),
@@ -3936,6 +4114,9 @@ def acquisition_lidarr_status(snap: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                                   last_good_count=good.get("wanted_count"), last_good_at=good.get("fetched_at"))
     # True when the list's Lidarr rows are last_good's, kept because this fetch failed.
     status["rows_from_last_good"] = bool(snap.get("lidarr_rows_cached"))
+    # The fetch stopped part-way (the next one resumes): {"rows": read so far, "total": Lidarr's count}.
+    partial = snap.get("lidarr_partial")
+    status["partial"] = partial if snap.get("wanted_error") and isinstance(partial, dict) else None
     return status
 
 
@@ -4091,6 +4272,10 @@ def ensure_acquisition_queue_fresh(*, include_unmonitored: bool = False) -> None
     had_unmonitored = cache["include_unmonitored"]
     if snap is None or cache["state"] == "stale" or (include_unmonitored and not had_unmonitored):
         start_acquisition_queue_build(include_unmonitored=include_unmonitored or had_unmonitored)
+    elif (lidarr_wanted_walk_pending() and (cache["age_seconds"] or 0) >= _ACQ_QUEUE_RETRY_AFTER):
+        # An unfinished Lidarr walk (a build stopped or the app restarted): resume
+        # it against the library side already read. Never a new walk, never a library scan.
+        start_acquisition_queue_build(reuse_library=True, include_unmonitored=had_unmonitored)
 
 
 _ACQ_QUEUE_SOURCES = ("all", "beets", "lidarr", "merged", "unmonitored")
