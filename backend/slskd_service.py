@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from backend.app_runtime import _app_logger, _redact_security_text, AUDIO_EXT, DOWNLOADS_ROOT, SLSKD_URL, _MISSING_TRACK_FILE_MATCH_SCORE, _MISSING_TRACK_TITLE_FUZZY_SCORE, _s, _up, _ur
-from backend.slskd import QueuedRemote as _SlskdQueuedRemote, build_album_candidates as _slskd_build_album_candidates, cleanup_failed_candidate_files as _slskd_cleanup_failed_candidate_files_impl, file_remote_name as _slskd_file_remote_name, file_size as _slskd_file_size, slskd_download_candidate_roots as _slskd_download_candidate_roots_impl, peer_download_dir as _slskd_peer_download_dir, safe_peer_username as _slskd_safe_peer_username, within_roots as _slskd_within_roots
+from backend.slskd import _proven_from_transfer, QueuedRemote as _SlskdQueuedRemote, build_album_candidates as _slskd_build_album_candidates, cleanup_failed_candidate_files as _slskd_cleanup_failed_candidate_files_impl, file_remote_name as _slskd_file_remote_name, file_size as _slskd_file_size, slskd_download_candidate_roots as _slskd_download_candidate_roots_impl, peer_download_dir as _slskd_peer_download_dir, safe_peer_username as _slskd_safe_peer_username, within_roots as _slskd_within_roots
 import backend.app_runtime as _app_runtime
 
 # ── ARCH-001 extracted code ──
@@ -1056,6 +1056,57 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
     if not queued_names:
         return str(expected), []
     wanted_filter = _normalise_wanted_tracks(wanted_tracks)
+    # Queued remotes per basename. A folder can already hold another source's
+    # file under the same name (a seeding torrent, an earlier failed candidate),
+    # so a name alone is not proof that a file is this candidate's download.
+    queued_by_name: Dict[str, List[Any]] = defaultdict(list)
+    for p in remote_files:
+        if str(p).strip():
+            queued_by_name[Path(str(p).replace("\\", "/")).name.lower()].append(p)
+
+    def _queued_remote_for(f: Path) -> Any:
+        """The queued remote ``f`` is this candidate's download of, or None.
+
+        slskd's default ``Destination.Exists = rename`` stores a colliding
+        download as ``<stem>_<ticks><ext>``, so that form names it too. With
+        a queue time, the file must have the queued size and be written after
+        it (``_proven_from_transfer``); a reused transfer (no queue time) or
+        an unknown size keeps the name/size rule."""
+        if f.suffix.lower() not in audio_exts or not f.is_file():
+            return None
+        name = f.name.lower()
+        remotes = queued_by_name.get(name)
+        if not remotes:
+            m = re.fullmatch(r"(.+)_\d+(\.[^.]+)", name)
+            remotes = queued_by_name.get(m.group(1) + m.group(2)) if m else None
+        for remote in remotes or ():
+            size = int(_slskd_num(getattr(remote, "size", 0)) or 0)
+            if size > 0 and float(getattr(remote, "queued_at", 0) or 0) > 0:
+                if _proven_from_transfer(f, remote):
+                    return remote
+                continue
+            try:
+                if size <= 0 or f.stat().st_size == size:
+                    return remote
+            except OSError:
+                continue
+        return None
+
+    def _queued_files(candidates) -> List[Path]:
+        """This candidate's files among ``candidates``: the newest per queued
+        remote, so an older same-named copy never wins over the download."""
+        best: Dict[int, tuple] = {}
+        for f in candidates:
+            remote = _queued_remote_for(f)
+            if remote is None:
+                continue
+            try:
+                mtime = f.stat().st_mtime
+            except OSError:
+                continue
+            if id(remote) not in best or mtime > best[id(remote)][0]:
+                best[id(remote)] = (mtime, f)
+        return [f for _m, f in best.values()]
 
     def _root_add(roots: List[Path], raw) -> None:
         if not raw:
@@ -1120,17 +1171,13 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
     def _scan_exact(roots: List[Path], deadline: float) -> tuple:
         for root in roots:
             try:
-                if root.is_file() and root.suffix.lower() in audio_exts and root.name.lower() in queued_names:
+                if root.is_file() and _queued_remote_for(root) is not None:
                     return str(root.parent), [root]
                 if root.is_dir():
                     # #263: one pass over a large torrent tree must not
                     # outlive the wait's deadline or ignore a cancel.
-                    matches = [
-                        f for f in _slskd_bounded_walk(root, max(5.0, deadline - time.time()), cancel_event)
-                        if f.suffix.lower() in audio_exts
-                        and f.name.lower() in queued_names
-                        and f.is_file()
-                    ]
+                    matches = _queued_files(
+                        _slskd_bounded_walk(root, max(5.0, deadline - time.time()), cancel_event))
                 else:
                     continue
             except RuntimeError:
@@ -1150,12 +1197,6 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
             return best_parent, filtered
         return "", []
 
-    def _track_num(name: str) -> int:
-        m = re.match(r'^\s*(\d{1,3})[\s._-]+', Path(name).name)
-        return int(m.group(1)) if m else 0
-
-    expected_nums = {n for n in (_track_num(x) for x in queued_names) if n}
-
     def _safe_dir_name(value: str) -> str:
         return re.sub(r'[\\/:*?"<>|]', '_', str(value or "")).strip()
 
@@ -1169,7 +1210,10 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
         selected: Dict[tuple, Dict[str, Any]] = {}
         rejected: List[str] = []
         for fpath in files:
-            match = _slskd_file_wanted_match_score(fpath.name, wanted_filter)
+            # Score the queued name: slskd's rename suffix is not part of the title.
+            remote = _queued_remote_for(fpath)
+            scored = Path(str(remote).replace("\\", "/")).name if remote is not None else fpath.name
+            match = _slskd_file_wanted_match_score(scored, wanted_filter)
             if not match.get("ok"):
                 rejected.append(fpath.name)
                 continue
@@ -1229,27 +1273,20 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
         for folder in guesses:
             if not folder.is_dir():
                 continue
-            files = _folder_audio_files(folder)
-            queued_matches = [f for f in files if f.name.lower() in queued_names]
-            if len(queued_matches) >= _min_expected_files():
-                filtered = _wanted_filtered_files(folder, queued_matches, "direct album folder")
-                if not filtered:
-                    continue
-                log.append(
-                    f"  [slskd] Located direct album folder: "
-                    f"{len(filtered)}/{len(queued_names)} queued file(s) at {folder}"
-                )
-                return str(folder), filtered
-            if len(files) < _min_expected_files():
+            # Only the files this candidate queued (name and size). A folder
+            # named like the album can already hold another source's files (a
+            # seeding torrent, an earlier download); matching those by track
+            # number or title validated a stale file instead of the new one.
+            queued_matches = _queued_files(_folder_audio_files(folder))
+            if len(queued_matches) < _min_expected_files():
                 continue
-            nums = {n for n in (_track_num(f.name) for f in files) if n}
-            overlap = len(nums & expected_nums) if expected_nums else len(files)
-            if expected_nums and overlap < min(len(expected_nums), _min_expected_files()):
-                continue
-            filtered = _wanted_filtered_files(folder, files, "direct album folder")
+            filtered = _wanted_filtered_files(folder, queued_matches, "direct album folder")
             if not filtered:
                 continue
-            log.append(f"  [slskd] Located direct album folder: {len(filtered)} file(s) at {folder}")
+            log.append(
+                f"  [slskd] Located direct album folder: "
+                f"{len(filtered)}/{len(queued_names)} queued file(s) at {folder}"
+            )
             return str(folder), filtered
         return "", []
 

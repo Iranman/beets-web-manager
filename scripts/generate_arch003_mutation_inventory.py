@@ -407,6 +407,10 @@ _EXPLICIT_FUNCTION_CLASSIFICATION = {
     "_plex_client_identifier": ("APP_STATE", "app_state_v1", "plex-client-identifier-state"),
     "_record_scan": ("APP_STATE", "app_state_v1", "library-scan-timestamp-state"),
     "_save_acq_download_all_last": ("APP_STATE", "app_state_v1", "acquisition-last-download-history-state"),
+    # Lidarr wanted-list walk checkpoint (web-manager-data/lidarr_wanted_walk.json):
+    # a resumable copy of Lidarr's own list, removed once the walk completes.
+    "_lidarr_walk_save": ("CACHE_STATE", "cache_v1", "lidarr-wanted-walk-checkpoint-cache"),
+    "_lidarr_walk_clear": ("CACHE_STATE", "cache_v1", "lidarr-wanted-walk-checkpoint-cache"),
     "_save_rgid_resolutions": ("APP_STATE", "app_state_v1", "rgid-resolutions-decision-state"),
     "_spotiflac_download_url": ("STAGING_ONLY", "staging_v1", "spotiflac-download-staging-dir"),
     "_remove_new_symlinks": ("STAGING_ONLY", "staging_v1", "spotiflac-staging-symlink-confinement"),

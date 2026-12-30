@@ -11,6 +11,7 @@ import app as app_module  # noqa: F401  -- loads the module family in order
 import backend.acquisition_service as acq
 import backend.provider_boundary as pb
 from backend.lidarr_service import LIDARR_WANTED_MAX_AGE, lidarr_wanted_status
+from tests._lidarr_walk import isolate_lidarr_walk
 from tests.test_integrations_reliability import _Resp
 
 NOW = 2_000_000.0
@@ -64,6 +65,7 @@ class LidarrOutageDuringBuildTests(unittest.TestCase):
     def setUp(self):
         pb.reset_provider_health()
         self.addCleanup(pb.reset_provider_health)
+        isolate_lidarr_walk(self)
         library = {"ok": True, "library_version": 4, "artists": [
             {"name": "Local Artist", "albums": [
                 {"albumartist": "Local Artist", "album": "Local Album", "year": 2002,
@@ -93,7 +95,12 @@ class LidarrOutageDuringBuildTests(unittest.TestCase):
         page = acq._LIDARR_WANTED_PAGE_SIZE
         payload, status = self._build([_wanted_page(range(1, page + 1), page + 5)] + [socket.timeout("slow")] * 2)
         self.assertEqual(payload["wanted_error"], TIMEOUT)
-        self.assertEqual([r["album"] for r in payload["items"]], ["Local Album"])
+        self.assertIn("Local Album", [r["album"] for r in payload["items"]])
+        # The page read before the timeout is listed as partial: cached, never bulk-downloaded.
+        lidarr_rows = [r for r in payload["items"] if "lidarr" in r["sources"]]
+        self.assertEqual(len(lidarr_rows), page)
+        self.assertTrue(all(r.get("lidarr_cached") for r in lidarr_rows))
+        self.assertEqual(payload["lidarr_partial"], {"rows": page, "total": page + 5})
         self.assertEqual((status["state"], status["wanted_count"]), ("unavailable", None))
 
     def test_genuinely_empty_wanted_list_is_available_zero(self):

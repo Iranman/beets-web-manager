@@ -165,6 +165,14 @@ function lidarrStatusText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr']
       'Wanted albums shown may be out of date. Retry Lidarr fetches the list again without rescanning the library.',
     );
   }
+  if (lidarr.partial) {
+    const { rows, total } = lidarr.partial;
+    const read = total ? `${rows.toLocaleString()} of ${total.toLocaleString()}` : rows.toLocaleString();
+    return sentences(
+      `Lidarr's wanted list is only partly read: ${read} wanted albums so far`,
+      'The list shows those, plus albums kept from the last good list; reading resumes in the background where it stopped. Lidarr totals stay unknown until it finishes.',
+    );
+  }
   if (lidarr.rows_from_last_good) {
     const when = lidarr.last_good ? `, ${formatAge(lidarr.last_good.age_seconds)},` : '';
     return sentences(
