@@ -1056,6 +1056,24 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
     if not queued_names:
         return str(expected), []
     wanted_filter = _normalise_wanted_tracks(wanted_tracks)
+    # Queued sizes per basename (0 = unknown). A same-named file at another
+    # size is an older file (a torrent source, an earlier attempt), not ours.
+    queued_sizes: Dict[str, set] = defaultdict(set)
+    for p in remote_files:
+        if str(p).strip():
+            queued_sizes[Path(str(p).replace("\\", "/")).name.lower()].add(
+                int(_slskd_num(getattr(p, "size", 0)) or 0))
+
+    def _is_queued_file(f: Path) -> bool:
+        sizes = queued_sizes.get(f.name.lower())
+        if not sizes or f.suffix.lower() not in audio_exts or not f.is_file():
+            return False
+        if 0 in sizes:
+            return True
+        try:
+            return f.stat().st_size in sizes
+        except OSError:
+            return False
 
     def _root_add(roots: List[Path], raw) -> None:
         if not raw:
@@ -1120,16 +1138,14 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
     def _scan_exact(roots: List[Path], deadline: float) -> tuple:
         for root in roots:
             try:
-                if root.is_file() and root.suffix.lower() in audio_exts and root.name.lower() in queued_names:
+                if root.is_file() and _is_queued_file(root):
                     return str(root.parent), [root]
                 if root.is_dir():
                     # #263: one pass over a large torrent tree must not
                     # outlive the wait's deadline or ignore a cancel.
                     matches = [
                         f for f in _slskd_bounded_walk(root, max(5.0, deadline - time.time()), cancel_event)
-                        if f.suffix.lower() in audio_exts
-                        and f.name.lower() in queued_names
-                        and f.is_file()
+                        if _is_queued_file(f)
                     ]
                 else:
                     continue
@@ -1149,12 +1165,6 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
             log.append(f"  [slskd] Located {len(filtered)}/{len(queued_names)} queued file(s) at {best_parent}")
             return best_parent, filtered
         return "", []
-
-    def _track_num(name: str) -> int:
-        m = re.match(r'^\s*(\d{1,3})[\s._-]+', Path(name).name)
-        return int(m.group(1)) if m else 0
-
-    expected_nums = {n for n in (_track_num(x) for x in queued_names) if n}
 
     def _safe_dir_name(value: str) -> str:
         return re.sub(r'[\\/:*?"<>|]', '_', str(value or "")).strip()
@@ -1229,27 +1239,20 @@ def _find_slskd_downloaded_files(username: str, remote_files: list,
         for folder in guesses:
             if not folder.is_dir():
                 continue
-            files = _folder_audio_files(folder)
-            queued_matches = [f for f in files if f.name.lower() in queued_names]
-            if len(queued_matches) >= _min_expected_files():
-                filtered = _wanted_filtered_files(folder, queued_matches, "direct album folder")
-                if not filtered:
-                    continue
-                log.append(
-                    f"  [slskd] Located direct album folder: "
-                    f"{len(filtered)}/{len(queued_names)} queued file(s) at {folder}"
-                )
-                return str(folder), filtered
-            if len(files) < _min_expected_files():
+            # Only the files this candidate queued (name and size). A folder
+            # named like the album can already hold another source's files (a
+            # seeding torrent, an earlier download); matching those by track
+            # number or title validated a stale file instead of the new one.
+            queued_matches = [f for f in _folder_audio_files(folder) if _is_queued_file(f)]
+            if len(queued_matches) < _min_expected_files():
                 continue
-            nums = {n for n in (_track_num(f.name) for f in files) if n}
-            overlap = len(nums & expected_nums) if expected_nums else len(files)
-            if expected_nums and overlap < min(len(expected_nums), _min_expected_files()):
-                continue
-            filtered = _wanted_filtered_files(folder, files, "direct album folder")
+            filtered = _wanted_filtered_files(folder, queued_matches, "direct album folder")
             if not filtered:
                 continue
-            log.append(f"  [slskd] Located direct album folder: {len(filtered)} file(s) at {folder}")
+            log.append(
+                f"  [slskd] Located direct album folder: "
+                f"{len(filtered)}/{len(queued_names)} queued file(s) at {folder}"
+            )
             return str(folder), filtered
         return "", []
 

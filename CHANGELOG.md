@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- Soulseek downloads: when the folder named like the album already held another source's file (a seeding torrent or an earlier download), the download locator picked that file by track number and title and validated it instead of the file the peer had just sent, so every peer was rejected for the wrong file. The locator now accepts only the files the candidate queued, matched by name and by queued size, and never falls back to other files in the folder. Pre-existing files are still left untouched.
+
 ## v0.29.1 - 2026-12-29
 
 ### Fixed
