@@ -9,6 +9,8 @@ number and title.
 """
 
 import itertools
+import os
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -119,6 +121,51 @@ class StaleStagedFileTests(unittest.TestCase):
         _folder, files, _log = self._find(remote, req=bad)
         self.assertEqual(files, [local])
         self._assert_stale_untouched()
+
+    # QA #1040 probe B: the peer's folder leaf and basename equal the stale
+    # file's, so slskd (Destination.Exists = rename) stores "<stem>_<ticks><ext>".
+    def test_slskd_rename_collision_copy_is_the_download(self):
+        name = "01 I Can't Get Next to You.m4a"
+        new = self.stale_dir / "01 I Can't Get Next to You_639000000000000000.m4a"
+        new.write_bytes(NEW_BYTES)
+        remote = QueuedRemote(f"Shared\\Music\\Al Green\\{ALBUM}\\{name}", size=len(NEW_BYTES))
+        _folder, files, _log = self._find(remote)
+        self.assertEqual(files, [new])
+        self._assert_stale_untouched()
+
+    # QA #1040 probe C: an earlier failed candidate left a same-name, same-size
+    # file; written before this queue time, it is not this candidate's.
+    def test_same_size_stale_file_written_before_queue_time_is_not_ours(self):
+        name = "01 I Can't Get Next to You.m4a"
+        queued_at = time.time()
+        self.stale.write_bytes(b"x" * len(NEW_BYTES))
+        os.utime(self.stale, (queued_at - 86400,) * 2)
+        remote = QueuedRemote(f"Shared\\Music\\Al Green\\{ALBUM}\\{name}", size=len(NEW_BYTES),
+                              queued_at=queued_at)
+        _folder, files, _log = self._find(remote)
+        self.assertNotEqual(files, [self.stale])
+        self.assertEqual(files, [])
+        self.assertEqual(self.stale.read_bytes(), b"x" * len(NEW_BYTES))
+
+    def test_newest_proven_file_wins_over_same_size_stale_copy(self):
+        name = "01 I Can't Get Next to You.m4a"
+        queued_at = time.time() - 60
+        self.stale.write_bytes(b"x" * len(NEW_BYTES))
+        os.utime(self.stale, (queued_at - 86400,) * 2)
+        new = self.stale_dir / "01 I Can't Get Next to You_639000000000000000.m4a"
+        new.write_bytes(NEW_BYTES)
+        remote = QueuedRemote(f"Shared\\Music\\Al Green\\{ALBUM}\\{name}", size=len(NEW_BYTES),
+                              queued_at=queued_at)
+        _folder, files, _log = self._find(remote)
+        self.assertEqual(files, [new])
+
+    def test_reused_transfer_without_queue_time_keeps_name_and_size_rule(self):
+        # A followed transfer (queued_at 0) has no queue time to prove against.
+        local, remote = self._new_download()
+        os.utime(local, (1.0, 1.0))
+        self.assertEqual(remote.queued_at, 0.0)
+        _folder, files, _log = self._find(remote)
+        self.assertEqual(files, [local])
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- Soulseek downloads: when the folder named like the album already held another source's file (a seeding torrent or an earlier download), the download locator picked that file by track number and title and validated it instead of the file the peer had just sent, so every peer was rejected for the wrong file. The locator now accepts only the files the candidate queued, matched by name and by queued size, and never falls back to other files in the folder. Pre-existing files are still left untouched.
+- Soulseek downloads: when the folder named like the album already held another source's file (a seeding torrent or an earlier download), the download locator picked that file by track number and title and validated it instead of the file the peer had just sent, so every peer was rejected for the wrong file. The locator now accepts only the files the candidate queued: the queued name (or slskd's `<name>_<digits>` rename when the name was already taken), the queued size, and, for a newly queued transfer, a write time after it was queued. The newest such file wins, and nothing else in the folder is ever used. Pre-existing files are still left untouched.
 
 ## v0.29.1 - 2026-12-29
 
