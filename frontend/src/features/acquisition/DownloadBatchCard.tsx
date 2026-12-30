@@ -44,7 +44,8 @@ const OUTCOME_LABEL: Record<DownloadBatchOutcome, string> = {
  * The server still re-checks each row, so an eligible row can come back skipped. */
 const RETRYABLE: DownloadBatchOutcome[] = ['failed', 'partial', 'cancelled', 'interrupted', 'transferred'];
 // Transient skips; already_present, identity_missing, library_ambiguous and legacy library_album_only stay final.
-const RETRYABLE_SKIP_REASONS = ['already_downloading', 'library_unavailable', 'tracks_unreadable'];
+const RETRYABLE_SKIP_REASONS = ['already_downloading', 'library_unavailable', 'tracks_unreadable', 'pending_review',
+  'staged_unimported', 'lidarr_downloading', 'lidarr_check_failed', 'coordination_check_failed'];
 const RESUMABLE: DownloadBatchOutcome[] = ['cancelled', 'interrupted'];
 
 function retryEligible(row: DownloadBatchItem, mode: 'retry_failed' | 'resume') {

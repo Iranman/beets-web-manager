@@ -40,7 +40,9 @@ RETRYABLE_OUTCOMES = ("failed", "partial", "cancelled", "interrupted", "transfer
 RESUMABLE_OUTCOMES = ("cancelled", "interrupted")
 # Pre-start skips whose cause passes (#889 review): retry_failed may try them
 # again; its fresh library check runs first. Every other skip is final.
-TRANSIENT_SKIP_REASONS = ("already_downloading", "library_unavailable", "tracks_unreadable")
+TRANSIENT_SKIP_REASONS = ("already_downloading", "library_unavailable", "tracks_unreadable", "pending_review",
+                          "staged_unimported", "lidarr_downloading", "lidarr_check_failed",
+                          "coordination_check_failed")
 
 
 def retry_eligible(outcome: Any, reason_code: Any, mode: str) -> bool:
@@ -191,6 +193,17 @@ REASON_SENTENCES: Dict[str, str] = {
     "recovery_unreadable": ("The download's recovery record could not be read, so nothing was downloaded. "
                             "Try again shortly."),
     "already_complete": "This album is already complete in the library, so nothing was downloaded.",
+    # Pre-acquisition coordination (ACQ-COORD PR2): someone already has or is getting it.
+    "pending_review": ("This album is waiting for a decision in Review, so nothing was downloaded. "
+                       "Decide it in Review first."),
+    "staged_unimported": ("Files for this album are already downloaded and waiting in staging to be imported, "
+                          "so nothing was downloaded again."),
+    "lidarr_downloading": "Lidarr is already downloading this album, so Web Manager did not download it too.",
+    "lidarr_has_files": "Lidarr already has files for this album on disk, so nothing was downloaded.",
+    "lidarr_check_failed": ("Lidarr could not be asked whether it already has or is getting this album, so "
+                            "nothing was downloaded. Try again once Lidarr answers."),
+    "coordination_check_failed": ("The Review queue or staging could not be read to check for this album, so "
+                                  "nothing was downloaded. Try again shortly."),
     "partly_present": ("Part of this album is now in the library, so nothing was downloaded. "
                        "Start the download again to fetch only the missing tracks."),
     "library_unavailable": "The library could not be read, so nothing was downloaded. Try again shortly.",

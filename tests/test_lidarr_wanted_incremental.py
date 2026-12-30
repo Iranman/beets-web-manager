@@ -295,7 +295,9 @@ class RouteTests(unittest.TestCase):
                              ([10001, 10002, 10003, 10004, 10005], 12_000, 10_000))
             with app_module.app.test_request_context("/api/wanted/lidarr"):
                 self.assertEqual(len(routes_lidarr.wanted_lidarr().get_json()["missing"]), 5000)
-            for query in ("limit=0", "limit=5001", "offset=-1", "offset=x"):
+            # QA #1042: "²" (U+00B2) and "١" pass isdigit(); they must be a 400, never a 500.
+            for query in ("limit=0", "limit=5001", "offset=-1", "offset=x", "offset=%C2%B2", "limit=%C2%B2",
+                          "offset=%D9%A1"):
                 with self.subTest(query=query), app_module.app.test_request_context(f"/api/wanted/lidarr?{query}"):
                     self.assertEqual(routes_lidarr.wanted_lidarr()[1], 400)
 

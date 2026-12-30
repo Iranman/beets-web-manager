@@ -23,6 +23,7 @@ import backend.recovery_carrier as recovery_carrier
 import backend.acquisition_batch as acquisition_batch
 from backend.beets_adapter import beets_adapter
 from backend.library_cache import library_cache
+import backend.lidarr_service as lidarr_service
 from backend.lidarr_service import LIDARR_WANTED_MAX_AGE, lidarr_wanted_status
 import backend.recovery_service as recovery_service
 from backend.playlist_service import _playlist_download_audio_allowed, _playlist_download_match, _playlist_filter_preview_downloads, _playlist_identity_log, _playlist_stamp_download_tags
@@ -337,6 +338,92 @@ def release_group_claim(group: str, *, check: bool = True) -> Optional[Dict[str,
         job_contract.resource_locks().release_claim(key, _s(claim.get("owner")))
         return job_contract.resource_locks().active_claim(key)
     return claim
+
+
+# ── Pre-acquisition coordination (ACQ-COORD PR2) ────────────────────────────
+# Before any source is asked for an album, Web Manager checks, under the
+# release group's download lock, that nobody already has or is getting it:
+# its Review queue, its own staging, Lidarr's queue and Lidarr's files. The
+# lock itself (DOWNLOAD_RG_WORKFLOW, plus DOWNLOAD_REC_WORKFLOW per wanted
+# recording) is the Web Manager claim: a durable lock file under the data
+# dir that lives while the job runs and is released when it ends, fails, is
+# cancelled, or its process is gone. Every check fails closed.
+
+DOWNLOAD_REC_WORKFLOW = "download-rec-"
+#: Recovery carrier states whose files sit in staging, not imported yet.
+_STAGED_CARRIER_STATES = ("downloaded", "verifying", "importing", "review_required")
+#: Refusals that mean "someone else has or is getting it": a Download All row
+#: ends ``skipped`` with them, never ``failed``.
+COORDINATION_SKIP_CODES = ("pending_review", "staged_unimported", "lidarr_downloading",
+                           "lidarr_has_files", "lidarr_check_failed", "coordination_check_failed")
+
+
+def acquisition_recordings(wanted_tracks: Any) -> List[str]:
+    """The MusicBrainz recording ids a request downloads (sorted, unique)."""
+    return sorted({_s(t.get("mb_trackid")).strip().lower() for t in _normalise_wanted_tracks(wanted_tracks)
+                   if _MB_UUID_RE.match(_s(t.get("mb_trackid")).strip().lower())})
+
+
+def local_acquisition_refusal(group: str, release_ids: Any = (), own_carrier: str = "") -> Optional[Tuple[str, str]]:
+    """(reason_code, detail) when Web Manager itself already holds this
+    release group: a Review row for it (by release group or release id,
+    never by text), or a recovery's files in staging (another carrier than
+    ``own_carrier``, whose folder still exists). None when neither."""
+    group = _s(group).strip().lower()
+    releases = {_s(r).strip().lower() for r in release_ids or () if _MB_UUID_RE.match(_s(r).strip().lower())}
+    try:
+        rows = _load_pending_reviews(prune_resolved=False, strict=True)
+        # No carrier database yet means no recovery has staged anything: read, never create, it.
+        carriers = (recovery_carrier.list_carriers_by_state(_STAGED_CARRIER_STATES, limit=100_000)
+                    if recovery_carrier.store_path().exists() else [])
+    except Exception as exc:
+        return ("coordination_check_failed",
+                f"The Review queue or staging could not be read ({type(exc).__name__}); nothing was downloaded.")
+    for row in rows:
+        sug = row.get("suggestion") if isinstance(row, dict) else None
+        if not isinstance(sug, dict):
+            continue
+        groups = {_s(sug.get(k)).strip().lower() for k in ("mb_releasegroupid", "recovery_mb_releasegroupid")}
+        named = {_s(sug.get(k)).strip().lower() for k in ("mb_albumid", "rejected_mb_albumid", "recovery_release_id")}
+        if group in groups or releases & named:
+            return ("pending_review", f"Review item {_s(row.get('id'))[:40]} is waiting for a decision on this "
+                                      "album; nothing was downloaded.")
+    for carrier in carriers:
+        folder = _s(carrier.get("staged_folder_path"))
+        if (_s(carrier.get("mb_releasegroupid")).strip().lower() == group
+                and _s(carrier.get("carrier_id")) != own_carrier and folder and Path(folder).is_dir()):
+            return ("staged_unimported", f"Recovery {_s(carrier.get('carrier_id'))[:12]} has this album's files "
+                                         f"in staging ({_s(carrier.get('state'))}); nothing was downloaded.")
+    return None
+
+
+def lidarr_acquisition_refusal(group: str, *, full_album: bool) -> Optional[Tuple[str, str]]:
+    """(reason_code, detail) when Lidarr already has or is getting release
+    group ``group`` (its queue, matched by foreignAlbumId; with
+    ``full_album``, any track file it holds). None when Lidarr is not
+    configured, has no such album, or has it with an empty queue. A Lidarr
+    that cannot answer (or answers AMBIGUOUS) refuses: fail closed."""
+    O = provider_boundary.ProviderOutcome
+
+    def failed(result: Any) -> Tuple[str, str]:
+        return ("lidarr_check_failed", "Lidarr could not be asked whether it already has this album "
+                                       f"({result.outcome.value}); nothing was downloaded.")
+    found = lidarr_service.album_for_release_group(group)
+    if found.outcome in (O.NOT_CONFIGURED, O.NO_RESULT):
+        return None
+    if found.outcome is not O.CONFIRMED:
+        return failed(found)
+    album = found.data
+    queue = lidarr_service.queue_for_album(album["id"], album["artist_id"])
+    if queue.outcome is not O.CONFIRMED:
+        return failed(queue)
+    if queue.data:
+        return ("lidarr_downloading", f"Lidarr album {album['id']} is in Lidarr's queue "
+                                      f"({_s(queue.data[0].get('status'))[:40]}); nothing was downloaded.")
+    if full_album and album.get("track_file_count"):
+        return ("lidarr_has_files", f"Lidarr album {album['id']} already has {album['track_file_count']} track "
+                                    "file(s) on disk; nothing was downloaded.")
+    return None
 
 
 def _lidarr_get(path: str, params: Dict[str, Any], timeout: float = 10.0) -> Any:
@@ -1056,6 +1143,10 @@ def start_album_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
     lock_keys = [job_contract.workflow_key(workflow)]
     if release_group:
         lock_keys.append(job_contract.workflow_key(DOWNLOAD_RG_WORKFLOW + release_group))
+    # One acquisition per recording too (ACQ-COORD PR2): the same recording
+    # wanted for two editions is not downloaded twice at once.
+    lock_keys += [job_contract.workflow_key(DOWNLOAD_REC_WORKFLOW + r)
+                  for r in acquisition_recordings(req.wanted_tracks)]
     guarded = job_contract.guarded(_do_and_patch, workflow=workflow, keys=lock_keys, fail_fast_in_process=True)
     job = jobs.start_python(_with_failure_contract(guarded, req.wanted_tracks), label=label,
                             metadata={"type": "download-import", "mutating": True, "artist": req.artist,
@@ -1259,6 +1350,23 @@ class _AlbumDownloadRun:
                                   "download again so it fetches only the missing tracks. Nothing was downloaded.")
         return None
 
+    def _coordination_gate(self) -> None:
+        """ACQ-COORD PR2, under the release group's lock and before any
+        source is asked: refuse when Web Manager's Review queue or staging,
+        or Lidarr, already has or is getting this album. Lidarr's files only
+        count for a whole-album download: a recovery or replacement targets
+        an album Beets already holds."""
+        req, group = self.req, self.locked_release_group
+        if not group:
+            return
+        full_album = not (req.existing_album_id or self.job_wanted_tracks)
+        refusal = (local_acquisition_refusal(group, (self.resolved_mbid, req.mb_albumid),
+                                             own_carrier=_s(req.recovery_carrier_id))
+                   or lidarr_acquisition_refusal(group, full_album=full_album))
+        if refusal:
+            self.log.append(f"[coordination] {refusal[1]}")
+            raise DownloadRefused(*refusal)
+
     def _replacement_items_gate(self, existing: int) -> None:
         """A format replacement (round 11, QA F4): under the lock, the tracks
         it replaces must still be on the album. Named items are read one by
@@ -1314,6 +1422,7 @@ class _AlbumDownloadRun:
         present = self._library_gate()
         if present is not None:
             return present
+        self._coordination_gate()
         already_complete = self._reconcile_existing_album()
         if already_complete is not None:
             return already_complete
@@ -3324,6 +3433,8 @@ def _lidarr_walk_load(include_unmonitored: bool) -> Dict[str, Any]:
           and all(isinstance(r, dict) and type(r.get("lidarr_id")) is int for r in data["rows"])
           and all(type(i) is int for k in ("seen_ids", "pass_ids") for i in data[k])
           and all(data.get(k) is None or type(data.get(k)) is int for k in ("prev_total", "total"))
+          # A cursor out of range would read page 0 or index past the passes.
+          and data["page"] >= 1 and 0 <= data["pass"] <= (2 if fresh["include_unmonitored"] else 1)
           # started_at, not updated_at: every resume re-saves the walk, so an
           # updated_at age would keep a walk that never finishes alive for good.
           and 0 <= time.time() - data["started_at"] < _LIDARR_WALK_MAX_AGE)
@@ -4689,6 +4800,10 @@ def lidarr_album_search(album_ids: List[int], fetch_album: Callable[[int], Any],
             if group not in locked or release_group_claim(group, check=False):
                 refuse(album_id, "already_downloading")
                 continue
+            local = local_acquisition_refusal(group)
+            if local:
+                refuse(album_id, local[0])
+                continue
             now = acq_retry_library_state("", group)
             if now["reason"] == "already_present":
                 refuse(album_id, "already_complete")
@@ -4925,6 +5040,10 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                         totals["failures"][-1].update(error=err, reason_code="queued_for_review")
                         acquisition_batch.finish(item, "review", reason_code="queued_for_review", error=err,
                                                  stage="awaiting_review")
+                    elif code in COORDINATION_SKIP_CODES:
+                        # Someone else has or is getting it: the row is a skip, not a
+                        # failure (ACQ-COORD PR2). The legacy totals count child jobs.
+                        acquisition_batch.finish(item, "skipped", reason_code=code, error=err)
                     else:
                         acquisition_batch.finish(item, "failed", reason_code=code, error=err)
                 log.append(f"  {item['outcome'].upper()}: {err}")
