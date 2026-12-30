@@ -40,7 +40,7 @@ class DedupAcoustidFingerprintTests(unittest.TestCase):
     def test_acoustid_cache_skips_missing_files(self):
         # The cache lives in the typed variant; the list API delegates to it.
         idx = self.app_source.index("def _acoustid_lookup_cached_outcome(")
-        body = self.app_source[idx: idx + 1800]
+        body = self.app_source[idx: self.app_source.index("\ndef ", idx + 1)]
         self.assertIn("_audio_cache_file_identity(file_path)", body)
         self.assertIn("file not readable", body)          # missing file -> no lookup
         self.assertIn("acoustid_lookup_outcome(str(path))", body)

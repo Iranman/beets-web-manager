@@ -177,6 +177,7 @@ def _release_key(release: Dict[str, Any], folder_track_count: int,
         0 if (release.get("matching_decision") or {}).get("action_allowed") else 1,
         -verified,
         # ── edition selection, strictly below the gates ──
+        1 if pre.get("acoustid_mismatch") else 0,                 # fingerprints name a sibling edition
         0 if _s(release.get("release_id")) in edition else 1,     # exact edition tag (#734)
         -int(canonical.get("target_tracks_matched") or 0),        # fit: tracklist alignment
         _edition_duration_fit(canonical),                         # fit: duration closeness

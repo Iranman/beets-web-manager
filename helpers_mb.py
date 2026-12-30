@@ -917,14 +917,20 @@ def _acoustid_parse_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             seen_mbids.add(mb_id)
             t_title  = rec.get("title", "")
             artists  = " / ".join(a.get("name", "") for a in (rec.get("artists") or []))
-            releases = rec.get("releases") or []
+            # meta=releasegroups makes AcoustID nest each release inside its
+            # release group and omit recordings[].releases (acoustid-server
+            # api/v2 inject_recordings); read both shapes.
+            nested_groups = rec.get("releasegroups") or rec.get("release-groups") or []
+            releases = list(rec.get("releases") or []) + [
+                r for rg in nested_groups if isinstance(rg, dict)
+                for r in (rg.get("releases") or []) if isinstance(r, dict)]
             rel = releases[0] if releases else {}
             rel_title = rel.get("title", "")
             rel_year  = (rel.get("date", {}).get("year") if isinstance(rel.get("date"), dict) else "")
-            mb_albumids = [r.get("id", "") for r in releases if r.get("id")]
+            mb_albumids = list(dict.fromkeys(r.get("id", "") for r in releases if r.get("id")))
             rg_titles: Dict[str, str] = {}
             rg_secondary: set = set()
-            for rg in (rec.get("releasegroups") or rec.get("release-groups") or []):
+            for rg in nested_groups:
                 if isinstance(rg, dict) and rg.get("id"):
                     rg_titles.setdefault(str(rg["id"]).strip().lower(), rg.get("title", ""))
                     rg_secondary.update(str(t) for t in (rg.get("secondarytypes") or []) if t)

@@ -1362,8 +1362,10 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
         _top_aid_id, _top_aid_hits = max(
             acoustid_release_hits.items(), key=lambda kv: kv[1]
         )
+        # Editions share recordings, so several releases can tie on hits: any
+        # candidate already holding the top count is the winner.
         _already_present = any(
-            _s(c.get("mb_albumid", "")).strip().lower() == _top_aid_id.lower()
+            acoustid_release_hits.get(c.get("mb_albumid", ""), 0) >= _top_aid_hits
             for c in mb_candidates
         )
         if _top_aid_hits >= 3 and not _already_present:
@@ -1396,13 +1398,14 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
     # 2+ tracks fingerprinted to the same release that's already in candidates
     # → use it directly without paying for an OpenAI call.
     if acoustid_release_hits and mb_candidates:
-        _top_aid_id, _top_aid_hits = max(
+        _, _top_aid_hits = max(
             acoustid_release_hits.items(), key=lambda kv: kv[1]
         )
         if _top_aid_hits >= 2:
+            # Best-ranked candidate among the releases tied on the top count.
             _aid_cand = next(
                 (c for c in mb_candidates
-                 if _s(c.get("mb_albumid", "")).strip().lower() == _top_aid_id.lower()),
+                 if int(c.get("acoustid_release_hits") or 0) >= _top_aid_hits),
                 None,
             )
             # F7ai (req-4/req-6): the relatedness veto above only SORTS the
@@ -1444,8 +1447,8 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
                     # artist gate is not applied here. The release preflight
                     # below still runs its tracklist and folder-artist checks,
                     # and Import All refuses a failed preflight.
-                    # ponytail: hits count recordings, not distinct files, so
-                    # one file can contribute 2 hits; count per file if that bites.
+                    # Hits count files whose CONFIRMED recording is on the
+                    # release (_acoustid_multi_file), so 2 hits = 2 files.
                     "identity_validated": True,
                     "candidate_identity_error": "",
                 }

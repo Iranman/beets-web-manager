@@ -100,6 +100,14 @@ class F7aiUnrelatedShortcutVeto(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["suggestion"].get("mb_albumid"), REL_FLEUR)
 
+    def test_tied_edition_outside_the_pool_does_not_hide_the_winner(self):
+        """Editions share recordings, so hits tie; a tied edition that text
+        search never returned must not stop the shortcut finding the one it did."""
+        sibling = "6f6f6f6f-6666-4666-8666-666666666666"
+        out = self._run(candidates=[_CAND_112], acoustid_hits={sibling: 3, REL_112: 3})
+        self.assertEqual(out["suggestion"].get("mb_albumid"), REL_112)
+        self.assertIn("AcoustID", out["suggestion"].get("reason", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

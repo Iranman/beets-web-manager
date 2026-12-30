@@ -108,7 +108,7 @@ class CarrierRecoveryPreflight(unittest.TestCase):
         return [
             mock.patch.object(ms, "DOWNLOADS_ROOT", self.downloads),
             mock.patch.object(ms, "_fetch_mb_release_tracklist", side_effect=self._fetch),
-            mock.patch.object(ms, "_acoustid_multi_file", return_value={}),
+            mock.patch.object(ms, "_acoustid_multi_file", return_value=dict(getattr(self, "release_hits", {}))),
             mock.patch.object(ms, "_acoustid_lookup_cached_outcome", side_effect=self._lookup),
             mock.patch.object(cw, "get_album", side_effect=lambda aid: dict(self.album)),
             mock.patch.object(cw, "find_all_items_by_album_id",
@@ -127,6 +127,32 @@ class CarrierRecoveryPreflight(unittest.TestCase):
         finally:
             for p in reversed(patches):
                 p.stop()
+
+    # ── release-level AcoustID mismatch is a whole-folder signal ────────────
+    def test_recovery_ignores_release_level_mismatch(self):
+        """The file's recording sits on another release (an equivalent or
+        duplicate MusicBrainz recording): the recording-level proof decides,
+        the album is already known, so no release mismatch is raised."""
+        self._make_carrier()
+        self.release_hits = {OTHER_REL: 1}
+        pre = self._preflight_no_identity()
+        self.assertTrue(pre.get("recovery_mode"))
+        self.assertEqual(pre.get("acoustid_release_hits"), {OTHER_REL: 1})
+        self.assertFalse(pre.get("acoustid_mismatch"))
+
+    def test_new_folder_raises_release_level_mismatch(self):
+        self.release_hits = {OTHER_REL: 1}
+        patches = self._patches()
+        for p in patches:
+            p.start()
+        try:
+            pre = ms._folder_release_preflight(str(self.folder), REL, log=None)
+        finally:
+            for p in reversed(patches):
+                p.stop()
+        self.assertFalse(pre.get("recovery_mode"))
+        self.assertTrue(pre.get("acoustid_mismatch"))
+        self.assertEqual(pre.get("acoustid_top_release"), OTHER_REL)
 
     # ── the Phase-1 regression ──────────────────────────────────────────────
     def test_single_track_recovery_verified_from_carrier_alone(self):
