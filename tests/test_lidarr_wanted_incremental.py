@@ -205,8 +205,8 @@ class FailureModeTests(_FakeCase):
         self.assertEqual(rows[150]["artist"], "")
 
     def test_unreadable_foreign_or_old_checkpoint_starts_over(self):
-        for content in ("{not json", json.dumps(dict(acq.lidarr_wanted_walk_new(), url="http://other:8686", page=9)),
-                        json.dumps(dict(acq.lidarr_wanted_walk_new(), page=9, updated_at=time.time() - 2 * 86400)),
+        for content in ("{not json", json.dumps(dict(acq.lidarr_wanted_walk_new(), url_sha256="0" * 64, page=9)),
+                        json.dumps(dict(acq.lidarr_wanted_walk_new(), page=9, started_at=time.time() - 2 * 86400)),
                         json.dumps(dict(acq.lidarr_wanted_walk_new(), page="9"))):
             with self.subTest(content=content[:40]):
                 self.walk_file.write_text(content, encoding="utf-8")

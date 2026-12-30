@@ -6,7 +6,7 @@ from __future__ import annotations
 import backend.provider_boundary as provider_boundary
 from backend import config_layers
 from backend.library_paths import is_file_present
-import contextlib, copy, datetime, difflib, json, math, os, re, socket, threading, time, uuid
+import contextlib, copy, datetime, difflib, hashlib, json, math, os, re, socket, threading, time, uuid
 import urllib.error
 import urllib.parse
 from dataclasses import dataclass
@@ -23,7 +23,7 @@ import backend.recovery_carrier as recovery_carrier
 import backend.acquisition_batch as acquisition_batch
 from backend.beets_adapter import beets_adapter
 from backend.library_cache import library_cache
-from backend.lidarr_service import lidarr_wanted_status
+from backend.lidarr_service import LIDARR_WANTED_MAX_AGE, lidarr_wanted_status
 import backend.recovery_service as recovery_service
 from backend.playlist_service import _playlist_download_audio_allowed, _playlist_download_match, _playlist_filter_preview_downloads, _playlist_identity_log, _playlist_stamp_download_tags
 from backend.app_runtime import _path_under, _redact_security_text, validated_downloads_root
@@ -3151,9 +3151,11 @@ LIDARR_WANTED_CHANGED = "Lidarr's wanted list changed while it was being read"
 # _LIDARR_WALK_SAVE_EVERY seconds and when a fetch stops), so the next fetch,
 # also after a restart, resumes at its page instead of starting over.
 _LIDARR_WALK_FILE = WEB_MANAGER_DATA_DIR / "lidarr_wanted_walk.json"
-_LIDARR_WALK_FORMAT = 1
+_LIDARR_WALK_FORMAT = 2  # 2: the Lidarr URL is kept as its sha256, never verbatim
 _LIDARR_WALK_SAVE_EVERY = 30.0
-_LIDARR_WALK_MAX_AGE = 24 * 3600.0  # an older unfinished walk starts over
+# An unfinished walk older than this (from its start) starts over, so its rows
+# are never older than the Find Music snapshot window (ACQ_QUEUE_MAX_AGE).
+_LIDARR_WALK_MAX_AGE = LIDARR_WANTED_MAX_AGE
 # ponytail: one Find Music build reads at most this many budgets (2 h at the
 # 600 s default) before it publishes a partial list; the next build resumes.
 _LIDARR_WALK_MAX_ROUNDS = 12
@@ -3297,7 +3299,8 @@ def lidarr_wanted_walk_new(include_unmonitored: bool = False) -> Dict[str, Any]:
     """A fresh wanted-list walk: where the next page read starts, and every
     row read so far. JSON-serialisable, so it can be saved between fetches."""
     now = time.time()
-    return {"format": _LIDARR_WALK_FORMAT, "url": LIDARR_URL, "include_unmonitored": bool(include_unmonitored),
+    return {"format": _LIDARR_WALK_FORMAT, "url_sha256": hashlib.sha256(LIDARR_URL.encode("utf-8")).hexdigest(),
+            "include_unmonitored": bool(include_unmonitored),
             "page_size": _LIDARR_WANTED_PAGE_SIZE, "started_at": now, "updated_at": now, "done": False,
             "pass": 0, "attempt": 1, "page": 1, "prev_total": None, "total": None, "max_read": 0,
             "reads": 0, "noid": 0, "earlier_total": 0, "pass_start": 0,
@@ -3316,11 +3319,14 @@ def _lidarr_walk_load(include_unmonitored: bool) -> Dict[str, Any]:
         return lidarr_wanted_walk_new(include_unmonitored)
     fresh = lidarr_wanted_walk_new(include_unmonitored)
     ok = (isinstance(data, dict) and not data.get("done")
-          and all(data.get(k) == fresh[k] for k in ("format", "url", "include_unmonitored", "page_size"))
+          and all(data.get(k) == fresh[k] for k in ("format", "url_sha256", "include_unmonitored", "page_size"))
           and all(type(data.get(k)) is type(fresh[k]) for k in fresh if fresh[k] is not None)
-          and all(isinstance(r, dict) for r in data["rows"])
+          and all(isinstance(r, dict) and type(r.get("lidarr_id")) is int for r in data["rows"])
+          and all(type(i) is int for k in ("seen_ids", "pass_ids") for i in data[k])
           and all(data.get(k) is None or type(data.get(k)) is int for k in ("prev_total", "total"))
-          and isinstance(data.get("updated_at"), (int, float)) and 0 <= time.time() - data["updated_at"] < _LIDARR_WALK_MAX_AGE)
+          # started_at, not updated_at: every resume re-saves the walk, so an
+          # updated_at age would keep a walk that never finishes alive for good.
+          and 0 <= time.time() - data["started_at"] < _LIDARR_WALK_MAX_AGE)
     return data if ok else fresh
 
 
@@ -3460,8 +3466,11 @@ def fetch_lidarr_wanted(*, progress: Optional[Callable[[int, int], None]] = None
                         rows.append(row)
             walk["max_read"] = max(int(walk["max_read"]), page)
             walk["reads"] += 1
-            if walk["reads"] > 3 * pages + 10:
-                raise ValueError("wanted/missing keeps moving")
+            if walk["reads"] > 3 * pages + 10:  # never settles: end the walk so the next one starts over
+                _app_logger.warning("Lidarr wanted list kept moving: %d page reads", walk["reads"])
+                walk["done"] = True
+                _save()
+                return list(rows), LIDARR_WANTED_CHANGED
             back = -(-(prev - total) // size) if moved and total < prev else 0
             walk.update(page=max(1, page - back) if back else page + 1, prev_total=total, total=total)
             if progress is not None:
