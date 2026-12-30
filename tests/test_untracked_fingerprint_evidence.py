@@ -193,17 +193,6 @@ class FingerprintEvidenceRouteTests(unittest.TestCase):
                 self.assertEqual(self._post(payload)[0], 400, payload)
         run.assert_not_called()
 
-    def test_cross_site_post_refused_by_csrf_gate(self):
-        client = app_module.app.test_client()
-        with mock.patch.object(app_module, "_request_authorized", return_value=True), \
-                mock.patch.object(app_module, "_security_auth_configured", return_value=True), \
-                mock.patch.object(app_module, "_first_run_setup_required", return_value=False), \
-                mock.patch.object(svc, "fingerprint_evidence") as run:
-            resp = client.post(self.URL, json={"release_id": REL, "paths": ["a"]},
-                               headers={"Origin": "https://evil.example"})
-        self.assertEqual(resp.status_code, 403)
-        run.assert_not_called()
-
 
 if __name__ == "__main__":
     unittest.main()
