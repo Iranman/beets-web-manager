@@ -18,6 +18,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
+from tests._lidarr_walk import isolate_lidarr_walk
 from tests._module_time import module_time
 
 import app as app_module  # noqa: F401  -- loads the module family in order
@@ -55,6 +56,7 @@ class _BoundaryCase(unittest.TestCase):
     def setUp(self):
         pb.reset_provider_health()
         self.addCleanup(pb.reset_provider_health)
+        isolate_lidarr_walk(self)
         for patcher in (
             mock.patch.dict("os.environ", {"PROVIDER_MAX_ATTEMPTS": ""}),
             mock.patch.dict(pb.POLICIES, {name: pb.ProviderPolicy(pol.max_attempts, 0.0)
@@ -628,26 +630,30 @@ class LidarrWantedTests(_BoundaryCase):
         self.assertEqual(response.get_json()["error"], reason)
 
     def test_a_failed_later_page_is_not_a_partial_success(self):
+        # The rows read come back, but always with the reason: never as the whole list.
         full = [dict(_WANTED, id=i) for i in range(1, _PAGE + 1)]
-        self.assertEqual(self._fetch([_wanted_page(full, total=_PAGE + 1)] + [socket.timeout("slow")] * 2),
-                         ([], "Lidarr did not respond in time (wanted list)"))
-        self.assertEqual(self._fetch([_wanted_page(full, total=_PAGE + 1)]
-                                     + [urllib.error.URLError(ConnectionRefusedError("refused"))] * 2),
-                         ([], "Could not reach Lidarr"))
+        for effect, reason in ((socket.timeout("slow"), "Lidarr did not respond in time (wanted list)"),
+                               (urllib.error.URLError(ConnectionRefusedError("refused")), "Could not reach Lidarr")):
+            with self.subTest(reason=reason):
+                isolate_lidarr_walk(self)
+                rows, error = self._fetch([_wanted_page(full, total=_PAGE + 1)] + [effect] * 2)
+                self.assertEqual((len(rows), error), (_PAGE, reason))
 
     def test_short_page_with_unchanged_total_is_not_complete(self):  # QA F4
         full = [dict(_WANTED, id=i) for i in range(1, _PAGE + 1)]
         more = [dict(_WANTED, id=i) for i in range(_PAGE + 1, 2 * _PAGE + 1)]
         total = 2 * _PAGE + _PAGE // 2
-        self.assertEqual(self._fetch([_wanted_page(full, total=total), _wanted_page([], total=total)]),
-                         ([], "Lidarr returned an unexpected response"))
+        bad = "Lidarr returned an unexpected response"
+        rows, error = self._fetch([_wanted_page(full, total=total), _wanted_page([], total=total)])
+        self.assertEqual((len(rows), error), (_PAGE, bad))
         # Final page short of what totalRecords promises is just as incomplete.
-        self.assertEqual(self._fetch([_wanted_page(full, total=total), _wanted_page(more, total=total),
-                                      _wanted_page([], total=total)]),
-                         ([], "Lidarr returned an unexpected response"))
+        isolate_lidarr_walk(self)
+        rows, error = self._fetch([_wanted_page(full, total=total), _wanted_page(more, total=total),
+                                   _wanted_page([], total=total)])
+        self.assertEqual((len(rows), error), (2 * _PAGE, bad))
         # A short first page contradicting its own totalRecords too.
-        self.assertEqual(self._fetch([_wanted_page([_WANTED], total=5)]),
-                         ([], "Lidarr returned an unexpected response"))
+        isolate_lidarr_walk(self)
+        self.assertEqual(self._fetch([_wanted_page([_WANTED], total=5)]), ([], bad))
 
     def test_short_page_is_accepted_when_total_records_moved(self):  # QA F4
         full = [dict(_WANTED, id=i) for i in range(1, _PAGE + 1)]
@@ -656,13 +662,15 @@ class LidarrWantedTests(_BoundaryCase):
                                    _wanted_page(full, total=_PAGE)])
         self.assertEqual((len(rows), error), (_PAGE, ""))
 
-    def test_moved_total_with_rows_missing_is_not_complete(self):  # QA #379 N3
-        full = [dict(_WANTED, id=i) for i in range(1, _PAGE + 1)]
-        short = [dict(_WANTED, id=i) for i in range(_PAGE + 1, _PAGE + _PAGE // 2 + 1)]
-        moving = [_wanted_page(full, total=2 * _PAGE), _wanted_page(short, total=_PAGE + _PAGE // 2 + 100)]
-        self.assertEqual(self._fetch(moving + [_wanted_page(full, total=2 * _PAGE),
-                                               _wanted_page(short, total=_PAGE + _PAGE // 2 + 100)]),
-                         ([], "Lidarr returned an unexpected response"))
+    def test_rows_missing_twice_is_not_complete(self):  # QA #379 N3
+        # Page 2 repeats id 2 with totalRecords unchanged at 3: two distinct
+        # records of three. The pass is read again; short twice is reported.
+        def pages():
+            return [_wanted_page([dict(_WANTED, id=1), dict(_WANTED, id=2)], total=3),
+                    _wanted_page([dict(_WANTED, id=2)], total=3)]
+        with mock.patch.object(acq, "_LIDARR_WANTED_PAGE_SIZE", 2):
+            rows, error = self._fetch(pages() + pages())
+        self.assertEqual(([r["lidarr_id"] for r in rows], error), ([1, 2], acq.LIDARR_WANTED_CHANGED))
 
     def test_missing_total_records_is_malformed(self):  # ACQ-9: paging needs it
         self.assertEqual(self._fetch([_Resp({"records": [_WANTED]})]),
@@ -694,9 +702,9 @@ class LidarrWantedTests(_BoundaryCase):
         with mock.patch.object(urllib.request, "urlopen",
                                side_effect=lambda req, timeout=None: url.append(req.full_url) or _wanted_page([])):
             self.assertEqual(acq.fetch_lidarr_wanted(), ([], ""))
-        # 1000-record pages with includeArtist outran the 60 s timeout on a large Lidarr.
-        self.assertIn("pageSize=250", url[0])
-        self.assertIn("includeArtist=true", url[0])  # _lidarr_wanted_row needs artistName
+        # Lidarr's cost is per request: few large pages, and no per-record artist (includeArtist).
+        self.assertIn("pageSize=1000", url[0])
+        self.assertNotIn("includeArtist", url[0])
         self.assertEqual(acq._LIDARR_WANTED_PAGE_SIZE * acq._LIDARR_WANTED_MAX_PAGES, 100_000)
 
     def test_a_list_of_many_default_pages_is_read_in_full(self):
@@ -719,14 +727,15 @@ class LidarrWantedTests(_BoundaryCase):
         def fake(req, timeout=None):
             page = int(req.full_url.split("page=")[1].split("&")[0])
             return _wanted_page([dict(_WANTED, id=i + (page - 1) * _PAGE) for i in range(1, _PAGE + 1)], total=total)
-        # Budget 100 s; the fake monotonic clock crosses it at the third page.
-        clock = iter([0, 10, 60, 150, 300, 600])
+        # Budget 100 s; the fake monotonic clock moves 40 s per reading.
+        clock = iter(range(0, 4000, 40))
         with mock.patch.object(acq, "LIDARR_WANTED_DEADLINE_SECONDS", 100), \
                 mock.patch.object(acq.time, "monotonic", lambda: next(clock)), \
                 mock.patch.object(urllib.request, "urlopen", side_effect=fake) as urlopen:
             rows, error = acq.fetch_lidarr_wanted()
-        self.assertEqual((rows, error), ([], acq.LIDARR_WANTED_OVER_BUDGET))
-        self.assertEqual(urlopen.call_count, 2)  # stopped well short of the ten pages
+        self.assertEqual(error, acq.LIDARR_WANTED_OVER_BUDGET)
+        self.assertEqual(len(rows), urlopen.call_count * _PAGE)  # the pages read, returned as partial
+        self.assertLess(urlopen.call_count, 3)  # stopped well short of the ten pages
 
     def test_one_retry_on_timeout_then_success(self):  # ACQ-11
         rows, error = self._fetch([socket.timeout("slow"), _wanted_page([_WANTED])])

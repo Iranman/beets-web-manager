@@ -1,11 +1,13 @@
 """Lidarr wanted-list status for Find Music (WB-01 T1.2), and the read-only
 Lidarr lookups acquisition coordination builds on (bottom of this module).
 
-The wanted-list client (``fetch_lidarr_wanted``) returns ``(rows, "")`` or
-``([], reason)``. An empty list is therefore ambiguous on its own: "Lidarr
-has nothing wanted" and "Lidarr timed out" both have zero rows. This status
-keeps them apart, so a count of 0 is only ever shown for a real, successful
-answer and never stands in for "unknown".
+The wanted-list client (``fetch_lidarr_wanted``) returns ``(rows, "")`` for
+the whole list, or ``(rows read so far, reason)`` when it is not complete
+(cancelled returns no rows). Neither the row count nor an empty list says on
+its own whether the list is whole: "Lidarr has nothing wanted" and "Lidarr
+timed out" can both have zero rows. This status keeps them apart, so a count
+is only ever shown for a real, complete answer and never stands in for
+"unknown".
 """
 
 from __future__ import annotations
