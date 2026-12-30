@@ -2322,6 +2322,33 @@ def library_untracked_recovery_album_candidates():
     return jsonify(res), (200 if res.get("ok") else 404)
 
 
+@app.post("/api/library/untracked-recovery/fingerprint-evidence")
+def library_untracked_recovery_fingerprint_evidence():
+    """Read-only job: fingerprint files under the music root (tagged or not),
+    look them up on AcoustID and compare the confirmed recordings with a
+    MusicBrainz release's tracklist. No transaction; no tag, file or Beets
+    write -- only the AcoustID answer cache."""
+    payload = request.get_json(silent=True) or {}
+    paths = payload.get("paths")
+    release_id = _s(payload.get("release_id")).strip().lower()
+    if not _MB_UUID_RE.match(release_id):
+        return jsonify({"ok": False, "error": "release_id must be a MusicBrainz id"}), 400
+    if (not isinstance(paths, list) or not all(isinstance(p, str) for p in paths)
+            or not 1 <= len(paths) <= _untracked_recovery.MAX_EVIDENCE_FILES):
+        return jsonify({"ok": False, "error": f"paths must be 1 to {_untracked_recovery.MAX_EVIDENCE_FILES} strings"}), 400
+
+    def _run(log, cancel_event=None, update_state=None):
+        res = _untracked_recovery.fingerprint_evidence(
+            release_id, paths, progress=(lambda info: update_state(**info)) if update_state else None,
+            should_cancel=cancel_event.is_set if cancel_event else None)
+        log.append(f"Fingerprint evidence: {res.get('counts') if res.get('ok') else res.get('code')}")
+        return res
+
+    job = jobs.start_python(_run, label="Fingerprint evidence for untracked files",
+                            metadata={"type": "untracked-fingerprint-evidence", "mutating": False})
+    return jsonify({"ok": True, "job_id": job.job_id}), 202
+
+
 @app.post("/api/library/untracked-recovery/plan")
 def library_untracked_recovery_plan():
     """Plan step (no mutation) for one recovery action -- attach,
