@@ -188,6 +188,86 @@ def _prove_identity(path: str, *, want_album: bool, adapter: BeetsAdapter, d: Di
     return {"ok": True, "tags": tags, "album": album, "evidence": evidence}
 
 
+#: Files per fingerprint-evidence request (one AcoustID lookup each, rate-limited).
+MAX_EVIDENCE_FILES = 100
+
+
+def _hit_summary(hit: Dict[str, Any], on_release: Dict[str, Any]) -> Dict[str, Any]:
+    out = {k: hit.get(k) for k in ("mb_trackid", "score", "sources", "weak_sources", "title", "artist",
+                                    "mb_releasegroupids")}
+    out["on_release"] = _s(hit.get("mb_trackid")).lower() in on_release
+    return out
+
+
+def fingerprint_evidence(release_id: str, rel_paths: Iterable[str], *, deps: Optional[Dict[str, Any]] = None,
+                         progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+    """Read-only identity evidence for files under the music root, tagged or not.
+
+    Each file is fingerprinted (fpcalc) and looked up on AcoustID (lookup
+    only; the only write is the AcoustID answer cache outside the music
+    root), then the recording AcoustID CONFIRMS under the canonical rule
+    (score floor + ambiguity window) is compared with the tracklist of
+    ``release_id``: ``match`` (with its position), ``different_recording``,
+    ``inconclusive`` (answered, nothing confirmed), ``no_result``, or the
+    provider outcome when AcoustID could not be asked. A file's own Recording
+    ID tag, when present, is reported beside it, never trusted. No
+    transaction, no tag, file or Beets write."""
+    d = deps or _deps()
+    release_id = _s(release_id).strip().lower()
+    paths = list(rel_paths)
+    if not paths or len(paths) > MAX_EVIDENCE_FILES:
+        return _fail("bad_paths", f"Give 1 to {MAX_EVIDENCE_FILES} file paths.")
+    mb = d["mb_tracklist"](release_id)
+    if not mb.get("ok"):
+        outcome = mb.get("outcome") or "unknown"
+        return _fail(f"musicbrainz_{outcome}", "MusicBrainz could not confirm the release tracklist.")
+    by_rec = {_s(t.get("mb_trackid")).lower(): t for t in mb.get("tracks") or [] if t.get("mb_trackid")}
+    from backend.acoustid_service import AUDIO_EXTS, _acoustid_confirmed_recording
+    files: List[Dict[str, Any]] = []
+    for index, rel in enumerate(paths, 1):
+        row: Dict[str, Any] = {"path": rel}
+        files.append(row)
+        path = _safe_music_path(d["music_root"], _s(rel))
+        if path is None or not os.path.isfile(path) or Path(path).suffix.lower() not in AUDIO_EXTS:
+            row["result"] = "refused"
+            row["reason"] = "Not an audio file under the music root."
+            continue
+        try:
+            row["tagged_recording_id"] = d["read_tags"](path).get("mb_trackid") or None
+        except Exception:
+            row["tagged_recording_id"] = None
+        heard = d["acoustid"](path)
+        hits = [h for h in heard.data or [] if isinstance(h, dict)]
+        row["acoustid"] = {"outcome": heard.outcome.value, "from_cache": heard.from_cache,
+                           "hits": [_hit_summary(h, by_rec) for h in hits[:10]]}
+        if progress:
+            progress({"processed": index, "total": len(paths)})
+        if not heard.answered:
+            row["result"] = heard.outcome.value
+            continue
+        best = _acoustid_confirmed_recording(hits)
+        rid = _s((best or {}).get("mb_trackid")).lower()
+        if not hits:
+            row["result"] = "no_result"
+        elif not rid:
+            row["result"] = "inconclusive"
+        else:
+            row["confirmed"] = {"mb_trackid": rid, "score": best.get("score"), "sources": best.get("sources")}
+            slot = by_rec.get(rid)
+            row["result"] = "match" if slot else "different_recording"
+            if slot:
+                row["position"] = {"disc": int(slot.get("disc") or 1), "track": int(slot.get("track") or 0),
+                                   "title": _s(slot.get("title"))}
+        if row.get("tagged_recording_id") and rid and row["tagged_recording_id"] != rid:
+            row["conflict"] = "The file's Recording ID tag names a different recording than AcoustID confirms."
+    counts: Dict[str, int] = {}
+    for row in files:
+        counts[row["result"]] = counts.get(row["result"], 0) + 1
+    return {"ok": True, "release_id": release_id, "release_group_id": _s(mb.get("release_group")).lower(),
+            "release": f"{_s(mb.get('release_artist'))} - {_s(mb.get('release_title'))}".strip(" -"),
+            "counts": counts, "files": files}
+
+
 def plan_album_attach(folder: str, *, adapter: Optional[BeetsAdapter] = None,
                       store: Optional[TransactionStore] = None, deps: Optional[Dict[str, Any]] = None,
                       progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:

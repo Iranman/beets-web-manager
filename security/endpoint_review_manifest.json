@@ -4988,6 +4988,25 @@
   },
   {
    "method": "POST",
+   "endpoint": "library_untracked_recovery_fingerprint_evidence",
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "rate_limit_required": true,
+   "rate_limit_implemented": false,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "destructive_or_high_impact": false,
+   "purpose": "Read-only job: fpcalc + AcoustID lookup (no submission) for up to 100 files confined to MUSIC_ROOT, compared with a MusicBrainz release tracklist; no transaction, no tag/file/Beets write, only the AcoustID answer cache.",
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_untracked_fingerprint_evidence.py"
+   ]
+  },
+  {
+   "method": "POST",
    "endpoint": "library_untracked_recovery_plan",
    "security_classification": "ADMIN_ONLY",
    "required_role_or_privilege": "owner/admin shared application secret",

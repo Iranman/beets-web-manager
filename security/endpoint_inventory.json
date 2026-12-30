@@ -7,7 +7,7 @@
     "security_classification/purpose/destructive_or_high_impact/rate_limit_required/existing_security_tests are read from security/endpoint_review_manifest.json (a separate, hand-reviewed file this script only ever reads, never writes) for routes that already exist there; routes not yet in that manifest are marked 'NEEDS_REVIEW' in those fields rather than guessed -- see needs_review_route_count below.",
     "Static inventory does not prove object-level authorization or every helper a route calls."
   ],
-  "route_count": 308,
+  "route_count": 309,
   "needs_review_route_count": 0,
   "public_endpoint_allowlist": [
     {
@@ -2147,10 +2147,36 @@
     },
     {
       "method": "POST",
+      "route": "/api/library/untracked-recovery/fingerprint-evidence",
+      "endpoint": "library_untracked_recovery_fingerprint_evidence",
+      "source_file": "routes_cleanup.py",
+      "line": 2325,
+      "auth_required": true,
+      "public_pre_setup_only": false,
+      "changes_state": true,
+      "csrf_required": true,
+      "security_classification": "ADMIN_ONLY",
+      "purpose": "Read-only job: fpcalc + AcoustID lookup (no submission) for up to 100 files confined to MUSIC_ROOT, compared with a MusicBrainz release tracklist; no transaction, no tag/file/Beets write, only the AcoustID answer cache.",
+      "required_role_or_privilege": "owner/admin shared application secret",
+      "handles_secrets": false,
+      "accesses_files": true,
+      "creates_background_job": true,
+      "invokes_external_services_or_subprocesses": true,
+      "destructive_or_high_impact": false,
+      "rate_limit_required": true,
+      "rate_limit_implemented": false,
+      "existing_security_tests": [
+        "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+        "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+        "tests/test_untracked_fingerprint_evidence.py"
+      ]
+    },
+    {
+      "method": "POST",
       "route": "/api/library/untracked-recovery/plan",
       "endpoint": "library_untracked_recovery_plan",
       "source_file": "routes_cleanup.py",
-      "line": 2325,
+      "line": 2351,
       "auth_required": true,
       "public_pre_setup_only": false,
       "changes_state": true,
@@ -2176,7 +2202,7 @@
       "route": "/api/dedup/maintenance-run",
       "endpoint": "dedup_maintenance_run",
       "source_file": "routes_cleanup.py",
-      "line": 2358,
+      "line": 2384,
       "auth_required": true,
       "public_pre_setup_only": false,
       "changes_state": true,
@@ -7873,5 +7899,5 @@
       ]
     }
   ],
-  "generated_at": "2026-12-29"
+  "generated_at": "2026-12-30"
 }
