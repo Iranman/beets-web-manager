@@ -1056,10 +1056,11 @@ def _reimport_queue_review(ctx: _ReimportContext, folder_path: str, suggestion: 
             carrier = recovery_carrier.load_for_folder(folder_path)
         except Exception:
             carrier = None
+        extra = {"existing_album_id": int(existing_album_id)} if existing_album_id else {}
         return _queue_folder_for_manual_review(
             folder_path, suggestion, reason, log,
             allow_existing=allow_existing, evidence=evidence,
-            carrier=carrier, existing_album_id=int(existing_album_id or 0))
+            carrier=carrier, **extra)
     mode = "light-confirm" if ctx.light_confirm else "no-review"
     log.append(
         f"  Skipped Pending Review ({mode}): {reason} "
