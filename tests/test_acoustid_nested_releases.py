@@ -15,10 +15,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import backend.acoustid_service as acs
 from backend.matching.folder_identity import rank_folder_candidates
 from backend.provider_boundary import ProviderOutcome, ProviderResult
 from helpers_mb import _acoustid_parse_candidates
+
+acs = None
+
+
+def setUpModule():
+    # Imported at run time, not collection: backend.acoustid_service loads
+    # app_runtime, whose module-level stores read env vars that later test
+    # modules (test_ai_batch_retry_race) set while they are collected.
+    global acs
+    import backend.acoustid_service as acs
 
 REC = "5fbba1d8-824f-4975-869d-d32f87fcf17b"
 RG_ALBUM = "b1c9f375-77c4-353b-827e-3dea0cd048f6"
