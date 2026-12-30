@@ -6453,10 +6453,11 @@ def _playlist_resolve_album_placement(candidate: Dict[str, Any],
             )
             continue
 
+        # Never AcoustID's first release (its list is unordered, often a VA
+        # compilation): with no explicit release, MusicBrainz picks album-first.
         preferred_albumid = _s(
             candidate.get("mb_albumid")
             or rec.get("mb_albumid")
-            or next(iter(rec.get("mb_albumids") or []), "")
         ).strip().lower()
         details = _fetch_mb_recording_details(
             mb_trackid,

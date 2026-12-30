@@ -237,6 +237,11 @@ class ImportAllDiscoveryGate(unittest.TestCase):
         sug.pop("preflight")
         self.assertTrue(_accepted(sug))
 
+    def test_preflight_note_reports_a_mismatch_as_failed(self):
+        note = ai_service._ai_preflight_note(dict(_OK_PF, acoustid_mismatch=True))
+        self.assertTrue(note.startswith("Preflight failed"), note)
+        self.assertTrue(ai_service._ai_preflight_note(_OK_PF).startswith("Preflight passed"))
+
     def test_refusals(self):
         for change in ({"preflight": {"ok": False}}, {"identity_validated": False},
                        {"preflight": {"ok": True, "acoustid_mismatch": True}},

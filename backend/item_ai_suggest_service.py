@@ -343,10 +343,8 @@ def _fill_from_musicbrainz(suggestions: Dict[str, Any], selected_candidate: Dict
         contract["ai"] = ai_state.to_dict()
     mb_trackid = (suggestions.get("mb_trackid") or "").strip()
     try:
-        preferred_albumid = (
-            _s(selected_candidate.get("mb_albumid", "")).strip()
-            or next(iter(selected_candidate.get("mb_albumids") or []), "")
-        )
+        # Not AcoustID's (unordered) first release; "" lets MusicBrainz pick album-first.
+        preferred_albumid = _s(selected_candidate.get("mb_albumid", "")).strip()
         details = _fetch_mb_recording_details(mb_trackid, preferred_albumid)
         for k, v in details.items():
             if v and (k in _MB_AUTHORITATIVE or not suggestions.get(k)):

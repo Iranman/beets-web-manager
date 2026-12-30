@@ -38,6 +38,7 @@ class F7aiUnrelatedShortcutVeto(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.folder = Path(self.tmp.name)
+        self.fetch_release = mock.Mock(return_value={})
 
     def _run(self, *, candidates, acoustid_hits, carrier_rg=RG_112):
         ev = {"audio_files": [str(self.folder / "01.flac")], "folder_track_count": 2,
@@ -55,7 +56,7 @@ class F7aiUnrelatedShortcutVeto(unittest.TestCase):
             mock.patch.object(ai_service, "_mb_release_search",
                               return_value=[dict(c) for c in candidates]),
             mock.patch.object(ai_service, "_mb_release_search_by_folder_tracks", return_value=[]),
-            mock.patch.object(ai_service, "_fetch_mb_release_candidate", return_value={}),
+            mock.patch.object(ai_service, "_fetch_mb_release_candidate", self.fetch_release),
             mock.patch.object(ai_service, "_score_mb_release_candidate",
                               side_effect=lambda ev, c: {"total": 0.9}),
             mock.patch.object(ai_service, "_run_ai_release_preflight", return_value=None),
@@ -108,6 +109,9 @@ class F7aiUnrelatedShortcutVeto(unittest.TestCase):
         self.assertEqual(out["suggestion"].get("mb_albumid"), REL_112)
         # The shortcut's own reason; the fallback path also mentions AcoustID.
         self.assertIn("skipped AI", out["suggestion"].get("reason", ""))
+        # A candidate already tied on the top count is the winner: the sibling
+        # edition is not fetched and injected ahead of it.
+        self.fetch_release.assert_not_called()
 
 
 if __name__ == "__main__":
