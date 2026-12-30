@@ -4,7 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
-## Unreleased
+## v0.30.0 - 2026-12-30
+
+### Upgrade Notes
+
+- **One-time AcoustID re-lookup after the upgrade; nothing to do.** AcoustID answers are now parsed with release IDs read from inside their release groups (`ACOUSTID_PARSE_VERSION=2`), so every cached AcoustID *match* is fingerprinted and looked up again the first time its file is read after the upgrade. This goes through the existing 0.35 s AcoustID rate limiter, one file at a time, with no bulk job: roughly 1 hour per 10,000 cached matches, spread across whatever later jobs read those files (imports, Find Match, reimport-from-disk). Cached no-match answers are kept, and an AcoustID outage during the re-lookup keeps the cached answer.
+- **`GET /api/wanted/lidarr` is now paged and returns at most 5,000 rows by default.** Scripts that read the whole list in one call should pass `offset` and `limit` (1-5,000) and use `total` for the full count. Find Music reads the full list in 1,000-album pages with a resumable checkpoint; albums from a partial read are marked `lidarr_cached`.
 
 ### Changed
 
