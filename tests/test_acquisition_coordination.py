@@ -187,6 +187,16 @@ class WebManagerSideTests(_Case):
         job = self.finish(self.start())
         self.assertEqual((job.status, self.runs), ("success", [REL]))
 
+    def test_no_carrier_database_means_nothing_staged_and_is_not_created(self):
+        """CI and fresh installs: an absent (or uncreatable) carrier store is
+        "no recovery staged anything", never a failed check, and the gate
+        never creates it."""
+        import backend.recovery_carrier as carriers
+        self.assertFalse(carriers.store_path().exists())
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.runs), ("success", [REL]))
+        self.assertFalse(carriers.store_path().exists())
+
     def test_an_unreadable_review_queue_fails_closed(self):
         self.review_file.write_text("{not json", encoding="utf-8")
         self.refused(self.start(), "coordination_check_failed")

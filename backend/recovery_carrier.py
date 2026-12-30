@@ -605,14 +605,14 @@ _store_registry_lock = threading.Lock()
 _store_registry: Dict[str, RecoveryCarrierStore] = {}
 
 
+def store_path() -> Path:
+    """Where the carrier database is (it may not exist yet)."""
+    return Path(os.environ.get("RECOVERY_CARRIER_STATE_DIR",
+                               str(WEB_MANAGER_DATA_DIR / "recovery_carriers"))) / "recovery_carriers.db"
+
+
 def _store() -> RecoveryCarrierStore:
-    active_dir = Path(
-        os.environ.get(
-            "RECOVERY_CARRIER_STATE_DIR",
-            str(WEB_MANAGER_DATA_DIR / "recovery_carriers"),
-        )
-    )
-    db_path = active_dir / "recovery_carriers.db"
+    db_path = store_path()
     key = os.path.normpath(os.path.abspath(str(db_path)))
     with _store_registry_lock:
         store = _store_registry.get(key)

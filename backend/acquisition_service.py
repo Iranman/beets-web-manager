@@ -373,7 +373,9 @@ def local_acquisition_refusal(group: str, release_ids: Any = (), own_carrier: st
     releases = {_s(r).strip().lower() for r in release_ids or () if _MB_UUID_RE.match(_s(r).strip().lower())}
     try:
         rows = _load_pending_reviews(prune_resolved=False, strict=True)
-        carriers = recovery_carrier.list_carriers_by_state(_STAGED_CARRIER_STATES, limit=100_000)
+        # No carrier database yet means no recovery has staged anything: read, never create, it.
+        carriers = (recovery_carrier.list_carriers_by_state(_STAGED_CARRIER_STATES, limit=100_000)
+                    if recovery_carrier.store_path().exists() else [])
     except Exception as exc:
         return ("coordination_check_failed",
                 f"The Review queue or staging could not be read ({type(exc).__name__}); nothing was downloaded.")
