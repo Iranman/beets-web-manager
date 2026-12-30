@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Missing-track fills refused at import now say why, and the Review row keeps the album.** When the import stage refused a downloaded missing track, the job log blamed "acoustid_unavailable; no fingerprint evidence" (the whole-album check, which never fingerprints) even though AcoustID had answered, and the Review row lost the album the track belongs to (`existing_album_id` 0), so approving it could not fill that album. The refusal now reports the missing-track proof's own decision: the file, its measured length, the AcoustID recordings it was linked to (score and source count) and the check that refused it (for example "the strongly sourced AcoustID links alone do not confirm the target" or "file length 238.0s vs MusicBrainz 231.3s"). The Review row is a missing-track row for the existing album, so a person approving it fills that album. No identity threshold changed.
+
 ## v0.29.1 - 2026-12-29
 
 ### Fixed

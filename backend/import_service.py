@@ -1043,7 +1043,8 @@ def _reimport_inspect_source(aldir: str) -> Tuple[Optional[Dict[str, Any]], Opti
 
 def _reimport_queue_review(ctx: _ReimportContext, folder_path: str, suggestion: Optional[dict],
                            reason: str, *, allow_existing: bool = False,
-                           evidence: Optional[Dict[str, Any]] = None) -> bool:
+                           evidence: Optional[Dict[str, Any]] = None,
+                           existing_album_id: int = 0) -> bool:
     log = ctx.log
     if ctx.queue_review_on_uncertain or ctx.light_confirm:
         # Phase-2 spine: if a recovery carrier was created for this
@@ -1058,7 +1059,7 @@ def _reimport_queue_review(ctx: _ReimportContext, folder_path: str, suggestion: 
         return _queue_folder_for_manual_review(
             folder_path, suggestion, reason, log,
             allow_existing=allow_existing, evidence=evidence,
-            carrier=carrier)
+            carrier=carrier, existing_album_id=int(existing_album_id or 0))
     mode = "light-confirm" if ctx.light_confirm else "no-review"
     log.append(
         f"  Skipped Pending Review ({mode}): {reason} "
@@ -1195,6 +1196,11 @@ def _reimport_refuse_unresolved_release(ctx: _ReimportContext, aldir: str, mb_al
         "confidence": "low",
         "reason": review_reason,
     }
+    if existing_album_id and wanted_tracks:
+        # A refused missing-track fill: the row names the album the track
+        # belongs to, so a person approving it in Review fills that album
+        # (start_reimport_disk human_review) instead of importing a new one.
+        review_suggestion["missing_track_review"] = True
     rejected_preflight = None
     rejected_mbid = _s(mb_albumid).strip().lower()
     if _MB_UUID_RE.match(rejected_mbid):
@@ -1236,6 +1242,7 @@ def _reimport_refuse_unresolved_release(ctx: _ReimportContext, aldir: str, mb_al
         review_reason,
         allow_existing=bool(existing_album_id),
         evidence=review_evidence,
+        existing_album_id=existing_album_id if wanted_tracks else 0,
     )
     raise RuntimeError(
         f"Could not resolve a MusicBrainz release ID for import [reason_code={refusal_code}]"
