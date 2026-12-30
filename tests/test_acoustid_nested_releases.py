@@ -207,5 +207,65 @@ class SiblingEditionTests(unittest.TestCase):
         self.assertFalse(row["evidence"]["action_allowed"])
 
 
+class FindMatchShortcutArtistGateTests(unittest.TestCase):
+    """Real release hits reach the Find Match AcoustID shortcut. Shared
+    recordings never prove the album alone, so the shortcut must pass the
+    same artist gate as the AI path before Import All may trust it.
+    The shortcut returns before any AI call, so no AI provider is involved."""
+
+    def _suggest(self, guessed_artist):
+        import backend.ai_service as ai
+        import backend.recovery_carrier as rc
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name)
+        files = []
+        for i in range(3):
+            path = folder / f"0{i}.flac"
+            path.write_bytes(b"x")
+            files.append(str(path))
+        with mock.patch.object(acs, "_acoustid_lookup_cached",
+                               return_value=_acoustid_parse_candidates(NESTED_RESPONSE)):
+            hits = acs._acoustid_multi_file(files)
+        self.assertEqual(hits.get(REL_US), 3)
+        cand = {"mb_albumid": REL_US, "mb_releasegroupid": RG_ALBUM,
+                "album": "Al Green Gets Next to You", "artist": "Al Green", "year": "1971",
+                "tracks": 3, "country": "US", "score": 100, "label": "x", "formats": ["CD"]}
+        ev = {"audio_files": files, "folder_track_count": 3, "nested_audio_count": 0,
+              "guessed_artist": guessed_artist, "guessed_artist_mbid": "",
+              "guessed_album": "Al Green Gets Next to You", "guessed_year": "1971",
+              "track_lines": [], "filenames": [Path(f).name for f in files]}
+        passing = {"ok": True, "matches": 3, "expected": 3, "audio_count": 3, "min_required": 2,
+                   "artist_ok": True, "artist_score": 1.0, "error": "", "examples": []}
+        with mock.patch.object(ai, "_build_folder_evidence", return_value=ev), \
+                mock.patch.object(ai, "_resolve_import_review_source_path", return_value=(folder, None)), \
+                mock.patch.object(ai, "_acoustid_multi_file", return_value=dict(hits)), \
+                mock.patch.object(ai, "_acoustid_lookup_cached_outcome", return_value=None), \
+                mock.patch.object(ai, "_mb_release_search", return_value=[dict(cand)]), \
+                mock.patch.object(ai, "_mb_release_search_by_folder_tracks", return_value=[]), \
+                mock.patch.object(ai, "_fetch_mb_release_candidate", return_value={}), \
+                mock.patch.object(ai, "_run_ai_release_preflight", return_value=passing), \
+                mock.patch.object(ai, "_ai_match_evidence_packet", return_value={}), \
+                mock.patch.object(rc, "load_for_folder", return_value=None):
+            return ai._ai_suggest_folder_internal(str(folder))
+
+    def test_wrong_folder_artist_is_suggested_but_not_auto_imported(self):
+        import routes_library
+        out = self._suggest("Unknown")
+        sug = out["suggestion"]
+        self.assertEqual(sug["mb_albumid"], REL_US)          # still ranked and suggested
+        self.assertIn("skipped AI", sug["reason"])
+        self.assertIs(sug["identity_validated"], False)
+        self.assertEqual(sug["confidence"], "low")
+        self.assertIn("artist mismatch", sug["candidate_identity_error"])
+        self.assertFalse(routes_library._import_all_discovery_accepted(out))
+
+    def test_matching_folder_artist_is_accepted(self):
+        import routes_library
+        out = self._suggest("Al Green")
+        self.assertIs(out["suggestion"]["identity_validated"], True)
+        self.assertTrue(routes_library._import_all_discovery_accepted(out))
+
+
 if __name__ == "__main__":
     unittest.main()

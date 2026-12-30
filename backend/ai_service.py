@@ -1058,7 +1058,7 @@ def _score_mb_release_candidate(
 def _ai_preflight_note(preflight: Optional[Dict[str, Any]]) -> str:
     if not preflight:
         return ""
-    status = "passed" if preflight.get("ok") else "failed"
+    status = "passed" if preflight.get("ok") and not preflight.get("acoustid_mismatch") else "failed"
     matches = int(preflight.get("matches") or 0)
     expected = int(preflight.get("expected") or 0)
     audio_count = int(preflight.get("audio_count") or 0)
@@ -1154,7 +1154,9 @@ def _apply_ai_preflight_to_suggestion(suggestion: Dict[str, Any],
     if not note:
         return
 
-    if preflight.get("ok"):
+    # A passing tracklist does not outweigh fingerprints that name another
+    # release: the mismatch still drops the suggestion to low (Review).
+    if preflight.get("ok") and not preflight.get("acoustid_mismatch"):
         suggestion["preflight_note"] = note
         return
 
@@ -1442,16 +1444,15 @@ def _ai_suggest_folder_internal(folder_path: str, existing_album_id: int = 0,
                         r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
                         _aid_id, re.I,
                     )),
-                    # #520: 2+ fingerprint hits on this release outrank the
-                    # folder-name artist guess, so the AI path's name-based
-                    # artist gate is not applied here. The release preflight
-                    # below still runs its tracklist and folder-artist checks,
-                    # and Import All refuses a failed preflight.
-                    # Hits count files whose CONFIRMED recording is on the
-                    # release (_acoustid_multi_file), so 2 hits = 2 files.
-                    "identity_validated": True,
-                    "candidate_identity_error": "",
                 }
+                # Release hits rank and suggest only: editions and compilations
+                # share recordings, so they never prove the album alone. The
+                # same artist gate as the AI path decides identity_validated;
+                # anything but True leaves it to Review or a manual import.
+                sug["identity_validated"], sug["candidate_identity_error"] = (
+                    _ai_artist_identity_verdict(_aid_cand, guessed_artist))
+                if sug["identity_validated"] is False:
+                    sug["confidence"] = "low"
                 if sug["mb_valid"]:
                     sug["mb_url"] = f"https://musicbrainz.org/release/{_aid_id}"
                     _pf = _run_ai_release_preflight(folder_path, _aid_id, existing_album_id, wanted_tracks)

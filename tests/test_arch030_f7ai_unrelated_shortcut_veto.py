@@ -106,7 +106,8 @@ class F7aiUnrelatedShortcutVeto(unittest.TestCase):
         sibling = "6f6f6f6f-6666-4666-8666-666666666666"
         out = self._run(candidates=[_CAND_112], acoustid_hits={sibling: 3, REL_112: 3})
         self.assertEqual(out["suggestion"].get("mb_albumid"), REL_112)
-        self.assertIn("AcoustID", out["suggestion"].get("reason", ""))
+        # The shortcut's own reason; the fallback path also mentions AcoustID.
+        self.assertIn("skipped AI", out["suggestion"].get("reason", ""))
 
 
 if __name__ == "__main__":
