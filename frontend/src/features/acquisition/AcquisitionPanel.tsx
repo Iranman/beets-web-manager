@@ -673,6 +673,14 @@ export function AcquisitionPanel({
   const lidarrCount = queue?.counts ? queue.counts.lidarr : 0;
   const lidarrCached = Boolean(lidarr?.state === 'unavailable' && lidarr.rows_from_last_good);
   const mergedCount = queue?.counts?.merged ?? 0;
+  const hidden = lidarr?.state === 'available' ? queue?.wanted_hidden : null;
+  const hiddenParts = hidden ? ([
+    [hidden.in_library, 'already in the library'],
+    [hidden.awaiting_import, 'on disk, waiting in Review to be imported'],
+    [hidden.combined, 'the same library album as another wanted album'],
+    [hidden.no_release_group, 'no MusicBrainz release group in Lidarr'],
+  ] as const).filter(([n]) => n > 0) : [];
+  const hiddenCount = hiddenParts.reduce((sum, [n]) => sum + n, 0);
   const ytdlpEnabled = anyDirectDownloadMethodEnabled(ytdlpStatus);
   const ytdlpMessage = ytdlpStatus?.message || 'Checking yt-dlp status…';
   const batchYtdlpFallbackActive = batchMethod === 'slskd' && batchYtdlpFallback && ytdlpEnabled;
@@ -903,13 +911,20 @@ export function AcquisitionPanel({
           <h2 className="text-base font-medium text-zinc-200">Music downloads</h2>
           {hasList ? (
             <div className="mt-1 flex flex-wrap gap-2">
-              <Chip label={`${beetsCount} ${beetsCount === 1 ? 'album' : 'albums'} to find`} size="small" variant="outlined" />
+              <Chip label={`${beetsCount} library ${beetsCount === 1 ? 'album' : 'albums'} to find`} size="small" variant="outlined" />
               {lidarr?.state === 'not_configured' ? null : lidarrCount === null ? (
                 <Chip color="warning" label="Lidarr wanted: unknown" size="small" variant="outlined" />
               ) : (
                 <Chip label={`${lidarrCount} wanted ${lidarrCount === 1 ? 'album' : 'albums'} (Lidarr)`} size="small" variant="outlined" />
               )}
               {mergedCount ? <Chip color="info" label={`${mergedCount} in both lists`} size="small" variant="outlined" /> : null}
+              {hiddenCount ? (
+                <Chip
+                  label={`${hiddenCount.toLocaleString()} Lidarr wanted albums not listed: ${hiddenParts.map(([n, why]) => `${n.toLocaleString()} ${why}`).join('; ')}`}
+                  size="small"
+                  variant="outlined"
+                />
+              ) : null}
             </div>
           ) : null}
         </div>

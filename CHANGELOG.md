@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Find Music no longer hides Lidarr wanted albums that share an artist and title with another one.** An album and its title single, or a single and its remix, are different release groups, but a Lidarr-only row matched any later wanted album with the same artist and title, so the second one vanished from the list (and its row's Search Lidarr targeted the album it had absorbed). On a library with 50,613 wanted albums, 1,732 rows had swallowed at least one other release group. The title fallback now applies only when one side has no release group ID.
+- **Every Lidarr wanted album is now either on the Find Music list or counted with its reason.** The list response has `wanted_hidden` (`in_library`: a complete library album already covers it; `awaiting_import`: its files are on disk but not imported, so Review handles it; `combined`: the same library album as another wanted album; `no_release_group`), and Find Music shows them as "N Lidarr wanted albums not listed: ...", so the Lidarr total reconciles with the list.
+- **The Workbench header and the Find Music tab badge count the same list.** The header said "228 albums to find" (library albums only) beside a "48K" badge (library and Lidarr albums). It now shows the whole list's total, with the library and Lidarr split in its tooltip, and the Find Music chip reads "library albums to find".
+
 ## v0.30.0 - 2026-12-30
 
 ### Upgrade Notes

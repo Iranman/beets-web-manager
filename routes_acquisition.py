@@ -254,6 +254,8 @@ def acquisition_queue():
         "library_error": _s((snap or {}).get("library_error") or ""),
         "wanted_error": _s((snap or {}).get("wanted_error") or ""),
         "lidarr": lidarr,
+        # Lidarr wanted rows not on the list, by reason (already in the library, ...).
+        "wanted_hidden": (snap or {}).get("wanted_hidden"),
         "library_version": (snap or {}).get("library_version"),
         "download_sources": _download_sources_status(),
     })
