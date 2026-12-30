@@ -79,6 +79,8 @@ def read_identity_tags(path: str) -> Dict[str, Any]:
 
 
 def _safe_music_path(root: Path, rel_or_abs: str) -> Optional[str]:
+    if chr(0) in rel_or_abs:  # realpath raises ValueError on a NUL byte
+        return None
     base = os.path.realpath(str(root))
     candidate = rel_or_abs if os.path.isabs(rel_or_abs) else os.path.join(base, rel_or_abs)
     real = os.path.realpath(candidate)
@@ -200,7 +202,8 @@ def _hit_summary(hit: Dict[str, Any], on_release: Dict[str, Any]) -> Dict[str, A
 
 
 def fingerprint_evidence(release_id: str, rel_paths: Iterable[str], *, deps: Optional[Dict[str, Any]] = None,
-                         progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+                         progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+                         should_cancel: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
     """Read-only identity evidence for files under the music root, tagged or not.
 
     Each file is fingerprinted (fpcalc) and looked up on AcoustID (lookup
@@ -225,6 +228,8 @@ def fingerprint_evidence(release_id: str, rel_paths: Iterable[str], *, deps: Opt
     from backend.acoustid_service import AUDIO_EXTS, _acoustid_confirmed_recording
     files: List[Dict[str, Any]] = []
     for index, rel in enumerate(paths, 1):
+        if should_cancel and should_cancel():
+            raise RuntimeError("cancelled")
         row: Dict[str, Any] = {"path": rel}
         files.append(row)
         path = _safe_music_path(d["music_root"], _s(rel))

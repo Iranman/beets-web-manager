@@ -129,6 +129,15 @@ class FingerprintEvidenceTests(unittest.TestCase):
         self.assertEqual({r["result"] for r in res["files"]}, {"refused"})
         self.assertEqual(self.asked, [])
 
+    def test_nul_byte_path_refused_not_crash(self):
+        res = self._run(["Artist/Album/01" + chr(0) + ".flac", "Artist/Album/02.flac"])
+        self.assertEqual([r["result"] for r in res["files"]], ["refused", "no_result"])
+
+    def test_cancel_stops_before_the_next_lookup(self):
+        with self.assertRaises(RuntimeError):
+            svc.fingerprint_evidence(REL, ["Artist/Album/01.flac"], deps=self._deps(), should_cancel=lambda: True)
+        self.assertEqual(self.asked, [])
+
     def test_too_many_paths_refused(self):
         res = self._run(["a.flac"] * (svc.MAX_EVIDENCE_FILES + 1))
         self.assertEqual(res["code"], "bad_paths")
@@ -173,6 +182,7 @@ class FingerprintEvidenceRouteTests(unittest.TestCase):
                 time.sleep(0.01)
         self.assertEqual((job.status, job.result), ("success", result))
         self.assertEqual(run.call_args.args, (REL, ["A/B/01.flac"]))
+        self.assertTrue(callable(run.call_args.kwargs["should_cancel"]))
         self.assertEqual((job.metadata["type"], job.metadata["mutating"]), ("untracked-fingerprint-evidence", False))
 
     def test_bad_input_refused(self):

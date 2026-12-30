@@ -2339,7 +2339,8 @@ def library_untracked_recovery_fingerprint_evidence():
 
     def _run(log, cancel_event=None, update_state=None):
         res = _untracked_recovery.fingerprint_evidence(
-            release_id, paths, progress=(lambda info: update_state(**info)) if update_state else None)
+            release_id, paths, progress=(lambda info: update_state(**info)) if update_state else None,
+            should_cancel=cancel_event.is_set if cancel_event else None)
         log.append(f"Fingerprint evidence: {res.get('counts') if res.get('ok') else res.get('code')}")
         return res
 
