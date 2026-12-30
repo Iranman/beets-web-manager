@@ -93,7 +93,11 @@ class AlbumForReleaseGroupTests(_Case):
 
     def test_several_albums_are_ambiguous(self):
         self.urlopen([album(), album(id=8)])
-        self.assertIs(ls.album_for_release_group(RG).outcome, O.AMBIGUOUS)
+        res = ls.album_for_release_group(RG)
+        # AMBIGUOUS is in provider_boundary.ANSWERS, so `.answered` is True;
+        # a gate must test `outcome is CONFIRMED`, never `answered`.
+        self.assertIs(res.outcome, O.AMBIGUOUS)
+        self.assertIsNot(res.outcome, O.CONFIRMED)
 
     def test_another_release_group_is_malformed_not_an_answer(self):
         self.urlopen([album(foreignAlbumId=OTHER_RG)])
@@ -181,6 +185,14 @@ class QueueForAlbumTests(_Case):
         with mock.patch.object(ls, "LIDARR_QUEUE_PAGE_SIZE", 1):
             self.urlopen(queue_page(2, qrow(1, 9)), queue_page(3, qrow(2, 9)))
             self.assertIs(ls.queue_for_album(7, 3).outcome, O.TRANSIENT_ERROR)
+
+    def test_total_drop_between_pages_is_not_an_answer(self):
+        # page 1 says 3 rows, page 2 says 2: rows moved onto the page already read
+        with mock.patch.object(ls, "LIDARR_QUEUE_PAGE_SIZE", 1):
+            self.urlopen(queue_page(3, qrow(1, 9)), queue_page(2, qrow(2, 7)))
+            res = ls.queue_for_album(7, 3)
+        self.assertIs(res.outcome, O.TRANSIENT_ERROR)
+        self.assertIsNot(res.outcome, O.CONFIRMED)
 
     def test_queue_that_shrinks_is_not_an_answer(self):
         with mock.patch.object(ls, "LIDARR_QUEUE_PAGE_SIZE", 1):

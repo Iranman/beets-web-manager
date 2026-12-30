@@ -209,7 +209,9 @@ def wanted_lidarr():
         return jsonify({"ok": False, "error": config_error, "missing": [], "total": 0}), 503
     # One page of the list (a large Lidarr wants tens of thousands of albums).
     offset, limit = request.args.get("offset", "0"), request.args.get("limit", str(_WANTED_PAGE_MAX))
-    if not (offset.isdigit() and limit.isdigit() and len(offset) <= 9 and 1 <= int(limit) <= _WANTED_PAGE_MAX):
+    # isdecimal + isascii: "²" is a digit to isdigit() but not to int().
+    if not (offset.isascii() and limit.isascii() and offset.isdecimal() and limit.isdecimal()
+            and len(offset) <= 9 and len(limit) <= 9 and 1 <= int(limit) <= _WANTED_PAGE_MAX):
         return jsonify({"ok": False, "error": f"offset must be 0 or more and limit 1-{_WANTED_PAGE_MAX}",
                         "missing": [], "total": 0}), 400
     offset, limit = int(offset), int(limit)

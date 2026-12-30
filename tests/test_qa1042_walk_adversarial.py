@@ -88,6 +88,17 @@ class CorruptCheckpointTests(_FakeCase):
                 self.assertEqual((len(rows), error), (1500, ""))
 
 
+    def test_an_out_of_range_cursor_starts_over(self):
+        for over in ({"page": 0}, {"page": -3}, {"pass": -1}, {"pass": 2}):
+            with self.subTest(**over):
+                walk = dict(acq.lidarr_wanted_walk_new(), **over)
+                self.walk_file.write_text(json.dumps(walk), encoding="utf-8")
+                loaded = acq._lidarr_walk_load(False)
+                self.assertEqual((loaded["page"], loaded["pass"]), (1, 0))
+                rows, error = self._run(FakeLidarr(1500, seconds_per_request=0.0))
+                self.assertEqual((len(rows), error), (1500, ""))
+
+
 class CheckpointPrivacyAndWindowTests(_FakeCase):
     def test_checkpoint_never_holds_the_lidarr_url(self):
         secret_url = "http://user:hunter2@lidarr.example:8686"
