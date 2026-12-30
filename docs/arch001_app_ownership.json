@@ -47714,6 +47714,131 @@
    "callers": [],
    "caller_count": 0,
    "dependencies": []
+  },
+  {
+   "name": "lidarr_artist_index",
+   "module": "backend/acquisition_service.py",
+   "lines": [
+    3206,
+    3226
+   ],
+   "size": 21,
+   "body_lines": 16,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "ACQUISITION",
+   "desired_owner": "backend/acquisition_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "fetch_lidarr_wanted"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_s"
+   ]
+  },
+  {
+   "name": "lidarr_wanted_walk_new",
+   "module": "backend/acquisition_service.py",
+   "lines": [
+    3296,
+    3304
+   ],
+   "size": 9,
+   "body_lines": 6,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "ACQUISITION",
+   "desired_owner": "backend/acquisition_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_lidarr_walk_load",
+    "fetch_lidarr_wanted"
+   ],
+   "caller_count": 2,
+   "dependencies": []
+  },
+  {
+   "name": "_lidarr_walk_load",
+   "module": "backend/acquisition_service.py",
+   "lines": [
+    3307,
+    3324
+   ],
+   "size": 18,
+   "body_lines": 15,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "ACQUISITION",
+   "desired_owner": "backend/acquisition_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_acq_fetch_lidarr_wanted"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "lidarr_wanted_walk_new"
+   ]
+  },
+  {
+   "name": "_lidarr_walk_save",
+   "module": "backend/acquisition_service.py",
+   "lines": [
+    3327,
+    3333
+   ],
+   "size": 7,
+   "body_lines": 6,
+   "route": null,
+   "mutation_capable": true,
+   "domain": "ACQUISITION",
+   "desired_owner": "backend/acquisition_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_acq_fetch_lidarr_wanted"
+   ],
+   "caller_count": 1,
+   "dependencies": []
+  },
+  {
+   "name": "_lidarr_walk_clear",
+   "module": "backend/acquisition_service.py",
+   "lines": [
+    3336,
+    3338
+   ],
+   "size": 3,
+   "body_lines": 2,
+   "route": null,
+   "mutation_capable": true,
+   "domain": "ACQUISITION",
+   "desired_owner": "backend/acquisition_service.py",
+   "migration_status": "EXTRACTED",
+   "callers": [
+    "_acq_fetch_lidarr_wanted"
+   ],
+   "caller_count": 1,
+   "dependencies": []
+  },
+  {
+   "name": "lidarr_wanted_walk_pending",
+   "module": "backend/acquisition_service.py",
+   "lines": [
+    3341,
+    3346
+   ],
+   "size": 6,
+   "body_lines": 4,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "IMPORT_REVIEW",
+   "desired_owner": "backend/import_review_service.py",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "ensure_acquisition_queue_fresh"
+   ],
+   "caller_count": 1,
+   "dependencies": []
   }
  ],
  "overrides": {
