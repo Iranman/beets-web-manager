@@ -233,20 +233,24 @@ function RollbackConfirmDialog({ transactionId, onCancel, onConfirm }: {
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const [data, setData] = useState<TransactionRollbackPreviewResponse | null>(null);
+  const [loaded, setData] = useState<TransactionRollbackPreviewResponse | null>(null);
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!transactionId) return;
-    let live = true;
+    // Cleared on close too, so a reopen starts empty instead of repainting the last preview.
     setData(null);
     setFailure('');
+    if (!transactionId) return;
+    let live = true;
     getTransactionRollbackPreview(transactionId)
       .then((r) => { if (live) setData(r); })
       .catch((ex) => { if (live) setFailure(errorMessage(ex)); });
     return () => { live = false; };
   }, [transactionId, attempt]);
 
+  // The dialog stays mounted while closed, so state from another transaction can survive into the
+  // first render after reopening: only a preview for this exact transaction is ever shown or confirmed.
+  const data = loaded && loaded.transaction_id === transactionId ? loaded : null;
   const preview = data?.preview ?? null;
   const allowed = data?.rollback?.allowed === true;
   const blocked = !data ? '' : !allowed

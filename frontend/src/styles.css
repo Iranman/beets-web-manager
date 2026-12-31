@@ -3011,8 +3011,10 @@ body {
   }
   @media (pointer: coarse), (max-width: 39.99rem) {
   @container (max-width: 22rem) {
+    /* Icon only on a small phone sleeve: a full 44px touch target (WCAG 2.5.5). */
     .sleeve-flip-button {
       min-width: 2.75rem;
+      min-height: 2.75rem;
       justify-content: center;
     }
     .sleeve-flip-icon {

@@ -77,6 +77,35 @@ test('a track plays from the back cover through the item stream, one at a time',
   await expect(dialog).toHaveCount(0);
 });
 
+for (const [width, height, iconOnly] of [[1440, 900, false], [390, 844, true]] as const) {
+  test(`flip button at ${width}px: ${iconOnly ? 'icon only with a 44px target' : 'the "Flip to cover" text'}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/library');
+    await page.getByRole('button', { name: /Synthetic Aurora artwork/ }).click();
+    await page.getByRole('article').filter({ hasText: 'Glass Horizons' }).getByRole('button', { name: 'Open Glass Horizons' }).click();
+    const dialog = page.getByRole('group', { name: 'Glass Horizons, back cover' });
+    // The same accessible name and tooltip at every size.
+    const flip = dialog.getByRole('button', { name: 'Flip to cover' });
+    await expect(flip).toHaveAttribute('title', 'Flip to cover');
+    await expect(dialog.getByText('First Light')).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`flip-${width}.png`) });
+    const label = await flip.locator('.sleeve-flip-label').boundingBox();
+    const icon = flip.locator('.sleeve-flip-icon');
+    if (iconOnly) {
+      await expect(icon).toBeVisible();
+      expect(label!.width).toBeLessThanOrEqual(1);
+      const box = (await flip.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    } else {
+      await expect(icon).toBeHidden();
+      expect(label!.width).toBeGreaterThan(40);
+    }
+    await flip.click();
+    await expect(dialog).toHaveCount(0);
+  });
+}
+
 test('album without IDs shows no issue marker or fix link in Library, and appears under Missing IDs', async ({ page }) => {
   await page.goto('/library');
   const main = page.getByRole('main');
