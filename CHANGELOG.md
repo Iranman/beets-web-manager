@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **An album no longer downloads next to Lidarr's files when MusicBrainz has duplicate recording IDs for its songs.** The per-recording Lidarr check matched only by recording ID. When Lidarr's monitored release and the release Web Manager resolved use different (unmerged duplicate) MusicBrainz recordings, no ID matched and the whole album downloaded again beside Lidarr's copies. Now, when none of Lidarr's held recording IDs is wanted, a wanted track counts as held if a Lidarr file has the same normalized title, neither title carries a version marker (clean, remix, live, edit, instrumental and so on), and the lengths are within 4 seconds when both are known: the equivalent-recording rule. Those tracks are not downloaded; when nothing is left the download is refused with `lidarr_has_files` and points to Tag+Import from disk. A marked version, a title Lidarr does not hold, a different length and a track without a recording ID still download. A Lidarr file without a title cannot be compared, so the download is refused. When at least one recording ID does match, the check stays by recording ID only, as before. Known limit: a clean edit that MusicBrainz titles exactly like the explicit song (marked only in its disambiguation) is treated as the song Lidarr holds and refused (the safe direction: no duplicate); such an edit has to be fetched by hand for now.
+
 ## v0.32.1 - 2026-12-31
 
 ### Changed

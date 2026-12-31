@@ -285,12 +285,14 @@ class TracksForAlbumTests(_Case):
     REC = "22222222-2222-2222-2222-222222222222"
 
     def test_success_keys_by_recording_id(self):
-        fake = self.urlopen([{"foreignRecordingId": self.REC.upper(), "hasFile": True, "title": "Peaches & Cream"},
-                             {"foreignRecordingId": "", "hasFile": True, "title": "No id"}])
+        fake = self.urlopen([{"foreignRecordingId": self.REC.upper(), "hasFile": True, "title": "Peaches & Cream",
+                              "duration": 245000},
+                             {"foreignRecordingId": "", "hasFile": True, "title": "No id", "duration": "245"}])
         res = ls.tracks_for_album(7)
         self.assertIs(res.outcome, O.CONFIRMED)
-        self.assertEqual(res.data, [{"recording_id": self.REC, "has_file": True, "title": "Peaches & Cream"},
-                                    {"recording_id": "", "has_file": True, "title": "No id"}])
+        self.assertEqual(res.data, [{"recording_id": self.REC, "has_file": True, "title": "Peaches & Cream",
+                                     "duration_ms": 245000},
+                                    {"recording_id": "", "has_file": True, "title": "No id", "duration_ms": 0}])
         req = fake.call_args.args[0]
         self.assertEqual(urllib.parse.urlsplit(req.full_url).path, "/api/v1/track")
         self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)["albumId"], ["7"])

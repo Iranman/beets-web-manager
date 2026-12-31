@@ -364,6 +364,44 @@ class RecordingCheckTests(_Case):
         job = self.finish(self.start())
         self.assertEqual((job.status, self.wanted), ("success", [[R3]]))
 
+    def _other_ids(self, *titles, duration_ms=0):
+        """Lidarr's files under other recording ids (unmerged MB duplicates)."""
+        ids = ("d1111111-1111-4111-8111-111111111111", "d2222222-2222-4222-8222-222222222222",
+               "d3333333-3333-4333-8333-333333333333")
+        return ProviderResult("lidarr", O.CONFIRMED, data=[
+            {"recording_id": r, "has_file": True, "title": t, "duration_ms": duration_ms} for r, t in zip(ids, titles)])
+
+    def test_lidarr_files_under_other_recording_ids_are_not_downloaded_again(self):
+        """QA N1 on #1050: no held id is wanted, but the files are the same
+        songs (equal title and length, no version marker): refuse, nothing
+        downloads next to Lidarr's files."""
+        for n, t in enumerate(self.release):
+            t["duration_ms"] = 200000 + n
+        self.lidarr_tracks = self._other_ids("T1", "t2", "T3", duration_ms=201500)
+        job = self.start()
+        self.refused(job, "lidarr_has_files")
+        self.assertIn("Tag+Import from disk", job.state.get("error_summary"))
+        self.assertTrue(any("same song" in line for line in job.log), job.log)
+
+    def test_other_recording_ids_narrow_a_whole_album_to_the_songs_lidarr_lacks(self):
+        self.lidarr_tracks = self._other_ids("T1")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R2, R3]]))
+
+    def test_a_clean_or_remix_version_under_other_ids_still_downloads(self):
+        """Lidarr holds T2 under another id; the wanted clean and remix
+        versions, and a T3 of another length, are other recordings."""
+        self.lidarr_tracks = self._other_ids("T2", "T3", duration_ms=200000)
+        job = self.finish(self.start(missing_tracks=[
+            {"disc": 1, "track": 2, "title": "T2 (Clean)", "mb_trackid": CLEAN},
+            {"disc": 1, "track": 2, "title": "T2 (Remix)", "mb_trackid": R2},
+            {"disc": 1, "track": 3, "title": "T3", "mb_trackid": R3, "duration_ms": 260000}]))
+        self.assertEqual((job.status, self.wanted), ("success", [[CLEAN, R2, R3]]))
+
+    def test_an_untitled_lidarr_file_under_another_id_refuses(self):
+        self.lidarr_tracks = self._other_ids("", "T9")
+        self.refused(self.start(), "lidarr_has_files")
+
     def test_lidarr_files_with_an_unknown_tracklist_refuse_a_whole_album(self):
         """QA F1: which recordings are missing cannot be told, so Lidarr's files are not downloaded over."""
         self.release = []
