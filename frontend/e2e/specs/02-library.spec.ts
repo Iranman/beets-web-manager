@@ -94,9 +94,11 @@ for (const [width, height, iconOnly] of [[1440, 900, false], [390, 844, true]] a
     if (iconOnly) {
       await expect(icon).toBeVisible();
       expect(label!.width).toBeLessThanOrEqual(1);
-      const box = (await flip.boundingBox())!;
-      expect(box.width).toBeGreaterThanOrEqual(44);
-      expect(box.height).toBeGreaterThanOrEqual(44);
+      // Layout size, which the sleeve's lift animation (a scale transform) does not shrink.
+      const size = await flip.evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight]);
+      expect(Math.min(...size)).toBeGreaterThanOrEqual(44);
+      // And on screen, once the lift has settled.
+      await expect.poll(async () => { const b = (await flip.boundingBox())!; return Math.min(b.width, b.height); }).toBeGreaterThanOrEqual(44);
     } else {
       await expect(icon).toBeHidden();
       expect(label!.width).toBeGreaterThan(40);
