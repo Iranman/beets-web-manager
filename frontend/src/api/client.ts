@@ -44,6 +44,8 @@ import type {
   ImportWithIdPayload,
   JobResponse,
   JobStartResponse,
+  LibrarySnapshotRescanResponse,
+  LibrarySnapshotStatusResponse,
   UnattendedCleanupStatus,
   AttachRecordingResponse,
   DownloadAlbumPayload,
@@ -976,8 +978,21 @@ export function getJobResult<T>(jobResponse: { result?: unknown }): T | null {
   return (jobResponse.result as T) ?? null;
 }
 
-export function getArtistImageUrl(artist: string): Promise<{ ok: boolean; url?: string; source?: string }> {
+/** The artist's photo URL. `license`, `attribution` and `source_url` come with a photo whose source requires credit. */
+export function getArtistImageUrl(artist: string): Promise<{
+  ok: boolean;
+  url?: string;
+  source?: string;
+  license?: string;
+  attribution?: string;
+  source_url?: string;
+}> {
   return apiJson(`/api/artist-image-url?artist=${encodeURIComponent(artist)}`);
+}
+
+/** The newest library albums by Beets' own `added` time (its `added-` sort term), newest first. */
+export function getRecentAlbums(limit = 24): Promise<{ count: number; albums: Array<{ id: number }> }> {
+  return apiJson(`/api/albums?q=${encodeURIComponent('added-')}&limit=${limit}`);
 }
 
 export function getAlbumTracks(albumId: number): Promise<{ ok: boolean; album_id: number; tracks: LibraryTrack[] }> {
@@ -1415,6 +1430,14 @@ export function startMaintenanceRunner(options?: { forceFresh?: boolean; resume?
   // A cancelled checkpoint is resumed only on an explicit resume: true (the backend refuses a plain start with 409).
   const body = options?.forceFresh ? { force_fresh: true } : options?.resume ? { resume: true } : undefined;
   return apiJson<JobStartResponse>('/api/jobs/maintenance-runner', jsonRequest('POST', body));
+}
+
+export function getLibrarySnapshotStatus(): Promise<LibrarySnapshotStatusResponse> {
+  return apiJson<LibrarySnapshotStatusResponse>('/api/library/snapshot/status');
+}
+
+export function rescanLibrarySnapshot(): Promise<LibrarySnapshotRescanResponse> {
+  return apiJson<LibrarySnapshotRescanResponse>('/api/library/snapshot/rescan', jsonRequest('POST'));
 }
 
 export function startCleanAll(options?: { forceFresh?: boolean; resume?: boolean }): Promise<JobStartResponse> {

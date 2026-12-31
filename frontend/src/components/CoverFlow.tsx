@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 
 // Cover Flow: sleeves standing on a glossy shelf, the centred one facing you, the rest turned
 // away on either side. Controlled: the parent owns the centred index. Browse-only: activating the
@@ -75,11 +75,38 @@ export function coverTransform(offset: number, base: number, reduced: boolean) {
   return `translateX(${x}px) translateZ(${Math.round(-base * 0.25)}px) rotateY(${angle}deg) scale(${SIDE_SCALE})`;
 }
 
+/** Height kept below a turned sleeve: its 6px stage margins, the caption, the scrubber and a gap
+ * (measured: 83px from the sleeve foot to the scrubber's). */
+const FLIP_CAPTION = 100;
+
+/** Below this stage width the turned sleeve takes the whole stage (the arrows step aside). */
+export const NARROW_FLIP = 480;
+
+/** The turned-over sleeve: a square about twice the centred cover, so its back reads like a record
+ * sleeve held up: 3.1 slots, at least 320px, inside the arrows and the viewport (`maxHeight`: the
+ * room under the header, caption included). On a narrow stage it spans the stage. `from` and `dy`
+ * place it exactly over the centred cover, where the flip starts and ends; the neighbours stay put. */
+export function flipGeometry(width: number, base: number, maxHeight = Infinity) {
+  const stage = Math.round(base * 2.15);
+  const size = Math.round(width < NARROW_FLIP
+    ? width - 24
+    : Math.max(320, Math.min(base * 3.1, width - 96, maxHeight)));
+  const top = 6;
+  return {
+    size,
+    top,
+    stageHeight: Math.max(stage, size + top * 2),
+    from: (base * ACTIVE_SCALE) / size,
+    // The centred cover spans 0.1 to 1.6 base widths down the stage (scaled from its foot).
+    dy: Math.round(base * 0.85 - (top + size / 2)),
+  };
+}
+
 /** Opacity by distance: the active cover full, its visible sides near full, the entering ones hidden. */
 export function coverOpacity(offset: number, sides: number) {
   const distance = Math.abs(offset);
-  if (distance === 0) return 1;
-  return distance <= sides ? 0.92 - (distance - 1) * 0.04 : 0;
+  // Visible neighbours stay at full strength: the artwork as it is, depth from the angle and shadow.
+  return distance <= sides ? 1 : 0;
 }
 
 function useReducedMotion() {
@@ -109,6 +136,7 @@ export default function CoverFlow({
   onActivate,
   onBack,
   autoFocus = false,
+  flip,
 }: {
   count: number;
   /** Built only for the covers in the window, so a long list costs nothing off-screen. */
@@ -121,6 +149,9 @@ export default function CoverFlow({
   onBack?: () => void;
   /** Take focus when mounted, so a keyboard drill-in or back lands on the flow. */
   autoFocus?: boolean;
+  /** The centred sleeve turned over in place: its back face (a `.flip-back`), whether it is turning
+   *  back, and how to turn it back (Escape, Backspace, or a click on the empty shelf). */
+  flip?: { back: ReactNode; closing: boolean; onClose: () => void };
 }) {
   const centre = clampIndex(index, count);
   const reduced = useReducedMotion();
@@ -129,6 +160,27 @@ export default function CoverFlow({
   const base = baseWidth(width);
   const sides = sideCount(width);
   const [start, end] = flowWindow(centre, count, windowRadius(width));
+  const [room, setRoom] = useState(Infinity);
+  const flipBox = flipGeometry(width, base, room);
+  const hideArrows = Boolean(flip) && width < NARROW_FLIP;
+
+  // The room for a turned sleeve: from the stage's top to the job tray (or the window foot), less
+  // the caption and scrubber below the stage, so all three stay in view without scrolling.
+  const flipping = Boolean(flip);
+  useEffect(() => {
+    if (!flipping) return undefined;
+    const measure = () => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const tray = document.querySelector('[data-testid="now-working-bar"]');
+      const foot = tray ? tray.getBoundingClientRect().top : window.innerHeight;
+      const top = Math.max(0, stage.getBoundingClientRect().top);
+      setRoom(Math.floor(foot - top - FLIP_CAPTION - 12));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [flipping, width]);
 
   // Latest values for the native listeners below, so they are bound once.
   const live = useRef({ centre, count, onIndexChange });
@@ -148,10 +200,19 @@ export default function CoverFlow({
   }, []);
 
   useEffect(() => {
-    if (autoFocus) stageRef.current?.focus();
+    // Opened already turned over (from the Grid): the back cover took focus; leave it there.
+    if (autoFocus && !flip) stageRef.current?.focus();
     // Mount only: a later prop change must not steal focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // When the sleeve is laid face up again, focus returns from its back to the flow.
+  const flipOpen = Boolean(flip);
+  const wasFlipped = useRef(false);
+  useEffect(() => {
+    if (wasFlipped.current && !flipOpen) stageRef.current?.focus({ preventScroll: true });
+    wasFlipped.current = flipOpen;
+  }, [flipOpen]);
 
   // Any wheel over the stage pans the flow: a horizontal wheel (trackpad swipe or Shift+wheel) by
   // deltaX, a plain vertical wheel by deltaY (scroll down/forward -> next cover). Non-passive so a
@@ -187,6 +248,11 @@ export default function CoverFlow({
     // dialog or input rendered beneath it in the React tree.
     const from = event.target as HTMLElement;
     if (from !== event.currentTarget && !(from.classList?.contains('cf-item') && event.currentTarget.contains(from))) return;
+    if (flip && (event.key === 'Escape' || event.key === 'Backspace')) {
+      event.preventDefault();
+      flip.onClose();
+      return;
+    }
     if (onBack && (event.key === 'Escape' || event.key === 'Backspace')) {
       event.preventDefault();
       onBack();
@@ -221,7 +287,7 @@ export default function CoverFlow({
         aria-roledescription="carousel"
         className="cf-stage"
         role="region"
-        style={{ height: Math.round(base * 2.15) }}
+        style={{ height: flip ? flipBox.stageHeight : Math.round(base * 2.15) }}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onPointerDown={(event) => {
@@ -259,6 +325,11 @@ export default function CoverFlow({
             event.preventDefault();
           }
         }}
+        onClick={(event) => {
+          // A click on the empty shelf lays the turned sleeve face up again.
+          const target = event.target as HTMLElement;
+          if (flip && (target === event.currentTarget || target.classList.contains('cf-floor'))) flip.onClose();
+        }}
       >
         <div className="cf-floor" aria-hidden="true" style={{ top: Math.round(base * 1.6) }} />
         {Array.from({ length: end - start }, (_, i) => {
@@ -282,6 +353,8 @@ export default function CoverFlow({
                 transform: coverTransform(offset, base, reduced),
                 zIndex: 100 - Math.abs(offset),
                 pointerEvents: hidden ? 'none' : undefined,
+                // Lifted off the shelf: the turned-over copy above stands in for it.
+                visibility: flip && offset === 0 ? 'hidden' : undefined,
               }}
               tabIndex={-1}
               type="button"
@@ -304,10 +377,42 @@ export default function CoverFlow({
           );
         })}
       </div>
+      {flip && current ? (
+        // The centred sleeve turned over where it stood (the Library's flip CSS: .flip-inner and its
+        // faces), lifted to a readable size; the neighbours and the position do not move.
+        <div
+          aria-label={`${current.title}, back cover`}
+          className="cf-flip"
+          role="group"
+          style={{
+            top: flipBox.top,
+            width: flipBox.size,
+            height: flipBox.size,
+            marginLeft: -flipBox.size / 2,
+            '--cf-flip-from': flipBox.from.toFixed(3),
+            '--cf-flip-dy': `${flipBox.dy}px`,
+          } as CSSProperties}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            flip.onClose();
+          }}
+        >
+          <div className={flip.closing ? 'cf-flip-card is-closing' : 'cf-flip-card'}>
+            <div className={flip.closing ? 'flip-inner is-closing' : 'flip-inner'}>
+              <div aria-hidden="true" className="flip-face flip-front" inert>{current.art}</div>
+              {flip.back}
+            </div>
+          </div>
+        </div>
+      ) : null}
       {/* react-coverflow's navigation arrows: step one cover; they do nothing else. */}
+      {hideArrows ? null : <>
       <button
         aria-label="Previous"
         className="cf-nav is-prev"
+        style={{ top: Math.round(base * 1.075) }}
         disabled={centre <= 0}
         type="button"
         onClick={() => step(clampIndex(centre - 1, count))}
@@ -317,12 +422,14 @@ export default function CoverFlow({
       <button
         aria-label="Next"
         className="cf-nav is-next"
+        style={{ top: Math.round(base * 1.075) }}
         disabled={centre >= count - 1}
         type="button"
         onClick={() => step(clampIndex(centre + 1, count))}
       >
         <span aria-hidden="true">›</span>
       </button>
+      </>}
       </div>
 
       <div className="cf-caption">

@@ -150,6 +150,17 @@ describe('Workbench header (WB-01)', () => {
     await waitFor(() => expect(screen.getByText(/Some import counts could not be loaded: Request timed out\./)).toBeTruthy());
   });
 
+  it('counts the same Find Music list as the tab badge, library and Lidarr rows together', async () => {
+    // v0.30.0: the header said "228 albums to find" (library rows only) beside a 48K badge.
+    mocked.getAcquisitionQueue.mockResolvedValue({ ...acquire(228), total: 48010, counts: { beets: 228, lidarr: 47850, merged: 68 } } as never);
+    renderImport();
+    await waitFor(() => expect(status().textContent).toContain('48K albums to find'));
+    const label = screen.getByText('48K albums to find');
+    expect(label.getAttribute('title')).toContain('228 library albums');
+    expect(label.getAttribute('title')).toContain('47,850 wanted in Lidarr');
+    expect(screen.getByText('48K', { selector: '.ops-divider-count' })).toBeTruthy();
+  });
+
   it('ignores an older summary response that arrives after a newer one', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderImport();

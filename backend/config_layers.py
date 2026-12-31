@@ -152,6 +152,8 @@ APP_KEYS = frozenset({
     "BEETS_OUTBOUND_MAX_RESPONSE_BYTES",
     "MB_TEXT_USABLE_SCORE",      # import matching clean-retry tuning knob
     "MB_EDITION_PREFERENCE",     # preferred edition format/country/type (secondary to fit)
+    "WIKIMEDIA_CONTACT",         # optional contact in the Wikimedia User-Agent (read live)
+    "ARTIST_PHOTO_SERVE_VERIFIED_ONLY",  # auto|true: old name-matched photos until the backfill (read live)
     "AI_BASE_URL",
     "AI_MODEL",
     "PLEX_URL",
@@ -176,6 +178,11 @@ APP_KEYS = frozenset({
     "SPOTIFLAC_SERVICES",
     "SPOTIFLAC_AUTO_INSTALL",
     "RECOVER_OWNED_ACCOUNTS",  # read live via os.environ on each recover call
+    "LIBRARY_SNAPSHOT_AUTO",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_FULL_TIME",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_DEFER_MAX_HOURS",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES",  # read live on every use (backend/library_snapshot.py)
+    "LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES",  # read live on every use (backend/library_snapshot.py)
     "JOB_STARTUP_LOAD_LIMIT",  # read once at job_engine import (restart)
     "JOB_RETENTION_DAYS",      # read once at job_engine import (restart)
 })
@@ -263,7 +270,7 @@ ENV_ONLY_KEYS = frozenset({
     "PLEX_PLAYLIST_CHUNK_SIZE", "PLEX_SCAN_TIMEOUT", "PLEX_SYNC_MAX_FALLBACK_SEARCHES",
     "PLEX_SYNC_MAX_UNMATCHED_REPLACE", "PLEX_SYNC_MIN_MATCH_RATIO",
     # Acquisition.
-    "ALLOW_TORRENT_SOURCE_MOVE", "LIDARR_WANTED_DEADLINE_SECONDS",
+    "ALLOW_TORRENT_SOURCE_MOVE", "LIDARR_MUSIC_ROOT", "LIDARR_WANTED_DEADLINE_SECONDS",
     "QBITTORRENT_FILTER", "QBIT_PATH_ALIASES", "QBIT_REPAIR_ALLOWED_ROOTS",
     "QBITTORRENT_IMPORT_CATEGORY", "QBITTORRENT_IMPORT_TAG",
     "SLSKD_FALLBACK_METHODS", "SPOTIFLAC_INPUT_SOURCES", "SPOTIFLAC_PIP_PACKAGE", "SPOTIFLAC_TIMEOUT",

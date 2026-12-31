@@ -267,57 +267,38 @@ class ResilientApplyAgainstLostResponseTests(unittest.TestCase):
         get_tx_mock.assert_not_called()
 
     def test_clean_artist_folders_stamp_mbid_job_does_not_reapply_on_lost_response(self):
-        """End-to-end through the real production call site: clean_artist_folders_stamp_mbid()'s
-        background job must call apply_artist_folder_reconcile at most
-        once even when its own client-side call fails, and must recover
-        the real outcome via transaction polling."""
+        """The stamp-mbid apply job is now the Clean All preview
+        (backend/artist_consolidation.py): it never plans, applies or polls a
+        legacy reconcile, so there is no Apply to repeat."""
+        preview = {"ok": True, "report": {"artists_audited": 0, "duplicate_folders": {"total": 0}, "album_moves": 0},
+                   "unresolved": [], "batches": []}
         with patch_app_family(app_module, "MUSIC_ROOT", Path(tempfile.mkdtemp())), \
-             patch_app_family(app_module, "_security_auth_disabled", return_value=True):
-            with patch_app_family(app_module, "_stamp_artist_folder_scan",
-                return_value={"candidates": [{"source": "x"}], "skipped": []},
-            ), mock.patch.object(
-                app_module.composite_workflows, "plan_artist_folder_reconcile",
-                return_value={"ok": True, "operation_id": "op-7"},
-            ), mock.patch.object(
-                app_module.composite_workflows, "apply_artist_folder_reconcile",
-                side_effect=app_module.BeetsUnavailableError("Timed out communicating with Beets Control Agent"),
-            ) as apply_mock, mock.patch.object(
-                app_module.composite_workflows, "get_transaction",
-                return_value={"ok": True, "transaction": {"status": "Completed", "operation_id": "op-7", "renamed": 2, "merged": 1}},
+             patch_app_family(app_module, "_security_auth_disabled", return_value=True), \
+             mock.patch("backend.artist_consolidation.preview", return_value=preview), \
+             mock.patch.object(app_module.composite_workflows, "plan_artist_folder_reconcile") as plan_mock, \
+             mock.patch.object(app_module.composite_workflows, "apply_artist_folder_reconcile") as apply_mock:
+            with app_module.app.test_request_context(
+                "/api/clean/artist-folders/stamp-mbid", method="POST",
+                json={"root": str(app_module.MUSIC_ROOT), "dry_run": False},
             ):
-                with app_module.app.test_request_context(
-                    "/api/clean/artist-folders/stamp-mbid",
-                    method="POST",
-                    json={"root": str(app_module.MUSIC_ROOT), "dry_run": True},
-                ):
-                    payload = app_module.request.get_json(silent=True) or {}
-                root_path, _err = app_module._artist_folder_repair_root(payload.get("root") or str(app_module.MUSIC_ROOT))
+                captured = {}
 
-                # Reach into the real, unexported `_do` closure the same way
-                # the maintenance job does: call the route in non-dry-run
-                # mode via test_request_context, but capture the job body
-                # directly rather than going through the async job store.
-                with app_module.app.test_request_context(
-                    "/api/clean/artist-folders/stamp-mbid",
-                    method="POST",
-                    json={"root": str(root_path), "dry_run": False},
-                ):
-                    captured = {}
-                    real_start_python = app_module.jobs.start_python
-
-                    def _capture_and_run(fn, label="", metadata=None):
-                        log = []
+                def _capture_and_run(fn, label="", metadata=None):
+                    log = []
+                    try:
                         fn(log)
-                        captured["log"] = log
-                        return mock.MagicMock(job_id="job-7")
+                        captured["raised"] = None
+                    except Exception as ex:
+                        captured["raised"] = ex
+                    captured["log"] = log
+                    return mock.MagicMock(job_id="job-x")
 
-                    with mock.patch.object(app_module.jobs, "start_python", side_effect=_capture_and_run):
-                        app_module.clean_artist_folders_stamp_mbid()
-
-                apply_mock.assert_called_once()
-                joined_log = "\n".join(captured.get("log") or [])
-                self.assertNotIn("ENGINE_OFFLINE", joined_log)
-                self.assertIn("op-7", joined_log)
+                with mock.patch.object(app_module.jobs, "start_python", side_effect=_capture_and_run):
+                    app_module.clean_artist_folders_stamp_mbid()
+        self.assertIsNone(captured["raised"])
+        plan_mock.assert_not_called()
+        apply_mock.assert_not_called()
+        self.assertTrue(any("Artist folder consolidation preview" in line for line in captured["log"]))
 
     def test_bad_request_fails_immediately_without_polling(self):
         """A definite HTTP 400 means the engine already answered "no" (bad
@@ -523,59 +504,32 @@ class StampArtistFolderScanFailClosedTests(unittest.TestCase):
         self.assertIn("engine unavailable", result.get("error", ""))
 
     def test_only_genuine_success_produces_no_folders_need_stamping_message(self):
-        """End-to-end through the real production call sites: only a
-        genuinely successful, empty scan may produce the "No artist folders
-        need MB ID stamping" outcome -- an engine failure must be reported
-        as a failure instead."""
+        """Only a preview that really ran reports its counts; an engine
+        failure fails the job instead of reporting "nothing to do"."""
         with patch_app_family(app_module, "MUSIC_ROOT", self.root), \
-             patch_app_family(app_module, "_security_auth_disabled", return_value=True):
-            # Failure case: the real job must raise (fail closed), not
-            # report "no artist folders need MB ID stamping".
-            with mock.patch.object(
-                app_module.composite_workflows, "get_artist_folder_inventory",
-                side_effect=app_module.BeetsUnavailableError("engine unreachable"),
+             patch_app_family(app_module, "_security_auth_disabled", return_value=True), \
+             mock.patch("backend.artist_consolidation.preview",
+                        side_effect=app_module.BeetsUnavailableError("engine unreachable")):
+            with app_module.app.test_request_context(
+                "/api/clean/artist-folders/stamp-mbid", method="POST",
+                json={"root": str(self.root), "dry_run": False},
             ):
-                with app_module.app.test_request_context(
-                    "/api/clean/artist-folders/stamp-mbid", method="POST",
-                    json={"root": str(self.root), "dry_run": False},
-                ):
-                    captured = {}
+                captured = {}
 
-                    def _capture_and_run(fn, label="", metadata=None):
-                        log = []
-                        try:
-                            fn(log)
-                            captured["raised"] = None
-                        except Exception as ex:
-                            captured["raised"] = ex
-                        captured["log"] = log
-                        return mock.MagicMock(job_id="job-fail")
-
-                    with mock.patch.object(app_module.jobs, "start_python", side_effect=_capture_and_run):
-                        app_module.clean_artist_folders_stamp_mbid()
-                self.assertIsNotNone(captured["raised"], "an engine inventory failure must raise, not silently succeed")
-                joined = "\n".join(captured["log"])
-                self.assertNotIn("No artist folders need MB ID stamping", joined)
-
-            # Genuine success case: an empty inventory legitimately produces
-            # the "no folders need stamping" outcome.
-            with mock.patch.object(app_module.composite_workflows, "get_artist_folder_inventory", return_value=[]), \
-                 mock.patch("backend.matching_service._artist_folder_album_rows", return_value=[]):
-                with app_module.app.test_request_context(
-                    "/api/clean/artist-folders/stamp-mbid", method="POST",
-                    json={"root": str(self.root), "dry_run": False},
-                ):
-                    captured2 = {}
-
-                    def _capture_and_run2(fn, label="", metadata=None):
-                        log = []
+                def _capture_and_run(fn, label="", metadata=None):
+                    log = []
+                    try:
                         fn(log)
-                        captured2["log"] = log
-                        return mock.MagicMock(job_id="job-ok")
+                        captured["raised"] = None
+                    except Exception as ex:
+                        captured["raised"] = ex
+                    captured["log"] = log
+                    return mock.MagicMock(job_id="job-x")
 
-                    with mock.patch.object(app_module.jobs, "start_python", side_effect=_capture_and_run2):
-                        app_module.clean_artist_folders_stamp_mbid()
-                self.assertIn("No artist folders need MB ID stamping", "\n".join(captured2["log"]))
+                with mock.patch.object(app_module.jobs, "start_python", side_effect=_capture_and_run):
+                    app_module.clean_artist_folders_stamp_mbid()
+        self.assertIsNotNone(captured["raised"], "an engine failure must fail the job, not silently succeed")
+        self.assertFalse(any("Artist folder consolidation preview:" in line for line in captured["log"]))
 
     def test_dry_run_http_response_does_not_expose_raw_exception_text(self):
         """CodeQL finding: the dry-run route's error response used to
@@ -608,16 +562,13 @@ class StampArtistFolderScanFailClosedTests(unittest.TestCase):
         self.assertEqual(data.get("error"), "Authentication with Beets Control Agent failed.")
 
     def test_apply_job_does_not_expose_raw_exception_text_in_log_or_result(self):
-        """The async (non-dry-run) stamp-mbid job's log and returned result
-        must not expose the raw exception either -- only the job must
-        raise (fail closed), never the leaked internal detail."""
+        """The async stamp-mbid job (the consolidation preview) must not put
+        the raw exception text in its log; the job still fails closed."""
         sensitive = "s3://internal-bucket/private-config.yaml?sig=abcdef123456"
         with patch_app_family(app_module, "MUSIC_ROOT", self.root), \
              patch_app_family(app_module, "_security_auth_disabled", return_value=True), \
-             mock.patch.object(
-                 app_module.composite_workflows, "get_artist_folder_inventory",
-                 side_effect=app_module.BeetsUnavailableError(f"connection to {sensitive} failed"),
-             ):
+             mock.patch("backend.artist_consolidation.preview",
+                        side_effect=app_module.BeetsUnavailableError(f"connection to {sensitive} failed")):
             with app_module.app.test_request_context(
                 "/api/clean/artist-folders/stamp-mbid", method="POST",
                 json={"root": str(self.root), "dry_run": False},
@@ -632,19 +583,12 @@ class StampArtistFolderScanFailClosedTests(unittest.TestCase):
                     except Exception as ex:
                         captured["raised"] = ex
                     captured["log"] = log
-                    return mock.MagicMock(job_id="job-fail")
+                    return mock.MagicMock(job_id="job-x")
 
                 with mock.patch.object(app_module.jobs, "start_python", side_effect=_capture_and_run):
                     app_module.clean_artist_folders_stamp_mbid()
-            self.assertIsNotNone(captured["raised"])
-            joined_log = "\n".join(captured["log"])
-            self.assertNotIn(sensitive, joined_log)
-            self.assertNotIn("sig=abcdef123456", joined_log)
-            # The raised exception itself (used only for the job's internal
-            # failed-status bookkeeping, never echoed to the user as JSON)
-            # is allowed to carry the real detail -- what matters is that no
-            # HTTP response or job-visible log line does.
-
+        self.assertIsNotNone(captured["raised"])
+        self.assertFalse(any(sensitive in line or "sig=abcdef123456" in line for line in captured["log"]))
 
 class ResilientApplySanitizedErrorTests(unittest.TestCase):
     """CodeQL follow-up, audited path #2: _apply_artist_folder_reconcile_resilient()'s
@@ -735,23 +679,19 @@ class SavedOperationLookupSanitizedErrorTests(unittest.TestCase):
     operation_id (the actual fail-closed behavior under test)."""
 
     def test_lookup_failure_does_not_expose_raw_exception_text(self):
+        """The Clean All step (now the consolidation preview) must not leak
+        raw exception text into its job-visible log or "error" field."""
         sensitive = "http://internal-agent.local:8338/transactions/op-abc?key=topsecret"
-        with mock.patch.object(
-            app_module.composite_workflows, "get_transaction",
-            side_effect=app_module.BeetsUnavailableError(f"Timed out reaching {sensitive}"),
-        ):
+        with mock.patch("backend.artist_consolidation.preview",
+                        side_effect=app_module.BeetsUnavailableError(f"Timed out reaching {sensitive}")):
             log = []
             result = app_module._maintenance_artist_folder_merge_step(
                 log, None, "/data/media/music", resume_operation_id="op-abc",
             )
         self.assertFalse(result.get("ok"))
-        self.assertTrue(result.get("still_running"))
-        self.assertEqual(result.get("operation_id"), "op-abc")
         self.assertNotIn(sensitive, result.get("error", ""))
         self.assertNotIn("topsecret", result.get("error", ""))
-        joined_log = "\n".join(log)
-        self.assertNotIn(sensitive, joined_log)
-        self.assertNotIn("topsecret", joined_log)
+        self.assertFalse(any(sensitive in line or "topsecret" in line for line in log))
         self.assertEqual(result.get("error"), "Beets Control Agent is unavailable.")
 
 

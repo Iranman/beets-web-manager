@@ -413,12 +413,15 @@ class LidarrShrinkDuringFetchTests(unittest.TestCase):
     """A wanted row removed from an earlier page while paging shifts a still-wanted
     row out of both pages; distinct records then equal the final totalRecords."""
 
-    def test_removal_between_pages_is_not_complete(self):  # QA #385 N2: fixed by the re-read (ARCH-028)
+    def test_removal_between_pages_is_not_complete(self):  # QA #385 N2: fixed by the step-back re-read
         import tests.test_integrations_reliability as tir
+        from tests._lidarr_walk import isolate_lidarr_walk
+        isolate_lidarr_walk(self)
         acq = _acq()
         page1 = [dict(tir._WANTED, id=i) for i in range(1, 4)]  # ids 1-3 of 6
         page2 = [dict(tir._WANTED, id=i) for i in (5, 6)]       # id 2 removed: id 4 shifted onto page 1
-        # The total moved during the pass, so it is read again; the re-read is stable.
+        # totalRecords dropped by one, so the walk steps back a page and reads it again;
+        # id 2, read before Lidarr dropped it, stays until the next walk.
         reread = [tir._wanted_page([dict(tir._WANTED, id=i) for i in (1, 3, 4)], total=5),
                   tir._wanted_page(page2, total=5)]
         responses = [tir._wanted_page(page1, total=6), tir._wanted_page(page2, total=5)] + reread
@@ -427,7 +430,7 @@ class LidarrShrinkDuringFetchTests(unittest.TestCase):
                 mock.patch.object(acq, "_LIDARR_WANTED_PAGE_SIZE", 3), \
                 mock.patch.object(tir.urllib.request, "urlopen", side_effect=responses):
             rows, error = acq.fetch_lidarr_wanted()
-        self.assertEqual((error, sorted(row["lidarr_id"] for row in rows)), ("", [1, 3, 4, 5, 6]))
+        self.assertEqual((error, sorted(row["lidarr_id"] for row in rows)), ("", [1, 2, 3, 4, 5, 6]))
 
 
 if __name__ == "__main__":

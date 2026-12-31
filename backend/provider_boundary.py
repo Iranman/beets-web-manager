@@ -141,7 +141,7 @@ PROVIDER_DISPLAY_NAMES = {
     "musicbrainz": "MusicBrainz", "acoustid": "AcoustID", "discogs": "Discogs", "plex": "Plex",
     "lidarr": "Lidarr", "slskd": "slskd", "spotify": "Spotify", "listenbrainz": "ListenBrainz",
     "artwork": "The artwork source", "ai": "The AI provider", "qbittorrent": "qBittorrent",
-    "ytdlp-po": "The yt-dlp PO token provider",
+    "ytdlp-po": "The yt-dlp PO token provider", "wikimedia": "Wikimedia",
 }
 
 
@@ -270,6 +270,7 @@ POLICIES: Dict[str, ProviderPolicy] = {
     "spotify": ProviderPolicy(2, 1.0),
     "listenbrainz": ProviderPolicy(2, 1.0),
     "artwork": ProviderPolicy(2, 0.5),
+    "wikimedia": ProviderPolicy(2, 1.0),
     "reference-url": ProviderPolicy(1),
     "plex": ProviderPolicy(2, 0.5),
     "lidarr": ProviderPolicy(2, 0.5),
@@ -281,6 +282,35 @@ POLICIES: Dict[str, ProviderPolicy] = {
 _SAFE_METHODS = frozenset({"GET", "HEAD"})
 _HEALTH_LOCK = threading.Lock()
 _HEALTH: Dict[str, Dict[str, Any]] = {}
+#: (provider, caller) -> {"calls", "failures", "retries"}; see ``current_caller``.
+_BY_CALLER: Dict[tuple, Dict[str, int]] = {}
+#: Bound on distinct callers kept per provider; later ones count as "other".
+_MAX_CALLERS_PER_PROVIDER = 200
+
+
+def current_caller() -> str:
+    """Who is making this provider call, for per-caller request counts:
+    ``request:<flask endpoint>`` inside an HTTP request (a page's API call),
+    ``job:<type>`` inside a job_engine job (its ``metadata["type"]``, else
+    its label up to the first ':'), otherwise ``unattributed`` (startup,
+    scheduler ticks, worker threads a request or job started itself).
+
+    Looked up through ``sys.modules`` and never imported, so this low-level
+    module depends on neither Flask nor job_engine. Never raises."""
+    try:
+        engine = sys.modules.get("job_engine")
+        job = getattr(getattr(engine, "_job_thread", None), "job", None) if engine is not None else None
+        if job is not None:
+            kind = str((getattr(job, "metadata", None) or {}).get("type") or "").strip()
+            if not kind:
+                kind = str(getattr(job, "label", "") or "").split(":", 1)[0].strip()
+            return "job:" + (kind[:60] or "untyped")
+        flask = sys.modules.get("flask")
+        if flask is not None and flask.has_request_context():
+            return "request:" + str(flask.request.endpoint or "unrouted")
+    except Exception:
+        pass
+    return "unattributed"
 
 
 def policy_for(provider: str) -> ProviderPolicy:
@@ -309,14 +339,23 @@ def _provider_answered(outcome: ProviderOutcome, status_code: Optional[int]) -> 
 def _record(provider: str, outcome: ProviderOutcome, *, attempts: int, status_code: Optional[int] = None,
             message: str = "", reason: Optional[str] = None) -> None:
     now = time.time()
+    caller = current_caller()
+    answered = _provider_answered(outcome, status_code)
     with _HEALTH_LOCK:
+        key = (provider, caller)
+        if key not in _BY_CALLER and sum(1 for p, _c in _BY_CALLER if p == provider) >= _MAX_CALLERS_PER_PROVIDER:
+            key = (provider, "other")
+        tally = _BY_CALLER.setdefault(key, {"calls": 0, "failures": 0, "retries": 0})
+        tally["calls"] += 1
+        tally["retries"] += max(0, attempts - 1)
+        tally["failures"] += 0 if answered else 1
         row = _HEALTH.setdefault(provider, {"provider": provider, "calls": 0, "failures": 0, "retries": 0,
                                             "last_success_at": None, "last_failure_at": None})
         row["calls"] += 1
         row["retries"] += max(0, attempts - 1)
         row.update(last_outcome=outcome.value, last_status_code=status_code, last_attempts=attempts,
                    last_message=redact(message), last_reason=reason)
-        if _provider_answered(outcome, status_code):
+        if answered:
             row["last_success_at"] = now
         else:
             row["failures"] += 1
@@ -333,9 +372,23 @@ def provider_health() -> Dict[str, Dict[str, Any]]:
             for name in sorted(set(POLICIES) | set(known))}
 
 
+def provider_calls_by_caller() -> Dict[str, Dict[str, Dict[str, int]]]:
+    """Outbound calls since this process started, per provider then per
+    caller (``current_caller``): ``{"musicbrainz": {"request:library_album":
+    {"calls", "failures", "retries"}}}``. Endpoint and job-type names only;
+    no URLs, arguments or keys. A call is one ``opened``/``opened_public``
+    use (its retries are counted in ``retries``, not as extra calls)."""
+    out: Dict[str, Dict[str, Dict[str, int]]] = {}
+    with _HEALTH_LOCK:
+        for (provider, caller), tally in sorted(_BY_CALLER.items()):
+            out.setdefault(provider, {})[caller] = dict(tally)
+    return out
+
+
 def reset_provider_health() -> None:
     with _HEALTH_LOCK:
         _HEALTH.clear()
+        _BY_CALLER.clear()
 
 
 def _method_of(request: Any) -> str:

@@ -7,7 +7,9 @@ import time
 
 from flask import g, jsonify, request
 
+import backend.metadata_storage as metadata_storage
 import backend.provider_boundary as provider_boundary
+from backend.app_runtime import METADATA_CACHE_ROOT, WEB_MANAGER_DATA_DIR
 from backend.artwork_service import _release_art_cache_info
 from backend.auth_service import _is_public_endpoint
 from backend.setup_service import _is_first_run_public_endpoint
@@ -287,4 +289,42 @@ def providers_health():
     policies = {name: {"max_attempts": provider_boundary.policy_for(name).max_attempts,
                        "base_backoff": provider_boundary.policy_for(name).base_backoff}
                 for name in sorted(provider_boundary.POLICIES)}
-    return jsonify({"ok": True, "providers": provider_boundary.provider_health(), "policies": policies})
+    return jsonify({"ok": True, "providers": provider_boundary.provider_health(), "policies": policies,
+                    "by_caller": provider_boundary.provider_calls_by_caller()})
+
+
+def _metadata_storage_scan(log, cancel):
+    report = metadata_storage.scan_storage({
+        "metadata_cache": (METADATA_CACHE_ROOT, None, metadata_storage.TRASH_DIRS),
+        "web_manager_data": (WEB_MANAGER_DATA_DIR, metadata_storage.WEB_MANAGER_DATA_FILES, ()),
+    }, cancel=cancel)
+    metadata_storage.remember(report)
+    log.append(f"Scanned {report['totals']['files']} file(s), {report['totals']['bytes']} byte(s) "
+               f"in {report['duration_seconds']}s.")
+    return {"ok": True, "files": report["totals"]["files"], "bytes": report["totals"]["bytes"]}
+
+
+@app.get("/api/metadata/storage")
+def metadata_storage_report():
+    """Read-only: what each application metadata location holds (bytes,
+    files, sha256 duplicate groups, orphans, age range). The scan runs as a
+    job; this returns the last report and starts a scan when there is none
+    or ``?refresh=1``. No file contents; paths relative to their root.
+
+    The report is read once, before any scan starts: a small scan can finish
+    on its job thread before this response is built, and the response must
+    describe the state this request decided on, not a race winner."""
+    report = metadata_storage.last_report()
+    running = jobs.get(metadata_storage.job_id() or "")
+    if running is not None and running.status != "running":
+        running = None
+    if running is None and (report is None or _truthy_arg("refresh")):
+        try:
+            running = jobs.start_python(_metadata_storage_scan, label="Metadata storage report",
+                                        metadata={"type": "metadata-storage-scan", "mutating": False, "transaction": False,
+                                                  "dedupe_key": "metadata-storage-scan"})
+        except DuplicateJobError as exc:
+            running = exc.job
+        metadata_storage.job_id(running.job_id)
+    return jsonify({"ok": True, "report": report,
+                    "job": {"id": running.job_id, "status": running.status} if running is not None else None})

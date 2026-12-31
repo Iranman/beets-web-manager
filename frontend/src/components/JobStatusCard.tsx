@@ -23,9 +23,9 @@ const STATUS_STYLES: Record<string, string> = {
 
 const STATUS_DOT: Record<string, string> = {
   running:   'bg-amber-300 motion-safe:animate-pulse',
-  success:   'bg-emerald-400',
-  failed:    'bg-red-400',
-  killed:    'bg-red-400',
+  success:   'bg-emerald-500',
+  failed:    'bg-red-500',
+  killed:    'bg-red-500',
   cancelled: 'bg-zinc-500',
   recovery_required: 'bg-orange-400',
 };

@@ -378,8 +378,10 @@ export default function Import() {
           {summary.reviewTotal ? (
             <span className="text-amber-200" title="Import decisions waiting in the Review Queue">{count(summary.reviewTotal, 'import')} to review</span>
           ) : null}
-          {summary.missingMusic ? (
-            <span title="Library albums with tracks still to find, from the Find Music list">{count(summary.missingMusic, 'album')} to find</span>
+          {summary.acquireTotal ? (
+            <span title={`The Find Music list: ${summary.missingMusic.toLocaleString()} library albums with tracks to find and ${summary.lidarrWanted === null ? 'an unknown number of albums' : summary.lidarrWanted.toLocaleString()} wanted in Lidarr, ${summary.merged.toLocaleString()} in both`}>
+              {count(summary.acquireTotal, 'album')} to find
+            </span>
           ) : null}
           {summary.missingMb ? (
             <span>
@@ -422,7 +424,7 @@ export default function Import() {
                   const name = [entry.artist, entry.album].filter(Boolean).join(' – ') || entry.aldir || 'Imported album';
                   return (
                     <li key={`${index}-${entry.imported_at ?? ''}-${name}`} title={name}>
-                      <SleeveArt size={104} sources={albumArtSources({ albumId: entry.album_id || entry.art_album_id, releaseGroupId: entry.mb_releasegroupid })} />
+                      <SleeveArt size={104} sources={albumArtSources({ albumId: entry.album_id || entry.art_album_id, releaseGroupId: entry.mb_releasegroupid, diskArtPath: entry.art_disk_path })} />
                       {/* The album is what arrived, so it leads; the artist is a second, quieter line. */}
                       <span className="ops-arrival-label">
                         <span className="ops-arrival-album">{entry.album || entry.aldir || 'Imported album'}</span>

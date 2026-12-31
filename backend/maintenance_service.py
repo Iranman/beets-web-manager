@@ -8,16 +8,16 @@ import re, threading, time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from backend.app_runtime import _app_logger, MAINTENANCE_RUNNER_LAST_FILE, MUSIC_ROOT, _s
-from backend.library_service import _append_stamp_skipped_log, _record_scan, _refresh_library_cache, _root_folder_repair_apply_safe, _root_folder_repair_save_report, _run_normalize_artists_if_needed, _scan_folder_name_placeholders, _stamp_artist_folder_scan
+from backend.library_service import _record_scan, _root_folder_repair_apply_safe, _root_folder_repair_save_report, _run_normalize_artists_if_needed, _scan_folder_name_placeholders, _stamp_artist_folder_scan
 from backend.pending_review_store import _load_pending_reviews
-from backend.import_reconciliation_service import _ARTIST_RECONCILE_TERMINAL_FAILURE_STATUSES, _ARTIST_RECONCILE_TERMINAL_SUCCESS_STATUSES, _apply_artist_folder_reconcile_resilient
 from backend.cleanup_service import _album_cleanup_save_report, _album_folder_cleanup_apply_safe, _clean_remove_orphaned_items, _load_rgid_resolutions
-from backend.app_runtime import _safe_inventory_error_message, _safe_operation_status_error_message
+from backend.app_runtime import _safe_inventory_error_message
 from backend.beets_adapter import BeetsError, BeetsUnavailableError
 import backend.composite_workflows as composite_workflows
 import backend.duplicate_identity as _duplicate_identity
-from backend.matching_service import _invalidate_lib_cache
 from backend.app_runtime import jobs
+from job_engine import DuplicateJobError, cancel_requested
+import backend.artwork_service as aws
 from backend.job_service import _root_folder_repair_running_job, _running_job_of_type
 from backend.serializers import _json_from_flask_response
 
@@ -25,9 +25,6 @@ from backend.serializers import _json_from_flask_response
 
 
 _FULL_SCAN_INTERVAL  = 1800   # 30 min — full DB reconciliation + cleanup
-
-
-_QUICK_SCAN_INTERVAL = 120    # 2 min  — invalidate lib cache so next /api/library is fresh
 
 
 # Mutated in place (never rebound) so the scan service and the status route share it.
@@ -93,13 +90,12 @@ def _do_scan_job() -> str:
 _AUTO_SCAN_TICK_SECONDS = 20
 _AUTO_SCAN_STARTUP_DELAY = 30   # let Flask finish starting
 # Mutated in place; only the store's "legacy-auto-scan" schedule touches it.
-_AUTO_SCAN_STATE = {"started": False, "last_full": 0.0, "last_quick": 0.0}
+_AUTO_SCAN_STATE = {"started": False, "last_full": 0.0}
 
 
 def _auto_scan_tick():
-    """One tick of the opt-in two-tier auto-scan, run every
+    """One tick of the opt-in legacy auto-scan, run every
     _AUTO_SCAN_TICK_SECONDS by ``jobs.every`` (no button needed):
-    - Every 2 min  → proactively rebuild the lib cache in the background
     - Every 30 min → full DB reconciliation (remove stale entries) + auto-normalize names
     """
     state = _AUTO_SCAN_STATE
@@ -111,25 +107,14 @@ def _auto_scan_tick():
     if now - state["last_full"] >= _FULL_SCAN_INTERVAL:
         jid = _do_scan_job()
         state["last_full"] = now
-        state["last_quick"] = now   # full scan counts as a quick scan too
         # Cap memory growth without wiping recent operator-facing job
         # results/logs from Clean, Import, Playlists, and repair flows.
         jobs.prune_finished()
         scan = jobs.get(jid)
         if scan is not None:
             scan.add_done_callback(lambda j: _run_normalize_artists_if_needed() if j.status == "success" else None)
-    # ── Quick tick (every 2 min) ──────────────────────────────────────────────
-    # Rebuild in-place rather than just invalidating: this used to
-    # only invalidate, which forced whichever visitor loaded /library
-    # next to pay for the full rebuild synchronously (confirmed the
-    # dominant cause of "library takes forever to load every time" --
-    # the cache was rarely surviving more than ~2 minutes). Doing the
-    # rebuild here keeps the page fast without giving up the "stay
-    # in sync with external disk changes" behavior this schedule exists
-    # for.
-    elif now - state["last_quick"] >= _QUICK_SCAN_INTERVAL:
-        _refresh_library_cache()
-        state["last_quick"] = now
+    # The Library itself needs no tick here: the snapshot schedule
+    # (library_service._library_snapshot_tick) keeps it current.
 
 
 def start_auto_scan_schedule():
@@ -138,6 +123,123 @@ def start_auto_scan_schedule():
     try:
         return jobs.every("legacy-auto-scan", _AUTO_SCAN_TICK_SECONDS, _auto_scan_tick,
                           initial_delay=_AUTO_SCAN_STARTUP_DELAY)
+    except ValueError:
+        return None
+
+
+# ── Artist-photo backfill (verified Artist MBIDs only) ───────────────────────
+ARTIST_PHOTO_BACKFILL_JOB_TYPE = "artist-photo-backfill"
+# Jobs it waits behind (they share the MusicBrainz rate limit): imports,
+# Clean All, the Find Music build. Bounded: past the limit it runs anyway.
+_BACKFILL_DEFER_TYPES = frozenset({"maintenance-runner", "acquisition-queue-build"})
+_BACKFILL_DEFER_MAX_SECONDS = 2 * 3600
+_BACKFILL_DEFER_POLL_SECONDS = 30
+_BACKFILL_RATE_LIMIT_MAX_SECONDS = 2 * 3600   # total 429 pauses per run
+_BACKFILL_TICK_SECONDS = 3600
+_BACKFILL_STARTUP_DELAY = 300
+
+
+def _artist_photo_backfill_blocker() -> Optional[Any]:
+    for job in jobs.all():
+        meta = getattr(job, "metadata", {}) or {}
+        jtype = str(meta.get("type") or "")
+        if job.status == "running" and jtype != ARTIST_PHOTO_BACKFILL_JOB_TYPE and (
+                jtype in _BACKFILL_DEFER_TYPES or "import" in jtype
+                or str(meta.get("category") or "").lower() == "import"):
+            return job
+    return None
+
+
+def _artist_photo_backfill_run(log, cancel, update_state):
+    """Resolve the verified photo of every Library Artist MBID once. Writes
+    only the artist-photo cache; never music files, tags or the Beets DB.
+    Idempotent and resumable: cached photos and fresh misses cost nothing,
+    so a restarted run continues where the last one stopped."""
+    mbids = aws._library_artist_mbids()
+    total = len(mbids)
+    counts = {"verified": 0, "miss": 0, "failed": 0}
+    deferred = paused = 0.0
+    log.append(f"Artist photos: {total} verified Artist MBID(s) in the Library")
+
+    def _publish(done, task):
+        update_state(current_task=task, scanned_count=done, total_count=total,
+                     progress_percent=round(100.0 * done / total, 1) if total else 100.0,
+                     counts={**counts, "remaining": total - done})
+
+    def _wait(seconds) -> bool:
+        return bool(cancel.wait(seconds)) or cancel_requested(cancel)
+
+    cancelled = False
+    done = 0
+    for mbid in mbids:
+        if cancel_requested(cancel):
+            cancelled = True
+            break
+        blocker = _artist_photo_backfill_blocker()
+        while blocker is not None and deferred < _BACKFILL_DEFER_MAX_SECONDS:
+            _publish(done, f"Waiting for {blocker.label or 'another job'} to finish")
+            if _wait(_BACKFILL_DEFER_POLL_SECONDS):
+                cancelled = True
+                break
+            deferred += _BACKFILL_DEFER_POLL_SECONDS
+            blocker = _artist_photo_backfill_blocker()
+        if cancelled:
+            break
+        outcome = aws._backfill_artist_photo(mbid)
+        while outcome == "rate_limited" and paused < _BACKFILL_RATE_LIMIT_MAX_SECONDS:
+            pause = max(1.0, aws._artist_photo_cooldown_left())
+            log.append(f"Rate limited by a photo provider: pausing {int(pause)} s")
+            _publish(done, "Rate limited: paused")
+            if _wait(pause):
+                cancelled = True
+                break
+            paused += pause
+            outcome = aws._backfill_artist_photo(mbid)
+        if cancelled:
+            break
+        counts["failed" if outcome == "rate_limited" else outcome] += 1
+        done += 1
+        _publish(done, "Resolving artist photos")
+    # An empty list proves nothing (unreadable library, empty Beets): never the switch-over.
+    complete = total > 0 and not cancelled and done == total and counts["failed"] == 0
+    previous = aws._artist_photo_backfill_state()
+    state = {**previous, "last_run": {"finished_at": time.time(), "total": total, **counts,
+                                      "remaining": total - done, "cancelled": cancelled}}
+    if complete and not previous.get("complete"):
+        state.update(complete=True, completed_at=time.time())
+    aws._artist_photo_backfill_save(state)
+    _publish(done, "Cancelled" if cancelled else "Done")
+    log.append(f"Artist photos: {counts['verified']} verified, {counts['miss']} with no verified photo, "
+               f"{counts['failed']} not reachable (retried later), {total - done} remaining")
+    if state.get("complete"):
+        log.append("Every Library artist has been checked: only verified photos are served now")
+    if cancelled:
+        log.append("Job cancelled by user.")
+    return {"ok": True, "total": total, **counts, "remaining": total - done, "complete": bool(state.get("complete"))}
+
+
+def start_artist_photo_backfill():
+    """(job, already_running). Deduplicated: one run at a time."""
+    try:
+        return jobs.start_python(_artist_photo_backfill_run, label="Artist photos: verified backfill",
+                                 metadata={"type": ARTIST_PHOTO_BACKFILL_JOB_TYPE, "category": "Library",
+                                           "mutating": False, "dedupe_key": ARTIST_PHOTO_BACKFILL_JOB_TYPE}), False
+    except DuplicateJobError as exc:
+        return exc.job, True
+
+
+def _artist_photo_backfill_tick():
+    if aws.artist_photo_verified_only():
+        return None  # switched over (or nothing to switch from): photos resolve lazily
+    return start_artist_photo_backfill()[0]
+
+
+def start_artist_photo_backfill_schedule():
+    """Hourly until the switch-over: each tick starts the backfill if it is
+    not running, so a run cut short by a restart or an outage resumes."""
+    try:
+        return jobs.every(ARTIST_PHOTO_BACKFILL_JOB_TYPE, _BACKFILL_TICK_SECONDS, _artist_photo_backfill_tick,
+                          initial_delay=_BACKFILL_STARTUP_DELAY)
     except ValueError:
         return None
 
@@ -357,196 +459,38 @@ def _maintenance_artist_folder_merge_step(
     *,
     resume_operation_id: str = "",
     on_operation_planned: Optional[Any] = None,
+    artist_mbid: str = "",
 ) -> Dict[str, Any]:
-    """Run (or resume) the artist-folder MBID-stamping/merge step, shared by
-    the /api/clean/artist-folders/stamp-mbid route and Clean All's
-    "Artist Folder Merge" task.
+    """Clean All's "Artist Folder Merge" task: preview artist-folder
+    consolidation (backend/artist_consolidation.py) and report it. Nothing
+    moves here: every batch is saved as a Preview transaction, and only an
+    explicit POST /api/clean/artist-consolidation/apply with those
+    operation ids moves files. ``resume_operation_id`` and
+    ``on_operation_planned`` belong to the retired legacy reconcile; a
+    preview has nothing to resume, so they are accepted and ignored."""
+    from backend import artist_consolidation  # lazy: it imports the adapter stack
 
-    Clean All resume (hotfix v0.1.17 follow-up): if resume_operation_id is
-    given, its transaction status is checked FIRST, before any new Plan is
-    created. This is what lets Clean All survive a process restart mid-Apply
-    without blindly re-Applying or creating a second, redundant operation
-    for the same folders -- the exact gap the previous implementation had:
-    only an *in-process* running job was checked (_running_job_of_type),
-    which finds nothing at all after a real process restart, so a resumed
-    run used to always start a brand new Plan+Apply regardless of whether
-    the interrupted operation was still running or had already completed on
-    the engine.
-
-    on_operation_planned(op_id), when given, is invoked the moment a NEW
-    Plan succeeds (before Apply is ever called) so the caller can persist
-    that operation_id to its own checkpoint immediately -- surviving a
-    crash between Plan and Apply, not just during Apply.
-    """
     if resume_operation_id:
-        try:
-            tx_res = composite_workflows.get_transaction(resume_operation_id)
-            tx = tx_res.get("transaction") or {}
-            status = str(tx.get("status") or "")
-        except Exception as ex:
-            # Independent review finding: a lookup failure (timeout,
-            # connection reset, malformed response, transient 503, ...)
-            # does NOT prove the saved operation is gone -- it means its
-            # status is currently unknown. Falling through to a fresh scan
-            # here would recreate the exact duplicate-operation risk this
-            # hotfix exists to eliminate (a second Plan/Apply for the same
-            # folders while the original operation may still be genuinely
-            # in progress on the engine). Preserve the operation_id and
-            # report "still unresolved" instead: the caller keeps the task
-            # "running" with this same operation_id in the checkpoint, and
-            # the next resume checks it again -- never re-Applies, never
-            # re-Plans, until the engine's own authoritative status
-            # conclusively says otherwise.
-            # CodeQL: information exposure through an exception -- {ex} can
-            # carry internal URLs, paths, or transport details, and this
-            # message flows into a job-visible log line and an "error"
-            # field. Log the real exception server-side only.
-            _app_logger.error(
-                "Artist folder merge: status check for saved operation %s failed: %s",
-                resume_operation_id, ex, exc_info=True,
-            )
-            safe_reason = _safe_operation_status_error_message(ex)
-            log.append(
-                f"Artist folder merge: could not check saved operation {resume_operation_id} ({safe_reason}); "
-                f"its status is unknown -- not creating a new plan or re-applying, will retry on the next run."
-            )
-            return {
-                "ok": False, "operation_id": resume_operation_id,
-                "renamed": 0, "merged": 0, "skipped": 0,
-                "error": safe_reason,
-                "still_running": True,
-            }
-
-        if tx is not None and status in _ARTIST_RECONCILE_TERMINAL_SUCCESS_STATUSES:
-            log.append(f"Artist folder merge: resumed operation {resume_operation_id} was already Completed.")
-            return {
-                "ok": True, "operation_id": resume_operation_id,
-                "renamed": int(tx.get("moved_files") or 0), "merged": int(tx.get("quarantined_files") or 0),
-                "skipped": 0,
-            }
-        if tx is not None and status in _ARTIST_RECONCILE_TERMINAL_FAILURE_STATUSES:
-            log.append(
-                f"Artist folder merge: resumed operation {resume_operation_id} ended {status}; it will not "
-                f"be retried. Re-scanning for anything still remaining."
-            )
-            # Falls through to the fresh-scan path below -- a terminally
-            # failed/rolled-back/cancelled operation is conclusively not
-            # recoverable, so this is the one case where starting a new
-            # Plan is correct rather than a violation of "never re-Apply".
-        elif tx is not None and status:
-            # Preview/Pending/Approved/Running: genuinely still in progress
-            # on the engine. skip_initial_apply=True is only safe -- and
-            # only used -- for "Running", where Apply is already known (via
-            # this authoritative status check, not an assumption) to have
-            # been accepted by the engine; Preview/Pending/Approved mean
-            # Apply itself was never confirmed sent, so it still needs to
-            # be called exactly once, same as a fresh operation.
-            apply_res = _apply_artist_folder_reconcile_resilient(
-                resume_operation_id, log, cancel_event=cancel_event, log_prefix="Artist folder merge",
-                skip_initial_apply=(status == "Running"),
-            )
-            if apply_res.get("code") == "artist_folder_plan_empty":
-                # A checkpoint from before plans were refused: nothing ran, so a fresh scan is safe.
-                log.append(f"Artist folder merge: saved operation {resume_operation_id} has an empty plan and "
-                           f"was not applied. Re-scanning.")
-            elif not apply_res.get("ok"):
-                return {
-                    "ok": False, "operation_id": resume_operation_id,
-                    "renamed": 0, "merged": 0, "skipped": 0, "error": apply_res.get("error"),
-                    "still_running": bool(apply_res.get("still_running")),
-                }
-            else:
-                return {
-                    "ok": True, "operation_id": resume_operation_id,
-                    "renamed": int(apply_res.get("moved_files") or 0), "merged": int(apply_res.get("quarantined_files") or 0),
-                    "skipped": 0,
-                }
-
-    root_path = Path(root)
-    scan = _stamp_artist_folder_scan(root_path)
-    if not scan.get("ok", True):
-        # Independent review finding: an engine inventory failure must never
-        # be reported as "no work to do" -- that would let Clean All mark
-        # this phase complete while the engine was never actually reached.
-        # No operation_id exists yet at this point (no Plan was ever
-        # created), so this is a genuine "failed" outcome -- not
-        # "still_running" -- meaning the next resume correctly retries the
-        # scan from scratch rather than treating a nonexistent operation as
-        # still in flight.
-        log.append(f"Artist folder merge: engine inventory scan failed ({scan.get('error')}); MBID stamping was not performed.")
-        return {
-            "ok": False, "renamed": 0, "merged": 0, "skipped": 0,
-            "error": scan.get("error"), "error_code": scan.get("error_code", ""),
-        }
-    candidates = scan["candidates"]
-    skipped = scan["skipped"]
-    if not candidates:
-        log.append("No artist folders need MB ID stamping.")
-        _append_stamp_skipped_log(log, skipped, include_examples=False)
-        return {"ok": True, "renamed": 0, "merged": 0, "skipped": 0}
-
-    payload = {"root": str(root_path), "mode": "stamp_mbid"}
-    # SEC-002 Wave 21 final review: no local in-process fallback.
+        log.append(f"Artist folder merge: saved legacy operation {resume_operation_id} is not resumed; "
+                   f"previewing again.")
     try:
-        plan_res = composite_workflows.plan_artist_folder_reconcile(payload)
+        res = artist_consolidation.preview(root, artist_mbid=artist_mbid, log=log, cancel_event=cancel_event)
+    except artist_consolidation.ConsolidationError as ex:
+        log.append(f"Artist folder consolidation preview refused: {ex}")
+        return {"ok": False, "renamed": 0, "merged": 0, "skipped": 0, "error": str(ex), "error_code": ex.code}
     except (BeetsUnavailableError, BeetsError) as ex:
-        # CodeQL: information exposure through an exception -- str(ex) must
-        # not flow into this "error" field (job-visible result). Log the
-        # real exception server-side only.
-        log.append("Engine unavailable; MBID stamping was not performed.")
-        _app_logger.error("MBID stamping: engine unavailable: %s", ex, exc_info=True)
-        return {"ok": False, "renamed": 0, "merged": 0, "skipped": len(skipped), "error": _safe_inventory_error_message(ex)}
-    except Exception as ex:
-        log.append("Engine communication failed; MBID stamping was not performed.")
-        _app_logger.error("MBID stamping: unexpected engine communication failure: %s", ex, exc_info=True)
-        return {"ok": False, "renamed": 0, "merged": 0, "skipped": len(skipped), "error": _safe_inventory_error_message(ex)}
-
-    if not plan_res.get("ok"):
-        # Callers report the unsupported-mode refusal themselves; logging it
-        # here too doubled the "Not applied:" line.
-        if plan_res.get("code") != "artist_folder_mode_unsupported":
-            log.append(f"Refusing to operate: {plan_res.get('error')}")
-        return {"ok": False, "renamed": 0, "merged": 0, "skipped": len(skipped), "error": plan_res.get("error"),
-                "error_code": plan_res.get("code", "")}
-    log.append(f"Stamping MB IDs on {len(candidates)} artist folder(s)…")
-
-    op_id = plan_res.get("operation_id")
-    if not op_id:
-        log.append(_s(plan_res.get("message")) or "No artist folder move was required.")
-        return {"ok": True, "renamed": 0, "merged": 0, "skipped": len(skipped)}
-
-    if on_operation_planned is not None:
-        on_operation_planned(op_id)
-
-    apply_res = _apply_artist_folder_reconcile_resilient(
-        op_id, log, cancel_event=cancel_event, log_prefix="MBID stamping",
-    )
-    if not apply_res.get("ok"):
-        log.append(f"Engine MBID stamping failed: {apply_res.get('error')}")
-        return {
-            "ok": False, "renamed": 0, "merged": 0, "skipped": len(skipped), "error": apply_res.get("error"),
-            "operation_id": op_id, "still_running": bool(apply_res.get("still_running")),
-        }
-
-    _invalidate_lib_cache()
-    log.append(f"  [stamp] Delegated MBID stamping to engine (op_id={op_id})")
-    summary = {
-        "ok": True,
-        "operation_id": op_id,
-        "renamed": apply_res.get("moved_files", 0),
-        "merged": apply_res.get("quarantined_files", 0),
-        "skipped": len(skipped),
-        "files_moved": apply_res.get("moved_files", 0),
-        "duplicate_files_removed": apply_res.get("quarantined_files", 0),
-        "artwork_collisions_resolved": 0,
-        "filename_conflicts_preserved": 0,
-        "folders_removed": apply_res.get("removed_dirs", 0),
-    }
+        _app_logger.error("Artist folder consolidation preview: engine unavailable: %s", ex, exc_info=True)
+        log.append("Engine unavailable; artist folder consolidation was not previewed.")
+        return {"ok": False, "renamed": 0, "merged": 0, "skipped": 0, "error": _safe_inventory_error_message(ex)}
+    report = res["report"]
+    ops = [b["operation_id"] for b in res["batches"] if b.get("operation_id")]
     log.append(
-        f"Done: {summary['renamed']} renamed, {summary['merged']} merged, {summary['skipped']} skipped; "
-        f"{summary['files_moved']} file(s) moved, {summary['duplicate_files_removed']} duplicate file(s) removed."
-    )
-    return summary
+        f"Artist folder consolidation preview: {report['artists_audited']} artist(s) audited, "
+        f"{report['duplicate_folders']['total']} duplicate folder(s), {report['album_moves']} album move(s) "
+        f"in {len(ops)} batch(es) awaiting approval, {len(res['unresolved'])} unresolved.")
+    return {"ok": True, "renamed": 0, "merged": 0, "skipped": len(res["unresolved"]), "preview_only": True,
+            "operation_ids": ops, "report": report, "unresolved": res["unresolved"][:200],
+            "batches": res["batches"]}
 
 
 def _maintenance_running_job() -> Optional[Any]:

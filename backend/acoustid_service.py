@@ -143,6 +143,13 @@ def embedded_identity_map_for_folder(folder: Any) -> Dict[str, Dict[str, str]]:
 
 _ACOUSTID_FILE_CACHE_DIR = METADATA_CACHE_ROOT / "acoustid"
 
+#: Bump when _acoustid_parse_candidates changes what a cached match holds.
+#: A cached match with an older (or no) parse version is looked up again the
+#: next time its file is read -- lazily, one file at a time, through the
+#: AcoustID rate limiter; no bulk refresh. 2: release ids nested in
+#: releasegroups[].releases (meta=releasegroups) are read.
+ACOUSTID_PARSE_VERSION = 2
+
 
 def _audio_cache_file_identity(file_path: str) -> Tuple[Optional[Path], Optional[str]]:
     """Return stable cache path/key parts for an unchanged readable audio file."""
@@ -171,18 +178,27 @@ def _acoustid_lookup_cached_outcome(file_path: str) -> ProviderResult:
     if not path or not cache_key:
         return ProviderResult("acoustid", ProviderOutcome.NO_RESULT, data=[], message="file not readable")
     cache_path = _ACOUSTID_FILE_CACHE_DIR / cache_key[:2] / f"{cache_key}.json"
+    stale: Optional[ProviderResult] = None
     if cache_path.exists():
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
             if isinstance(cached, dict):  # v2: {"data","duration"} (ADR-0007 slot tier)
                 data = cached.get("data") or []
                 ev = {"duration": cached["duration"]} if cached.get("duration") else {}
-                return ProviderResult("acoustid",
-                                      ProviderOutcome.CONFIRMED if data else ProviderOutcome.NO_RESULT,
-                                      data=data, from_cache=True, attempts=0, evidence=ev)
-            if isinstance(cached, list):  # legacy: bare list of hits
-                return ProviderResult("acoustid", ProviderOutcome.CONFIRMED if cached else ProviderOutcome.NO_RESULT,
-                                      data=cached, from_cache=True, attempts=0)
+                hit = ProviderResult("acoustid",
+                                     ProviderOutcome.CONFIRMED if data else ProviderOutcome.NO_RESULT,
+                                     data=data, from_cache=True, attempts=0, evidence=ev)
+                # A no-match is unaffected by the parser; a match parsed
+                # before ACOUSTID_PARSE_VERSION lacks its release ids.
+                if not data or cached.get("parse") == ACOUSTID_PARSE_VERSION:
+                    return hit
+                stale = hit
+            elif isinstance(cached, list):  # legacy: bare list of hits
+                hit = ProviderResult("acoustid", ProviderOutcome.CONFIRMED if cached else ProviderOutcome.NO_RESULT,
+                                     data=cached, from_cache=True, attempts=0)
+                if not cached:
+                    return hit
+                stale = hit
         except Exception:
             pass
 
@@ -190,10 +206,15 @@ def _acoustid_lookup_cached_outcome(file_path: str) -> ProviderResult:
     if result.outcome in (ProviderOutcome.CONFIRMED, ProviderOutcome.NO_RESULT):
         try:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
-            payload = {"data": result.data or [], "duration": (result.evidence or {}).get("duration")}
+            payload = {"data": result.data or [], "duration": (result.evidence or {}).get("duration"),
+                       "parse": ACOUSTID_PARSE_VERSION}
             cache_path.write_text(json.dumps(payload), encoding="utf-8")
         except Exception:
             pass
+    elif stale is not None:
+        # Re-lookup not answered (outage, throttle): the old entry's recording
+        # ids are still right, only its release ids are missing.
+        return stale
     return result
 
 
@@ -665,8 +686,8 @@ def _acoustid_multi_file(
     """Fingerprint up to max_files representative tracks and aggregate release hit counts.
 
     Selects: first, middle, last, plus any files with weak/empty embedded tags.
-    Returns {mb_albumid: hit_count} — how many fingerprinted tracks point to each
-    MB release, suitable for populating acoustid_release_hits on candidates.
+    Returns {mb_albumid: hit_count} — how many fingerprinted files' confirmed
+    recording appears on each MB release, suitable for populating acoustid_release_hits on candidates.
     """
     if not audio_files:
         return {}
@@ -702,10 +723,13 @@ def _acoustid_multi_file(
 
     release_hits: Dict[str, int] = {}
     for p in candidates_set[:max_files]:
-        for cand in _acoustid_lookup_cached(p):
-            for mb_albumid in (cand.get("mb_albumids") or []):
-                if mb_albumid:
-                    release_hits[mb_albumid] = release_hits.get(mb_albumid, 0) + 1
+        # Only the recording AcoustID CONFIRMS for the file (MI-5), and each
+        # release once per file: a hit count is a count of files. A weak,
+        # low-score or ambiguous hit neither supports nor contradicts a release.
+        best = _acoustid_confirmed_recording(_acoustid_lookup_cached(p))
+        for mb_albumid in set((best or {}).get("mb_albumids") or []):
+            if mb_albumid:
+                release_hits[mb_albumid] = release_hits.get(mb_albumid, 0) + 1
     return release_hits
 
 

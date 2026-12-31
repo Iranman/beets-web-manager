@@ -13,6 +13,7 @@ from flask import jsonify, request
 from helpers_mb import _resolve_release_group_to_release, _mb_release_group_candidates
 from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError, BeetsAuthError
 import backend.composite_workflows as composite_workflows
+from backend import artist_consolidation
 from backend.config_layers import downloads_root
 from backend.identity_contract import verify_album_identity as _verify_album_identity
 from backend.acoustid_service import AUDIO_EXTS, _acoustid_fingerprint_match, _album_track_norm, _read_file_media_tags
@@ -29,7 +30,7 @@ from backend.serializers import beets_auth_failed_response, beets_offline_respon
 from app import app  # noqa: E402  (route modules load after app.py defines app)
 
 import backend.dedup_authorization as _dedup_authorization
-from backend.app_runtime import WEB_MANAGER_DATA_DIR
+from backend.app_runtime import WEB_MANAGER_DATA_DIR, transactions
 from backend.auth_service import _transaction_user_label
 from backend.dedup_service import _maintenance_full_duplicate_scan
 from backend.job_service import _running_job_of_type
@@ -2110,6 +2111,66 @@ def clean_artist_folders_stamp_mbid():
     return jsonify({"ok": True, "job_id": job.job_id})
 
 
+# ── Artist-folder consolidation (backend/artist_consolidation.py) ──────────
+
+_ARTIST_CONSOLIDATION_JOBS = {"artist-consolidation-preview", "artist-consolidation-apply"}
+
+
+@app.post("/api/clean/artist-consolidation/preview")
+def clean_artist_consolidation_preview():
+    """Inventory every artist folder under the music root and plan, by
+    verified Artist MBID, the moves that consolidate them. Changes nothing;
+    each batch is saved as a Preview transaction. Body: { artist_mbid? }
+    (the pilot scope: one Artist MBID). Returns { ok, job_id }."""
+    payload = request.get_json(silent=True) or {}
+    mbid = _s(payload.get("artist_mbid")).strip().lower()
+    if mbid and not _MB_UUID_RE.match(mbid):
+        return jsonify({"ok": False, "error": "artist_mbid must be a MusicBrainz artist ID"}), 400
+    if _running_job_of_type(_ARTIST_CONSOLIDATION_JOBS):
+        return jsonify({"ok": False, "error": "An artist folder consolidation job is already running"}), 409
+
+    def _do(log, cancel_event=None):
+        res = _maintenance_artist_folder_merge_step(log, cancel_event, str(MUSIC_ROOT), artist_mbid=mbid)
+        if not res.get("ok"):
+            raise RuntimeError(f"Artist folder consolidation preview failed: {res.get('error')}")
+        return res
+
+    job = jobs.start_python(_do, label="Preview artist folder consolidation" + (f": {mbid}" if mbid else ""),
+                            metadata={"type": "artist-consolidation-preview", "artist_mbid": mbid})
+    return jsonify({"ok": True, "job_id": job.job_id})
+
+
+@app.post("/api/clean/artist-consolidation/apply")
+def clean_artist_consolidation_apply():
+    """Apply previewed batches, in order. Sending their operation ids is
+    the operator's approval of exactly those previews. Any non-ok batch or
+    integration result stops the run. Body: { operation_ids: [str] }."""
+    payload = request.get_json(silent=True) or {}
+    ids = payload.get("operation_ids")
+    if not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, str) and i for i in ids):
+        return jsonify({"ok": False, "error": "operation_ids must be a non-empty list of transaction ids"}), 400
+    for op_id in ids:
+        try:
+            tx = transactions.get(op_id)
+        except (KeyError, ValueError):
+            tx = None  # unknown or malformed id
+        if not tx or (tx.get("metadata") or {}).get("mutation_family") != artist_consolidation.FAMILY:
+            return jsonify({"ok": False, "error": "every id must be an artist folder consolidation transaction"}), 400
+    if _running_job_of_type(_ARTIST_CONSOLIDATION_JOBS):
+        return jsonify({"ok": False, "error": "An artist folder consolidation job is already running"}), 409
+
+    def _do(log, cancel_event=None):
+        res = artist_consolidation.apply_batches(list(ids), log, cancel_event=cancel_event)
+        _invalidate_lib_cache()
+        if not res.get("ok"):
+            raise RuntimeError(f"Artist folder consolidation stopped: {res.get('code') or 'see the batch results'}")
+        return res
+
+    job = jobs.start_python(_do, label=f"Consolidate artist folders: {len(ids)} batch(es)",
+                            metadata={"type": "artist-consolidation-apply", "operation_ids": list(ids)})
+    return jsonify({"ok": True, "job_id": job.job_id})
+
+
 # ── Unattended duplicate deletion: authorization and review ──────────────────
 
 
@@ -2259,6 +2320,33 @@ def library_untracked_recovery_album_candidates():
         return jsonify({"ok": False, "error": "limit/offset must be integers"}), 400
     res = _untracked_recovery.album_candidates(limit=limit, offset=offset)
     return jsonify(res), (200 if res.get("ok") else 404)
+
+
+@app.post("/api/library/untracked-recovery/fingerprint-evidence")
+def library_untracked_recovery_fingerprint_evidence():
+    """Read-only job: fingerprint files under the music root (tagged or not),
+    look them up on AcoustID and compare the confirmed recordings with a
+    MusicBrainz release's tracklist. No transaction; no tag, file or Beets
+    write -- only the AcoustID answer cache."""
+    payload = request.get_json(silent=True) or {}
+    paths = payload.get("paths")
+    release_id = _s(payload.get("release_id")).strip().lower()
+    if not _MB_UUID_RE.match(release_id):
+        return jsonify({"ok": False, "error": "release_id must be a MusicBrainz id"}), 400
+    if (not isinstance(paths, list) or not all(isinstance(p, str) for p in paths)
+            or not 1 <= len(paths) <= _untracked_recovery.MAX_EVIDENCE_FILES):
+        return jsonify({"ok": False, "error": f"paths must be 1 to {_untracked_recovery.MAX_EVIDENCE_FILES} strings"}), 400
+
+    def _run(log, cancel_event=None, update_state=None):
+        res = _untracked_recovery.fingerprint_evidence(
+            release_id, paths, progress=(lambda info: update_state(**info)) if update_state else None,
+            should_cancel=cancel_event.is_set if cancel_event else None)
+        log.append(f"Fingerprint evidence: {res.get('counts') if res.get('ok') else res.get('code')}")
+        return res
+
+    job = jobs.start_python(_run, label="Fingerprint evidence for untracked files",
+                            metadata={"type": "untracked-fingerprint-evidence", "mutating": False})
+    return jsonify({"ok": True, "job_id": job.job_id}), 202
 
 
 @app.post("/api/library/untracked-recovery/plan")

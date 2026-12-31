@@ -77,14 +77,16 @@ class LidarrNeverPartial(_BoundaryCase):
         self.assertTrue(error)
         self.assertEqual(urlopen.call_count, 1)
 
-    def test_unmonitored_pass_failure_drops_the_monitored_rows_too(self):
+    def test_unmonitored_pass_failure_returns_the_monitored_rows_as_partial(self):
+        # The rows read so far come back with the reason: a non-empty reason is
+        # never a complete list, and the build marks them cached (no bulk download).
         def fake(req, timeout=None):
             if "monitored=false" in req.full_url:
                 raise http_error(401)
             return _wanted_page([_WANTED])
         with mock.patch.object(urllib.request, "urlopen", side_effect=fake):
-            self.assertEqual(acq.fetch_lidarr_wanted(include_unmonitored=True),
-                             ([], "Lidarr rejected the API key"))
+            rows, error = acq.fetch_lidarr_wanted(include_unmonitored=True)
+        self.assertEqual(([r["lidarr_id"] for r in rows], error), ([7], "Lidarr rejected the API key"))
 
     def test_cancel_during_unmonitored_pass_returns_no_partial_list(self):
         checks = iter([False, True])

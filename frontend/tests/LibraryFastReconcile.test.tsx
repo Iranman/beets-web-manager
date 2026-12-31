@@ -15,6 +15,7 @@ import type { LibraryResponse } from '../src/types/api';
 // reload), so the mock must export it or that read throws.
 vi.mock('../src/lib/api', () => ({ apiGet: vi.fn(), ENGINE_OFFLINE_MESSAGE: 'Beets engine is unavailable.' }));
 vi.mock('../src/api/client', () => ({
+  getRecentAlbums: vi.fn(() => Promise.resolve({ count: 0, albums: [] })),
   getArtistImageUrl: vi.fn(() => new Promise(() => {})),
   getAlbumTracks: vi.fn(() => new Promise(() => {})),
   // The Beets totals read fails here, so the header shows the tree counts (marked approximate)
@@ -50,6 +51,7 @@ function renderLibrary() {
 
 describe('Library fast-path + disk reconciliation polling', () => {
   beforeEach(() => {
+    localStorage.setItem('library.browse', 'list');
     mockApiGet.mockReset();
     vi.useFakeTimers();
   });
@@ -322,5 +324,39 @@ describe('Library fast-path + disk reconciliation polling', () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
     expect(mockApiGet.mock.calls.length).toBe(callsAfterReload + 1);
+  });
+  it('shows the initialization notice while no snapshot exists, keeps a slow poll past the budget, and drops it once built', async () => {
+    let built = false;
+    mockApiGet.mockImplementation(async () => (built
+      ? libraryResponse({ reconciled: true, reconciling: false, snapshot: { status: 'ready', built_at: 1 } })
+      : libraryResponse({ reconciled: false, reconciling: true, snapshot: { status: 'initializing', built_at: null } })));
+    renderLibrary();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('library-snapshot-initializing').textContent).toContain('Building library index');
+
+    // Exhaust the backoff budget (15 polls); the first full walk can take longer than that.
+    for (let i = 0; i < 120; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+    }
+    const afterBudget = mockApiGet.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(mockApiGet.mock.calls.length).toBe(afterBudget + 1);
+
+    built = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.queryByTestId('library-snapshot-initializing')).toBeNull();
+    const settled = mockApiGet.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(mockApiGet.mock.calls.length).toBe(settled);
   });
 });

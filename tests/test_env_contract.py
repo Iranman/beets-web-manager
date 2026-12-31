@@ -141,6 +141,7 @@ class SettingMetadataDefaultTests(unittest.TestCase):
 
     READERS = {
         "WEBCONTROL_PORT": "backend/app_runtime.py",
+        "ARTIST_PHOTO_SERVE_VERIFIED_ONLY": "backend/artwork_service.py",
         "DEMO_MODE": "routes_setup.py",
         "BEETS_LOG": "backend/app_runtime.py",
         "BEETS_LONG_OPERATION_MAX_SECONDS": "backend/import_reconciliation_service.py",
@@ -167,6 +168,11 @@ class SettingMetadataDefaultTests(unittest.TestCase):
         "PLAYLIST_MIN_DOWNLOAD_SECONDS": "backend/app_runtime.py",
         "YTDLP_JS_RUNTIMES": "backend/ytdlp_service.py",
         "SPOTIFLAC_SERVICES": "backend/ytdlp_service.py",
+        "LIBRARY_SNAPSHOT_AUTO": "backend/library_snapshot.py",
+        "LIBRARY_SNAPSHOT_FULL_TIME": "backend/library_snapshot.py",
+        "LIBRARY_SNAPSHOT_DEFER_MAX_HOURS": "backend/library_snapshot.py",
+        "LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES": "backend/library_snapshot.py",
+        "LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES": "backend/library_snapshot.py",
     }
     EXEMPT = {
         "PUID": "_BUILTIN_SETTINGS: reported from the running process, not this default",

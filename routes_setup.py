@@ -174,6 +174,8 @@ ACOUSTID_KEY=
 DISCOGS_TOKEN=
 DISCOGS_USER_TOKEN=
 LISTENBRAINZ_TOKEN=
+WIKIMEDIA_CONTACT=
+ARTIST_PHOTO_SERVE_VERIFIED_ONLY=
 
 # SLSKD and Soulseek
 SLSKD_SLSK_USERNAME=
@@ -1141,6 +1143,24 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
         "restart_required": False,
         "type": "secret",
     },
+    "WIKIMEDIA_CONTACT": {
+        "section": "Music Services & Metadata",
+        "default": None,
+        "description": "Optional contact (URL or email) added to the User-Agent for Wikimedia artist-photo lookups. Empty sends nothing identifying (about 10 requests/min); set, Wikimedia allows about 200/min",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "string",
+    },
+    "ARTIST_PHOTO_SERVE_VERIFIED_ONLY": {
+        "section": "Music Services & Metadata",
+        "default": "auto",
+        "description": "auto (default): an existing install keeps its old artist photos until the artist-photo backfill has checked every Library artist, then shows only photos verified by Artist MBID. true: verified photos only, now",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "string",
+    },
     "SPOTIFY_CLIENT_ID": {
         "section": "Music Services & Metadata",
         "default": "",
@@ -1264,6 +1284,52 @@ _SETTING_METADATA: Dict[str, Dict[str, Any]] = {
         "editable": True,
         "restart_required": False,
         "type": "string",
+    },
+
+    "LIBRARY_SNAPSHOT_AUTO": {
+        "section": "System & Environment",
+        "default": "1",
+        "description": "Keep the Library snapshot current automatically: a full walk of the music folder once a day, an hourly check of the top-level folder dates and a Lidarr import-history poll. Changes Web Manager makes are applied either way",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "boolean",
+    },
+    "LIBRARY_SNAPSHOT_FULL_TIME": {
+        "section": "System & Environment",
+        "default": "04:00",
+        "description": "Server-local time (HH:MM) of the daily full walk of the music folder",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "string",
+    },
+    "LIBRARY_SNAPSHOT_DEFER_MAX_HOURS": {
+        "section": "System & Environment",
+        "default": "3",
+        "description": "Hours a due full walk waits for a running import, Clean All or Find Music build before it runs anyway",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "integer",
+    },
+    "LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES": {
+        "section": "System & Environment",
+        "default": "60",
+        "description": "Minutes between checks of the top-level music folder dates (0 turns the check off)",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "integer",
+    },
+    "LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES": {
+        "section": "System & Environment",
+        "default": "5",
+        "description": "Minutes between reads of Lidarr's import history (0 turns them off)",
+        "secret": False,
+        "editable": True,
+        "restart_required": False,
+        "type": "integer",
     },
 
     # 8. Playlists & Download Providers

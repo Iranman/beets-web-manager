@@ -2395,7 +2395,20 @@ export interface AcquisitionQueueResponse extends ApiOkResponse {
   wanted_error?: string;
   /** The Lidarr side of the list (WB-01 T1.2); absent on older servers. */
   lidarr?: LidarrWantedStatus;
+  /** Lidarr wanted albums not on the list, by reason; absent on older servers. */
+  wanted_hidden?: AcquisitionWantedHidden | null;
   library_version?: number;
+}
+
+export interface AcquisitionWantedHidden {
+  /** A complete album in the library already covers it. */
+  in_library: number;
+  /** Its files are on disk but not imported: Review imports them. */
+  awaiting_import: number;
+  /** Folded into another wanted row for the same library album. */
+  combined: number;
+  /** Lidarr sent no release group ID, so it cannot be downloaded. */
+  no_release_group: number;
 }
 
 export type LidarrWantedState = 'available' | 'stale' | 'unavailable' | 'not_configured';
@@ -2412,6 +2425,9 @@ export interface LidarrWantedStatus {
   /** Unavailable, but the list still holds Lidarr's rows from its last good fetch (the backend's
    * flag, never re-derived here): those rows, and every total that counts them, are not fresh. */
   rows_from_last_good?: boolean;
+  /** The latest fetch stopped part-way and the next one resumes it: rows read so far and Lidarr's
+   * count (null when unknown). The list shows those rows, plus any last good rows they do not replace. */
+  partial?: { rows: number; total: number | null } | null;
 }
 
 export interface LidarrRetryResponse extends ApiOkResponse {
@@ -3436,6 +3452,8 @@ export interface RecentImport {
   mb_releasegroupid?: string;
   /** Older entries without album_id: the one library album holding mb_albumid. Cover art only, never identity. */
   art_album_id?: number;
+  /** When the albums holding mb_albumid have differing art: the row folder's own cover file, for /api/disk-art. */
+  art_disk_path?: string;
   mb_url?: string;
   confidence?: string;
   reason?: string;
@@ -4033,4 +4051,50 @@ export interface RecoverImportResponse extends ApiOkResponse {
   run_id?: string;
   job_id?: string;
   status?: string;
+}
+
+/** GET /api/library/snapshot/status (System > Maintenance). Times are epoch seconds. */
+export interface LibrarySnapshotRun {
+  scope: 'full' | 'targeted';
+  trigger: string;
+  status: 'running' | 'success' | 'failed' | 'interrupted';
+  started_at?: number | null;
+  finished_at?: number | null;
+  duration_seconds?: number | null;
+  folders_examined?: number;
+  entries_read?: number;
+  top_folders_rescanned?: number;
+  discrepancies?: { missing_files?: number; disk_only_albums?: number; path_unavailable?: number };
+  changes?: { items_added?: number; items_removed?: number; items_moved?: number; folders_changed?: number; paths_reported?: number };
+  snapshot_bytes?: number;
+  error?: string;
+}
+
+export interface LibrarySnapshotStatusResponse extends ApiOkResponse {
+  status: 'initializing' | 'updating' | 'ready';
+  snapshot: { exists: boolean; built_at: number | null; full_built_at: number | null; size_bytes: number; top_level_folders: number };
+  settings: {
+    auto_enabled: boolean;
+    full_time: string;
+    defer_max_hours: number;
+    folder_check_minutes: number;
+    lidarr_poll_minutes: number;
+    lidarr_configured: boolean;
+  };
+  running: { job_id: string; scope: string; trigger: string; started_at: number | null } | null;
+  pending_changes: boolean;
+  next_full_at: number | null;
+  manual_requested_at: number | null;
+  deferred: { since: number; reason: string; until: number } | null;
+  retry: { at: number | null; attempts: number; error: string } | null;
+  last_success_at: number | null;
+  last_full_success_at: number | null;
+  last_run: LibrarySnapshotRun | null;
+  last_folder_check: { at: number; changed: number; ok: boolean } | null;
+  lidarr: { enabled: boolean; last_poll_at: number | null; last_success_at: number | null; next_poll_at: number | null; last_error: string };
+}
+
+export interface LibrarySnapshotRescanResponse extends ApiOkResponse {
+  status: 'started' | 'queued' | 'deferred' | 'busy' | 'already_running';
+  job_id?: string;
 }

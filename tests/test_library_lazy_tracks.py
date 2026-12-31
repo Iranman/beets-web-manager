@@ -33,8 +33,10 @@ class LibraryLazyTracksTests(unittest.TestCase):
         # the panel itself: it was never imported or rendered, and its backend
         # album-completeness endpoints survive untouched for future clients.
         # The Library is a browse-only overview: no repair focal block, issue filters, review notes
-        # or fix links. The album back cover prints the lazily loaded tracklist instead.
-        self.assertIn("Side A", library_page)
+        # or fix links. The album back cover prints the lazily loaded tracklist instead, grouped by
+        # Beets' own disc numbers; no vinyl sides are invented.
+        self.assertIn("label={`Disc ${disc}`}", library_page)
+        self.assertNotIn("Side A", library_page)
         for removed in ("function NextRepairPanel", "albumSuggestedStatus", "compareRepairRows",
                         "Show issue group", "No passive issue evidence", "Manage on Import",
                         "Missing MusicBrainz IDs"):

@@ -216,6 +216,24 @@ See `fpcalc_missing` in [Embedded Beets self-test codes](#embedded-beets-self-te
 * **Check**: `docker exec beets-web-manager deno --version`.
 * **Fix**: unset `YTDLP_JS_RUNTIMES` (default `deno,node,quickjs`) or point it at a working executable (`deno:/usr/local/bin/deno`), and recreate the container. The challenge solver scripts come from the bundled `yt-dlp-ejs` package; leave `YTDLP_REMOTE_COMPONENTS` empty so nothing is downloaded at runtime.
 
+### 16e. A Lidarr import (or another change made outside Web Manager) is not in the Library yet
+
+The Library page serves a saved snapshot of the music folder; opening or refreshing the page never walks the disk. System > Maintenance shows when the snapshot was built, when the next full walk runs and what the last update did.
+
+* Changes Web Manager makes (imports, moves, deletes, tag edits) update the folders they touched within about half a minute.
+* A Lidarr import shows within `LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES` (5) when Lidarr is configured: Web Manager reads Lidarr's import history and rescans the artist folders it names. If the status shows a Lidarr error (`unavailable`, `rate_limited`, `authentication_error`, `bad_data`), the poll waits longer each time, up to an hour; check `LIDARR_URL` and `LIDARR_KEY`.
+* Other changes made outside Web Manager (copying files in, the `beet` command line, another tool) show after the next check of the top-level folder dates (`LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES`, 60). A file replaced inside an existing album folder does not change its artist folder's date: it shows after the daily full walk (`LIBRARY_SNAPSHOT_FULL_TIME`, 04:00).
+* To see everything at once, use System > Maintenance > Rescan library folders (`POST /api/library/snapshot/rescan`). It waits, for at most `LIBRARY_SNAPSHOT_DEFER_MAX_HOURS` (3), while an import, Clean All or Find Music build runs.
+* With `LIBRARY_SNAPSHOT_AUTO=0` only Web Manager's own changes and manual rescans update the snapshot.
+
+Each update is a "Library disk reconciliation" job in Jobs with `metadata.scope` (`full` or `targeted`) and `metadata.trigger` (`initial`, `scheduled`, `manual`, `retry` or `change`); its log line gives the folders read, the items added, removed and moved, the missing files, the disk-only albums and the duration.
+
+### 16f. An artist has no photo, or still shows an old photo
+
+* **Why**: artist photos come only from the artist's verified Artist MBID (its MusicBrainz links to Wikidata/Wikimedia Commons, under a free licence, then to the linked Discogs artist when `DISCOGS_TOKEN` is set). An artist with no such link has no photo and shows its placeholder. After an upgrade, photos from the retired Discogs name search are still shown for artists without a verified photo until the **Artist photos: verified backfill** job has checked every Library artist once.
+* **Check**: `GET /api/library/artist-photo-backfill` shows `verified_only`, `complete` and the last run's `verified` / `miss` / `failed` / `remaining` counts; the job is also in the Jobs view. `failed` counts artists whose provider could not be reached (down, timed out, rate limited, or rejected `DISCOGS_TOKEN`); they are retried on the next hourly run, and the switch-over waits until none are left.
+* **Fix**: wait for the next run, or start one with `POST /api/library/artist-photo-backfill`. If a provider keeps failing (for example an invalid `DISCOGS_TOKEN`), fix or remove the token, or set `ARTIST_PHOTO_SERVE_VERIFIED_ONLY=true` to switch to verified photos now. A missing photo is fixed at the source: add the artist's Wikidata or Discogs link on MusicBrainz.
+
 ### Check Container Health
 ```bash
 docker compose ps beets-web-manager

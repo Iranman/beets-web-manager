@@ -296,6 +296,17 @@ describe('Find Music batch card (WB-01)', () => {
     expect(document.body.textContent).not.toMatch(/OperationalError|musiclibrary|HTTPConnectionPool|lidarr:8686|Traceback|\/app\//);
   });
 
+  it('says how many Lidarr wanted albums are not listed, and why', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      wanted_hidden: { in_library: 2700, awaiting_import: 3, combined: 0, no_release_group: 1 },
+    }));
+    renderPanel();
+    expect(await screen.findByText(
+      '2,704 Lidarr wanted albums not listed: 2,700 already in the library; 3 on disk, waiting in Review to be imported; 1 no MusicBrainz release group in Lidarr',
+    )).toBeTruthy();
+    expect(screen.getByText('0 library albums to find')).toBeTruthy();
+  });
+
   it('F4: a list that cannot be loaded at all says so without the error text', async () => {
     mocked.getAcquisitionQueue.mockRejectedValue(Object.assign(new Error("KeyError: 'items' at /app/routes_acquisition.py"), { httpStatus: 500 }));
     renderPanel();
@@ -1234,6 +1245,18 @@ describe('Find Music Lidarr status (WB-01 T1.2)', () => {
     expect(screen.queryByText(/Connection refused/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry Lidarr' }));
     await waitFor(() => expect(mocked.retryLidarrWanted).toHaveBeenCalledTimes(1));
+  });
+
+  it('says a partly read Lidarr list is partial and resumes, with how much was read', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(response({
+      counts: { all: 1, beets: 1, lidarr: null, merged: null, unmonitored: null },
+      lidarr: { state: 'unavailable', wanted_count: null, error: 'over budget', age_seconds: null, retryable: true, last_good: null,
+        rows_from_last_good: true, partial: { rows: 49000, total: 68000 } },
+    }));
+    renderPanel();
+    expect(await screen.findByText(new RegExp(`only partly read: ${(49000).toLocaleString()} of ${(68000).toLocaleString()} wanted albums so far`))).toBeTruthy();
+    expect(screen.getByText(/reading resumes in the background where it stopped/)).toBeTruthy();
+    expect(screen.queryByText(/last good list,/)).toBeNull();
   });
 
   it('says how old a stale Lidarr list is', async () => {

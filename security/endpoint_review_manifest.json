@@ -565,7 +565,7 @@
    "method": "GET",
    "endpoint": "artist_image_cache",
    "security_classification": "ADMIN_ONLY",
-   "purpose": "artist image cache",
+   "purpose": "Serve a cached, MBID-keyed verified artist photo; old name-keyed cache files are never served.",
    "required_role_or_privilege": "owner/admin shared application secret",
    "handles_secrets": true,
    "accesses_files": true,
@@ -583,12 +583,46 @@
    "method": "GET",
    "endpoint": "artist_image_url_api",
    "security_classification": "ADMIN_ONLY",
-   "purpose": "Return a local cached artist image URL, downloading it if needed.",
+   "purpose": "Return a verified artist photo for a MusicBrainz Artist MBID, resolving it lazily from MusicBrainz url-rels, Wikidata/Wikimedia Commons (free licences only) or the MB-linked Discogs artist, and caching it by MBID.",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": false,
+   "invokes_external_services_or_subprocesses": true,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist"
+   ]
+  },
+  {
+   "method": "GET",
+   "endpoint": "artist_photo_backfill_status",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Report the verified artist-photo switch-over state (mode, verified_only, complete) and the last backfill run's counts. Read-only; no provider calls.",
    "required_role_or_privilege": "owner/admin shared application secret",
    "handles_secrets": false,
    "accesses_files": true,
    "creates_background_job": false,
    "invokes_external_services_or_subprocesses": false,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist"
+   ]
+  },
+  {
+   "method": "POST",
+   "endpoint": "artist_photo_backfill_start",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Start (or return the running, deduplicated) artist-photo backfill job, which resolves every Library Artist MBID's verified photo through provider_boundary and writes only the MBID-keyed artist-photo cache.",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
    "destructive_or_high_impact": false,
    "rate_limit_required": false,
    "rate_limit_implemented": false,
@@ -4954,6 +4988,25 @@
   },
   {
    "method": "POST",
+   "endpoint": "library_untracked_recovery_fingerprint_evidence",
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "rate_limit_required": true,
+   "rate_limit_implemented": false,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "destructive_or_high_impact": false,
+   "purpose": "Read-only job: fpcalc + AcoustID lookup (no submission) for up to 100 files confined to MUSIC_ROOT, compared with a MusicBrainz release tracklist; no transaction, no tag/file/Beets write, only the AcoustID answer cache.",
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_untracked_fingerprint_evidence.py"
+   ]
+  },
+  {
+   "method": "POST",
    "endpoint": "library_untracked_recovery_plan",
    "security_classification": "ADMIN_ONLY",
    "required_role_or_privilege": "owner/admin shared application secret",
@@ -4987,6 +5040,23 @@
    "existing_security_tests": [
     "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
     "tests/test_provider_boundary.py"
+   ]
+  },
+  {
+   "method": "GET",
+   "endpoint": "metadata_storage_report",
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": false,
+   "destructive_or_high_impact": false,
+   "purpose": "Read-only storage report of the metadata cache root and an allowlist of Web Manager data files: sizes, counts, sha256 duplicate groups, orphans, age range. Never follows symlinks, never returns contents; paths relative to their root. One deduplicated read-only scan job.",
+   "existing_security_tests": [
+    "tests/test_metadata_storage.py"
    ]
   },
   {
@@ -5351,6 +5421,78 @@
    "rate_limit_required": false,
    "purpose": "Start (TTL 60-3600 s, in memory) or end a job-admission drain for a deploy: new job starts answer 503 ADMISSION_DRAINING; running jobs are untouched.",
    "destructive_or_high_impact": true
+  },
+  {
+   "method": "POST",
+   "endpoint": "clean_artist_consolidation_preview",
+   "purpose": "Start a read-only job that inventories artist folders under MUSIC_ROOT, resolves each album's canonical artist folder (MusicBrainz via provider_boundary, Lidarr read) and saves Preview transactions (artist_consolidation_v1). Moves nothing. Optional artist_mbid must be a UUID.",
+   "destructive_or_high_impact": false,
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_artist_consolidation.py"
+   ]
+  },
+  {
+   "method": "POST",
+   "endpoint": "clean_artist_consolidation_apply",
+   "purpose": "Apply operator-approved artist_consolidation_v1 Preview transactions (ids validated as that family) as one job: moves files through the webmanager plugin (sha256-checked, no-clobber, quarantine never deletes), then Lidarr RescanFolders and Plex partial scans with read-back; stops at the first non-ok result. Rollback via /api/transactions/<id>/rollback.",
+   "destructive_or_high_impact": true,
+   "security_classification": "ADMIN_ONLY",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": true,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_artist_consolidation.py"
+   ]
+  },
+  {
+   "method": "GET",
+   "endpoint": "library_snapshot_status_route",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Library snapshot status for System > Maintenance: when it was built, the next full walk, the last run's counts and the settings. Reads in-memory state only.",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": false,
+   "creates_background_job": false,
+   "invokes_external_services_or_subprocesses": false,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_library_snapshot.py::StatusTests::test_routes"
+   ]
+  },
+  {
+   "method": "POST",
+   "endpoint": "library_snapshot_rescan_route",
+   "security_classification": "ADMIN_ONLY",
+   "purpose": "Request a full read-only walk of the music folder (Library snapshot). Deduplicated: at most one walk runs; a repeat request while one runs is a no-op. Writes nothing to the library.",
+   "required_role_or_privilege": "owner/admin shared application secret",
+   "handles_secrets": false,
+   "accesses_files": true,
+   "creates_background_job": true,
+   "invokes_external_services_or_subprocesses": false,
+   "destructive_or_high_impact": false,
+   "rate_limit_required": false,
+   "rate_limit_implemented": false,
+   "existing_security_tests": [
+    "tests/test_security_hardening.py::test_flask_auth_boundary_is_global_and_exact_allowlist",
+    "tests/test_security_hardening.py::test_csrf_and_security_headers_are_enforced",
+    "tests/test_library_snapshot.py::StatusTests::test_routes"
+   ]
   }
  ]
 }

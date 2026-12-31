@@ -14,7 +14,12 @@ from typing import Any, Dict, List, Tuple
 from flask import jsonify, request
 
 from backend.acquisition_batch import failure_reason
-from backend.acquisition_service import lidarr_wanted_from_snapshot
+from backend.acquisition_service import (
+    LIDARR_WANTED_CHANGED,
+    LIDARR_WANTED_OVER_BUDGET,
+    lidarr_artist_index,
+    lidarr_wanted_from_snapshot,
+)
 from backend.job_contract import WorkflowBusyError
 
 from app import (  # noqa: E402
@@ -55,13 +60,13 @@ def _lidarr_url(path: str, params: Dict[str, Any] | None = None) -> str:
 
 
 def _lidarr_request_json(path: str, *, params: Dict[str, Any] | None = None,
-                         method: str = "GET", body: Dict[str, Any] | None = None) -> Any:
+                         method: str = "GET", body: Dict[str, Any] | None = None, timeout: float = 20) -> Any:
     error = _lidarr_config_error()
     if error:
         raise RuntimeError(error)
     data = None if body is None else json.dumps(body).encode("utf-8")
     req = _ur.Request(_lidarr_url(path, params), data=data, headers=_lidarr_headers(), method=method)
-    with provider_boundary.opened("lidarr", req, timeout=20) as resp:
+    with provider_boundary.opened("lidarr", req, timeout=timeout) as resp:
         raw = resp.read()
     return json.loads(raw or b"{}")
 
@@ -152,7 +157,12 @@ def _album_payload(album: Dict[str, Any], artist_path: str) -> Dict[str, Any]:
     }
 
 
-def _find_artist(artists: List[Dict[str, Any]], name: str) -> Dict[str, Any] | None:
+_MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _find_artist(artists: List[Dict[str, Any]], name: str, mbid: str = "") -> Dict[str, Any] | None:
+    if mbid:  # the artist's MusicBrainz ID is exact: no name guessing
+        return next((artist for artist in artists if artist.get("mbid") == mbid), None)
     wanted = _norm(name)
     if not wanted:
         return None
@@ -163,12 +173,15 @@ def _find_artist(artists: List[Dict[str, Any]], name: str) -> Dict[str, Any] | N
     return contains[0] if contains else None
 
 
+_WANTED_PAGE_MAX = 5000
 _WANTED_FIXED_ERRORS = frozenset({
     "Could not reach Lidarr",
     "Lidarr returned an unexpected response",
     "Lidarr rejected the API key",
     "Lidarr is rate limiting requests",
     "Lidarr did not respond in time (wanted list)",
+    LIDARR_WANTED_OVER_BUDGET,
+    LIDARR_WANTED_CHANGED,
 })
 
 
@@ -194,13 +207,21 @@ def wanted_lidarr():
     config_error = _lidarr_config_error()
     if config_error:
         return jsonify({"ok": False, "error": config_error, "missing": [], "total": 0}), 503
+    # One page of the list (a large Lidarr wants tens of thousands of albums).
+    offset, limit = request.args.get("offset", "0"), request.args.get("limit", str(_WANTED_PAGE_MAX))
+    # isdecimal + isascii: "²" is a digit to isdigit() but not to int().
+    if not (offset.isascii() and limit.isascii() and offset.isdecimal() and limit.isdecimal()
+            and len(offset) <= 9 and len(limit) <= 9 and 1 <= int(limit) <= _WANTED_PAGE_MAX):
+        return jsonify({"ok": False, "error": f"offset must be 0 or more and limit 1-{_WANTED_PAGE_MAX}",
+                        "missing": [], "total": 0}), 400
+    offset, limit = int(offset), int(limit)
     # Served from the Find Music snapshot: the paged fetch (minutes on a large or
     # slow Lidarr) runs in the background build job, never on a request thread.
     rows, error, status = lidarr_wanted_from_snapshot()
     # Show the reason only when it is one of _lidarr_wanted_error's fixed
     # texts (QA D13); anything else is never echoed (CodeQL #407).
     safe_error = _wanted_error_text(error) if error else None
-    lidarr = {key: status.get(key) for key in ("state", "fetched_at", "age_seconds", "last_good",
+    lidarr = {key: status.get(key) for key in ("state", "fetched_at", "age_seconds", "last_good", "partial",
                                                "rows_from_last_good", "rows_reconstructed", "job_id", "refreshing")}
     if rows is None:
         if error:
@@ -211,27 +232,31 @@ def wanted_lidarr():
     # stale: rows are the last good fetch's (the latest fetch failed or is old), or only the
     # Lidarr rows a pre-upgrade list kept.
     stale = bool(error) or status.get("state") == "stale" or bool(status.get("rows_reconstructed"))
-    return jsonify({"ok": True, "missing": rows, "total": len(rows), "lidarr": lidarr, "error": safe_error,
-                    "stale": stale})
+    return jsonify({"ok": True, "missing": rows[offset:offset + limit], "total": len(rows), "offset": offset,
+                    "limit": limit, "lidarr": lidarr, "error": safe_error, "stale": stale})
 
 
 @app.get("/api/lidarr/artist-albums-by-name")
 def lidarr_artist_albums_by_name():
     name = _s(request.args.get("name") or "").strip()
-    if not name:
+    mbid = _s(request.args.get("mbid") or "").strip().lower()
+    if mbid and not _MBID_RE.match(mbid):
+        return jsonify({"ok": False, "error": "mbid must be a MusicBrainz artist ID", "albums": []}), 400
+    if not name and not mbid:
         return jsonify({"ok": False, "error": "name is required", "albums": []}), 400
+    config_error = _lidarr_config_error()
+    if config_error:
+        return jsonify({"ok": False, "error": config_error, "albums": []}), 503
     try:
-        artists = _lidarr_request_json("/api/v1/artist")
-        if not isinstance(artists, list):
-            artists = []
-        artist = _find_artist(artists, name)
+        # The artist list is cached (lidarr_artist_index): Lidarr's full
+        # /api/v1/artist takes seconds on a large library, so it is not read per call.
+        artist = _find_artist(lidarr_artist_index(), name, mbid)
         if not artist:
             return jsonify({"ok": True, "found": False, "albums": [], "lidarr_artist": "", "artist_path": ""})
         artist_path = _s(artist.get("path") or "")
-        albums = artist.get("albums") or []
-        if not albums and artist.get("id"):
-            album_data = _lidarr_request_json("/api/v1/album", params={"artistId": artist.get("id")})
-            albums = album_data if isinstance(album_data, list) else []
+        # One artist's albums; a large discography (hundreds of releases) needs more than 20 s.
+        album_data = _lidarr_request_json("/api/v1/album", params={"artistId": artist["id"]}, timeout=60)
+        albums = album_data if isinstance(album_data, list) else []
         payload = [_album_payload(album, artist_path) for album in albums if isinstance(album, dict)]
         return jsonify({
             "ok": True,

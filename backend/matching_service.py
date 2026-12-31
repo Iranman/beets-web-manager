@@ -160,6 +160,154 @@ def import_refusal_reason_code(message: Any) -> str:
     return code if code in IMPORT_REFUSAL_REASONS else ""
 
 
+def _tied_rid(hit: Dict[str, Any]) -> str:
+    return _s(hit.get("recording_id") or hit.get("mb_recording_id") or hit.get("mb_trackid")).strip().lower()
+
+
+def _tied_markers(title: str, disambiguation: str = "") -> set:
+    from backend.matching.recording import recording_version_markers
+    return set(_version_markers(title)) | set(recording_version_markers(title, disambiguation))
+
+
+# ponytail: presentation suffixes of video/stream titles only; anything else
+# in brackets stays part of the title (and so blocks an exact name).
+_TIED_PRESENTATION_RE = re.compile(
+    r"\s*[(\[]\s*(?:official\s+)?(?:music\s+|lyric\s+)?(?:audio|video|lyrics|visuali[sz]er|hd|hq|4k)\s*[)\]]\s*$",
+    re.IGNORECASE)
+_TIED_TRACKNO_RE = re.compile(r"^\s*(?:\d{1,2}\s*[-_. ]+\s*)?\d{1,3}\s*[-_. ]+")
+_TIED_REQUEST_PREFIX_RE = re.compile(r"^\s*(?:\d{3}|\d{1,2}\s*-\s*\d{1,3})\s+")
+
+
+def _tied_independent_titles(path: str, original_name: str) -> List[str]:
+    """The file's own title as its SOURCE named it, never as we did. Only two
+    names qualify: the slskd sidecar's original (pre-rename) name, and the
+    source tail of a yt-dlp/SoundCloud name ("<NN-NN> <requested title> -
+    <source title>"; the requested part is ours). Any other on-disk name may be
+    our staging rename ("NN <target>", whose sidecar write is best effort), so
+    it counts for nothing and the tie goes to Review. Variants: the whole text
+    and its last " - " segment, without presentation suffixes."""
+    if original_name:
+        stem = _TIED_TRACKNO_RE.sub("", Path(_s(original_name)).stem)
+    else:
+        stem = Path(_s(path)).stem
+        if not (_TIED_REQUEST_PREFIX_RE.match(stem) and " - " in stem):
+            return []
+        stem = stem.split(" - ", 1)[1]
+    out: List[str] = []
+    for text in (stem, stem.rsplit(" - ", 1)[-1]):
+        text = _TIED_PRESENTATION_RE.sub("", text).strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _tied_mislink_proof(hits: List[Dict[str, Any]], mb_tracks: List[Dict[str, Any]], release_recordings: set,
+                        release_artist: str, *, independent_titles: List[str], other_titles: List[str],
+                        file_duration_s: float,
+                        why: Optional[List[str]] = None) -> Optional[Tuple[Dict[str, Any], set]]:
+    """Missing-track proof only. AcoustID links one fingerprint to every
+    recording anyone submitted for it, so the requested recording can share
+    the top score with mislinked ones (Al Green "I Can't Get Next to You" also
+    linked to "Take Me to the River"). The download verifier accepts that;
+    full-album alignment stays strict. This ALLOWLIST sets the ties aside only
+    on positive corroboration of the target; anything short of it is Review:
+
+    * exactly one release track holds the top score (>= the AcoustID floor);
+      every tied recording is off the release, titled, and carries the target's
+      version markers (title + MB disambiguation); the strong hits alone must
+      agree (a weakly sourced target never confirms);
+    * the file's own independent title (_tied_independent_titles: never the
+      staged name, never the embedded title we stamp at download) names the
+      target exactly (normalize_title); no local title, embedded included,
+      names a tie;
+    * the measured file length is within DURATION_MATCH_SECONDS of the target;
+    * a tie by another artist whose core title is the target's (a cover or a
+      "feat." variant) is refused;
+    * a tie with the target's exact title is set aside only when it passes the
+      canonical equivalence rule (artist, length, score, MusicBrainz
+      disambiguation; unknown fails closed).
+    Returns (track, the tied recording IDs set aside) or None; ``why`` (when
+    given) gets the check that refused, for the Review row and the job log."""
+    import helpers_mb  # late lookup: tests patch mb_recording_disambiguation
+    from backend.matching import normalize_title
+    from backend.matching.normalize import normalize_track_title_for_matching as _core
+    from backend.matching.recording import (ACOUSTID_MIN_SCORE, ARTIST_STRONG, DURATION_MATCH_SECONDS,
+                                            _equivalence)
+    from backend.matching.track_alignment import _hit_score, strong_only_agrees
+    by_rid = {_s(t.get("mb_trackid")).strip().lower(): t for t in mb_tracks if t.get("mb_trackid")}
+    own = {normalize_title(t) for t in independent_titles} - {""}
+    every_local = own | ({normalize_title(t) for t in other_titles} - {""})
+    notes: List[str] = []
+
+    def no(reason: str) -> None:
+        notes.append(reason)
+        return None
+
+    def run(rows):
+        high = sorted(((r, _hit_score(r)) for r in rows if _tied_rid(r) and _hit_score(r) >= ACOUSTID_MIN_SCORE),
+                      key=lambda pair: -pair[1])
+        if not high:
+            return no("no AcoustID hit at or above the score floor")
+        top = high[0][1]
+        tier = [r for r, sc in high if sc >= top - 3.0]
+        on_release = {_tied_rid(r) for r in tier if _tied_rid(r) in release_recordings}
+        targets = [r for r, sc in high if sc >= top and _tied_rid(r) in release_recordings]
+        if len(on_release) != 1 or len({_tied_rid(r) for r in targets}) != 1:
+            return no(f"{len(on_release)} release track(s) in the top tier, {len(targets)} at the top score")
+        target_rid = _tied_rid(targets[0])
+        track = by_rid[target_rid]
+        want_title = _s(track.get("title"))
+        want_key = normalize_title(want_title)
+        want_ms = float(track.get("duration_ms") or 0)
+        if want_key not in own:
+            return no(f"the file's own title {sorted(own)} does not name {want_title!r}")
+        if not (want_ms and file_duration_s
+                and abs(want_ms / 1000.0 - float(file_duration_s)) <= DURATION_MATCH_SECONDS):
+            return no(f"file length {float(file_duration_s or 0):.1f}s vs MusicBrainz "
+                      f"{want_ms / 1000.0:.1f}s (tolerance {DURATION_MATCH_SECONDS:.0f}s)")
+        want_markers = _tied_markers(want_title, _s(track.get("disambiguation")))
+        mislinks = set()
+        for r in tier:
+            rid = _tied_rid(r)
+            if rid in on_release:
+                continue
+            title = _s(r.get("title")).strip()
+            key = normalize_title(title)
+            if not key or _tied_markers(title, _s(r.get("disambiguation"))) != want_markers:
+                return no(f"tied recording {rid} {title!r} is untitled or another version")
+            if key != want_key and key in every_local:
+                return no(f"the file itself names the tied recording {title!r}")
+            artist = _s(r.get("artist")).strip()
+            same_artist = bool(artist) and _canonical_similarity(artist, release_artist) >= ARTIST_STRONG
+            if not same_artist and _core(title) == _core(want_title):
+                return no(f"tied recording {rid} is the same song by {artist or 'another artist'} (a cover or variant)")
+            if key == want_key:
+                eq = _equivalence([r], expected=target_rid, expected_title=want_title,
+                                  expected_artist=release_artist, expected_duration_ms=want_ms,
+                                  expected_disambiguation=_s(track.get("disambiguation")),
+                                  embedded_recording_id="", file_duration_s=file_duration_s,
+                                  disambiguation_fn=helpers_mb.mb_recording_disambiguation)
+                if not eq["accepted"]:
+                    return no(f"same-title tied recording {rid} is not proven equivalent "
+                              f"({', '.join(eq.get('failed') or []) or 'unknown'})")
+            mislinks.add(rid)
+        return track, mislinks
+
+    full = run(list(hits))
+    # A weakly sourced recording can neither confirm the target nor be the
+    # only reason it is confirmed: the strong hits must name the same track.
+    lean = strong_only_agrees(run, list(hits), None, key=lambda v: v[0].get("mb_trackid") if v else None)
+    if full and not lean:
+        no("the strongly sourced AcoustID links alone do not confirm the target")
+    elif full and not full[1]:
+        no("no tied recording to set aside")
+    if not (full and lean) or not full[1]:
+        if why is not None and notes:
+            why.append(notes[0] if not (full and not lean) else notes[-1])
+        return None
+    return full
+
+
 def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict[str, Any]]]]], *,
                                    mb_tracks: List[Dict[str, Any]],
                                    wanted_tracks: List[Dict[str, Any]],
@@ -197,6 +345,20 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
         out["reason_code"] = code
         return out
 
+    def _refuse_file(code: str, path: str, hits: Optional[List[Dict[str, Any]]], measured: float,
+                     detail: str) -> Dict[str, Any]:
+        # What the Review row and the job log show: the file, its measured
+        # length, the AcoustID links it got and the check that refused it.
+        out["refused_file"] = {
+            "file": Path(_s(path)).name, "measured_length_s": round(float(measured or 0.0), 1),
+            "detail": detail,
+            "acoustid_hits": [{"recording_id": _tied_rid(h), "title": _s(h.get("title")),
+                               "artist": _s(h.get("artist")), "score": h.get("score"),
+                               "sources": h.get("sources"), "weak_sources": bool(h.get("weak_sources"))}
+                              for h in (hits or [])[:10] if isinstance(h, dict)],
+        }
+        return _fail(code)
+
     album_row = album_row or {}
     album_rgid = _s(album_row.get("mb_releasegroupid")).strip().lower()
     album_rid = _s(album_row.get("mb_albumid")).strip().lower()
@@ -229,6 +391,9 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
     # embedded RG/artist as a hard conflict.
     file_embedded_ids = file_embedded_ids or {}
     wanted_keys = {_wanted_track_key(t) for t in wanted_tracks}
+    # The release's own recordings: a tie with one of them stays ambiguous
+    # (see _tied_mislink_proof).
+    release_recordings = {_s(t.get("mb_trackid")).strip().lower() for t in mb_tracks if t.get("mb_trackid")}
     used = set(existing_recordings)
     rows: List[Dict[str, Any]] = []
     # NO_RESULT files whose slot is resolved by the shared contract's own
@@ -272,6 +437,20 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
             row["recording_id"] = emb_recording
         statuses = [(t, acoustid_evidence_from_hits(hits, t.get("mb_trackid"))) for t in mb_tracks if t.get("mb_trackid")]
         confirmed = [t for t, ev in statuses if ev.confirmed]
+        why: List[str] = []
+        tied = None if confirmed or not hits else _tied_mislink_proof(
+            hits, mb_tracks, release_recordings, release_artist,
+            independent_titles=_tied_independent_titles(path, original_name),
+            # The embedded title is stamped from the requested title at
+            # download, so it can only refuse (name a tie), never corroborate.
+            other_titles=[_s(row.get("embedded_title"))],
+            file_duration_s=measured, why=why)
+        if tied:
+            # Confirmed with the tolerated mislinks set aside; the evaluator
+            # below sees only the remaining hits, and the evidence is kept.
+            track, mislinks = tied
+            confirmed = [track]
+            row["acoustid_hits"] = [h for h in hits if _tied_rid(h) not in mislinks]
         if not confirmed:
             # A genuine answered-empty AcoustID lookup (NO_RESULT, hits == [])
             # may still fill its slot on deterministic metadata; defer it to the
@@ -285,7 +464,10 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
                 continue
             off_release = (not any(ev.status == _Status.AMBIGUOUS for _t, ev in statuses)
                            and acoustid_evidence_from_hits(hits, "").status == _Status.CONFLICT)
-            return _fail("recording_not_on_release" if off_release else "file_unverified")
+            return _refuse_file("recording_not_on_release" if off_release else "file_unverified", path, hits,
+                                measured, why[0] if why else (
+                                    "AcoustID names a recording that is not on this release" if off_release
+                                    else "AcoustID does not confirm one requested recording"))
         requested = [t for t in confirmed
                      if ("mbid", t["mb_trackid"]) in wanted_keys
                      or ("pos", int(t.get("disc") or 1), int(t.get("track") or 0)) in wanted_keys]
@@ -295,8 +477,11 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
         if track["mb_trackid"] in used:
             return _fail("duplicate_track")
         used.add(track["mb_trackid"])
-        out["files"].append({"path": path, "recording_id": track["mb_trackid"],
-                             "disc": int(track.get("disc") or 1), "track": int(track.get("track") or 0)})
+        entry = {"path": path, "recording_id": track["mb_trackid"],
+                 "disc": int(track.get("disc") or 1), "track": int(track.get("track") or 0)}
+        if tied:
+            entry["tied_mislinks"] = sorted(tied[1])
+        out["files"].append(entry)
         rows.append(row)
 
     decision = build_album_matching_decision(
@@ -321,7 +506,9 @@ def _missing_track_recording_proof(file_hits: List[Tuple[str, Optional[List[Dict
         assignment = next((a for a in assignments
                            if isinstance(a, dict) and int(a.get("local_index", -1)) == row_index), None)
         if not assignment or assignment.get("status") != "matched" or not assignment.get("deterministic_metadata_slot"):
-            return _fail("file_unverified")
+            return _refuse_file("file_unverified", path, [], float(file_durations.get(_s(path)) or 0.0),
+                                "AcoustID has no match for this file and its title, position and length "
+                                "are not independently corroborated")
         try:
             target = mb_tracks[int(assignment.get("target_index"))]
         except (TypeError, ValueError, IndexError):
@@ -861,6 +1048,8 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
         if log is not None:
             log.append(f"  [preflight] AcoustID warning: {ex}")
     if acoustid_release_hits:
+        filling = bool(result.get("recovery_mode")) or bool(
+            existing_album_id and len(audio_files) < int(result.get("expected") or 0))
         target_mbid = _s(mb_albumid).strip().lower()
         target_hits = sum(
             int(hits or 0)
@@ -876,8 +1065,13 @@ def _folder_release_preflight(folder_path: str, mb_albumid: str,
             "acoustid_target_hits": int(target_hits or 0),
             "acoustid_top_release": top_release,
             "acoustid_top_hits": int(top_hits or 0),
+            # Release membership says which album a folder is, not which
+            # track a file is (MI-7): a fill of an existing album, or a
+            # single-track recovery, is judged by its recording-level proof,
+            # so the release-level mismatch applies to whole folders only.
             "acoustid_mismatch": bool(
-                target_mbid
+                not filling
+                and target_mbid
                 and top_release
                 and _s(top_release).strip().lower() != target_mbid
                 and int(target_hits or 0) == 0
@@ -1402,6 +1596,15 @@ def _preflight_rejection_reason(pre: Optional[Dict[str, Any]]) -> str:
     if _s(pre.get("error")).strip():
         return _s(pre.get("error")).strip()
     counts = f"{pre.get('matches', 0)}/{pre.get('expected', 0)} track(s) matched"
+    proof = pre.get("missing_track_proof") or {}
+    if proof.get("reason_code") and not proof.get("ok"):
+        # A missing-track fill: the per-track proof is the decision, not the
+        # whole-album one (which never sees fingerprints, so it always reads
+        # "acoustid_unavailable" -- misleading when AcoustID answered).
+        refused = proof.get("refused_file") or {}
+        return (f"missing-track proof refused ({proof['reason_code']}"
+                + (f": {refused.get('file')}: {refused.get('detail')}" if refused
+                   else f"; {_preflight_identity_refusal(pre)}") + ")")
     if not pre.get("tracklist_ok"):
         return f"folder tracklist: {counts}"
     return f"identity not verified ({_preflight_identity_refusal(pre)}), {counts}"
@@ -1518,9 +1721,14 @@ _disc_cache_discogs: Dict[str, Any] = {}    # artist → Discogs discography res
 _disc_cache_discogs_lock = threading.Lock()
 
 
-def _invalidate_lib_cache():
+def _invalidate_lib_cache(paths=None):
+    """A library change. The Library snapshot keeps being served and a
+    background job updates only the folders that changed: the ones in
+    ``paths`` when the caller names them, plus every folder whose Beets items
+    moved, appeared or went away, plus every top-level folder whose date
+    changed (backend/library_snapshot.py). Never a full walk."""
     try:
-        library_cache.invalidate()
+        library_cache.mark_changed(paths)
     except Exception:
         pass
     try:
@@ -1686,6 +1894,8 @@ def _compact_preflight(preflight: Optional[Dict[str, Any]]) -> Optional[Dict[str
         # never reaches the Import Review auto-import gate downstream.
         "release_group_id": preflight.get("release_group_id", ""),
         "matching_decision": preflight.get("matching_decision") or {},
+        # The per-track proof that decided a missing-track fill (why it refused).
+        "missing_track_proof": preflight.get("missing_track_proof") or {},
     }
 
 
@@ -2008,7 +2218,10 @@ def _mb_release_tracklist_cache_path(mb_albumid: str) -> Optional[Path]:
     return _MB_RELEASE_TRACKLIST_CACHE_DIR / release_id[:2] / f"{release_id}.json"
 
 
-def _mb_release_tracklist_read_disk(mb_albumid: str, now: float) -> Optional[Dict[str, Any]]:
+def _mb_release_tracklist_read_disk(mb_albumid: str, now: float, *,
+                                    any_age: bool = False) -> Optional[Dict[str, Any]]:
+    """The disk copy while it is fresh, or at any age with ``any_age``
+    (stale-if-error: only when MusicBrainz could not be asked)."""
     if _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL <= 0:
         return None
     cache_path = _mb_release_tracklist_cache_path(mb_albumid)
@@ -2023,7 +2236,7 @@ def _mb_release_tracklist_read_disk(mb_albumid: str, now: float) -> Optional[Dic
         # before the target preview needed Beets' artist names; both are refetched.
         if (isinstance(payload, dict) and payload.get("release_artist")
                 and payload.get("beets_release")
-                and (now - ts) < _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL):
+                and (any_age or (now - ts) < _MB_RELEASE_TRACKLIST_DISK_CACHE_TTL)):
             return copy.deepcopy(payload)
     except Exception:
         pass
@@ -2137,6 +2350,20 @@ def _fetch_mb_release_tracklist(mb_albumid: str, log: Optional[List[str]] = None
         # 404 is an answer (no such release); everything else means MusicBrainz
         # could not be asked -- reported as such, never as "no tracks".
         outcome = ProviderOutcome.NO_RESULT if fetched.status_code == 404 else fetched.outcome
+        if outcome in provider_boundary.RETRYABLE:
+            # Stale-if-error: MusicBrainz is down, throttling or timing out,
+            # so an expired copy beats no tracklist. A definitive answer (404,
+            # other 4xx) or an auth/policy failure never falls back to it.
+            stale = _mb_release_tracklist_read_disk(mb_albumid, now, any_age=True)
+            if stale is not None:
+                if log is not None:
+                    log.append(f"  MusicBrainz lookup {outcome.value}; using the stored tracklist.")
+                _app_logger.warning("MusicBrainz release lookup %s; serving the stored copy", outcome.value)
+                stale["stale"] = True
+                with _MB_RELEASE_TRACKLIST_CACHE_LOCK:
+                    # Held for the memory TTL so an outage is not retried on every call.
+                    _MB_RELEASE_TRACKLIST_CACHE[mb_albumid] = {"ts": now, "payload": copy.deepcopy(stale)}
+                return stale
         if log is not None:
             log.append(f"  MB fetch failed: MusicBrainz lookup {outcome.value}.")
         _app_logger.error("MusicBrainz release lookup failed: %s", outcome.value)

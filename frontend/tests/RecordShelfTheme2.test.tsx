@@ -27,19 +27,20 @@ const sources = (dir: string): string[] =>
   });
 
 describe('record shelf theme, slice 2', () => {
-  it('Login and first-run setup use a shared record mark and brass primary buttons', () => {
-    // Login was raised into the Bolder Shelf and now carries the shared RecordRing signature mark;
-    // first-run setup keeps the RecordMark disc. Both stay brass-primary with no red field styling.
-    const loginSrc = src('views/Login.tsx');
-    expect(loginSrc).toContain("import { RecordRing } from '");
-    expect(src('components/FirstRunSetup.tsx')).toContain("import { RecordMark } from '");
+  it('Login and first-run setup show the owner neon sign and brass primary buttons', () => {
+    // The brand on both front doors is the owner's neon sign file (asset rule): no text wordmark, no
+    // drawn record mark. Both stay brass-primary with no red field styling.
     for (const file of ['views/Login.tsx', 'components/FirstRunSetup.tsx']) {
       const s = src(file);
+      expect(s).toMatch(/import \{ NEON_SIGN_SRC \} from '[./]+(?:components\/)?layout\/NeonSign'/);
+      expect(s).toContain('src={NEON_SIGN_SRC}');
+      expect(s).not.toMatch(/RecordMark|RecordRing/);
       expect(s).not.toContain('BeetsLogo');
       expect(s).not.toMatch(/bg-red-700|focus:border-red-|ring-red-/);
       expect(s).toContain('bg-brass-500');
     }
-    expect(src('components/layout/Shell.tsx')).toContain("import { RecordMark } from '../RecordMark'");
+    // The header's wordmark is the neon sign now (record store Library); its record keeps the tonearm.
+    expect(src('components/layout/Shell.tsx')).toContain("import { NeonSign } from './NeonSign'");
   });
 
   it('no checkbox uses a red accent and no component uses a hex colour in a style prop', () => {

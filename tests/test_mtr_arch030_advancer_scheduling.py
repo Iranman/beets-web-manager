@@ -239,6 +239,7 @@ class ScheduleStartsOnlyUnderServerEntrypointTests(unittest.TestCase):
         self.assertNotIn(recovery_service.ADVANCER_SCHEDULE_NAME, jobs._schedules)
         self.assertNotIn("legacy-auto-scan", jobs._schedules)
         self.assertNotIn("transaction-reconcile", jobs._schedules)
+        self.assertNotIn("library-snapshot", jobs._schedules)
 
     def test_fresh_import_of_app_registers_no_schedule_at_all(self):
         """#631: in a clean process (no other test registering anything),
@@ -261,13 +262,24 @@ class ScheduleStartsOnlyUnderServerEntrypointTests(unittest.TestCase):
 
     def test_server_startup_registers_every_schedule(self):
         import app
+        import backend.library_service as ls
         import backend.transaction_service as ts
         tick = object()
+        # Every store is mocked: the real app-wide store must not get a live
+        # schedule from this test (the Library snapshot's would start walks
+        # in the middle of later tests).
         with mock.patch.object(app, "_legacy_local_scan_enabled", return_value=False), \
              mock.patch.object(recovery_service, "jobs") as mjobs, \
-             mock.patch.object(ts, "jobs") as tjobs:
+             mock.patch.object(ts, "jobs") as tjobs, \
+             mock.patch.object(ls, "jobs") as ljobs, \
+             mock.patch.dict(ls._snapshot_runtime):
             tjobs._transaction_reconcile_tick = tick
             app.start_background_schedules()
+        ljobs.every.assert_called_once()
+        from backend.app_runtime import jobs
+        self.assertNotIn("library-snapshot", jobs._schedules)  # nothing live leaked
+        self.assertEqual(ljobs.every.call_args.args[:3],
+                         ("library-snapshot", ls._SNAPSHOT_TICK_SECONDS, ls._library_snapshot_tick))
         mjobs.every.assert_called_once()
         self.assertEqual(mjobs.every.call_args.args[0], recovery_service.ADVANCER_SCHEDULE_NAME)
         self.assertEqual(mjobs.every.call_args.kwargs["initial_delay"],
