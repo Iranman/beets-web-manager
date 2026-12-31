@@ -4,7 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
-## Unreleased
+## v0.32.0 - 2026-12-31
+
+### Upgrade Notes
+
+- **A missing-track download is now refused when Lidarr already has every wanted recording on disk.** Web Manager matches Lidarr's track files by MusicBrainz recording ID; when all wanted recordings are already there but not in the Beets library, the download stops with `lidarr_has_files` and points to Tag+Import from disk instead of downloading them again (before, missing-track downloads ignored Lidarr's files). Nothing is imported automatically; use Tag+Import from disk for those files. A slow Lidarr now shows "Waiting for Lidarr" and is retried with backoff instead of failing the job at once with `lidarr_check_failed`. No configuration change is needed.
 
 ### Fixed
 
