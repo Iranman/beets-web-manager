@@ -1444,8 +1444,11 @@ class _AlbumDownloadRun:
             [] if req.existing_album_id else _normalise_wanted_tracks(self.release_tracks))
         if not wanted:
             if not req.existing_album_id:
-                self.log.append(f"[coordination] Lidarr album {self.lidarr_album_id} has files, but this "
-                                "release's tracklist is unknown, so no track is skipped.")
+                # Which recordings are missing cannot be told: never download over Lidarr's files.
+                raise DownloadRefused("lidarr_has_files", f"Lidarr album {self.lidarr_album_id} already has files "
+                                                          "and this release's tracklist is unknown, so which "
+                                                          "recordings are missing cannot be told; nothing was "
+                                                          "downloaded.")
             return
         on_disk = [t for t in wanted if _s(t.get("mb_trackid")).strip().lower() in held]
         if not on_disk:
@@ -5166,12 +5169,28 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
         def stopped() -> bool:
             return cancel_event is not None and cancel_event.is_set()
 
-        for item in items:
-            if item["outcome"]:
-                continue  # settled before the batch started
-            if stopped():
-                break
-            run_item(item, mode != "start")
+        def hold_unasked(item: Dict[str, Any]) -> None:
+            # Circuit breaker: Lidarr just did not answer another row, so this
+            # one is held without asking (and waiting on) Lidarr again.
+            log.append(f"[{item['index']}/{len(items)}] {item['artist']} - {item['album']}: held, Lidarr is "
+                       "not answering")
+            totals["skipped"] += 1
+            acquisition_batch.finish(item, "skipped", reason_code="lidarr_check_failed",
+                                     error=acquisition_batch.failure_reason("lidarr_check_failed"))
+            publish()
+
+        def run_pass(rows: List[Dict[str, Any]], recheck: bool) -> None:
+            lidarr_down = False
+            for item in rows:
+                if stopped():
+                    break
+                if lidarr_down:
+                    hold_unasked(item)
+                    continue
+                run_item(item, recheck)
+                lidarr_down = item["reason_code"] == "lidarr_check_failed"
+
+        run_pass([i for i in items if not i["outcome"]], mode != "start")  # rows settled before start are done
         # Rows Lidarr could not be asked about are held, never downloaded
         # unchecked: tried again after a wait, a bounded number of rounds.
         # One still unanswered stays a skip that "Retry failed" takes.
@@ -5190,15 +5209,19 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
             if cancel_event is None:
                 time.sleep(LIDARR_HOLD_WAIT_SECONDS)
             for item in held:
-                if stopped():
-                    break
-                # Back to pending: it never started a download, so it is not a failure twice.
-                totals["failed"] -= 1
-                totals["failures"] = [f for f in totals["failures"] if f["key"] != item["key"]]
+                # Back to pending, uncounted: a held row is counted once, by its last try.
+                if item["child_job_id"]:
+                    totals["failed"] -= 1
+                    totals["failures"] = [f for f in totals["failures"] if f["key"] != item["key"]]
+                else:
+                    totals["skipped"] -= 1
                 item.update(outcome=None, reason_code="", error="", wait_reason="", next_retry_at=None,
                             child_job_id="", child_seq=0, finished_at=None)
                 acquisition_batch.set_stage(item, "pending")
-                run_item(item, False)
+            run_pass(held, False)
+            for item in held:  # cancelled mid-round: rows not tried again keep their held state
+                if not item["outcome"]:
+                    hold_unasked(item)
         cancelled = stopped()
         for item in items:
             if not item["outcome"]:

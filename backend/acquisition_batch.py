@@ -202,8 +202,7 @@ REASON_SENTENCES: Dict[str, str] = {
     "lidarr_has_files": ("Lidarr already has the wanted recordings on disk, but the library does not track them, "
                          "so nothing was downloaded. Add them with Tag+Import from disk."),
     "lidarr_check_failed": ("Lidarr did not answer whether it already has or is getting this album, so nothing "
-                            "was downloaded. It is safe to try again: Download All retries it on its own, or "
-                            "start it again once Lidarr answers."),
+                            "was downloaded. It is safe to start it again once Lidarr answers."),
     "coordination_check_failed": ("The Review queue or staging could not be read to check for this album, so "
                                   "nothing was downloaded. Try again shortly."),
     "partly_present": ("Part of this album is now in the library, so nothing was downloaded. "

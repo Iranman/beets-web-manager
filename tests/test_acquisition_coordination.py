@@ -364,6 +364,12 @@ class RecordingCheckTests(_Case):
         job = self.finish(self.start())
         self.assertEqual((job.status, self.wanted), ("success", [[R3]]))
 
+    def test_lidarr_files_with_an_unknown_tracklist_refuse_a_whole_album(self):
+        """QA F1: which recordings are missing cannot be told, so Lidarr's files are not downloaded over."""
+        self.release = []
+        self.lidarr_tracks = _tracks(R1, R2, R3)
+        self.refused(self.start(), "lidarr_has_files")
+
     def test_a_wanted_track_without_a_recording_id_is_never_skipped(self):
         self.lidarr_tracks = _tracks(R1, R2, R3)
         job = self.finish(self.start(missing_tracks=[{"disc": 1, "track": 1, "title": "T1"}]))
@@ -444,7 +450,7 @@ class LidarrRetryTests(_Case):
         self.refused(job, "lidarr_check_failed")
         self.assertGreater(fake.call_count, 2)
         self.assertEqual(self.held_keys(), [])  # nothing left locked: starting it again works
-        self.assertIn("safe to try again", job.state.get("error_summary"))
+        self.assertIn("safe to start it again", job.state.get("error_summary"))
 
     def test_cancel_while_waiting_for_lidarr(self):
         with mock.patch.object(self.acq, "LIDARR_HOLD_SECONDS", 60), \
@@ -485,6 +491,22 @@ class LidarrRetryTests(_Case):
         self.assertEqual((row["outcome"], self.runs), ("already_present", [REL]))
         self.assertEqual((out["failed"], out["failures"]), (0, []))
         self.assertEqual(out["total"], out["success"] + out["failed"] + out["skipped"])
+
+    def test_download_all_stops_asking_lidarr_after_one_row_got_no_answer(self):
+        """QA N4: after one row's check fails, the rest of that pass is held
+        without asking Lidarr again; every row stays held and retryable."""
+        self.answers(ProviderResult("lidarr", O.UNAVAILABLE, message="unreachable: refused"))
+        self.block.set()
+        entries = [dict(self.entry(), key=f"room{n}") for n in range(3)]
+        with mock.patch.object(self.acq, "LIDARR_HOLD_WAIT_SECONDS", 0.05):
+            out = self.acq.run_download_batch(entries, method="slskd", skipped=0, label="t", job_metadata={},
+                                              job_ref={"job_id": "f" * 32}, log=[])
+        rows = out["batch"]["items"]
+        self.assertEqual([(r["outcome"], r["reason_code"]) for r in rows], [("skipped", "lidarr_check_failed")] * 3)
+        self.assertEqual([bool(r["child_job_id"]) for r in rows], [True, False, False])  # only the first asked
+        self.assertEqual(self.runs, [])
+        self.assertEqual(out["total"], out["success"] + out["failed"] + out["skipped"])
+        self.assertEqual((out["failed"], out["skipped"]), (1, 2))
 
     def test_download_all_never_downloads_a_row_lidarr_never_answers(self):
         self.answers(ProviderResult("lidarr", O.UNAVAILABLE, message="unreachable: refused"))
