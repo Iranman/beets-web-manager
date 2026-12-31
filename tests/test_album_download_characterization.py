@@ -556,7 +556,7 @@ class World:
             "_wait_for_child_job": spy("wait_import", self.wait_child),
             "_recovery_plex_sync_leg": spy("plex_leg", self.plex_leg),
             "acquisition_queue_mark_done": spy("queue_mark_done"),
-            "time": types.SimpleNamespace(time=lambda: 1700000000.0, sleep=spy("sleep")),
+            "time": types.SimpleNamespace(time=lambda: 1700000000.0, monotonic=lambda: 0.0, sleep=spy("sleep")),
             "uuid": types.SimpleNamespace(uuid4=lambda: types.SimpleNamespace(hex="f" * 32)),
         }
         carrier = {

@@ -32,6 +32,18 @@ def setUpModule():
     base.setUpModule()
 
 
+R1, R2, R3 = ("a1111111-1111-4111-8111-111111111111", "a2222222-2222-4222-8222-222222222222",
+              "a3333333-3333-4333-8333-333333333333")
+CLEAN = "c4444444-4444-4444-8444-444444444444"  # the clean edit: another recording of the same song
+
+
+def _tracks(*held, missing=()):
+    """Lidarr's tracks of its monitored release: ``held`` with a file, ``missing`` without."""
+    return ProviderResult("lidarr", O.CONFIRMED, data=[{"recording_id": r, "has_file": True, "title": "?"}
+                                                       for r in held] +
+                          [{"recording_id": r, "has_file": False, "title": "?"} for r in missing])
+
+
 def _lidarr_album(files=0):
     return ProviderResult("lidarr", O.CONFIRMED, data={
         "id": 5, "foreign_album_id": RG, "title": "Room 112", "monitored": True, "any_release_ok": True,
@@ -57,19 +69,22 @@ class _Case(_CacheCase):
         self.addCleanup(self.block.set)
         self.lidarr_album = ProviderResult("lidarr", O.NOT_CONFIGURED)
         self.lidarr_queue = ProviderResult("lidarr", O.CONFIRMED, data=[])
+        self.lidarr_tracks = ProviderResult("lidarr", O.CONFIRMED, data=[])
+        self.wanted = []  # the wanted tracks each download started with
 
         def resolve(run):
             run.resolved_mbid = run.req.mb_albumid
             run.resolved_release_group_id = self.groups.get(run.req.mb_albumid, "")
 
-        def download(run):  # the first step after every check: stands in for the provider call
+        def download(run, wanted=None, count=0):  # the first provider call after every check
             self.runs.append(run.req.mb_albumid)
+            self.wanted.append([t.get("mb_trackid") for t in run.job_wanted_tracks])
             while not self.block.wait(0.02):
                 if run.cancel_event is not None and run.cancel_event.is_set():
                     raise RuntimeError("cancelled")
             if self.download_error:
                 raise self.download_error
-            return {"ok": True, "already_complete": True}
+            return {"aldir": "", "files": []}
         acq = self.acq
         for patcher in (
             mock.patch.dict(os.environ, {"RECOVERY_CARRIER_STATE_DIR": str(self.tmp / "carriers")}),
@@ -78,7 +93,14 @@ class _Case(_CacheCase):
             mock.patch.object(acq, "slskd_configured", return_value=True),
             mock.patch.object(acq.beets_adapter, "find_albums_by_releasegroupid_strict", return_value=[]),
             mock.patch.object(acq._AlbumDownloadRun, "_resolve_release", resolve),
-            mock.patch.object(acq._AlbumDownloadRun, "_reconcile_existing_album", download),
+            mock.patch.object(acq._AlbumDownloadRun, "_download_slskd_selection", download),
+            mock.patch.object(acq._AlbumDownloadRun, "_finish_without_import",
+                              lambda run, result: {"ok": True, "already_complete": True}),
+            mock.patch.object(acq, "LIDARR_HOLD_SECONDS", 0.5),
+            mock.patch.object(acq, "LIDARR_CHECK_BUDGET_SECONDS", 0.5),
+            mock.patch.object(acq, "_LIDARR_CHECK_BACKOFF", (0.05,)),
+            mock.patch.object(acq.lidarr_service, "tracks_for_album",
+                              side_effect=lambda album_id: self.lidarr_tracks),
             mock.patch.object(acq.lidarr_service, "album_for_release_group",
                               side_effect=lambda rg: self.lidarr_album),
             mock.patch.object(acq.lidarr_service, "queue_for_album",
@@ -137,17 +159,6 @@ class LidarrSideTests(_Case):
         self.lidarr_queue = ProviderResult("lidarr", O.CONFIRMED, data=[{"id": 1, "album_id": 5,
                                                                           "status": "downloading"}])
         self.refused(self.start(), "lidarr_downloading")
-
-    def test_lidarr_already_has_its_files(self):
-        self.lidarr_album = _lidarr_album(files=14)
-        self.refused(self.start(), "lidarr_has_files")
-
-    def test_lidarr_files_do_not_block_missing_tracks_of_a_known_album(self):
-        """A recording-level download (wanted tracks) is not refused for the
-        files Lidarr has: the album's own tracks are checked by the library gate."""
-        self.lidarr_album = _lidarr_album(files=13)
-        job = self.finish(self.start(missing_tracks=[{"disc": 1, "track": 3, "title": "T3", "mb_trackid": REC}]))
-        self.assertEqual((job.status, self.runs), ("success", [REL]))
 
     def test_lidarr_that_cannot_answer_fails_closed(self):
         for outcome in (O.TRANSIENT_ERROR, O.UNAVAILABLE, O.AUTHENTICATION_ERROR, O.RATE_LIMITED, O.AMBIGUOUS):
@@ -286,3 +297,222 @@ class OneAcquisitionTests(_Case):
         self.block.clear()
         job = self.finish(self.start())
         self.assertEqual((job.status, self.runs), ("success", [REL]))
+
+
+class RecordingCheckTests(_Case):
+    """Answers 2 and 3: Lidarr's files are checked per recording (its
+    track?albumId=, foreignRecordingId + hasFile), never by album or title."""
+
+    def setUp(self):
+        super().setUp()
+        self.release = [{"disc": 1, "track": n, "title": f"T{n}", "mb_trackid": r}
+                        for n, r in enumerate((R1, R2, R3), 1)]
+        self.lidarr_album = _lidarr_album(files=1)
+        resolve = self.acq._AlbumDownloadRun._resolve_release
+
+        def with_tracks(run):
+            resolve(run)
+            run.release_tracks = [dict(t) for t in self.release]
+        patcher = mock.patch.object(self.acq._AlbumDownloadRun, "_resolve_release", with_tracks)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_lidarr_has_every_recording_of_the_album(self):
+        self.lidarr_tracks = _tracks(R1, R2, R3)
+        job = self.start()
+        self.refused(job, "lidarr_has_files")
+        self.assertIn("Tag+Import from disk", job.state.get("error_summary"))
+
+    def test_a_whole_album_downloads_only_what_lidarr_lacks(self):
+        self.lidarr_tracks = _tracks(R1, missing=(R2, R3))
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R2, R3]]))
+        self.assertTrue(any("already has 1 of the 3 wanted recording(s)" in line for line in job.log), job.log)
+
+    def test_lidarr_has_none_of_them(self):
+        for tracks in (_tracks(missing=(R1, R2, R3)), _tracks()):
+            with self.subTest(tracks=len(tracks.data)):
+                self.runs.clear(), self.wanted.clear()
+                self.lidarr_tracks = tracks
+                job = self.finish(self.start())
+                self.block.clear()
+                self.assertEqual((job.status, self.wanted), ("success", [[]]))  # the whole album
+
+    def test_missing_tracks_lidarr_holds_are_refused_with_import_from_disk(self):
+        """112 Forever: the wanted tracks are on disk (Lidarr has them), the
+        library does not track them: refuse, point at Tag+Import from disk."""
+        self.lidarr_tracks = _tracks(R1, R2, R3)
+        job = self.start(missing_tracks=[{"disc": 1, "track": 2, "title": "T2", "mb_trackid": R2}])
+        self.refused(job, "lidarr_has_files")
+
+    def test_a_clean_or_remix_recording_lidarr_lacks_is_downloaded(self):
+        """The album being in Lidarr is not the clean edit being there."""
+        self.lidarr_tracks = _tracks(R1, R2, R3)
+        job = self.finish(self.start(missing_tracks=[{"disc": 2, "track": 2, "title": "T2", "mb_trackid": CLEAN},
+                                                     {"disc": 1, "track": 3, "title": "T3", "mb_trackid": R3}]))
+        self.assertEqual((job.status, self.wanted), ("success", [[CLEAN]]))
+
+    def test_another_release_with_the_same_recordings_matches_by_recording_not_title(self):
+        """Lidarr monitors another release of the group (other titles, other
+        release id): its recordings still say what it holds."""
+        self.lidarr_album = ProviderResult("lidarr", O.CONFIRMED, data=dict(
+            _lidarr_album(files=2).data, releases=[{"id": 1, "foreign_release_id": REL2, "monitored": True}]))
+        self.lidarr_tracks = ProviderResult("lidarr", O.CONFIRMED, data=[
+            {"recording_id": R1, "has_file": True, "title": "Intro (Explicit)"},
+            {"recording_id": R2, "has_file": True, "title": "Something else"},
+            {"recording_id": "", "has_file": True, "title": "T3"}])  # same title, no recording: no match
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R3]]))
+
+    def test_lidarr_files_with_an_unknown_tracklist_refuse_a_whole_album(self):
+        """QA F1: which recordings are missing cannot be told, so Lidarr's files are not downloaded over."""
+        self.release = []
+        self.lidarr_tracks = _tracks(R1, R2, R3)
+        self.refused(self.start(), "lidarr_has_files")
+
+    def test_a_wanted_track_without_a_recording_id_is_never_skipped(self):
+        self.lidarr_tracks = _tracks(R1, R2, R3)
+        job = self.finish(self.start(missing_tracks=[{"disc": 1, "track": 1, "title": "T1"}]))
+        self.assertEqual((job.status, self.runs), ("success", [REL]))
+
+    def test_an_existing_album_is_narrowed_after_the_library_check(self):
+        """Missing tracks of a known album: what Beets has is dropped first,
+        then what Lidarr holds on disk; only the rest downloads."""
+        self.lidarr_tracks = _tracks(R2)
+        acq = self.acq
+        with mock.patch.object(acq._AlbumDownloadRun, "_library_gate", lambda run: None), \
+                mock.patch.object(acq, "_wanted_tracks_not_in_album",
+                                  side_effect=lambda album, mbid, wanted, log, strict: wanted[1:]) as library, \
+                mock.patch.object(acq._AlbumDownloadRun, "_recovery_create_carrier", lambda run: None):
+            job = self.finish(self.start(existing_album_id=13, missing_tracks=self.release))
+        library.assert_called_once()
+        self.assertEqual((job.status, self.wanted), ("success", [[R3]]))
+
+    def test_lidarr_not_configured_skips_the_check(self):
+        self.lidarr_album = ProviderResult("lidarr", O.NOT_CONFIGURED)
+        self.lidarr_tracks = _tracks(R1, R2, R3)
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+
+
+class LidarrRetryTests(_Case):
+    """Answer 1: a Lidarr that does not answer is asked again with backoff;
+    a download never starts without its answer."""
+
+    def answers(self, *results):
+        it = iter(results)
+        last = results[-1]
+        patcher = mock.patch.object(self.acq.lidarr_service, "album_for_release_group",
+                                    side_effect=lambda rg: next(it, last))
+        fake = patcher.start()
+        self.addCleanup(patcher.stop)
+        return fake
+
+    def test_a_timeout_then_an_answer_inside_the_budget_downloads(self):
+        timeout = ProviderResult("lidarr", O.TRANSIENT_ERROR, message="timed out")
+        fake = self.answers(timeout, timeout, _lidarr_album())
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.runs, fake.call_count), ("success", [REL], 3))
+        self.assertTrue(any("Waiting for Lidarr: the album lookup failed (transient_error: timed out)" in line
+                            for line in job.log), job.log)
+
+    def test_the_message_names_the_call_and_the_real_error(self):
+        for result, call, why in (
+                (ProviderResult("lidarr", O.TRANSIENT_ERROR, message="timed out"), "the album lookup",
+                 "transient_error: timed out"),
+                (ProviderResult("lidarr", O.UNAVAILABLE, message="HTTP 503", status_code=503), "the album lookup",
+                 "unavailable: HTTP 503"),
+                (ProviderResult("lidarr", O.UNAVAILABLE, message="unreachable: refused"), "the album lookup",
+                 "unavailable: unreachable: refused"),
+                (ProviderResult("lidarr", O.AUTHENTICATION_ERROR, message="HTTP 401", status_code=401),
+                 "the album lookup", "authentication_error: HTTP 401")):
+            with self.subTest(why=why):
+                self.runs.clear()
+                self.lidarr_album = result
+                job = self.start()
+                self.refused(job, "lidarr_check_failed")
+                self.assertTrue(any(f"Lidarr did not answer {call} ({why})" in line for line in job.log), job.log)
+        self.lidarr_album = _lidarr_album()
+        self.lidarr_tracks = ProviderResult("lidarr", O.TRANSIENT_ERROR, message="timed out")
+        job = self.start()
+        self.refused(job, "lidarr_check_failed")
+        self.assertTrue(any("Lidarr did not answer the track read (transient_error: timed out)" in line
+                            for line in job.log), job.log)
+
+    def test_an_authentication_failure_is_not_retried(self):
+        fake = self.answers(ProviderResult("lidarr", O.AUTHENTICATION_ERROR, message="HTTP 401"))
+        self.refused(self.start(), "lidarr_check_failed")
+        self.assertEqual(fake.call_count, 1)
+
+    def test_a_standalone_download_holds_for_lidarr_then_stays_retryable(self):
+        fake = self.answers(ProviderResult("lidarr", O.TRANSIENT_ERROR, message="timed out"))
+        job = self.start()
+        self.refused(job, "lidarr_check_failed")
+        self.assertGreater(fake.call_count, 2)
+        self.assertEqual(self.held_keys(), [])  # nothing left locked: starting it again works
+        self.assertIn("safe to start it again", job.state.get("error_summary"))
+
+    def test_cancel_while_waiting_for_lidarr(self):
+        with mock.patch.object(self.acq, "LIDARR_HOLD_SECONDS", 60), \
+                mock.patch.object(self.acq, "_LIDARR_CHECK_BACKOFF", (30.0,)):
+            self.answers(ProviderResult("lidarr", O.TRANSIENT_ERROR, message="timed out"))
+            job = self.start()
+            deadline = time.time() + 5
+            while time.time() < deadline and not any("Waiting for Lidarr" in line for line in job.log):
+                time.sleep(0.01)
+            job.kill()
+            job._thread.join(10)
+        self.assertEqual((job.status, self.runs, self.held_keys()), ("cancelled", [], []))
+
+    def entry(self):
+        return {"key": "room", "artist": "112", "album": "Room 112", "year": "", "mbid": REL,
+                "release_group_id": RG, "local_track_count": 0, "expected_track_count": 14,
+                "payload": {"artist": "112", "album": "Room 112", "mb_albumid": REL, "method": "slskd",
+                            "auto_import": False}}
+
+    def batch(self, log=None):
+        self.block.set()
+        with mock.patch.object(self.acq, "LIDARR_HOLD_WAIT_SECONDS", 0.05):
+            return self.acq.run_download_batch([self.entry()], method="slskd", skipped=0, label="t",
+                                               job_metadata={}, job_ref={"job_id": "f" * 32},
+                                               log=[] if log is None else log)
+
+    def test_download_all_holds_the_row_and_tries_it_again(self):
+        """Lidarr is down for the row's first child (it gives up after its
+        budget); once the batch holds the row, Lidarr answers and the retry downloads."""
+        log = []
+        down = ProviderResult("lidarr", O.TRANSIENT_ERROR, message="timed out")
+        held = lambda: any("for Lidarr, then trying 1 held album(s) again" in line for line in log)
+        fake = self.answers(down)
+        fake.side_effect = lambda rg: _lidarr_album() if held() else down
+        out = self.batch(log)
+        row = out["batch"]["items"][0]
+        self.assertTrue(held(), log)
+        self.assertEqual((row["outcome"], self.runs), ("already_present", [REL]))
+        self.assertEqual((out["failed"], out["failures"]), (0, []))
+        self.assertEqual(out["total"], out["success"] + out["failed"] + out["skipped"])
+
+    def test_download_all_stops_asking_lidarr_after_one_row_got_no_answer(self):
+        """QA N4: after one row's check fails, the rest of that pass is held
+        without asking Lidarr again; every row stays held and retryable."""
+        self.answers(ProviderResult("lidarr", O.UNAVAILABLE, message="unreachable: refused"))
+        self.block.set()
+        entries = [dict(self.entry(), key=f"room{n}") for n in range(3)]
+        with mock.patch.object(self.acq, "LIDARR_HOLD_WAIT_SECONDS", 0.05):
+            out = self.acq.run_download_batch(entries, method="slskd", skipped=0, label="t", job_metadata={},
+                                              job_ref={"job_id": "f" * 32}, log=[])
+        rows = out["batch"]["items"]
+        self.assertEqual([(r["outcome"], r["reason_code"]) for r in rows], [("skipped", "lidarr_check_failed")] * 3)
+        self.assertEqual([bool(r["child_job_id"]) for r in rows], [True, False, False])  # only the first asked
+        self.assertEqual(self.runs, [])
+        self.assertEqual(out["total"], out["success"] + out["failed"] + out["skipped"])
+        self.assertEqual((out["failed"], out["skipped"]), (1, 2))
+
+    def test_download_all_never_downloads_a_row_lidarr_never_answers(self):
+        self.answers(ProviderResult("lidarr", O.UNAVAILABLE, message="unreachable: refused"))
+        out = self.batch()
+        row = out["batch"]["items"][0]
+        self.assertEqual((row["outcome"], row["reason_code"], self.runs), ("skipped", "lidarr_check_failed", []))
+        self.assertTrue(self.acq.acquisition_batch.retry_eligible(row["outcome"], row["reason_code"],
+                                                                  "retry_failed"))
+        self.assertEqual(out["total"], out["success"] + out["failed"] + out["skipped"])
