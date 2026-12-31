@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -27,7 +28,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 log = logging.getLogger("beets.embedded")
 
@@ -98,6 +99,15 @@ import:
   copy: yes
   resume: ask
   duplicate_action: skip
+
+# Artist folder = "<MusicBrainz name> (<artist MBID>)" from $canonical_artist, never
+# the tags' credit text (ADR 0008); album folder = "Album (YYYY) {{release group}}".
+# Same templates as config.yaml.example.
+paths:
+  default: "$canonical_artist/$album (%left{{$year,4}})%if{{$mb_releasegroupid, {{$mb_releasegroupid$}}}}/$albumartist - $album - %right{{00$track,2}} - $title"
+  singleton: "$canonical_artist/$album (%left{{$year,4}})%if{{$mb_releasegroupid, {{$mb_releasegroupid$}}}}/$artist - $album - %right{{00$track,2}} - $title ($disc)%if{{$mb_artistid,{{$mb_artistid$}}}}"
+  comp: "$canonical_artist/$album (%left{{$year,4}})%if{{$mb_releasegroupid, {{$mb_releasegroupid$}}}}/$albumartist - $album - %right{{00$track,2}} - $title"
+  albumtype_single: "$canonical_artist/%if{{$year,%left{{$year,4}} - }}$album [Single]/%right{{00$track,2}} - $title"
 """
 
 
@@ -130,8 +140,9 @@ def write_starter_config_if_missing() -> Optional[str]:
     """Write a curated starter ``config.yaml`` on a fresh install, only when no
     Beets config file exists yet. Returns the path written, or None if one was
     already present or the write failed (fail-safe: never raises, never
-    overwrites). This is the one place the app writes the user's config; every
-    other path treats it as read-only (docs/adr/0006-embedded-beets.md)."""
+    overwrites). With the one-time ``migrate_artist_path_template`` (ADR 0008),
+    the only places the app writes the user's config at startup; every other path
+    treats it as read-only (docs/adr/0006-embedded-beets.md)."""
     tmp = None
     try:
         # Imports live inside the try so an (essentially impossible) import
@@ -213,8 +224,111 @@ def write_starter_config_if_missing() -> Optional[str]:
         return None
 
 
+#: ADR 0008. The artist component every earlier shipped template used (credit
+#: text + the first credited MBID), and its replacement.
+LEGACY_ARTIST_COMPONENT = "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}"
+CANONICAL_ARTIST_COMPONENT = "$canonical_artist"
+PATH_MIGRATION_STATE = "beets_path_migration.json"
+_PATH_ENTRY_RE = re.compile(r"^(?P<head>[ \t]+(?P<key>[^\s#].*?):[ \t]+(?P<q>[\"']?))(?P<value>.*)$")
+
+
+def _rewrite_paths_block(text: str) -> Tuple[str, List[str]]:
+    """``text`` with each ``paths:`` entry that starts with the legacy artist
+    component rewritten to ``$canonical_artist``; every other byte unchanged."""
+    lines = text.splitlines(keepends=True)
+    in_paths, rewritten = False, []
+    for i, line in enumerate(lines):
+        body = line.rstrip("\r\n")
+        if body[:1] not in ("", " ", "\t", "#"):
+            in_paths = body.split("#", 1)[0].strip() == "paths:"
+            continue
+        m = _PATH_ENTRY_RE.match(body) if in_paths else None
+        if m and m.group("value").startswith(LEGACY_ARTIST_COMPONENT + "/"):
+            head = m.group("head")
+            lines[i] = head + CANONICAL_ARTIST_COMPONENT + line[len(head) + len(LEGACY_ARTIST_COMPONENT):]
+            rewritten.append(m.group("key").strip().strip("\"'"))
+    return "".join(lines), rewritten
+
+
+def migrate_artist_path_template(config_path: str, state_dir: Optional[str] = None) -> Dict[str, Any]:
+    """One-time, idempotent rewrite of the old shipped artist folder component
+    in Beets' ``config.yaml`` (ADR 0008).
+
+    Only a ``paths:`` entry that starts with exactly ``LEGACY_ARTIST_COMPONENT/``
+    changes, and only that component: the album and track parts, every other
+    setting, comments and formatting stay byte-identical. A custom template is
+    never touched (the self-test names it instead). The file is backed up first
+    (``config.yaml.bak-canonical-artist-<timestamp>``, mode 0600: it may hold
+    tokens), the result must parse to the same YAML apart from those entries,
+    and the outcome is recorded in ``WEB_MANAGER_DATA_DIR/beets_path_migration.json``.
+    Once recorded it never runs again, so a template the user sets back later
+    is respected. Never raises."""
+    import json
+    from pathlib import Path
+    state_dir = state_dir or os.environ.get("WEB_MANAGER_DATA_DIR") or ""
+    state = Path(state_dir) / PATH_MIGRATION_STATE if state_dir else None
+    try:
+        if state is None:  # nowhere to record it, so it would re-run on every start: leave config.yaml alone
+            return {"rewritten": [], "ran": False, "skipped": "no_state_dir"}
+        if state.is_file():
+            return {**json.loads(state.read_text(encoding="utf-8")), "ran": False}
+        if not os.path.isfile(config_path):
+            return {"rewritten": [], "ran": False}
+        if os.path.islink(config_path):  # never write through a link; the self-test names the template
+            return {"rewritten": [], "ran": False, "skipped": "symlink"}
+        with open(config_path, encoding="utf-8", newline="") as fh:
+            text = fh.read()
+        new_text, rewritten = _rewrite_paths_block(text)
+        report: Dict[str, Any] = {"version": 1, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                                  "rewritten": rewritten, "backup": ""}
+        if rewritten:
+            import yaml
+            from backend.config_layers import create_private_file, replace_private_file
+            before, after = yaml.safe_load(text), yaml.safe_load(new_text)
+            for key in rewritten:
+                old = before["paths"][key]
+                before["paths"][key] = CANONICAL_ARTIST_COMPONENT + old[len(LEGACY_ARTIST_COMPONENT):]
+            if before != after:  # a layout this line editor misread: change nothing
+                log.warning("Beets path template migration skipped: the rewrite changed more than paths")
+                return {"rewritten": [], "ran": False, "error": "verify_failed"}
+            mode = stat.S_IMODE(os.stat(config_path).st_mode)
+            name = os.path.basename(config_path)
+            # A rewrite that failed on an earlier start left a backup of this same
+            # text: reuse it instead of adding another one on every start.
+            backup = next((p for p in sorted(Path(config_path).parent.glob(f"{name}.bak-canonical-artist-*"))
+                           if p.is_file() and p.read_bytes() == text.encode("utf-8")), None)
+            if backup is None:
+                backup = create_private_file(
+                    Path(config_path).with_name(f"{name}.bak-canonical-artist-{time.strftime('%Y%m%d-%H%M%S')}"),
+                    text, unique=True)
+            replace_private_file(Path(config_path), new_text)
+            try:
+                os.chmod(config_path, mode)
+            except OSError as ex:  # the rewrite stands; record it either way
+                log.warning("Beets config %s: could not restore mode %o (%s)", config_path, mode, type(ex).__name__)
+            report["backup"] = backup.name
+            log.warning("Beets config %s: the artist folder of path format(s) %s now uses $canonical_artist "
+                        "(backup: %s)", config_path, ", ".join(rewritten), backup.name)
+        from backend.json_state import atomic_write_json
+        atomic_write_json(state, report)
+        return {**report, "ran": True}
+    except Exception as ex:
+        log.warning("Beets path template migration skipped (%s)", type(ex).__name__)
+        return {"rewritten": [], "ran": False, "error": type(ex).__name__}
+
+
+def legacy_artist_path_formats(path_formats: List[Tuple[str, str]]) -> List[str]:
+    """Path format keys whose artist folder is built from tag text instead of
+    ``$canonical_artist`` (their first path component names an artist field)."""
+    return [key for key, fmt in path_formats
+            if CANONICAL_ARTIST_COMPONENT not in fmt and "artist" in fmt.split("/", 1)[0]]
+
+
 _init_lock = threading.Lock()
 _engine: Optional["EmbeddedBeets"] = None
+#: Beets' config sources before an engine first read the user's config.yaml;
+#: reset() restores them so a test's config cannot leak into the next test.
+_config_sources_before: Optional[list] = None
 _failed_status: Optional[Dict[str, Any]] = None
 _lock_fd: Optional[int] = None
 _probe_cache: Dict[str, Any] = {"at": None, "url": ""}
@@ -306,6 +420,10 @@ class EmbeddedBeets:
         config_path = ""
         try:
             config_path = os.fsdecode(config.user_config_path())
+            self.path_migration = migrate_artist_path_template(config_path)  # ADR 0008, before Beets reads it
+            global _config_sources_before
+            if _config_sources_before is None:
+                _config_sources_before = [list(config.sources), getattr(config, "_materialized", True)]
             config.read(user=True, defaults=True)
             if not os.path.isfile(config_path):
                 # Fresh install: the layout the stock Beets container created
@@ -362,7 +480,8 @@ class EmbeddedBeets:
                "at musiclibrary.blb beside it and MUSIC_ROOT as the music folder. If you have a "
                "Beets setup, mount its /config folder (with config.yaml) there.", severity="warning")
 
-        # In-memory overlays only; the user's config.yaml is never rewritten.
+        # In-memory overlays only; the file itself is only touched by the one-time
+        # migrate_artist_path_template above.
         # web and webmanager are required, so `disabled_plugins` cannot remove them.
         config["plugins"].set(configured + [p for p in _REQUIRED_PLUGINS if p not in configured])
         config["disabled_plugins"].set([p for p in disabled if p not in _REQUIRED_PLUGINS])
@@ -407,6 +526,23 @@ class EmbeddedBeets:
         _check(checks, "musicbrainz_not_loaded", "musicbrainz" in loaded,
                "The musicbrainz plugin is not loaded, so Beets has no metadata source and "
                "imports cannot find matches. " + mb_fix, severity="warning")
+
+        # ADR 0008: a template that names the artist folder from tag text makes a
+        # folder per credit. The user's template is theirs: say so, never rewrite it.
+        try:
+            path_formats = [(str(k), v.as_str()) for k, v in config["paths"].items()]
+        except Exception:
+            path_formats = []
+        legacy_paths = legacy_artist_path_formats(path_formats)
+        _check(checks, "artist_path_template_custom", not legacy_paths,
+               f"Beets' path format(s) {', '.join(legacy_paths)} name the artist folder from the tags' "
+               "artist text, so each credit (\"A feat. B\", \"A & C\") gets its own folder. To keep one "
+               "verified folder per artist, start them with $canonical_artist/ in config.yaml "
+               "(docs/CONFIGURATION.md, \"Artist folders\"). Web Manager does not change a custom template"
+               + {"symlink": ", and did not migrate config.yaml because it is a symbolic link.",
+                  "no_state_dir": ", and did not migrate config.yaml because WEB_MANAGER_DATA_DIR is not set.",
+                  }.get((getattr(self, "path_migration", None) or {}).get("skipped"), "."),
+               severity="warning")
 
         existed = os.path.isfile(dbpath)
         lib = None
@@ -494,7 +630,9 @@ class EmbeddedBeets:
         self._bind()
         plugins.send("library_opened", lib=lib)
         self.status = _summary(checks, beets_version=version, loaded_plugins=loaded,
-                               library_path=dbpath, library_directory=directory)
+                               library_path=dbpath, library_directory=directory,
+                               path_formats=[list(p) for p in path_formats],
+                               path_migration={k: self.path_migration.get(k) for k in ("rewritten", "backup", "at")})
         for c in checks + second_writers():
             if not c["ok"]:
                 (log.error if c["severity"] == "error" else log.warning)("Beets self-test %s: %s", c["code"], c["message"])
@@ -728,9 +866,15 @@ def public_status() -> Dict[str, Any]:
 
 def reset() -> None:
     """Forget the engine (tests; a restart does the same in production)."""
-    global _engine, _failed_status, _lock_fd
+    global _engine, _failed_status, _lock_fd, _config_sources_before
     with _init_lock:
         _engine = None
+        if _config_sources_before is not None:
+            from beets import config
+            config.sources[:], materialized = _config_sources_before
+            if hasattr(config, "_materialized"):
+                config._materialized = materialized
+            _config_sources_before = None
         _failed_status = None
         _probe_cache.update(at=None, url="")
         if _lock_fd is not None:

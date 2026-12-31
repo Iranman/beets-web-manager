@@ -261,6 +261,14 @@ def destination_preview():
     rewrites = _plugin_field_rewrites()
 
     reasons = set()
+    from . import canonical_path
+    if "mb_albumartistid" in album and canonical_path.uses_field(lib):
+        held = canonical_path.hold_reason(album, singleton=False, lib=lib)  # resolves a cache miss
+        if held:
+            reasons.add(f"The artist folder ($canonical_artist) does not resolve ({held['reason']}); "
+                        "Beets would hold this import for Review")
+        else:
+            known.add(canonical_path.FIELD)
     placed = []
     selected = (None, None)
     # Parsed once per request; Beets checks them in this order.

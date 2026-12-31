@@ -145,50 +145,70 @@ def run_mbsync(
     changed_albums = 0
     skipped_items = 0
     skipped_albums = 0
+    target = ""
+
+    from . import canonical_path
 
     try:
-        for iid in item_ids or []:
-            item = lib.get_item(int(iid))
-            if not item:
-                skipped_items += 1
-                continue
-            if not getattr(item, "mb_trackid", ""):
-                # Upstream mbsync skips singletons without mb_trackid
-                skipped_items += 1
-                continue
+        # ADR 0008: mbsync applies MusicBrainz's data and moves each changed
+        # file before writing or storing it. Under checked_moves the field
+        # resolves the artist the release assigns (one lookup per artist) at
+        # that move, and an unresolved one raises before anything is moved,
+        # written or stored. The stored artist (the common case) is resolved
+        # before mbsync opens its transaction, so that lookup does not hold
+        # Beets' DB lock; only an artist the release changes is looked up inside.
+        with canonical_path.checked_moves():
+            for iid in item_ids or []:
+                target = f"item {int(iid)}"
+                item = lib.get_item(int(iid))
+                if not item:
+                    skipped_items += 1
+                    continue
+                if not getattr(item, "mb_trackid", ""):
+                    # Upstream mbsync skips singletons without mb_trackid
+                    skipped_items += 1
+                    continue
 
-            # Capture baseline values to accurately detect changes
-            before_vals = {k: item[k] for k in ("title", "artist", "album", "year", "track", "mb_trackid") if k in item}
-            plugin.singletons(lib, [f"id:{int(iid)}"], move, pretend, write)
-            processed_items += 1
+                # Capture baseline values to accurately detect changes
+                before_vals = {k: item[k] for k in ("title", "artist", "album", "year", "track", "mb_trackid") if k in item}
+                if move:  # warm the stored artist outside mbsync's DB transaction (lock)
+                    canonical_path.check(lib, item)
+                plugin.singletons(lib, [f"id:{int(iid)}"], move, pretend, write)
+                processed_items += 1
 
-            refreshed = lib.get_item(int(iid))
-            if refreshed:
-                after_vals = {k: refreshed[k] for k in before_vals}
-                if after_vals != before_vals:
-                    changed_items += 1
+                refreshed = lib.get_item(int(iid))
+                if refreshed:
+                    after_vals = {k: refreshed[k] for k in before_vals}
+                    if after_vals != before_vals:
+                        changed_items += 1
 
-        for aid in album_ids or []:
-            album = lib.get_album(int(aid))
-            if not album:
-                skipped_albums += 1
-                continue
-            if not getattr(album, "mb_albumid", ""):
-                # Upstream mbsync skips albums without mb_albumid
-                skipped_albums += 1
-                continue
+            for aid in album_ids or []:
+                target = f"album {int(aid)}"
+                album = lib.get_album(int(aid))
+                if not album:
+                    skipped_albums += 1
+                    continue
+                if not getattr(album, "mb_albumid", ""):
+                    # Upstream mbsync skips albums without mb_albumid
+                    skipped_albums += 1
+                    continue
 
-            # Capture baseline album values
-            before_vals = {k: album[k] for k in ("album", "albumartist", "year", "mb_albumid") if k in album}
-            plugin.albums(lib, [f"id:{int(aid)}"], move, pretend, write)
-            processed_albums += 1
+                # Capture baseline album values
+                before_vals = {k: album[k] for k in ("album", "albumartist", "year", "mb_albumid") if k in album}
+                if move:  # warm the stored artist outside mbsync's DB transaction (lock)
+                    canonical_path.check(lib, album)
+                plugin.albums(lib, [f"id:{int(aid)}"], move, pretend, write)
+                processed_albums += 1
 
-            refreshed_album = lib.get_album(int(aid))
-            if refreshed_album:
-                after_vals = {k: refreshed_album[k] for k in before_vals}
-                if after_vals != before_vals:
-                    changed_albums += 1
+                refreshed_album = lib.get_album(int(aid))
+                if refreshed_album:
+                    after_vals = {k: refreshed_album[k] for k in before_vals}
+                    if after_vals != before_vals:
+                        changed_albums += 1
 
+    except canonical_path.CanonicalArtistUnresolved as ex:  # a refusal, not an incompatible plugin
+        ex.target = target
+        raise
     except Exception as ex:
         raise PluginIncompatibleError(f"mbsync plugin call failed: {type(ex).__name__}") from ex
 

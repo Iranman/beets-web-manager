@@ -119,6 +119,9 @@ IMPORT_REFUSAL_REASONS: Dict[str, bool] = {
     # import_action_on_error: skip) vetoed THIS copy -- a copy-specific refusal,
     # so acquisition tries another peer/source (same class as no_strong_match).
     "beets_plugin_skip": True,
+    # ADR 0008: the webmanager plugin held the import because the album's artist
+    # folder ($canonical_artist) did not resolve. Not about this copy.
+    "beets_canonical_artist_unresolved": False,
 }
 #: The plugin's skip reason -> its IMPORT_REFUSAL_REASONS code (#428).
 BEETS_SKIP_REASON_CODES: Dict[str, str] = {
@@ -126,6 +129,7 @@ BEETS_SKIP_REASON_CODES: Dict[str, str] = {
     "no_candidates": "beets_no_candidates",
     "duplicate": "beets_duplicate",
     "plugin_skip": "beets_plugin_skip",  # #444: a before_choice veto of this copy
+    "canonical_artist_unresolved": "beets_canonical_artist_unresolved",  # ADR 0008
 }
 #: A missing-track fill imported but its merge into the existing album did not
 #: complete. Terminal for the whole acquisition: every further peer or direct
@@ -145,6 +149,8 @@ _REFUSAL_CODE_RE = re.compile(
     r"|Could not merge the imported track\(s\) into the existing album \[reason_code=(existing_album_merge_failed)\]"
     r"|Beets could not confidently match this source to the selected MusicBrainz release "
     r"\[reason_code=(beets_[a-z_]+)\]"
+    r"|The album's artist folder could not be verified from its MusicBrainz artist ID \([a-z_]+\) "
+    r"\[reason_code=(beets_canonical_artist_unresolved)\]"
     r")"
 )
 
@@ -156,7 +162,7 @@ def import_refusal_reason_code(message: Any) -> str:
         return ""
     if match.group(2):
         return EXISTING_ALBUM_MERGE_FAILED
-    code = match.group(1) or match.group(3)
+    code = match.group(1) or match.group(3) or match.group(4)
     return code if code in IMPORT_REFUSAL_REASONS else ""
 
 

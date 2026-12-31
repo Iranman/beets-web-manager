@@ -77,3 +77,10 @@ class WebManagerPlugin(BeetsPlugin):
         self.register_listener("import_task_created", on_import_task_created)
         # Which albums this request imported (not a library-wide count).
         self.register_listener("album_imported", on_album_imported)
+        # $canonical_artist (ADR 0008): the artist folder from the verified MBID,
+        # never the credit text; unresolved imports are held for Review.
+        from . import canonical_path
+        self.template_fields[canonical_path.FIELD] = canonical_path.item_field
+        self.album_template_fields[canonical_path.FIELD] = canonical_path.album_field
+        self.register_listener("import_task_created", canonical_path.on_import_task_created)
+        self.register_listener("import_task_choice", canonical_path.on_import_task_choice)

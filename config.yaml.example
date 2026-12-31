@@ -25,11 +25,11 @@ convert:
     threads: 1
 
 paths:
-    default: "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$albumartist - $album - %right{00$track,2} - $title"
-    singleton: "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$artist - $album - %right{00$track,2} - $title ($disc)%if{$mb_artistid,{$mb_artistid$}}"
-    comp: "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$albumartist - $album - %right{00$track,2} - $title"
+    default: "$canonical_artist/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$albumartist - $album - %right{00$track,2} - $title"
+    singleton: "$canonical_artist/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$artist - $album - %right{00$track,2} - $title ($disc)%if{$mb_artistid,{$mb_artistid$}}"
+    comp: "$canonical_artist/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$albumartist - $album - %right{00$track,2} - $title"
     albumtype_soundtrack: Soundtracks/$album (%left{$year,4})/$albumartist - $album - %right{00$track,2} - $title
-    albumtype_single: "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}/%if{$year,%left{$year,4} - }$album [Single]/%right{00$track,2} - $title"
+    albumtype_single: "$canonical_artist/%if{$year,%left{$year,4} - }$album [Single]/%right{00$track,2} - $title"
 
 import:
     write: yes

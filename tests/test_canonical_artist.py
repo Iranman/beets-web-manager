@@ -137,6 +137,15 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(self.fetch.call_count, 1)
         self.assertEqual(json.loads(self.cache_path.read_text("utf-8"))["version"], ca.CACHE_VERSION)
 
+    def test_unwritable_cache_keeps_the_verified_name(self):
+        with mock.patch.object(ca, "atomic_write_json", side_effect=PermissionError("/web-manager-data")), \
+                self.assertLogs("backend.canonical_artist", "WARNING") as logs:
+            r = self.resolve([CHAINZ], "2 Chainz")
+            again = self.resolve([CHAINZ], "2 Chainz")
+        self.assertEqual(r.folder_name, f"2 Chainz ({CHAINZ})")
+        self.assertEqual((again.source, self.fetch.call_count), ("cache", 1))  # kept in memory
+        self.assertNotIn("/web-manager-data", "".join(logs.output))  # file name only
+
     def test_provider_failures_are_review_and_never_cached(self):
         for outcome, reason in ((pb.ProviderOutcome.UNAVAILABLE, ca.PROVIDER_UNAVAILABLE),
                                 (pb.ProviderOutcome.RATE_LIMITED, ca.PROVIDER_RATE_LIMITED),

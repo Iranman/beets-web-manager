@@ -22,6 +22,7 @@ never cached and never guessed around.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -40,6 +41,7 @@ import backend.provider_boundary as provider_boundary
 # side effects (tests/test_canonical_artist.py checks it in a fresh interpreter).
 from backend.json_state import atomic_write_json, load_json_object
 
+LOG = logging.getLogger(__name__)
 _MB_UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
 
 
@@ -154,7 +156,11 @@ class ArtistNameCache:
         with self._lock:
             entries = self._load()
             entries[mbid] = {"name": name, "disambiguation": disambiguation, "fetched_at": int(time.time())}
-            atomic_write_json(self.path, {"version": CACHE_VERSION, "artists": entries}, ensure_ascii=False)
+            try:
+                atomic_write_json(self.path, {"version": CACHE_VERSION, "artists": entries}, ensure_ascii=False)
+            except OSError as ex:  # keep the verified name in memory; never lose a successful lookup
+                LOG.warning("Artist name cache %s could not be written (%s); keeping it in memory only",
+                            self.path.name, type(ex).__name__)
 
 
 _default_cache: Optional[ArtistNameCache] = None

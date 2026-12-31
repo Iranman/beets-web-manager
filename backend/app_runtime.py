@@ -659,7 +659,11 @@ def _read_beets_plugin_list(config_path: str = "/config/config.yaml") -> List[st
     return plugins
 
 
-_ARTIST_FOLDER_PATH_TEMPLATE = "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}"
+# ADR 0008: the artist folder is "<MusicBrainz name> (<artist MBID>)" from the
+# webmanager plugin's $canonical_artist field, never the credit text. The old
+# shipped component is rewritten by beets_embedded.migrate_artist_path_template.
+_LEGACY_ARTIST_FOLDER_PATH_TEMPLATE = "$albumartist%if{$mb_albumartistid, ($mb_albumartistid),}"
+_ARTIST_FOLDER_PATH_TEMPLATE = "$canonical_artist"
 
 
 _SINGLE_TRACK_PATH_TEMPLATE = _ARTIST_FOLDER_PATH_TEMPLATE + "/$album (%left{$year,4})%if{$mb_releasegroupid, {$mb_releasegroupid$}}/$artist - $album - %right{00$track,2} - $title ($disc)%if{$mb_artistid,{$mb_artistid$}}"

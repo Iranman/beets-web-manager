@@ -39,6 +39,7 @@ ALLOWED_ITEM_FIELDS: Set[str] = {
     "mb_albumid",
     "mb_artistid",
     "mb_albumartistid",
+    "mb_albumartistids",  # ADR 0008 resolves the folder from the list; correct both together
     "mb_releasegroupid",
     "acoustid_fingerprint",
     "acoustid_id",
@@ -79,6 +80,7 @@ ALLOWED_ALBUM_FIELDS: Set[str] = {
     "mb_albumid",
     "mb_artistid",
     "mb_albumartistid",
+    "mb_albumartistids",  # ADR 0008 resolves the folder from the list; correct both together
     "mb_releasegroupid",
     "original_year",
     "original_month",

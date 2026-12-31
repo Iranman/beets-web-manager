@@ -106,3 +106,6 @@ CLAUDE.local.md
 
 # beets in-memory test fixture backups leaked into cwd
 *-before-*.bak
+
+# Stray test temp dirs (tests use the system temp dir)
+bwm_wb01_edition_*/

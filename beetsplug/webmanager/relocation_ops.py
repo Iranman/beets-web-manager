@@ -152,6 +152,10 @@ def _check_relocate(lib, data: Dict[str, Any]) -> Tuple[Any, Dict[str, Any]]:
         raise _no("album not found", "ALBUM_NOT_FOUND")
     if ops.album_identity_blank(album):  # D3: never "/music/ (0000)/ -  - 01 - ..."
         raise _no("the album has no artist or album name to place it under", "BLANK_IDENTITY")
+    from . import canonical_path
+    held = canonical_path.check(lib, album)
+    if held:  # ADR 0008: never a credit-text artist folder
+        raise _no(f"no verified artist folder for the album ({held['reason']})", canonical_path.REFUSAL_CODE)
     before = _state(lib, album)
     expected = {str(k): _abs(lib, v) for k, v in (data.get("expected_paths") or {}).items()}
     if not expected or expected != before["items"]:
