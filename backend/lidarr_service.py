@@ -181,12 +181,31 @@ def _album(raw: Any, rgid: str = "") -> Dict[str, Any]:
             "track_count": stats.get("trackCount") if isinstance(stats.get("trackCount"), int) else None}
 
 
+#: release group -> Lidarr album id, learned from earlier lookups. Lidarr's
+#: list form of /album computes statistics for every artist (a cache that
+#: every Lidarr import clears), so a known id is read through /album/{id},
+#: whose statistics are per artist. Re-checked by foreignAlbumId every time.
+_album_ids: Dict[str, int] = {}
+
+
 def album_for_release_group(rgid: str) -> ProviderResult:
     """Lidarr's album for release group ``rgid``: CONFIRMED with the album,
     NO_RESULT when Lidarr has none, AMBIGUOUS when it has several."""
     rgid = str(rgid or "").strip().lower()
     if not _rt._MB_UUID_RE.match(rgid):
         return _fail(ProviderOutcome.REJECTED, "not a release group id")
+    known = _album_ids.get(rgid)
+    if known:
+        def one(data: Any) -> Any:
+            rec = _obj(data, "album")
+            return _album(rec, rgid) if str(rec.get("foreignAlbumId") or "").strip().lower() == rgid else None
+
+        result = lidarr_read(f"/api/v1/album/{known}", shape=one)
+        if result.outcome is ProviderOutcome.CONFIRMED:
+            return result
+        if result.outcome is not ProviderOutcome.NO_RESULT and result.status_code not in (404, 410):
+            return result
+        _album_ids.pop(rgid, None)  # gone or now another album: look it up again
 
     def shape(data: Any) -> Any:
         albums = [_album(a, rgid) for a in _list(data, "albums")]
@@ -198,6 +217,7 @@ def album_for_release_group(rgid: str) -> ProviderResult:
             return ProviderResult("lidarr", ProviderOutcome.AMBIGUOUS, data=result.data,
                                   message="several Lidarr albums share this release group")
         result.data = result.data[0]
+        _album_ids[rgid] = result.data["id"]
     return result
 
 
@@ -271,6 +291,31 @@ def track_files_for_album(album_id: int) -> ProviderResult:
     result = lidarr_read("/api/v1/trackfile", {"albumId": album_id}, shape=shape)
     if result.outcome is ProviderOutcome.NO_RESULT:  # JSON null is not a list
         return _fail(ProviderOutcome.TRANSIENT_ERROR, "malformed response: track files is not a list")
+    return result
+
+
+def tracks_for_album(album_id: int) -> ProviderResult:
+    """The tracks of the album's monitored release, as Lidarr knows them
+    (``GET /api/v1/track?albumId=``): CONFIRMED with a list of
+    ``{"recording_id", "has_file", "title"}`` (possibly empty). A track
+    without a valid recording id has ``recording_id`` "": it matches nothing."""
+    try:
+        album_id = _int_id(album_id, "album id")
+    except _Malformed as exc:
+        return _fail(ProviderOutcome.REJECTED, str(exc))
+
+    def shape(data: Any) -> Any:
+        out = []
+        for raw in _list(data, "tracks"):
+            rec = _obj(raw, "track")
+            recording = str(rec.get("foreignRecordingId") or "").strip().lower()
+            out.append({"recording_id": recording if _rt._MB_UUID_RE.match(recording) else "",
+                        "has_file": _flag(rec.get("hasFile"), "hasFile"), "title": str(rec.get("title") or "")})
+        return out
+
+    result = lidarr_read("/api/v1/track", {"albumId": album_id}, shape=shape)
+    if result.outcome is ProviderOutcome.NO_RESULT:  # JSON null is not a list
+        return _fail(ProviderOutcome.TRANSIENT_ERROR, "malformed response: tracks is not a list")
     return result
 
 

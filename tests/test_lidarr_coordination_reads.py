@@ -56,6 +56,7 @@ class _Case(unittest.TestCase):
             mock.patch.dict(pb.POLICIES, {n: pb.ProviderPolicy(p.max_attempts, 0.0) for n, p in pb.POLICIES.items()}),
             mock.patch.object(rt, "LIDARR_URL", "http://lidarr.test"),
             mock.patch.object(rt, "LIDARR_KEY", KEY),
+            mock.patch.dict(ls._album_ids, clear=True),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -245,6 +246,72 @@ class TrackFilesTests(_Case):
             with self.subTest(outcome=outcome):
                 self.urlopen(*effects)
                 self.assertIs(ls.track_files_for_album(7).outcome, outcome)
+
+
+class KnownAlbumIdTests(_Case):
+    """Once found, an album is read through /album/{id}: Lidarr's list form
+    computes statistics for every artist, a cache each Lidarr import clears."""
+
+    def path(self, fake, n):
+        return urllib.parse.urlsplit(fake.call_args_list[n].args[0].full_url).path
+
+    def test_a_known_album_is_read_by_id(self):
+        fake = self.urlopen([album()], album())
+        self.assertIs(ls.album_for_release_group(RG).outcome, O.CONFIRMED)
+        res = ls.album_for_release_group(RG)
+        self.assertEqual((res.outcome, res.data["id"]), (O.CONFIRMED, 7))
+        self.assertEqual([self.path(fake, 0), self.path(fake, 1)], ["/api/v1/album", "/api/v1/album/7"])
+
+    def test_a_gone_or_reused_id_is_looked_up_again(self):
+        for by_id in (http_error(404), album(foreignAlbumId=OTHER_RG)):
+            with self.subTest(by_id=by_id):
+                ls._album_ids[RG] = 7
+                fake = self.urlopen(by_id, [album(id=9)])
+                res = ls.album_for_release_group(RG)
+                self.assertEqual((res.outcome, res.data["id"]), (O.CONFIRMED, 9))
+                self.assertEqual(self.path(fake, 1), "/api/v1/album")
+                self.assertEqual(ls._album_ids[RG], 9)
+
+    def test_a_failed_read_by_id_is_reported_not_guessed(self):
+        ls._album_ids[RG] = 7
+        fake = self.urlopen(*[socket.timeout()] * pb.POLICIES["lidarr"].max_attempts)
+        res = ls.album_for_release_group(RG)
+        self.assertEqual((res.outcome, res.message), (O.TRANSIENT_ERROR, "timed out"))
+        self.assertEqual(ls._album_ids[RG], 7)
+        self.assertTrue(all(self.path(fake, n) == "/api/v1/album/7" for n in range(fake.call_count)))
+
+
+class TracksForAlbumTests(_Case):
+    REC = "22222222-2222-2222-2222-222222222222"
+
+    def test_success_keys_by_recording_id(self):
+        fake = self.urlopen([{"foreignRecordingId": self.REC.upper(), "hasFile": True, "title": "Peaches & Cream"},
+                             {"foreignRecordingId": "", "hasFile": True, "title": "No id"}])
+        res = ls.tracks_for_album(7)
+        self.assertIs(res.outcome, O.CONFIRMED)
+        self.assertEqual(res.data, [{"recording_id": self.REC, "has_file": True, "title": "Peaches & Cream"},
+                                    {"recording_id": "", "has_file": True, "title": "No id"}])
+        req = fake.call_args.args[0]
+        self.assertEqual(urllib.parse.urlsplit(req.full_url).path, "/api/v1/track")
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)["albumId"], ["7"])
+        self.assertNoKey(res)
+
+    def test_malformed(self):
+        for bad in (None, {"id": 5}, [{"foreignRecordingId": self.REC}], [{"hasFile": "yes"}]):
+            with self.subTest(bad=bad):
+                self.urlopen(json.dumps(bad).encode())
+                self.assertIs(ls.tracks_for_album(7).outcome, O.TRANSIENT_ERROR)
+
+    def test_failures(self):
+        attempts = pb.POLICIES["lidarr"].max_attempts
+        for effects, outcome in (([socket.timeout()] * attempts, O.TRANSIENT_ERROR),
+                                 ([http_error(503)] * attempts, O.UNAVAILABLE),
+                                 ([http_error(401)], O.AUTHENTICATION_ERROR),
+                                 ([http_error(429)] * attempts, O.RATE_LIMITED)):
+            with self.subTest(outcome=outcome):
+                self.urlopen(*effects)
+                self.assertIs(ls.tracks_for_album(7).outcome, outcome)
+        self.assertIs(ls.tracks_for_album(0).outcome, O.REJECTED)
 
 
 class CommandStatusTests(_Case):

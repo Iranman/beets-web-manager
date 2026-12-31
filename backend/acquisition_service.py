@@ -154,6 +154,8 @@ class _AlbumDownloadRequest:
     recovery_stage_prefix: Optional[str] = None
     # The release group the request names outright; its lock is taken at start.
     lock_release_group: str = ""
+    # The Download All batch job that started it, if any.
+    parent_job_id: str = ""
     # Set once the job has started.
     job_id: str = ""
 
@@ -397,33 +399,80 @@ def local_acquisition_refusal(group: str, release_ids: Any = (), own_carrier: st
     return None
 
 
-def lidarr_acquisition_refusal(group: str, *, full_album: bool) -> Optional[Tuple[str, str]]:
-    """(reason_code, detail) when Lidarr already has or is getting release
-    group ``group`` (its queue, matched by foreignAlbumId; with
-    ``full_album``, any track file it holds). None when Lidarr is not
-    configured, has no such album, or has it with an empty queue. A Lidarr
-    that cannot answer (or answers AMBIGUOUS) refuses: fail closed."""
-    O = provider_boundary.ProviderOutcome
+#: How long one download keeps asking Lidarr before it gives up on this try
+#: (a Download All child; the batch holds the row and tries it again later).
+LIDARR_CHECK_BUDGET_SECONDS = 60.0
+#: How long a standalone download waits for Lidarr, asking again with backoff.
+LIDARR_HOLD_SECONDS = 600.0
+#: Download All: how often, and how long apart, rows held for Lidarr are tried again.
+LIDARR_HOLD_ROUNDS = 2
+LIDARR_HOLD_WAIT_SECONDS = 120.0
+_LIDARR_CHECK_BACKOFF = (5.0, 15.0, 30.0, 60.0)
 
-    def failed(result: Any) -> Tuple[str, str]:
-        return ("lidarr_check_failed", "Lidarr could not be asked whether it already has this album "
-                                       f"({result.outcome.value}); nothing was downloaded.")
+
+def _lidarr_check_once(group: str) -> Dict[str, Any]:
+    """One round of Lidarr reads for release group ``group``: its album
+    (targeted), its queue rows and its tracks' recordings. ``failed``
+    (the call, the ProviderResult) when Lidarr did not answer."""
+    O = provider_boundary.ProviderOutcome
+    out: Dict[str, Any] = {"refusal": None, "failed": None, "album_id": 0, "on_disk": set()}
     found = lidarr_service.album_for_release_group(group)
     if found.outcome in (O.NOT_CONFIGURED, O.NO_RESULT):
-        return None
+        return out
     if found.outcome is not O.CONFIRMED:
-        return failed(found)
+        out["failed"] = ("the album lookup", found)
+        return out
     album = found.data
+    out["album_id"] = album["id"]
     queue = lidarr_service.queue_for_album(album["id"], album["artist_id"])
     if queue.outcome is not O.CONFIRMED:
-        return failed(queue)
+        out["failed"] = ("the queue read", queue)
+        return out
     if queue.data:
-        return ("lidarr_downloading", f"Lidarr album {album['id']} is in Lidarr's queue "
-                                      f"({_s(queue.data[0].get('status'))[:40]}); nothing was downloaded.")
-    if full_album and album.get("track_file_count"):
-        return ("lidarr_has_files", f"Lidarr album {album['id']} already has {album['track_file_count']} track "
-                                    "file(s) on disk; nothing was downloaded.")
-    return None
+        out["refusal"] = ("lidarr_downloading", f"Lidarr album {album['id']} is in Lidarr's queue "
+                                                f"({_s(queue.data[0].get('status'))[:40]}); nothing was downloaded.")
+        return out
+    tracks = lidarr_service.tracks_for_album(album["id"])
+    if tracks.outcome is not O.CONFIRMED:
+        out["failed"] = ("the track read", tracks)
+        return out
+    # By recording id only: release-independent, and never by title.
+    out["on_disk"] = {t["recording_id"] for t in tracks.data if t["has_file"] and t["recording_id"]}
+    return out
+
+
+def lidarr_coordination(group: str, *, budget: float = LIDARR_CHECK_BUDGET_SECONDS, cancel_event: Any = None,
+                        on_wait: Optional[Callable[[str, float], None]] = None) -> Dict[str, Any]:
+    """What Lidarr has of release group ``group``: ``refusal`` (reason_code,
+    detail) when nothing may download, else ``album_id`` and ``on_disk``
+    (the recording ids Lidarr holds a file for). Not configured, or an album
+    Lidarr does not have, is no refusal. A Lidarr that does not answer is
+    asked again with backoff for up to ``budget`` seconds (``on_wait`` hears
+    each wait: its sentence and the retry time), then refuses
+    ``lidarr_check_failed``, naming the call and the error: fail closed."""
+    retryable = provider_boundary.RETRYABLE
+    started = time.monotonic()
+    tries = 0
+    while True:
+        tries += 1
+        out = _lidarr_check_once(group)
+        if not out["failed"]:
+            return out
+        call, result = out["failed"]
+        why = f"{result.outcome.value}: {result.message}" if result.message else result.outcome.value
+        delay = _LIDARR_CHECK_BACKOFF[min(tries - 1, len(_LIDARR_CHECK_BACKOFF) - 1)]
+        if result.outcome not in retryable or time.monotonic() - started + delay > budget:
+            out["refusal"] = ("lidarr_check_failed",
+                              f"Lidarr did not answer {call} ({why}) after {tries} tr{'y' if tries == 1 else 'ies'} "
+                              f"over {int(time.monotonic() - started)} s; nothing was downloaded.")
+            return out
+        if on_wait is not None:
+            on_wait(f"Waiting for Lidarr: {call} failed ({why}); asking again in {int(delay)} s", time.time() + delay)
+        if cancel_event is not None:
+            if cancel_event.wait(delay):
+                raise RuntimeError("cancelled")
+        else:
+            time.sleep(delay)
 
 
 def _lidarr_get(path: str, params: Dict[str, Any], timeout: float = 10.0) -> Any:
@@ -1112,6 +1161,7 @@ def start_album_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         return refusal
     _acq_bind_recovery_identity(req, payload_in)
     release_group = req.lock_release_group = _acq_request_release_group(payload_in)
+    req.parent_job_id = _acq_parent_job_id(payload_in)
 
     def _do(log, cancel_event=None, update_state=None):
         # Fresh state per run: a re-run starts from the request, not the last run.
@@ -1162,7 +1212,7 @@ def start_album_download(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
                                       "fallback_methods": req.source_fallback_methods,
                                       "recovery_carrier_id": req.recovery_carrier_id,
                                       # WB-01: the Download All batch that started it, if any.
-                                      "parent_job_id": _acq_parent_job_id(payload_in)})
+                                      "parent_job_id": req.parent_job_id})
     # Thread the origin job id to the carrier (provenance + recovery-job
     # resume via recovery_carrier.load_for_job). The carrier is created inside
     # _do after the download, by which time this is set.
@@ -1194,6 +1244,8 @@ class _AlbumDownloadRun:
         self.fallbacks_checked = False
         self.slskd_skip_candidates: set = set()
         self.prior_carrier: Optional[Dict[str, Any]] = None  # set by _recovery_resume_short_circuit
+        self.lidarr_album_id = 0
+        self.lidarr_on_disk: set = set()  # recording ids Lidarr holds a file for (_coordination_gate)
 
     def report(self, stage: str, **fields: Any) -> None:
         """Publish where this download is (WB-01) as ``state["acquisition"]``:
@@ -1353,19 +1405,60 @@ class _AlbumDownloadRun:
     def _coordination_gate(self) -> None:
         """ACQ-COORD PR2, under the release group's lock and before any
         source is asked: refuse when Web Manager's Review queue or staging,
-        or Lidarr, already has or is getting this album. Lidarr's files only
-        count for a whole-album download: a recovery or replacement targets
-        an album Beets already holds."""
+        or Lidarr's queue, already has or is getting this album. Lidarr's
+        files are kept per recording (``lidarr_on_disk``) for
+        _skip_recordings_lidarr_has. A standalone download waits up to
+        LIDARR_HOLD_SECONDS for Lidarr; a Download All child gives up sooner
+        and the batch holds the row instead."""
         req, group = self.req, self.locked_release_group
         if not group:
             return
-        full_album = not (req.existing_album_id or self.job_wanted_tracks)
-        refusal = (local_acquisition_refusal(group, (self.resolved_mbid, req.mb_albumid),
-                                             own_carrier=_s(req.recovery_carrier_id))
-                   or lidarr_acquisition_refusal(group, full_album=full_album))
+        refusal = local_acquisition_refusal(group, (self.resolved_mbid, req.mb_albumid),
+                                            own_carrier=_s(req.recovery_carrier_id))
+        if not refusal:
+            def waiting(sentence: str, retry_at: float) -> None:
+                self.log.append(f"[coordination] {sentence}")
+                self.report("pending", wait_reason=sentence[:200], next_retry_at=retry_at)
+            standalone = not req.parent_job_id
+            lidarr = lidarr_coordination(group, cancel_event=self.cancel_event, on_wait=waiting,
+                                         budget=LIDARR_HOLD_SECONDS if standalone else LIDARR_CHECK_BUDGET_SECONDS)
+            refusal = lidarr["refusal"]
+            self.lidarr_album_id, self.lidarr_on_disk = lidarr["album_id"], lidarr["on_disk"]
         if refusal:
             self.log.append(f"[coordination] {refusal[1]}")
             raise DownloadRefused(*refusal)
+
+    def _skip_recordings_lidarr_has(self) -> None:
+        """Do not download a wanted recording Lidarr already holds a file for
+        (matched by recording id, whatever release either side has): it is on
+        disk, but the library does not track it (the library check already
+        dropped what Beets has), so it is imported from disk instead. A whole
+        album is wanted as its release's tracks; a track whose recording id
+        is unknown is never skipped. Nothing left to download refuses
+        ``lidarr_has_files``. A format replacement replaces files on purpose,
+        so it is not narrowed."""
+        req, held = self.req, self.lidarr_on_disk
+        if not held or req.replace_existing:
+            return
+        wanted = self.job_wanted_tracks or (
+            [] if req.existing_album_id else _normalise_wanted_tracks(self.release_tracks))
+        if not wanted:
+            if not req.existing_album_id:
+                self.log.append(f"[coordination] Lidarr album {self.lidarr_album_id} has files, but this "
+                                "release's tracklist is unknown, so no track is skipped.")
+            return
+        on_disk = [t for t in wanted if _s(t.get("mb_trackid")).strip().lower() in held]
+        if not on_disk:
+            return
+        rest = [t for t in wanted if t not in on_disk]
+        titles = ", ".join(_s(t.get("title")) or _s(t.get("mb_trackid")) for t in on_disk[:10])
+        self.log.append(f"[coordination] Lidarr album {self.lidarr_album_id} already has {len(on_disk)} of the "
+                        f"{len(wanted)} wanted recording(s) on disk ({titles}); they are not downloaded. Add "
+                        "them with Tag+Import from disk.")
+        if not rest:
+            raise DownloadRefused("lidarr_has_files", f"Lidarr album {self.lidarr_album_id} already has every "
+                                                      "wanted recording on disk; nothing was downloaded.")
+        self.job_wanted_tracks = rest
 
     def _replacement_items_gate(self, existing: int) -> None:
         """A format replacement (round 11, QA F4): under the lock, the tracks
@@ -1756,6 +1849,7 @@ class _AlbumDownloadRun:
         job's final result when nothing is left to download, else None."""
         req, log = self.req, self.log
         if not (req.existing_album_id and self.resolved_mbid):
+            self._skip_recordings_lidarr_has()
             return None
         if req.replace_existing and self.job_wanted_tracks:
             log.append(
@@ -1771,6 +1865,7 @@ class _AlbumDownloadRun:
                 raise DownloadRefused("tracks_unreadable", f"The tracks of album {req.existing_album_id} could "
                                                            "not be read right before the download; nothing was "
                                                            "downloaded.") from exc
+            self._skip_recordings_lidarr_has()
         if self.job_wanted_tracks:
             log.append(
                 f"[import] Missing-track mode: {len(self.job_wanted_tracks)} track(s) "
@@ -4994,20 +5089,16 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
         # first seconds keeps the rows (#889 review round 11, QA F7).
         if job_ref.get("job_id"):
             jobs.save_now(job_ref["job_id"])
-        for item in items:
+        def run_item(item: Dict[str, Any], recheck: bool) -> None:
             idx = item["index"]
-            if item["outcome"]:
-                continue  # settled before the batch started
-            if cancel_event is not None and cancel_event.is_set():
-                break
             log.append(f"[{idx}/{len(items)}] {item['artist']} - {item['album']} {item['year']}".strip())
             batch["current_index"] = idx
             item["started_at"] = time.time()
             child_id = ""
-            if mode != "start" and not _acq_recheck_retry_row(item, log):
+            if recheck and not _acq_recheck_retry_row(item, log):
                 totals["skipped"] += 1
                 publish()
-                continue
+                return
             acquisition_batch.set_stage(item, "searching")
             try:
                 payload = dict(item["payload"], parent_job_id=job_ref.get("job_id", ""))
@@ -5071,7 +5162,44 @@ def run_download_batch(entries: List[Dict[str, Any]], *, method: str, skipped: i
                 log.append(f"  {item['outcome'].upper()}: {err}")
             publish()
             _acq_trim_batch_log(log)
-        cancelled = cancel_event is not None and cancel_event.is_set()
+
+        def stopped() -> bool:
+            return cancel_event is not None and cancel_event.is_set()
+
+        for item in items:
+            if item["outcome"]:
+                continue  # settled before the batch started
+            if stopped():
+                break
+            run_item(item, mode != "start")
+        # Rows Lidarr could not be asked about are held, never downloaded
+        # unchecked: tried again after a wait, a bounded number of rounds.
+        # One still unanswered stays a skip that "Retry failed" takes.
+        for _round in range(LIDARR_HOLD_ROUNDS):
+            held = [i for i in items if i["outcome"] == "skipped" and i["reason_code"] == "lidarr_check_failed"]
+            if not held or stopped():
+                break
+            retry_at = time.time() + LIDARR_HOLD_WAIT_SECONDS
+            for item in held:
+                item.update(wait_reason="Waiting for Lidarr to answer", next_retry_at=retry_at)
+            log.append(f"Waiting {int(LIDARR_HOLD_WAIT_SECONDS)} s for Lidarr, then trying {len(held)} held "
+                       "album(s) again")
+            publish()
+            if cancel_event is not None and cancel_event.wait(LIDARR_HOLD_WAIT_SECONDS):
+                break
+            if cancel_event is None:
+                time.sleep(LIDARR_HOLD_WAIT_SECONDS)
+            for item in held:
+                if stopped():
+                    break
+                # Back to pending: it never started a download, so it is not a failure twice.
+                totals["failed"] -= 1
+                totals["failures"] = [f for f in totals["failures"] if f["key"] != item["key"]]
+                item.update(outcome=None, reason_code="", error="", wait_reason="", next_retry_at=None,
+                            child_job_id="", child_seq=0, finished_at=None)
+                acquisition_batch.set_stage(item, "pending")
+                run_item(item, False)
+        cancelled = stopped()
         for item in items:
             if not item["outcome"]:
                 item["library_effect"] = "none"
