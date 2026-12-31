@@ -7,7 +7,7 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   apiErrorBody,
   approveTransaction,
@@ -520,20 +520,21 @@ export default function LibraryChanges() {
     verb: 'Cancel' | 'Apply' | 'Rollback',
     request: (id: string) => Promise<{ transaction?: TransactionDetail; job_id?: string }>,
     success: (response: { job_id?: string; restored?: unknown; adopted?: unknown; rollback_ok?: unknown; rollback_failed?: unknown; code?: string }) => string,
+    id: string | undefined = detail?.id,
   ) => {
-    if (!detail) return;
+    if (!id) return;
     setError('');
     setMessage('');
     let failure = '';
     try {
-      const response = await request(detail.id);
+      const response = await request(id);
       // Action responses omit rollback.allowed (and engine families omit the
       // transaction); only the detail GET has it, so always reload.
-      await loadDetail(detail.id);
+      await loadDetail(id);
       setMessage(success(response));
     } catch (ex) {
       failure = actionErrorMessage(verb, ex);
-      await loadDetail(detail.id);
+      await loadDetail(id);
     }
     await loadRows();
     // loadRows clears the error banner, so surface the refusal after it.
@@ -545,9 +546,20 @@ export default function LibraryChanges() {
   const doApply = () => runAction('Apply', applyTransaction, (r) => (r.job_id ? `Apply job started: ${r.job_id}` : 'Transaction applied.'));
 
   const [rollbackId, setRollbackId] = useState<string | null>(null);
+  // One POST per confirm: the ref blocks a second click in the same tick,
+  // the state disables Rollback until the request settles.
+  const rollbackInFlight = useRef(false);
+  const [rollingBack, setRollingBack] = useState(false);
   const doRollback = () => {
+    const id = rollbackId;
     setRollbackId(null);
-    void runAction('Rollback', rollbackTransaction, rollbackSuccessMessage);
+    if (!id || rollbackInFlight.current) return;
+    rollbackInFlight.current = true;
+    setRollingBack(true);
+    void runAction('Rollback', rollbackTransaction, rollbackSuccessMessage, id).finally(() => {
+      rollbackInFlight.current = false;
+      setRollingBack(false);
+    });
   };
 
   const figures: [string, string][] = detail ? [
@@ -661,7 +673,7 @@ export default function LibraryChanges() {
                   <Button size="small" variant="contained" disabled={approving || detail.status !== 'Preview'} aria-describedby={detail.status === 'Preview' ? undefined : 'approve-blocked-reason'} onClick={() => (deletesAlbumFiles(detail) ? setConfirmOpen(true) : void doApprove())}>Approve</Button>
                   <Button size="small" color="success" variant="contained" disabled={detail.status !== 'Approved'} onClick={() => void doApply()}>Apply</Button>
                   <Button size="small" color="warning" variant="outlined" disabled={detail.cancel?.allowed !== true} aria-describedby={detail.cancel?.allowed === true ? undefined : 'cancel-blocked-reason'} onClick={() => void doCancel()}>{detail.cancel?.mode === 'engine' ? 'Cancel Sync' : 'Cancel'}</Button>
-                  <Button size="small" color="error" variant="outlined" disabled={detail.rollback?.allowed !== true} aria-describedby={detail.rollback?.allowed === true ? undefined : 'rollback-blocked-reason'} onClick={() => setRollbackId(detail.id)}>{detail.status === 'Partially Rolled Back' ? 'Retry Rollback' : 'Rollback'}</Button>
+                  <Button size="small" color="error" variant="outlined" disabled={rollingBack || detail.rollback?.allowed !== true} aria-busy={rollingBack || undefined} aria-describedby={detail.rollback?.allowed === true ? undefined : 'rollback-blocked-reason'} onClick={() => setRollbackId(detail.id)}>{rollingBack ? 'Rolling back…' : detail.status === 'Partially Rolled Back' ? 'Retry Rollback' : 'Rollback'}</Button>
                 </div>
                 {detail.status !== 'Preview' && (
                   <p id="approve-blocked-reason" className="mt-2 text-xs text-pretty text-zinc-400">Only a Preview transaction can be approved. This one is {detail.status}.</p>
