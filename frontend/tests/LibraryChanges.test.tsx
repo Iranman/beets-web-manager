@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LibraryChanges from '../src/views/LibraryChanges';
-import { applyTransaction, approveTransaction, cancelTransaction, getTransaction, getTransactions, rollbackTransaction } from '../src/api/client';
+import { applyTransaction, approveTransaction, cancelTransaction, getTransaction, getTransactionRollbackPreview, getTransactions, rollbackTransaction } from '../src/api/client';
 import type { TransactionDetail } from '../src/api/types';
 
 vi.mock('../src/api/client', async (importActual) => ({
@@ -10,12 +10,23 @@ vi.mock('../src/api/client', async (importActual) => ({
   applyTransaction: vi.fn(),
   cancelTransaction: vi.fn(),
   getTransaction: vi.fn(),
+  getTransactionRollbackPreview: vi.fn(),
   getTransactionSettings: vi.fn(() => new Promise(() => {})),
   getTransactions: vi.fn(),
   rollbackTransaction: vi.fn(),
   saveTransactionSettings: vi.fn(),
   transactionExportUrl: vi.fn(() => '#'),
 }));
+
+// Rollback asks through the preview dialog (Q1b-D11): open it, wait for the
+// server's verdict, then confirm.
+const allowedPreview = { ok: true, transaction_id: 'tx-1', rollback: { available: true, allowed: true }, preview: null };
+async function confirmRollback(trigger: HTMLElement) {
+  fireEvent.click(trigger);
+  const confirm = await screen.findByRole('button', { name: 'Confirm rollback' }) as HTMLButtonElement;
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  fireEvent.click(confirm);
+}
 
 const mockApprove = vi.mocked(approveTransaction);
 const PHRASE = 'DELETE ALBUM FILES';
@@ -256,7 +267,7 @@ describe('LibraryChanges rollback', () => {
 
   beforeEach(() => {
     mockRollback.mockReset();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(getTransactionRollbackPreview).mockResolvedValue(allowedPreview as never);
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -317,7 +328,7 @@ describe('LibraryChanges rollback', () => {
       body: { ok: false, mutated: false, status: 'Running', error: msg },
       httpStatus: 409,
     }));
-    fireEvent.click(button());
+    await confirmRollback(button());
     const banner = await screen.findByText(/Rollback refused: Only a completed transaction can be rolled back/);
     expect(banner.textContent).toMatch(/Nothing was changed/);
     expect(screen.queryByText('Rollback started.')).toBeNull();
@@ -333,7 +344,7 @@ describe('LibraryChanges rollback', () => {
     await renderWith(rollbackable('Completed'));
     vi.mocked(getTransaction).mockClear();
     mockRollback.mockRejectedValue(err);
-    fireEvent.click(button());
+    await confirmRollback(button());
     const banner = await screen.findByText(/Rollback failed/);
     expect(banner.textContent).not.toMatch(/Nothing was changed/);
     expect(banner.textContent).toMatch(/outcome is unknown/);
@@ -352,7 +363,7 @@ describe('LibraryChanges rollback', () => {
       rollback: { available: true, allowed: false, allowed_code: 'already_rolled_back', allowed_reason: 'This transaction is already rolled back.' },
     } });
     mockRollback.mockResolvedValue({ ok: true } as unknown as Awaited<ReturnType<typeof rollbackTransaction>>);
-    fireEvent.click(button());
+    await confirmRollback(button());
     await screen.findByText('Rollback finished.');
     expect(screen.queryByText('Rollback started.')).toBeNull();
     expect(getTransaction).toHaveBeenCalledWith('tx-1', { limit: 100 });
@@ -362,8 +373,11 @@ describe('LibraryChanges rollback', () => {
 
   it('does nothing when the confirmation is declined', async () => {
     await renderWith(rollbackable('Completed'));
-    vi.mocked(window.confirm).mockReturnValue(false);
+    const confirmSpy = vi.spyOn(window, 'confirm');
     fireEvent.click(button());
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(mockRollback).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
   });
 });

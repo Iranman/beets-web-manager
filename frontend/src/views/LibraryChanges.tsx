@@ -7,13 +7,14 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   apiErrorBody,
   approveTransaction,
   applyTransaction,
   cancelTransaction,
   getTransaction,
+  getTransactionRollbackPreview,
   getTransactionSettings,
   getTransactions,
   rollbackTransaction,
@@ -23,6 +24,7 @@ import {
 import type {
   TransactionChange,
   TransactionDetail,
+  TransactionRollbackPreviewResponse,
   TransactionSettings,
   TransactionSummary,
 } from '../api/types';
@@ -74,7 +76,10 @@ function cancelBlockedReason(tx: TransactionDetail) {
   return tx.cancel.reason || 'Cancel unavailable: the server does not allow cancelling this transaction.';
 }
 
-export function rollbackSuccessMessage(r: { job_id?: string; restored?: unknown; adopted?: unknown; rollback_ok?: unknown; rollback_failed?: unknown }) {
+export function rollbackSuccessMessage(r: {
+  job_id?: string; restored?: unknown; adopted?: unknown; rollback_ok?: unknown; rollback_failed?: unknown;
+  quarantine_dir?: string; pruned_dirs?: string[]; returned_to_review?: boolean;
+}) {
   if (r.job_id) return `Rollback job started: ${r.job_id}`;
   const restored = typeof r.restored === 'number' ? r.restored : Array.isArray(r.restored) ? r.restored.length : null;
   const adopted = typeof r.adopted === 'number' ? r.adopted : 0;
@@ -84,9 +89,14 @@ export function rollbackSuccessMessage(r: { job_id?: string; restored?: unknown;
     return `Rollback finished: ${r.rollback_ok} change${r.rollback_ok === 1 ? '' : 's'} undone`
       + (failed > 0 ? `, ${failed} not undone.` : '.') + ' The transaction log below lists what moved and where.';
   }
-  if (restored === null) return 'Rollback finished.';
-  return `Rollback finished: ${restored} item${restored === 1 ? '' : 's'} restored`
+  const head = restored === null ? 'Rollback finished.' : `Rollback finished: ${restored} item${restored === 1 ? '' : 's'} restored`
     + (adopted > 0 ? ` (${adopted} were already back after an interrupted rollback, so they were not moved again).` : '.');
+  const parts = [head];
+  if (r.quarantine_dir) parts.push(`Files were moved to the quarantine folder ${r.quarantine_dir}.`);
+  if (r.pruned_dirs?.length) parts.push(`Removed empty folders: ${r.pruned_dirs.join(', ')}.`);
+  if (r.returned_to_review === true) parts.push('The source folder is back in the Review queue.');
+  if (r.returned_to_review === false) parts.push('The source folder was not returned to the Review queue.');
+  return parts.join(' ');
 }
 // Rollback eligibility is server-owned (#228): the UI reads rollback.allowed
 // and never re-derives it. A response without the field (older backend) keeps
@@ -196,6 +206,109 @@ function DeleteFilesApproveDialog({ open, busy, onCancel, onConfirm }: {
               <Button size="small" color="error" variant="contained" type="submit" disabled={!matches || busy}>Approve deletion</Button>
             </div>
           </form>
+        </DialogPanel>
+      </div>
+    </Dialog>
+  );
+}
+
+function PathList({ label, paths }: { label: string; paths: string[] }) {
+  if (!paths.length) return null;
+  return (
+    <div>
+      <dt className="text-xs font-semibold text-muted">{label}</dt>
+      <dd>
+        <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto font-mono text-xs break-all text-zinc-300">
+          {paths.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      </dd>
+    </div>
+  );
+}
+
+// Rollback asks here, after loading the server's preview (Q1b-D11), instead
+// of a native confirm that showed nothing. Eligibility stays server-owned.
+function RollbackConfirmDialog({ transactionId, onCancel, onConfirm }: {
+  transactionId: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const [data, setData] = useState<TransactionRollbackPreviewResponse | null>(null);
+  const [failure, setFailure] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!transactionId) return;
+    let live = true;
+    setData(null);
+    setFailure('');
+    getTransactionRollbackPreview(transactionId)
+      .then((r) => { if (live) setData(r); })
+      .catch((ex) => { if (live) setFailure(errorMessage(ex)); });
+    return () => { live = false; };
+  }, [transactionId, attempt]);
+
+  const preview = data?.preview ?? null;
+  const allowed = data?.rollback?.allowed === true;
+  const blocked = !data ? '' : !allowed
+    ? (data.rollback?.allowed_reason || 'The server does not allow rolling back this transaction.')
+    : preview?.refusal_message
+      ? preview.refusal_message
+      // An older backend sends no refusal_code; fall back to its membership flag.
+      : preview && preview.refusal_code === undefined && preview.membership_matches !== true
+        ? (preview.error || 'The album changed since the import (its tracks no longer match what was imported), so the server will refuse this rollback. Review the album in the Library before trying again.')
+        : '';
+  const canConfirm = !!data && !blocked;
+  const art = preview?.art ? [preview.art] : [];
+  return (
+    <Dialog className="relative z-50" open={transactionId !== null} onClose={onCancel}>
+      <DialogBackdrop className="fixed inset-0 bg-black/70" />
+      <div className="fixed inset-0 flex items-center justify-center p-3 sm:p-4">
+        <DialogPanel className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-lg border border-graphite-700 bg-graphite-900 p-4 shadow-2xl sm:p-5">
+          <DialogTitle className="font-display text-xl font-semibold text-zinc-50">Roll back this transaction?</DialogTitle>
+          <div className="mt-3 min-h-0 space-y-3 overflow-y-auto text-sm text-zinc-300">
+            {!data && !failure && <LedgerLoading label="Loading what the rollback would do…" />}
+            {failure && (
+              <Alert severity="error">
+                Rollback preview not loaded: {failure} Nothing was changed. Retry the preview; Confirm stays disabled until it loads.
+              </Alert>
+            )}
+            {blocked && <Alert severity="warning"><Description as="span">{blocked}</Description></Alert>}
+            {data && !blocked && !preview && (
+              <Description>The server allows this rollback. This transaction type has no detailed preview of file changes.</Description>
+            )}
+            {preview && (
+              <>
+                {!blocked && (
+                  <Description>
+                    Removes {preview.album?.albumartist || 'Unknown artist'} — {preview.album?.album || 'Unknown album'} ({preview.items ?? 0} item{preview.items === 1 ? '' : 's'}) from the library.
+                    {preview.move_files ? ' Its files are moved to quarantine, not deleted.' : ' Its files stay where they are.'}
+                  </Description>
+                )}
+                {!blocked && preview.move_files && preview.plan_exact === false && (
+                  <Alert severity="info">Beets could not confirm the exact plan, so the files below are the album's current tracks and the cover and emptied folders are not listed.</Alert>
+                )}
+                {preview.tags_remain && (
+                  <Alert severity="warning">The tags written into your files stay: this import tagged them in place, so the rollback removes only the library rows and the transaction ends Partially Rolled Back.</Alert>
+                )}
+                <dl className="space-y-2">
+                  <PathList label="Files quarantined" paths={preview.files ?? []} />
+                  <PathList label="Cover quarantined" paths={art} />
+                  {preview.quarantine_root && (
+                    <div>
+                      <dt className="text-xs font-semibold text-muted">Quarantine folder</dt>
+                      <dd className="font-mono text-xs break-all">{preview.quarantine_root}</dd>
+                    </div>
+                  )}
+                  <PathList label="Folders removed if they end up empty" paths={preview.folders_removed_if_empty ?? []} />
+                </dl>
+              </>
+            )}
+          </div>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            {failure && <Button size="small" variant="text" onClick={() => setAttempt((n) => n + 1)}>Retry preview</Button>}
+            <Button size="small" variant="outlined" onClick={onCancel}>Cancel</Button>
+            <Button size="small" color="error" variant="contained" disabled={!canConfirm} onClick={onConfirm}>Confirm rollback</Button>
+          </div>
         </DialogPanel>
       </div>
     </Dialog>
@@ -407,20 +520,21 @@ export default function LibraryChanges() {
     verb: 'Cancel' | 'Apply' | 'Rollback',
     request: (id: string) => Promise<{ transaction?: TransactionDetail; job_id?: string }>,
     success: (response: { job_id?: string; restored?: unknown; adopted?: unknown; rollback_ok?: unknown; rollback_failed?: unknown; code?: string }) => string,
+    id: string | undefined = detail?.id,
   ) => {
-    if (!detail) return;
+    if (!id) return;
     setError('');
     setMessage('');
     let failure = '';
     try {
-      const response = await request(detail.id);
+      const response = await request(id);
       // Action responses omit rollback.allowed (and engine families omit the
       // transaction); only the detail GET has it, so always reload.
-      await loadDetail(detail.id);
+      await loadDetail(id);
       setMessage(success(response));
     } catch (ex) {
       failure = actionErrorMessage(verb, ex);
-      await loadDetail(detail.id);
+      await loadDetail(id);
     }
     await loadRows();
     // loadRows clears the error banner, so surface the refusal after it.
@@ -431,9 +545,21 @@ export default function LibraryChanges() {
     : 'Transaction cancelled.'));
   const doApply = () => runAction('Apply', applyTransaction, (r) => (r.job_id ? `Apply job started: ${r.job_id}` : 'Transaction applied.'));
 
+  const [rollbackId, setRollbackId] = useState<string | null>(null);
+  // One POST per confirm: the ref blocks a second click in the same tick,
+  // the state disables Rollback until the request settles.
+  const rollbackInFlight = useRef(false);
+  const [rollingBack, setRollingBack] = useState(false);
   const doRollback = () => {
-    if (!window.confirm('Rollback this transaction? Review the rollback availability before continuing.')) return;
-    void runAction('Rollback', rollbackTransaction, rollbackSuccessMessage);
+    const id = rollbackId;
+    setRollbackId(null);
+    if (!id || rollbackInFlight.current) return;
+    rollbackInFlight.current = true;
+    setRollingBack(true);
+    void runAction('Rollback', rollbackTransaction, rollbackSuccessMessage, id).finally(() => {
+      rollbackInFlight.current = false;
+      setRollingBack(false);
+    });
   };
 
   const figures: [string, string][] = detail ? [
@@ -463,6 +589,7 @@ export default function LibraryChanges() {
         onCancel={() => setConfirmOpen(false)}
         onConfirm={(phrase) => void doApprove(phrase)}
       />
+      <RollbackConfirmDialog transactionId={rollbackId} onCancel={() => setRollbackId(null)} onConfirm={doRollback} />
       {message && <Alert severity="success" onClose={() => setMessage('')}>{message}</Alert>}
 
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
@@ -546,7 +673,7 @@ export default function LibraryChanges() {
                   <Button size="small" variant="contained" disabled={approving || detail.status !== 'Preview'} aria-describedby={detail.status === 'Preview' ? undefined : 'approve-blocked-reason'} onClick={() => (deletesAlbumFiles(detail) ? setConfirmOpen(true) : void doApprove())}>Approve</Button>
                   <Button size="small" color="success" variant="contained" disabled={detail.status !== 'Approved'} onClick={() => void doApply()}>Apply</Button>
                   <Button size="small" color="warning" variant="outlined" disabled={detail.cancel?.allowed !== true} aria-describedby={detail.cancel?.allowed === true ? undefined : 'cancel-blocked-reason'} onClick={() => void doCancel()}>{detail.cancel?.mode === 'engine' ? 'Cancel Sync' : 'Cancel'}</Button>
-                  <Button size="small" color="error" variant="outlined" disabled={detail.rollback?.allowed !== true} aria-describedby={detail.rollback?.allowed === true ? undefined : 'rollback-blocked-reason'} onClick={doRollback}>{detail.status === 'Partially Rolled Back' ? 'Retry Rollback' : 'Rollback'}</Button>
+                  <Button size="small" color="error" variant="outlined" disabled={rollingBack || detail.rollback?.allowed !== true} aria-busy={rollingBack || undefined} aria-describedby={detail.rollback?.allowed === true ? undefined : 'rollback-blocked-reason'} onClick={() => setRollbackId(detail.id)}>{rollingBack ? 'Rolling back…' : detail.status === 'Partially Rolled Back' ? 'Retry Rollback' : 'Rollback'}</Button>
                 </div>
                 {detail.status !== 'Preview' && (
                   <p id="approve-blocked-reason" className="mt-2 text-xs text-pretty text-zinc-400">Only a Preview transaction can be approved. This one is {detail.status}.</p>

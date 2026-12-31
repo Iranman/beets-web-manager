@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Changed
+
+- **Library Changes asks before a rollback in a dialog that shows what will happen (WB-01 Q1b-D11).** Rollback used a native browser confirm that showed nothing. The dialog now loads `GET /api/transactions/<id>/rollback-preview` and lists the album, the item count, the files and cover that go to quarantine, the quarantine folder and the folders removed if they end up empty. It warns when an in-place import's tags stay in the files, and says when Beets could not confirm the exact plan. Confirm stays disabled until the preview loads, when the server does not allow the rollback, and when the preview says the rollback will refuse (its `refusal_message` is shown, for example when the album changed since the import). If the preview cannot be loaded, the dialog says nothing was changed and offers Retry. After the rollback, the message names the quarantine folder, the removed folders and whether the source folder went back to the Review queue.
+
 ## v0.32.0 - 2026-12-31
 
 ### Upgrade Notes
