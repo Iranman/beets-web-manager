@@ -8,7 +8,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- **Cover Flow's "Flip to cover" button on a small phone sleeve is icon only with a 44px touch target.** Desktop and tablet keep the "Flip to cover" text. On a phone-sized back cover the button shows only its ↺ icon, keeps the "Flip to cover" tooltip and accessible name, and is now at least 44×44px (it was 32px tall). The carousel geometry is unchanged.
+- **Cover Flow's "Flip to cover" button on a small phone sleeve is icon only with a 44px touch target.** Desktops and tablets, touch tablets in landscape included, keep the "Flip to cover" text. On a phone's back cover (a viewport under 40rem wide, or a touch screen under 30rem tall, such as a phone held sideways) the button shows only its ↺ icon, keeps the "Flip to cover" tooltip and accessible name, and is now at least 44×44px (it was 32px tall). The carousel geometry is unchanged.
 - **The rollback dialog never shows or confirms a preview for another transaction.** It stays mounted while closed, so on reopen the previous preview could paint for a frame. It now clears on close and only shows, and enables Confirm for, a preview whose `transaction_id` is the transaction being rolled back.
 
 ## v0.32.1 - 2026-12-31

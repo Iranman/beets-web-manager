@@ -77,10 +77,19 @@ test('a track plays from the back cover through the item stream, one at a time',
   await expect(dialog).toHaveCount(0);
 });
 
-for (const [width, height, iconOnly] of [[1440, 900, false], [390, 844, true]] as const) {
-  test(`flip button at ${width}px: ${iconOnly ? 'icon only with a 44px target' : 'the "Flip to cover" text'}`, async ({ page }, info) => {
-    await page.setViewportSize({ width, height });
+// Desktop and tablet (touch included) keep the text; phones, held either way, get the icon.
+for (const [width, height, hasTouch, iconOnly] of [
+  [1440, 900, false, false],
+  [1024, 768, true, false],
+  [390, 844, false, true],
+  [844, 390, true, true],
+] as const) {
+  test.describe(`${width}x${height}${hasTouch ? ' touch' : ''}`, () => {
+  test.use({ viewport: { width, height }, hasTouch });
+  test(`flip button: ${iconOnly ? 'icon only with a 44px target' : 'the "Flip to cover" text'}`, async ({ page }, info) => {
     await page.goto('/library');
+    // The touch cases really emulate a coarse pointer, so the tablet case covers the QA F1 regression.
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(hasTouch);
     await page.getByRole('button', { name: /Synthetic Aurora artwork/ }).click();
     await page.getByRole('article').filter({ hasText: 'Glass Horizons' }).getByRole('button', { name: 'Open Glass Horizons' }).click();
     const dialog = page.getByRole('group', { name: 'Glass Horizons, back cover' });
@@ -88,7 +97,7 @@ for (const [width, height, iconOnly] of [[1440, 900, false], [390, 844, true]] a
     const flip = dialog.getByRole('button', { name: 'Flip to cover' });
     await expect(flip).toHaveAttribute('title', 'Flip to cover');
     await expect(dialog.getByText('First Light')).toBeVisible();
-    await page.screenshot({ path: info.outputPath(`flip-${width}.png`) });
+    await page.screenshot({ path: info.outputPath(`flip-${width}x${height}.png`) });
     const label = await flip.locator('.sleeve-flip-label').boundingBox();
     const icon = flip.locator('.sleeve-flip-icon');
     if (iconOnly) {
@@ -105,6 +114,7 @@ for (const [width, height, iconOnly] of [[1440, 900, false], [390, 844, true]] a
     }
     await flip.click();
     await expect(dialog).toHaveCount(0);
+  });
   });
 }
 

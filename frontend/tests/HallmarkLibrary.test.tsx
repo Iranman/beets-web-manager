@@ -201,7 +201,7 @@ describe('Hallmark Library', () => {
     expect(dialog.querySelector('.flip-back img')).toBeNull();
   });
 
-  it('flip button: text on desktop and tablet, icon only with a 44px target and the same name on a small phone sleeve', async () => {
+  it('flip button: text on desktop and tablet, icon only with a 44px target and the same name on a phone sleeve (never on a touch tablet)', async () => {
     await renderLibrary();
     fireEvent.click(await screen.findByRole('button', { name: /Radiohead/ }));
     const { dialog } = await openAlbum('OK Computer');
@@ -212,8 +212,8 @@ describe('Hallmark Library', () => {
     expect(flip.querySelector('.sleeve-flip-label')?.textContent).toBe('Flip to cover');
     expect(flip.querySelector('.sleeve-flip-icon')?.getAttribute('aria-hidden')).toBe('true');
     // jsdom cannot evaluate container queries, so the CSS contract is pinned here and measured in e2e.
-    expect(styles).toMatch(/\.sleeve-flip-icon \{\s*display: none;\s*\}\s*@media \(pointer: coarse\), \(max-width: 39\.99rem\) \{\s*@container \(max-width: 22rem\) \{/);
-    const phone = styles.slice(styles.indexOf('@media (pointer: coarse), (max-width: 39.99rem) {'));
+    expect(styles).toMatch(/\.sleeve-flip-icon \{\s*display: none;\s*\}\s*(?:\/\*[\s\S]*?\*\/\s*)?@media \(max-width: 39\.99rem\), \(pointer: coarse\) and \(max-height: 30rem\) \{\s*@container \(max-width: 22rem\) \{/);
+    const phone = styles.slice(styles.indexOf('@media (max-width: 39.99rem), (pointer: coarse) and (max-height: 30rem) {'));
     expect(phone).toMatch(/\.sleeve-flip-button \{[^}]*min-width: 2\.75rem;[^}]*min-height: 2\.75rem;/);
     expect(phone).toMatch(/\.sleeve-flip-icon \{[^}]*display: inline;/);
     expect(phone).toMatch(/\.sleeve-flip-label \{[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/);

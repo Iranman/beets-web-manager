@@ -3009,7 +3009,9 @@ body {
   .sleeve-flip-icon {
     display: none;
   }
-  @media (pointer: coarse), (max-width: 39.99rem) {
+  /* Phones only: a narrow viewport, or a touch screen too short to be a tablet (a phone held sideways).
+     Tablets and desktops keep the text, even when their sleeve is under 22rem. */
+  @media (max-width: 39.99rem), (pointer: coarse) and (max-height: 30rem) {
   @container (max-width: 22rem) {
     /* Icon only on a small phone sleeve: a full 44px touch target (WCAG 2.5.5). */
     .sleeve-flip-button {

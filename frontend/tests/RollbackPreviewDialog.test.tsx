@@ -193,7 +193,9 @@ describe('QA probes: rollback preview gating', () => {
     expect(confirmBtn(d2).disabled).toBe(true);
   });
 
-  it('never shows or confirms a preview for a different transaction (#895 NB1)', async () => {
+  // Behavioural guard: jsdom flushes the effect before the query, so this passes without the gate too; the
+  // transaction_id test below is the decisive one.
+  it('switching to another transaction shows only that transaction\'s loading state (#895 NB1)', async () => {
     const tx2 = { ...tx, id: 'tx-2', summary: 'Import other album' };
     vi.mocked(getTransactions).mockResolvedValue({ ok: true, transactions: [tx, tx2], total: 2 });
     vi.mocked(getTransaction).mockImplementation(async (id: string) => ({ ok: true, transaction: id === 'tx-2' ? tx2 : tx }));
