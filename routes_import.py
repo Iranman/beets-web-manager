@@ -391,7 +391,27 @@ def get_recent_imports():
         data = json.loads(_RECENT_IMPORTS_FILE.read_text()) if _RECENT_IMPORTS_FILE.exists() else []
     except Exception:
         data = []
-    return jsonify({"imports": _with_art_album_ids(data)})
+    return jsonify({"imports": _with_art_album_ids(_newest_row_per_release(data))})
+
+
+def _newest_row_per_release(entries: Any) -> Any:
+    """One row per release: the file is an append-only log, newest first, so
+    an album imported again (a re-import later merged into the existing
+    album) has an older row too. Keep the newest, the one whose
+    ``transaction_id`` the Undo link names. Same ``mb_albumid`` means the same
+    release, so same release group and edition; distinct editions of one
+    release group stay distinct albums. Rows without a release id are kept."""
+    if not isinstance(entries, list):
+        return entries
+    seen, out = set(), []
+    for e in entries:
+        mbid = _s(e.get("mb_albumid")).strip().lower() if isinstance(e, dict) else ""
+        if mbid in seen:
+            continue
+        if mbid:
+            seen.add(mbid)
+        out.append(e)
+    return out
 
 
 _ART_IDS_TTL = 300.0

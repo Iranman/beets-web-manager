@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Recently Imported lists each album once.** The History file is an append-only log, so an album imported again (for example a re-import later merged into the existing album) also kept its older row, and four 2 Chainz albums showed twice. `GET /api/recent-imports` now returns only the newest row per release (`mb_albumid`), which is the transaction-backed one, so its Undo still works. Different editions of one release group stay separate rows, and rows without a release id are all kept. The file itself is not rewritten.
+
 ## v0.32.1 - 2026-12-31
 
 ### Changed
