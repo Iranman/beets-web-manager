@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- Production backups no longer fail with `tar: ./ai_batch_jobs: file changed as we read it`. The AI batch state store (`ai_batch_jobs/ai_batch_state.db`) and the recovery carrier store (`recovery_carriers/recovery_carriers.db`) open a connection per call, and SQLite deletes a WAL database's `-wal` and `-shm` files whenever its last connection closes. Every read, including each Library › Missing IDs page view, therefore created and deleted both files. Each store now holds one idle connection for the life of the process, so the files stay put while the app runs. WAL mode, durability and locking are unchanged. The recovery carrier store also now closes its per-call connections instead of leaving them to garbage collection. No operator action needed.
+
 ## v0.31.0 - 2026-12-30
 
 ### Upgrade Notes

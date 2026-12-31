@@ -303,6 +303,13 @@ class ImportReviewManualIdBehaviorTests(unittest.TestCase):
             cls.app_module.lib._close()
         except Exception:
             pass
+        # The AI batch store holds a WAL anchor connection; release it so
+        # Windows can delete the temp dir.
+        from backend import ai_batch_state_service as batch_state
+        with batch_state._ai_batch_store_registry_lock:
+            for store in batch_state._ai_batch_store_registry.values():
+                store.close()
+            batch_state._ai_batch_store_registry.clear()
         cls.env_patcher.stop()
         cls.tmp.cleanup()
         if cls.orig_app is not None:
@@ -633,6 +640,7 @@ class AiBatchStoreConnectionTests(unittest.TestCase):
                 conn.execute("SELECT 1")
             with self.assertRaises(sqlite3.ProgrammingError):
                 conn.execute("SELECT 1")
+            store.close()  # the WAL anchor is the one handle kept open
 
 
 if __name__ == "__main__":

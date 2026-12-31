@@ -46,8 +46,9 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 from backend.app_runtime import WEB_MANAGER_DATA_DIR, _s
 
@@ -196,14 +197,29 @@ class RecoveryCarrierStore:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
+        # Keep -wal/-shm alive between calls; see _open_wal_anchor in
+        # backend.ai_batch_state_store (same churn, same fix).
+        self._wal_anchor = sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
+        self._wal_anchor.execute("PRAGMA journal_mode=WAL").close()
 
-    def _get_conn(self) -> sqlite3.Connection:
+    def close(self) -> None:
+        """Release the WAL anchor (tests; the app keeps it for its lifetime)."""
+        self._wal_anchor.close()
+
+    @contextmanager
+    def _get_conn(self) -> Iterator[sqlite3.Connection]:
+        """One transaction on a fresh connection, closed afterwards (a bare
+        ``with conn:`` only commits; the handle lingered until GC)."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), timeout=10.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA busy_timeout=5000")
-        return conn
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         with self._get_conn() as conn:
