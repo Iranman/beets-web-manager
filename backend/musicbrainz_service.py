@@ -574,28 +574,6 @@ def _release_art_download(mbid: str, url: str, source: str) -> str:
         return ""
 
 
-def _fetch_release_group_art_discogs(artist_name: str, album_title: str) -> str:
-    """Fallback source when Cover Art Archive has no art for a release group."""
-    if not DISCOGS_TOKEN or not (artist_name or album_title):
-        return ""
-    q = _up.urlencode({
-        "q": f"{artist_name} {album_title}".strip(),
-        "type": "release",
-        "per_page": 3,
-        "page": 1,
-    })
-    headers = {"User-Agent": "BeetsWebControl/1.0", "Authorization": f"Discogs token={DISCOGS_TOKEN}"}
-    try:
-        req = _ur.Request(f"https://api.discogs.com/database/search?{q}", headers=headers)
-        with provider_boundary.opened("discogs", req, timeout=10) as r:
-            results = json.loads(r.read()).get("results") or []
-        if results:
-            return results[0].get("cover_image") or results[0].get("thumb") or ""
-    except Exception:
-        pass
-    return ""
-
-
 # Cover Art Archive exposes front art at both the release-group and the release level.
 # Only these two path segments may be interpolated into the CAA URL; anything else is
 # coerced to the default so no user-controlled value reaches the host path.
@@ -611,9 +589,10 @@ def _ensure_release_group_art(
 ) -> Dict[str, Any]:
     """Serve a locally-stored cover, downloading+caching on first request.
     `level` picks the Cover Art Archive entity ("release-group" default, or "release" for
-    edition-level art); it is whitelisted to those two values. Tries Cover Art Archive first,
-    then Discogs (if configured) so an entry with no MusicBrainz-registered art can still get
-    a thumbnail. Misses are cached too, so an entry with genuinely no art anywhere isn't
+    edition-level art); it is whitelisted to those two values. Only the Cover Art Archive is
+    asked, by MBID: `artist_name`/`album_title` are ignored, because a text search (the old
+    Discogs fallback) returned other releases' covers for short names ("112" "Forever" ->
+    "Speicher 112"). Misses are cached too, so an entry with genuinely no art anywhere isn't
     re-fetched on every page load. The disk cache keys purely on mbid; release and
     release-group UUIDs never collide, so no cache-key change is needed."""
     if not _RELEASE_ART_MBID_RE.match(mbid or ""):
@@ -642,13 +621,6 @@ def _ensure_release_group_art_locked(
             mbid, f"https://coverartarchive.org/{_release_art_level(level)}/{mbid}/front-250", "coverartarchive")
     except ReleaseArtUnavailable:
         url, unavailable = "", True
-    if not url and (artist_name or album_title):
-        discogs_url = _fetch_release_group_art_discogs(artist_name, album_title)
-        if discogs_url:
-            try:
-                url = _release_art_download(mbid, discogs_url, "discogs")
-            except ReleaseArtUnavailable:
-                unavailable = True
     if not url:
         if unavailable:
             # IA-01: an outage is not "no art"; do not cache a 7-day miss.

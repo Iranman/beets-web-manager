@@ -25,7 +25,7 @@ from backend.ai_evidence_service import _ai_suggest_genre
 from backend.item_ai_suggest_service import suggest_for_item, suggestion_failure
 from backend.ai_service import _ai_suggest_album_internal, _ai_suggest_folder_internal, _compact_track_ai_candidate, find_match_slot
 from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, EDITABLE_FIELDS, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, UNMATCHED_DRAFT_ROOT, _ANSI_RE, _DISC_CACHE_TTL, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _app_logger, _path_is_under, _redact_security_text, _s, _safe_path_component, jobs, transactions
-from backend.artwork_service import AlbumArtRequestError, _ALBUM_ART_UPLOAD_MAX_BYTES, _RELEASE_ART_MBID_RE, _album_art_cache, _album_art_cache_lock, _album_art_expected_release_group, _album_art_repair_entry, _album_art_status, _album_dir_for_art, _art_repair_attach_last_run, _art_repair_build_report, _art_repair_save_last, _artist_library_identity, _fetch_album_art, _artist_photo_backfill_state, _fetch_verified_artist_photo, _legacy_artist_cache_present, _legacy_artist_photo_file, artist_photo_serve_mode, artist_photo_verified_only, _legacy_artist_photo_url, _verified_artist_photo_file, _release_art_cache_info, _repair_album_art, _replace_album_art_bytes, _replace_album_art_from_url, _resolve_album_art_request_album, _save_art_to_disk, _usable_album_art_file, _validate_album_art_bytes
+from backend.artwork_service import AlbumArtRequestError, _ALBUM_ART_UPLOAD_MAX_BYTES, _RELEASE_ART_MBID_RE, _album_art_expected_release_group, _album_art_repair_entry, _album_art_status, _album_dir_for_art, _art_repair_attach_last_run, _art_repair_build_report, _art_repair_save_last, _artist_library_identity, _artist_photo_backfill_state, _fetch_verified_artist_photo, _legacy_artist_cache_present, _legacy_artist_photo_file, artist_photo_serve_mode, artist_photo_verified_only, _legacy_artist_photo_url, _verified_artist_photo_file, _release_art_cache_info, _repair_album_art, _replace_album_art_bytes, _replace_album_art_from_url, _resolve_album_art_request_album, _usable_album_art_file, _validate_album_art_bytes
 from backend.auth_service import _sanitize_confirmation_reason
 from backend.cleanup_service import album_cleanup_apply_response, _cleanup_artist_alias_source_dirs, _cleanup_template_token_files, _cleanup_template_tokens_for_album
 from backend.dedup_service import _BROWSE_ALLOWED_ROOTS, _album_dedup_quarantine_proven, _album_duplicate_resolver_plan
@@ -1283,14 +1283,13 @@ def album_art(aid):
         pass
 
     # 4. Fallback: Cover Art Archive via MB release group or release ID
-    mbid = (_s(getattr(album, "mb_releasegroupid", "") or "")
-            or _s(getattr(album, "mb_albumid", "") or ""))
+    # Each ID is asked at its own CAA level: a release UUID sent to
+    # /release-group/ always 404s, which used to fall through to a text search.
+    mbid, level = _s(getattr(album, "mb_releasegroupid", "") or ""), "release-group"
+    if not mbid:
+        mbid, level = _s(getattr(album, "mb_albumid", "") or ""), "release"
     if mbid:
-        art_result = _ensure_release_group_art(
-            mbid,
-            _s(getattr(album, "albumartist", "") or getattr(album, "artist", "") or ""),
-            _s(getattr(album, "album", "") or ""),
-        )
+        art_result = _ensure_release_group_art(mbid, level=level)
         # Serve the locally cached copy (downloaded once into
         # METADATA_CACHE_DIR/release-art) directly: no redirect, no remote hit.
         cached = _release_art_cache_info(mbid.lower()) if art_result.get("ok") else {}
@@ -2044,36 +2043,20 @@ def apply_album_cleanup_route():
 
 @app.get("/api/album-art-url")
 def album_art_url_api():
-    """Return Discogs cover art URL for an artist+album (cached)."""
-    artist = request.args.get("artist", "").strip()
-    album  = request.args.get("album",  "").strip()
-    if not (artist or album):
-        return jsonify({"ok": False, "error": "artist or album required"})
-    key = f"{artist.lower()}::{album.lower()}"
-    with _album_art_cache_lock:
-        if key in _album_art_cache:
-            return jsonify({"ok": True, "url": _album_art_cache[key]})
-    url = _fetch_album_art(artist, album)
-    with _album_art_cache_lock:
-        _album_art_cache[key] = url
-    return jsonify({"ok": True, "url": url})
+    """Retired: an artist+album text search picked other releases' covers
+    ("112" "Forever" -> "Speicher 112"). Art is resolved by MBID only
+    (/api/release-art, /api/albums/<id>/art)."""
+    return jsonify({"ok": False, "url": "", "error": "Album art is looked up by MusicBrainz ID only; use /api/release-art"})
 
 
 @app.post("/api/save-album-art")
 def save_album_art():
-    """Fetch art from Discogs and save it through the Beets engine for one album."""
+    """Fetch the album's Cover Art Archive art (by its own MBIDs) and save it through the Beets engine."""
     body = request.get_json(silent=True) or {}
     try:
-        aid, album_obj = _resolve_album_art_request_album(body)
+        aid, _album_obj = _resolve_album_art_request_album(body)
     except AlbumArtRequestError as ex:
         return jsonify({"ok": False, "error": ex.message}), ex.status
-
-    artist = (_s(body.get("artist") or "").strip()
-              or _s(getattr(album_obj, "albumartist", "") or getattr(album_obj, "artist", "") or "").strip())
-    album_name = (_s(body.get("album") or "").strip()
-                  or _s(getattr(album_obj, "album", "") or "").strip())
-    if not (artist or album_name):
-        return jsonify({"ok": False, "error": "artist and album required"}), 400
 
     status = _album_art_status(aid)
     if status and status.get("has_local_art"):
@@ -2083,25 +2066,11 @@ def save_album_art():
             "path": _s(status.get("local_art_path") or ""),
             "cached": True,
         })
-
-    key = f"{artist.lower()}::{album_name.lower()}"
-    with _album_art_cache_lock:
-        url = _album_art_cache.get(key)
-    url = url or _fetch_album_art(artist, album_name)
-    if not url:
-        return jsonify({"ok": False, "error": "No art found on Discogs"}), 404
-    with _album_art_cache_lock:
-        _album_art_cache[key] = url
-    saved = _save_art_to_disk(
-        url,
-        aid,
-        expected_mb_releasegroupid=_album_art_expected_release_group(album_obj),
-        source="discogs",
-    )
-    if not saved:
-        return jsonify({"ok": False, "error": "Download failed"}), 400
+    result = _repair_album_art(aid, [])
+    if result.get("status") != "saved":
+        return jsonify({"ok": False, "error": _s(result.get("error")) or "No art found"}), 404
     _invalidate_lib_cache()
-    return jsonify({"ok": True, "album_id": aid, "path": saved})
+    return jsonify({"ok": True, "album_id": aid, "path": _s(result.get("saved_path") or "")})
 
 
 @app.post("/api/fetch-missing-art")

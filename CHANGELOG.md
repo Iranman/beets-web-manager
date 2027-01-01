@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Album art is found by MusicBrainz ID only, so an album no longer gets another release's cover (#1009 QA M-B3).** 112 "Forever" showed Anna & Kittin "Speicher 112": Fetch Art, Fetch Missing Art, Rebuild Album Art, the art fetch after an import and `POST /api/save-album-art` all searched Discogs for the text "112 Forever" and saved the first result into the album folder. `/api/release-art` (and step 4 of `/api/albums/<id>/art`) did the same when the Cover Art Archive had no art. Every path now asks only the Cover Art Archive, for the album's own release (`mb_albumid`, edition art) and then its release group (`mb_releasegroupid`); an album with neither ID gets no art instead of a guess. `/api/albums/<id>/art` now sends a release ID to the CAA release endpoint instead of the release-group one, where it always failed. Covers in the `release-art` cache that came from the old Discogs search are no longer served and are fetched again from the Cover Art Archive on the next request. `GET /api/album-art-url` (artist + album text only, unused by the UI) is retired and returns no URL. Art that the old search already saved in album folders is not changed automatically; each of those saves is a recorded artwork transaction with source `discogs`, so it can be found and rolled back or replaced with **Rebuild Album Art**.
+
 ## v0.32.3 - 2026-12-31
 
 ### Fixed
