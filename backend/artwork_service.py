@@ -12,7 +12,7 @@ import urllib.error
 from backend.security import OutboundPolicyError, resolve_public_target
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from backend.app_runtime import _app_logger, ARTIST_IMAGE_CACHE_DIR, ART_REPAIR_LAST_FILE, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, _s, _up, _ur
+from backend.app_runtime import _app_logger, ARTIST_IMAGE_CACHE_DIR, ART_REPAIR_LAST_FILE, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, _s, _up
 from backend.app_runtime import _path_has_symlink_component_under, _path_is_under, _redact_security_text, _split_collab_credit
 from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError
 from backend.config_manager import get_config_path
@@ -735,6 +735,10 @@ def _release_art_cache_info(mbid: str) -> Dict[str, Any]:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except Exception:
         return {}
+    if meta.get("source") == "discogs":
+        # Found by an artist/album text search, not by this MBID: never served,
+        # so the next request re-resolves it from the Cover Art Archive.
+        return {}
     if meta.get("miss"):
         if time.time() - float(meta.get("cached_at") or 0) < _RELEASE_ART_NEGATIVE_TTL:
             return {"miss": True}
@@ -1269,8 +1273,6 @@ def _repair_album_art(aid: int, log: List[str], cancel_event=None,
             "error": "Album not found",
         }
     entry = _album_art_repair_entry(album)
-    artist_name = _s(entry.get("albumartist") or "")
-    album_name = _s(entry.get("album") or "")
     quarantine: Dict[str, Any] = {}
     if entry.get("has_local_art") and not force:
         return {**entry, "status": "skipped", "source": "local", "error": ""}
@@ -1286,28 +1288,27 @@ def _repair_album_art(aid: int, log: List[str], cancel_event=None,
         if quarantine.get("quarantined_count"):
             log.append(f"  removed current art before fresh fetch ({quarantine.get('quarantined_count')} file(s))")
 
-    key = f"{artist_name.lower()}::{album_name.lower()}"
-    with _album_art_cache_lock:
-        cached = _album_art_cache.get(key)
-    url = cached or _fetch_album_art(artist_name, album_name)
-    if url:
-        with _album_art_cache_lock:
-            _album_art_cache[key] = url
     expected_rgid = _album_art_expected_release_group(album)
-    saved_path = _save_art_to_disk(
-        url,
-        aid,
-        expected_mb_releasegroupid=expected_rgid,
-        source="discogs",
-        log=log,
-    ) if url else ""
+    urls = _album_caa_front_urls(album)
+    saved_path = ""
+    for url in urls:
+        saved_path = _save_art_to_disk(
+            url,
+            aid,
+            expected_mb_releasegroupid=expected_rgid,
+            source="coverartarchive",
+            log=log,
+        )
+        if saved_path:
+            break
     if not saved_path:
-        error = "Discogs fallback download failed" if url else "No art found by fetchart or Discogs fallback"
+        error = ("No Cover Art Archive art for this release" if urls
+                 else "Album has no MusicBrainz release or release-group ID")
         restored = _album_art_restore_quarantine(aid, quarantine, log) if quarantine else 0
         return {
             **entry,
             "status": "failed",
-            "source": "discogs" if url else "",
+            "source": "coverartarchive" if urls else "",
             "error": error,
             **quarantine,
             "restored_current_art": restored,
@@ -1316,41 +1317,25 @@ def _repair_album_art(aid: int, log: List[str], cancel_event=None,
     return {
         **_album_art_repair_entry(album, _album_art_status(aid)),
         "status": "saved",
-        "source": "discogs",
+        "source": "coverartarchive",
         "error": "",
         "saved_path": saved_path,
         **quarantine,
     }
 
 
-# ── Album art cache (Discogs) ─────────────────────────────────────────────────
-_album_art_cache: Dict[str, str] = {}
-
-
-_album_art_cache_lock = threading.Lock()
-
-
-def _fetch_album_art(artist: str, album: str) -> str:
-    """Fetch album cover URL from Discogs. Returns empty string if not found."""
-
-    if not DISCOGS_TOKEN:
-        return ""
-    q = _up.urlencode({
-        "q":       f"{artist} {album}".strip(),
-        "type":    "release",
-        "per_page": 3, "page": 1,
-    })
-    headers = {"User-Agent": "BeetsWebControl/1.0",
-               "Authorization": f"Discogs token={DISCOGS_TOKEN}"}
-    try:
-        req = _ur.Request(f"https://api.discogs.com/database/search?{q}", headers=headers)
-        with provider_boundary.opened("discogs", req, timeout=10) as r:
-            results = json.loads(r.read()).get("results") or []
-        if results:
-            return results[0].get("cover_image") or results[0].get("thumb") or ""
-    except Exception:
-        pass
-    return ""
+# ── Album art lookup (MBID-only) ──────────────────────────────────────────────
+def _album_caa_front_urls(album) -> List[str]:
+    """Cover Art Archive front-cover URLs for this album's own MusicBrainz IDs:
+    the release (edition art) first, then its release group. No IDs, no URLs:
+    art is never looked up by artist/album text, which picked another
+    release's cover for short names ("112" "Forever" -> "Speicher 112")."""
+    urls = []
+    for level, field in (("release", "mb_albumid"), ("release-group", "mb_releasegroupid")):
+        mbid = _s(getattr(album, field, "") or "").strip().lower()
+        if _RELEASE_ART_MBID_RE.match(mbid):
+            urls.append(f"https://coverartarchive.org/{level}/{mbid}/front-1200")
+    return urls
 
 
 _ALBUM_ART_UPLOAD_MAX_BYTES = 15 * 1024 * 1024

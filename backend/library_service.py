@@ -6096,8 +6096,7 @@ def start_fetch_missing_art(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
         }
         _art_repair_save_last(summary)
         log.append(
-            f"Done - {len(items)} missing, {len(saved_items)} saved "
-            f"({summary['fetchart_saved']} fetchart, {summary['fallback_saved']} fallback), "
+            f"Done - {len(items)} missing, {len(saved_items)} saved from Cover Art Archive, "
             f"{len(failed_items)} failed, {len(unresolved_items)} unresolved, {skipped} already had art"
         )
         return summary

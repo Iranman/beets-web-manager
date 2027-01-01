@@ -26,7 +26,6 @@ class ReleaseArtLevelTests(unittest.TestCase):
         for patcher in (
             mock.patch.object(mbs, "_release_art_download", side_effect=_capture),
             mock.patch.object(mbs, "_release_art_cache_info", return_value={}),
-            mock.patch.object(mbs, "_fetch_release_group_art_discogs", return_value=""),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
