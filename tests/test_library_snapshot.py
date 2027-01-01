@@ -66,6 +66,10 @@ class SnapshotHarness(unittest.TestCase):
         env = {k: "" for k in ("LIBRARY_SNAPSHOT_AUTO", "LIBRARY_SNAPSHOT_FULL_TIME",
                                "LIBRARY_SNAPSHOT_DEFER_MAX_HOURS", "LIBRARY_SNAPSHOT_FOLDER_CHECK_MINUTES",
                                "LIBRARY_SNAPSHOT_LIDARR_POLL_MINUTES")}
+        # The tests tick around the real clock: keep the daily walk 12 h away,
+        # or it comes due mid-test when CI runs near the default time.
+        self.full_time = env["LIBRARY_SNAPSHOT_FULL_TIME"] = time.strftime(
+            "%H:%M", time.localtime(time.time() + 12 * 3600))
         for patcher in (mock.patch.object(ls, "MUSIC_ROOT", self.root),
                         mock.patch.object(runtime, "MUSIC_ROOT", self.root),
                         mock.patch.object(ls, "lib", fake),
@@ -513,7 +517,7 @@ class StatusTests(SnapshotHarness):
         self.assertEqual(out["status"], "ready")
         self.assertTrue(out["snapshot"]["exists"])
         self.assertEqual(out["snapshot"]["top_level_folders"], 3)
-        self.assertEqual(out["settings"]["full_time"], "04:00")
+        self.assertEqual(out["settings"]["full_time"], self.full_time)
         for key in ("scope", "trigger", "folders_examined", "discrepancies", "changes", "duration_seconds"):
             self.assertIn(key, out["last_run"])
         self.assertGreater(out["next_full_at"], time.time())
