@@ -24,7 +24,7 @@ from backend.ai_batch_state_service import _get_ai_batch_store, _load_album_mb_s
 from backend.ai_evidence_service import _ai_suggest_genre
 from backend.item_ai_suggest_service import suggest_for_item, suggestion_failure
 from backend.ai_service import _ai_suggest_album_internal, _ai_suggest_folder_internal, _compact_track_ai_candidate, find_match_slot
-from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, EDITABLE_FIELDS, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, UNMATCHED_DRAFT_ROOT, _ANSI_RE, _DISC_CACHE_TTL, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _app_logger, _path_is_under, _redact_security_text, _s, _safe_path_component, jobs, transactions
+from backend.app_runtime import AUDIO_EXT, DOWNLOADS_ROOT, EDITABLE_FIELDS, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, UNMATCHED_DRAFT_ROOT, _ANSI_RE, _DISC_CACHE_TTL, _MB_UUID_RE, _UNRESOLVED_TEMPLATE_TOKEN_RE, _app_logger, _path_is_under, _redact_security_text, _s, _safe_path_component, jobs, transactions
 from backend.artwork_service import AlbumArtRequestError, _ALBUM_ART_UPLOAD_MAX_BYTES, _RELEASE_ART_MBID_RE, _album_art_expected_release_group, _album_art_repair_entry, _album_art_status, _album_dir_for_art, _art_repair_attach_last_run, _art_repair_build_report, _art_repair_save_last, _artist_library_identity, _artist_photo_backfill_state, _fetch_verified_artist_photo, _legacy_artist_cache_present, _legacy_artist_photo_file, artist_photo_serve_mode, artist_photo_verified_only, _legacy_artist_photo_url, _verified_artist_photo_file, _release_art_cache_info, _repair_album_art, _replace_album_art_bytes, _replace_album_art_from_url, _resolve_album_art_request_album, _usable_album_art_file, _validate_album_art_bytes
 from backend.auth_service import _sanitize_confirmation_reason
 from backend.cleanup_service import album_cleanup_apply_response, _cleanup_artist_alias_source_dirs, _cleanup_template_token_files, _cleanup_template_tokens_for_album
@@ -2090,16 +2090,14 @@ def rebuild_album_art():
     def _do(log, cancel_event=None):
         started_at = time.time()
         albums = list(lib.albums([]))
-        trash_root = METADATA_CACHE_ROOT / "album-art-rebuild-trash" / time.strftime("%Y%m%d-%H%M%S")
         rebuilt_items: List[Dict[str, Any]] = []
-        restored_items: List[Dict[str, Any]] = []
         failed_items: List[Dict[str, Any]] = []
         unresolved_items: List[Dict[str, Any]] = []
         skipped = 0
-        removed_existing = 0
 
         log.append(f"Full album art rebuild: checking {len(albums)} album(s).")
-        log.append("Current art is quarantined first and restored if no fresh cover is confirmed.")
+        log.append("Each cover is replaced from the Cover Art Archive by MusicBrainz ID; the previous "
+                   "cover is kept in the engine quarantine, and an album with no CAA art keeps its current art.")
 
         for idx, album in enumerate(albums, start=1):
             if cancel_event and cancel_event.is_set():
@@ -2122,15 +2120,10 @@ def rebuild_album_art():
                 unresolved_items.append({**entry, "status": "unresolved"})
                 continue
             try:
-                result = _repair_album_art(aid, log, cancel_event, force=True, trash_root=trash_root)
-                removed_existing += int(result.get("quarantined_count") or 0)
+                result = _repair_album_art(aid, log, cancel_event, force=True)
                 if result.get("status") == "saved" and result.get("saved_path"):
                     log.append(f"  confirmed fresh art: {Path(_s(result.get('saved_path'))).name}")
                     rebuilt_items.append(result)
-                elif int(result.get("restored_current_art") or 0) > 0:
-                    log.append("  no fresh replacement confirmed; restored previous art")
-                    restored_items.append(result)
-                    failed_items.append(result)
                 else:
                     log.append(f"  failed: {result.get('error') or 'unknown error'}")
                     failed_items.append(result)
@@ -2150,26 +2143,20 @@ def rebuild_album_art():
             "attempted": len(rebuilt_items) + len(failed_items) + len(unresolved_items),
             "rebuilt": len(rebuilt_items),
             "saved": len(rebuilt_items),
-            "fetchart_saved": sum(1 for item in rebuilt_items if item.get("source") == "fetchart"),
-            "fallback_saved": sum(1 for item in rebuilt_items if item.get("source") == "discogs"),
             "failed": len(failed_items),
-            "restored": len(restored_items),
             "unresolved": len(unresolved_items),
             "skipped": skipped,
-            "removed_existing": removed_existing,
-            "trash_root": str(trash_root),
+            "quarantined": sum(1 for item in rebuilt_items if item.get("quarantine_art_id")),
             "saved_items": rebuilt_items,
             "failed_items": failed_items,
-            "restored_items": restored_items,
             "unresolved_items": unresolved_items,
             "remaining_items": refreshed.get("items") or [],
             "counts": refreshed.get("counts") or {},
         }
         _art_repair_save_last(summary)
         log.append(
-            f"Done - {len(rebuilt_items)} rebuilt, {len(restored_items)} restored, "
-            f"{len(failed_items)} failed, {len(unresolved_items)} unresolved, "
-            f"{removed_existing} old art file(s) quarantined"
+            f"Done - {len(rebuilt_items)} rebuilt (previous art in the engine quarantine), "
+            f"{len(failed_items)} kept their current art, {len(unresolved_items)} unresolved"
         )
         return summary
 

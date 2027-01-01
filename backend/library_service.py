@@ -6083,8 +6083,6 @@ def start_fetch_missing_art(payload_in: Dict[str, Any]) -> Tuple[Any, int]:
             "finished_at": time.time(),
             "missing": len(items),
             "saved": len(saved_items),
-            "fetchart_saved": sum(1 for item in saved_items if item.get("source") == "fetchart"),
-            "fallback_saved": sum(1 for item in saved_items if item.get("source") == "discogs"),
             "failed": len(failed_items),
             "skipped": skipped,
             "unresolved": len(unresolved_items),

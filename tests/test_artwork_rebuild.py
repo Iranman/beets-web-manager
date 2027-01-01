@@ -18,17 +18,15 @@ class ArtworkRebuildTests(unittest.TestCase):
         self.assertIn('Confirmation is required before rebuilding album art', APP_SOURCE)
         self.assertIn('metadata={"type": "album-art-rebuild", "mode": "full_rebuild"}', APP_SOURCE)
 
-    def test_rebuild_quarantines_and_restores_existing_art(self):
-        self.assertIn('def _album_art_quarantine_current', APP_SOURCE)
-        self.assertIn('def _album_art_restore_quarantine', APP_SOURCE)
-        self.assertIn('album-art-rebuild-trash', APP_SOURCE)
-        self.assertIn('restored_current_art', APP_SOURCE)
-        self.assertIn('Current art is quarantined first and restored if no fresh cover is confirmed.', APP_SOURCE)
-
-    def test_repair_album_art_supports_force_rebuild(self):
+    def test_rebuild_replaces_through_the_caa_transaction_only(self):
+        # The pre-fetch "quarantine" ran fetchart+embedart (#1060) and its
+        # trash folder / restored count were never real.
+        for gone in ('def _album_art_quarantine_current', 'def _album_art_restore_quarantine',
+                     'album-art-rebuild-trash', 'restored_current_art', 'trash_root=trash_root'):
+            self.assertNotIn(gone, APP_SOURCE)
         self.assertIn('force: bool = False', APP_SOURCE)
-        self.assertIn('force=True, trash_root=trash_root', APP_SOURCE)
-        self.assertIn('removed current art before fresh fetch', APP_SOURCE)
+        self.assertIn('force=True)', APP_SOURCE)
+        self.assertIn('quarantine_art_id', APP_SOURCE)
         self.assertIn('confirmed fresh art', APP_SOURCE)
 
     def test_frontend_exposes_confirmed_full_rebuild_action(self):

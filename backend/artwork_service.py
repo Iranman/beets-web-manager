@@ -12,7 +12,7 @@ import urllib.error
 from backend.security import OutboundPolicyError, resolve_public_target
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from backend.app_runtime import _app_logger, ARTIST_IMAGE_CACHE_DIR, ART_REPAIR_LAST_FILE, METADATA_CACHE_ROOT, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, _s, _up
+from backend.app_runtime import _app_logger, ARTIST_IMAGE_CACHE_DIR, ART_REPAIR_LAST_FILE, MUSIC_ROOT, RELEASE_ART_CACHE_DIR, _s, _up
 from backend.app_runtime import _path_has_symlink_component_under, _path_is_under, _redact_security_text, _split_collab_credit
 from backend.beets_adapter import lib, BeetsError, BeetsUnavailableError
 from backend.config_manager import get_config_path
@@ -1192,76 +1192,16 @@ def _art_repair_attach_last_run(report: Dict[str, Any],
     return out
 
 
-def _album_art_quarantine_current(aid: int, album, trash_root: Path, log: List[str]) -> Dict[str, Any]:
-    aldir = _album_dir_for_art(album)
-    current = _album_stored_art_path(album)
-    candidates = _album_art_candidates(album)
-    if current and _path_is_under(current, MUSIC_ROOT) and not current.is_symlink() and not _path_has_symlink_component_under(current, MUSIC_ROOT) and current.exists() and current.is_file():
-        candidates.append(current)
-    seen: set = set()
-    cand_list: List[Dict[str, str]] = []
-    for src in candidates:
-        key = str(src.resolve(strict=False))
-        if key not in seen and _path_is_under(src, MUSIC_ROOT) and src.exists() and src.is_file() and not src.is_symlink():
-            seen.add(key)
-            cand_list.append({"source": str(src)})
-
-    if not cand_list:
-        return {
-            "original_artpath": str(current) if current else "",
-            "quarantined_art": [],
-            "quarantined_count": 0,
-        }
-
-    payload = {
-        "mode": "quarantine",
-        "album_id": aid,
-        "candidates": cand_list,
-    }
-    try:
-        plan_res = composite_workflows.plan_album_artwork(payload)
-        if not plan_res.get("ok"):
-            log.append(f"  art quarantine engine plan warning: {plan_res.get('error')}")
-            return {"original_artpath": str(current) if current else "", "quarantined_art": [], "quarantined_count": 0}
-        op_id = plan_res["operation_id"]
-        apply_res = composite_workflows.apply_album_artwork(op_id)
-        if not apply_res.get("ok"):
-            log.append(f"  art quarantine engine apply warning: {apply_res.get('error')}")
-            return {"original_artpath": str(current) if current else "", "quarantined_art": [], "quarantined_count": 0}
-        log.append(f"  quarantined current art: {len(cand_list)} file(s)")
-        return {
-            "operation_id": op_id,
-            "original_artpath": str(current) if current else "",
-            "quarantined_art": cand_list,
-            "quarantined_count": len(cand_list),
-        }
-    except Exception as ex:
-        log.append(f"  art quarantine warning: {ex}")
-        return {
-            "original_artpath": str(current) if current else "",
-            "quarantined_art": [],
-            "quarantined_count": 0,
-        }
-
-
-def _album_art_restore_quarantine(aid: int, quarantine: Dict[str, Any], log: List[str]) -> int:
-    op_id = quarantine.get("operation_id")
-    if op_id:
-        try:
-            res = composite_workflows.rollback_album_artwork(op_id)
-            if res.get("ok"):
-                restored = int(res.get("files_restored") or 0)
-                log.append(f"  restored previous art: {restored} file(s)")
-                return restored
-        except Exception as ex:
-            log.append(f"  art restore warning: {ex}")
-    return 0
-
-
 def _repair_album_art(aid: int, log: List[str], cancel_event=None,
                       cfg: str = "", env: Optional[Dict[str, str]] = None,
-                      force: bool = False,
-                      trash_root: Optional[Path] = None) -> Dict[str, Any]:
+                      force: bool = False) -> Dict[str, Any]:
+    """Set the album's Cover Art Archive front cover, looked up by its own
+    MusicBrainz IDs, through the album_art_replace_v1 transaction.
+
+    ``force`` replaces art the album already has. Nothing is removed first:
+    the transaction copies the previous cover into the engine quarantine
+    (``quarantine_art_id``) before Beets sets the new one, and its rollback
+    puts it back. When CAA has no art the current art is left untouched."""
     album = lib.get_album(aid)
     if not album:
         return {
@@ -1273,54 +1213,47 @@ def _repair_album_art(aid: int, log: List[str], cancel_event=None,
             "error": "Album not found",
         }
     entry = _album_art_repair_entry(album)
-    quarantine: Dict[str, Any] = {}
     if entry.get("has_local_art") and not force:
         return {**entry, "status": "skipped", "source": "local", "error": ""}
     if not entry.get("actionable"):
         return {**entry, "status": "unresolved", "source": "", "error": entry.get("reason") or "Album folder could not be resolved"}
-    if force:
-        quarantine = _album_art_quarantine_current(
-            aid,
-            album,
-            trash_root or (METADATA_CACHE_ROOT / "album-art-rebuild-trash" / time.strftime("%Y%m%d-%H%M%S")),
-            log,
-        )
-        if quarantine.get("quarantined_count"):
-            log.append(f"  removed current art before fresh fetch ({quarantine.get('quarantined_count')} file(s))")
 
     expected_rgid = _album_art_expected_release_group(album)
     urls = _album_caa_front_urls(album)
-    saved_path = ""
+    replaced: Dict[str, Any] = {}
     for url in urls:
-        saved_path = _save_art_to_disk(
-            url,
-            aid,
-            expected_mb_releasegroupid=expected_rgid,
-            source="coverartarchive",
-            log=log,
-        )
-        if saved_path:
+        try:
+            replaced = _replace_album_art_from_url(
+                aid, url, source="coverartarchive",
+                expected_mb_releasegroupid=expected_rgid, log=log,
+            )
+        except Exception:
+            replaced = {}
+        if _s(replaced.get("artpath")):
             break
-    if not saved_path:
+    if not _s(replaced.get("artpath")):
         error = ("No Cover Art Archive art for this release" if urls
                  else "Album has no MusicBrainz release or release-group ID")
-        restored = _album_art_restore_quarantine(aid, quarantine, log) if quarantine else 0
+        if force:
+            log.append("  current art kept (nothing was replaced)")
         return {
             **entry,
             "status": "failed",
             "source": "coverartarchive" if urls else "",
             "error": error,
-            **quarantine,
-            "restored_current_art": restored,
         }
 
+    art_id = _s(replaced.get("art_id"))
+    if force and art_id:
+        log.append(f"  previous art kept in engine quarantine {art_id} (transaction {replaced.get('operation_id')})")
     return {
         **_album_art_repair_entry(album, _album_art_status(aid)),
         "status": "saved",
         "source": "coverartarchive",
         "error": "",
-        "saved_path": saved_path,
-        **quarantine,
+        "saved_path": _s(replaced.get("artpath")),
+        "operation_id": _s(replaced.get("operation_id")),
+        "quarantine_art_id": art_id,
     }
 
 
@@ -1532,22 +1465,6 @@ def _replace_album_art_from_url(album_id: int, image_url: str, *, source: str,
         expected_mb_releasegroupid=expected_mb_releasegroupid,
         log=log,
     )
-
-
-def _save_art_to_disk(image_url: str, album_id: int, *, expected_mb_releasegroupid: str = "",
-                      source: str = "discogs", log: Optional[List[str]] = None) -> str:
-    """Compatibility wrapper: download art and delegate the write to the Beets engine."""
-    try:
-        result = _replace_album_art_from_url(
-            int(album_id),
-            image_url,
-            source=source,
-            expected_mb_releasegroupid=expected_mb_releasegroupid,
-            log=log,
-        )
-        return _s(result.get("artpath") or "")
-    except Exception:
-        return ""
 
 
 def _fetch_artwork_after_retag(aid: int, mb_albumid: str, log: List[str],

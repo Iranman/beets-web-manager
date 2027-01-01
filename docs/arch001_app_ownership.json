@@ -902,7 +902,6 @@
    "callers": [
     "_ai_batch_quality_upgrade",
     "_album_art_candidates",
-    "_album_art_quarantine_current",
     "_album_cleanup_apply_plan",
     "_album_cleanup_contained_destination",
     "_album_cleanup_trusted_path",
@@ -924,9 +923,10 @@
     "_plex_is_final_library_path",
     "_preserve_torrent_source_path",
     "_qbit_source_dir_reason",
-    "_requeue_rolled_back_import"
+    "_requeue_rolled_back_import",
+    "_resolve_dedup_scan_path"
    ],
-   "caller_count": 42,
+   "caller_count": 41,
    "dependencies": []
   },
   {
@@ -1018,7 +1018,6 @@
    "migration_status": "EXTRACTED",
    "callers": [
     "_album_art_candidates",
-    "_album_art_quarantine_current",
     "_album_cleanup_apply_issue",
     "_album_cleanup_contained_destination",
     "_album_cleanup_trusted_path",
@@ -1028,7 +1027,7 @@
     "_trusted_import_review_cleanup_destination",
     "_usable_album_art_file"
    ],
-   "caller_count": 10,
+   "caller_count": 9,
    "dependencies": []
   },
   {
@@ -7108,13 +7107,12 @@
    "migration_status": "EXTRACTED",
    "callers": [
     "_album_art_candidates",
-    "_album_art_quarantine_current",
     "_album_art_repair_entry",
     "_album_art_status",
     "_resolve_album_art_request_album",
     "album_tracks_with_disk_files"
    ],
-   "caller_count": 6,
+   "caller_count": 5,
    "dependencies": [
     "_get_album_item_dir",
     "_path_is_under",
@@ -7137,10 +7135,9 @@
    "migration_status": "EXTRACTED",
    "callers": [
     "_album_art_candidates",
-    "_album_art_quarantine_current",
     "_album_art_status"
    ],
-   "caller_count": 3,
+   "caller_count": 2,
    "dependencies": [
     "_path_is_under",
     "_s"
@@ -7185,10 +7182,9 @@
    "desired_owner": "backend/artwork_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_album_art_quarantine_current",
     "_album_art_status"
    ],
-   "caller_count": 2,
+   "caller_count": 1,
    "dependencies": [
     "_album_dir_for_art",
     "_album_stored_art_path",
@@ -7372,60 +7368,14 @@
    ]
   },
   {
-   "name": "_album_art_quarantine_current",
-   "module": "backend/artwork_service.py",
-   "lines": [
-    1195,
-    1244
-   ],
-   "size": 50,
-   "body_lines": 49,
-   "route": null,
-   "mutation_capable": true,
-   "domain": "ARTWORK",
-   "desired_owner": "backend/artwork_service.py",
-   "migration_status": "EXTRACTED",
-   "callers": [
-    "_repair_album_art"
-   ],
-   "caller_count": 1,
-   "dependencies": [
-    "_album_art_candidates",
-    "_album_dir_for_art",
-    "_album_stored_art_path",
-    "_path_has_symlink_component_under",
-    "_path_is_under"
-   ]
-  },
-  {
-   "name": "_album_art_restore_quarantine",
-   "module": "backend/artwork_service.py",
-   "lines": [
-    1247,
-    1258
-   ],
-   "size": 12,
-   "body_lines": 11,
-   "route": null,
-   "mutation_capable": false,
-   "domain": "ARTWORK",
-   "desired_owner": "backend/artwork_service.py",
-   "migration_status": "EXTRACTED",
-   "callers": [
-    "_repair_album_art"
-   ],
-   "caller_count": 1,
-   "dependencies": []
-  },
-  {
    "name": "_repair_album_art",
    "module": "backend/artwork_service.py",
    "lines": [
-    1261,
-    1324
+    1195,
+    1257
    ],
-   "size": 64,
-   "body_lines": 60,
+   "size": 63,
+   "body_lines": 53,
    "route": null,
    "mutation_capable": false,
    "domain": "ARTWORK",
@@ -7441,20 +7391,19 @@
    "caller_count": 5,
    "dependencies": [
     "_album_art_expected_release_group",
-    "_album_art_quarantine_current",
     "_album_art_repair_entry",
-    "_album_art_restore_quarantine",
     "_album_art_status",
     "_album_caa_front_urls",
-    "_save_art_to_disk"
+    "_replace_album_art_from_url",
+    "_s"
    ]
   },
   {
    "name": "_album_caa_front_urls",
    "module": "backend/artwork_service.py",
    "lines": [
-    1328,
-    1338
+    1261,
+    1271
    ],
    "size": 11,
    "body_lines": 6,
@@ -7475,8 +7424,8 @@
    "name": "_validate_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1358,
-    1399
+    1291,
+    1332
    ],
    "size": 42,
    "body_lines": 41,
@@ -7497,8 +7446,8 @@
    "name": "_album_art_download_error",
    "module": "backend/artwork_service.py",
    "lines": [
-    1402,
-    1420
+    1335,
+    1353
    ],
    "size": 19,
    "body_lines": 15,
@@ -7517,8 +7466,8 @@
    "name": "_download_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1423,
-    1445
+    1356,
+    1378
    ],
    "size": 23,
    "body_lines": 22,
@@ -7541,8 +7490,8 @@
    "name": "_album_art_path_text",
    "module": "backend/artwork_service.py",
    "lines": [
-    1448,
-    1449
+    1381,
+    1382
    ],
    "size": 2,
    "body_lines": 1,
@@ -7563,8 +7512,8 @@
    "name": "_album_art_album_id",
    "module": "backend/artwork_service.py",
    "lines": [
-    1452,
-    1456
+    1385,
+    1389
    ],
    "size": 5,
    "body_lines": 4,
@@ -7583,8 +7532,8 @@
    "name": "_resolve_album_art_request_album",
    "module": "backend/artwork_service.py",
    "lines": [
-    1459,
-    1493
+    1392,
+    1426
    ],
    "size": 35,
    "body_lines": 34,
@@ -7608,8 +7557,8 @@
    "name": "_album_art_expected_release_group",
    "module": "backend/artwork_service.py",
    "lines": [
-    1496,
-    1497
+    1429,
+    1430
    ],
    "size": 2,
    "body_lines": 1,
@@ -7632,8 +7581,8 @@
    "name": "_replace_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1500,
-    1521
+    1433,
+    1454
    ],
    "size": 22,
    "body_lines": 19,
@@ -7656,8 +7605,8 @@
    "name": "_replace_album_art_from_url",
    "module": "backend/artwork_service.py",
    "lines": [
-    1524,
-    1534
+    1457,
+    1467
    ],
    "size": 11,
    "body_lines": 8,
@@ -7667,7 +7616,7 @@
    "desired_owner": "backend/artwork_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_save_art_to_disk",
+    "_repair_album_art",
     "album_replace_art_from_url"
    ],
    "caller_count": 2,
@@ -7677,34 +7626,11 @@
    ]
   },
   {
-   "name": "_save_art_to_disk",
-   "module": "backend/artwork_service.py",
-   "lines": [
-    1537,
-    1550
-   ],
-   "size": 14,
-   "body_lines": 11,
-   "route": null,
-   "mutation_capable": false,
-   "domain": "ARTWORK",
-   "desired_owner": "backend/artwork_service.py",
-   "migration_status": "EXTRACTED",
-   "callers": [
-    "_repair_album_art"
-   ],
-   "caller_count": 1,
-   "dependencies": [
-    "_replace_album_art_from_url",
-    "_s"
-   ]
-  },
-  {
    "name": "_fetch_artwork_after_retag",
    "module": "backend/artwork_service.py",
    "lines": [
-    1553,
-    1608
+    1470,
+    1525
    ],
    "size": 56,
    "body_lines": 40,
@@ -7727,8 +7653,8 @@
    "name": "_get_album_item_dir",
    "module": "backend/artwork_service.py",
    "lines": [
-    1611,
-    1629
+    1528,
+    1546
    ],
    "size": 19,
    "body_lines": 17,
@@ -26886,10 +26812,10 @@
    "module": "backend/library_service.py",
    "lines": [
     6038,
-    6108
+    6106
    ],
-   "size": 71,
-   "body_lines": 69,
+   "size": 69,
+   "body_lines": 67,
    "route": null,
    "mutation_capable": true,
    "domain": "ARTWORK",
@@ -26912,8 +26838,8 @@
    "name": "_missing_mb_album_row",
    "module": "backend/library_service.py",
    "lines": [
-    6124,
-    6152
+    6122,
+    6150
    ],
    "size": 29,
    "body_lines": 28,
@@ -26935,8 +26861,8 @@
    "name": "_missing_mb_item_row",
    "module": "backend/library_service.py",
    "lines": [
-    6155,
-    6212
+    6153,
+    6210
    ],
    "size": 58,
    "body_lines": 57,
@@ -26958,8 +26884,8 @@
    "name": "_missing_mb_rows",
    "module": "backend/library_service.py",
    "lines": [
-    6223,
-    6277
+    6221,
+    6275
    ],
    "size": 55,
    "body_lines": 52,
@@ -26985,8 +26911,8 @@
    "name": "library_missing_mb_payload",
    "module": "backend/library_service.py",
    "lines": [
-    6280,
-    6301
+    6278,
+    6299
    ],
    "size": 22,
    "body_lines": 12,
@@ -27009,8 +26935,8 @@
    "name": "library_mbid_status_payload",
    "module": "backend/library_service.py",
    "lines": [
-    6308,
-    6424
+    6306,
+    6422
    ],
    "size": 117,
    "body_lines": 115,
@@ -27033,8 +26959,8 @@
    "name": "album_tracks_with_disk_files",
    "module": "backend/library_service.py",
    "lines": [
-    6430,
-    6547
+    6428,
+    6545
    ],
    "size": 118,
    "body_lines": 115,
@@ -31687,8 +31613,8 @@
    "name": "_wanted_tracks_satisfied_by_names",
    "module": "backend/acquisition_service.py",
    "lines": [
-    54,
-    78
+    56,
+    80
    ],
    "size": 25,
    "body_lines": 23,
@@ -31710,8 +31636,8 @@
    "name": "_download_method_job_label",
    "module": "backend/acquisition_service.py",
    "lines": [
-    84,
-    91
+    86,
+    93
    ],
    "size": 8,
    "body_lines": 7,
@@ -31732,8 +31658,8 @@
    "name": "_download_folder_segment",
    "module": "backend/acquisition_service.py",
    "lines": [
-    98,
-    105
+    100,
+    107
    ],
    "size": 8,
    "body_lines": 2,
@@ -31752,8 +31678,8 @@
    "name": "_download_dest_under",
    "module": "backend/acquisition_service.py",
    "lines": [
-    108,
-    116
+    110,
+    118
    ],
    "size": 9,
    "body_lines": 7,
@@ -31772,8 +31698,8 @@
    "name": "_album_download_request",
    "module": "backend/acquisition_service.py",
    "lines": [
-    163,
-    210
+    165,
+    212
    ],
    "size": 48,
    "body_lines": 47,
@@ -31798,8 +31724,8 @@
    "name": "_album_download_refusal",
    "module": "backend/acquisition_service.py",
    "lines": [
-    213,
-    245
+    215,
+    247
    ],
    "size": 33,
    "body_lines": 30,
@@ -31823,8 +31749,8 @@
    "name": "_acq_canonical_rgid",
    "module": "backend/acquisition_service.py",
    "lines": [
-    262,
-    267
+    264,
+    269
    ],
    "size": 6,
    "body_lines": 5,
@@ -31847,8 +31773,8 @@
    "name": "_acq_resolve_release_rgid",
    "module": "backend/acquisition_service.py",
    "lines": [
-    270,
-    289
+    272,
+    291
    ],
    "size": 20,
    "body_lines": 9,
@@ -31870,8 +31796,8 @@
    "name": "_acq_request_release_group",
    "module": "backend/acquisition_service.py",
    "lines": [
-    292,
-    301
+    294,
+    303
    ],
    "size": 10,
    "body_lines": 5,
@@ -31893,8 +31819,8 @@
    "name": "release_group_claim_key",
    "module": "backend/acquisition_service.py",
    "lines": [
-    328,
-    330
+    330,
+    332
    ],
    "size": 3,
    "body_lines": 1,
@@ -31916,8 +31842,8 @@
    "name": "release_group_claim",
    "module": "backend/acquisition_service.py",
    "lines": [
-    333,
-    342
+    335,
+    344
    ],
    "size": 10,
    "body_lines": 6,
@@ -31940,8 +31866,8 @@
    "name": "acquisition_recordings",
    "module": "backend/acquisition_service.py",
    "lines": [
-    363,
-    366
+    365,
+    368
    ],
    "size": 4,
    "body_lines": 2,
@@ -31963,8 +31889,8 @@
    "name": "local_acquisition_refusal",
    "module": "backend/acquisition_service.py",
    "lines": [
-    369,
-    399
+    371,
+    401
    ],
    "size": 31,
    "body_lines": 26,
@@ -31986,11 +31912,11 @@
    "name": "_lidarr_check_once",
    "module": "backend/acquisition_service.py",
    "lines": [
-    413,
-    441
+    415,
+    448
    ],
-   "size": 29,
-   "body_lines": 25,
+   "size": 34,
+   "body_lines": 30,
    "route": null,
    "mutation_capable": false,
    "domain": "ACQUISITION",
@@ -32008,10 +31934,10 @@
    "name": "lidarr_coordination",
    "module": "backend/acquisition_service.py",
    "lines": [
-    444,
-    475
+    451,
+    484
    ],
-   "size": 32,
+   "size": 34,
    "body_lines": 23,
    "route": null,
    "mutation_capable": false,
@@ -32028,8 +31954,8 @@
    "name": "_lidarr_get",
    "module": "backend/acquisition_service.py",
    "lines": [
-    478,
-    484
+    487,
+    493
    ],
    "size": 7,
    "body_lines": 5,
@@ -32046,8 +31972,8 @@
    "name": "_lidarr_time",
    "module": "backend/acquisition_service.py",
    "lines": [
-    550,
-    556
+    559,
+    565
    ],
    "size": 7,
    "body_lines": 5,
@@ -32068,8 +31994,8 @@
    "name": "_lidarr_total",
    "module": "backend/acquisition_service.py",
    "lines": [
-    559,
-    562
+    568,
+    571
    ],
    "size": 4,
    "body_lines": 2,
@@ -32090,8 +32016,8 @@
    "name": "_is_int",
    "module": "backend/acquisition_service.py",
    "lines": [
-    565,
-    566
+    574,
+    575
    ],
    "size": 2,
    "body_lines": 1,
@@ -32112,8 +32038,8 @@
    "name": "_lidarr_search_over",
    "module": "backend/acquisition_service.py",
    "lines": [
-    569,
-    626
+    578,
+    635
    ],
    "size": 58,
    "body_lines": 51,
@@ -32138,8 +32064,8 @@
    "name": "_lidarr_claim_due",
    "module": "backend/acquisition_service.py",
    "lines": [
-    629,
-    637
+    638,
+    646
    ],
    "size": 9,
    "body_lines": 7,
@@ -32161,8 +32087,8 @@
    "name": "_lidarr_claim_over",
    "module": "backend/acquisition_service.py",
    "lines": [
-    640,
-    659
+    649,
+    668
    ],
    "size": 20,
    "body_lines": 16,
@@ -32186,8 +32112,8 @@
    "name": "settle_lidarr_search_claims",
    "module": "backend/acquisition_service.py",
    "lines": [
-    662,
-    726
+    671,
+    735
    ],
    "size": 65,
    "body_lines": 60,
@@ -32211,8 +32137,8 @@
    "name": "_lidarr_send_not_accepted",
    "module": "backend/acquisition_service.py",
    "lines": [
-    729,
-    739
+    738,
+    748
    ],
    "size": 11,
    "body_lines": 6,
@@ -32231,8 +32157,8 @@
    "name": "_is_provider_error",
    "module": "backend/acquisition_service.py",
    "lines": [
-    784,
-    788
+    793,
+    797
    ],
    "size": 5,
    "body_lines": 2,
@@ -32251,8 +32177,8 @@
    "name": "_failure_chain",
    "module": "backend/acquisition_service.py",
    "lines": [
-    791,
-    797
+    800,
+    806
    ],
    "size": 7,
    "body_lines": 5,
@@ -32272,8 +32198,8 @@
    "name": "_chain_attr",
    "module": "backend/acquisition_service.py",
    "lines": [
-    800,
-    801
+    809,
+    810
    ],
    "size": 2,
    "body_lines": 1,
@@ -32293,8 +32219,8 @@
    "name": "download_failure_code",
    "module": "backend/acquisition_service.py",
    "lines": [
-    804,
-    843
+    813,
+    852
    ],
    "size": 40,
    "body_lines": 37,
@@ -32320,8 +32246,8 @@
    "name": "_quoted_titles",
    "module": "backend/acquisition_service.py",
    "lines": [
-    852,
-    855
+    861,
+    864
    ],
    "size": 4,
    "body_lines": 3,
@@ -32342,8 +32268,8 @@
    "name": "_plural",
    "module": "backend/acquisition_service.py",
    "lines": [
-    858,
-    859
+    867,
+    868
    ],
    "size": 2,
    "body_lines": 1,
@@ -32362,8 +32288,8 @@
    "name": "download_failure_summary",
    "module": "backend/acquisition_service.py",
    "lines": [
-    862,
-    907
+    871,
+    916
    ],
    "size": 46,
    "body_lines": 41,
@@ -32388,8 +32314,8 @@
    "name": "_with_failure_contract",
    "module": "backend/acquisition_service.py",
    "lines": [
-    910,
-    934
+    919,
+    943
    ],
    "size": 25,
    "body_lines": 19,
@@ -32413,8 +32339,8 @@
    "name": "_stamp_download_outcome",
    "module": "backend/acquisition_service.py",
    "lines": [
-    942,
-    968
+    951,
+    977
    ],
    "size": 27,
    "body_lines": 22,
@@ -32435,8 +32361,8 @@
    "name": "_acq_carrier_identity_matches",
    "module": "backend/acquisition_service.py",
    "lines": [
-    971,
-    985
+    980,
+    994
    ],
    "size": 15,
    "body_lines": 7,
@@ -32457,8 +32383,8 @@
    "name": "_acq_carrier_track_identity",
    "module": "backend/acquisition_service.py",
    "lines": [
-    988,
-    999
+    997,
+    1008
    ],
    "size": 12,
    "body_lines": 9,
@@ -32479,8 +32405,8 @@
    "name": "_acq_requested_tracks_covered",
    "module": "backend/acquisition_service.py",
    "lines": [
-    1002,
-    1052
+    1011,
+    1061
    ],
    "size": 51,
    "body_lines": 33,
@@ -32501,8 +32427,8 @@
    "name": "_acq_bind_recovery_identity",
    "module": "backend/acquisition_service.py",
    "lines": [
-    1055,
-    1150
+    1064,
+    1159
    ],
    "size": 96,
    "body_lines": 82,
@@ -32527,8 +32453,8 @@
    "name": "start_album_download",
    "module": "backend/acquisition_service.py",
    "lines": [
-    1155,
-    1220
+    1164,
+    1229
    ],
    "size": 66,
    "body_lines": 63,
@@ -32559,8 +32485,8 @@
    "name": "_download_identity_deferral",
    "module": "backend/acquisition_service.py",
    "lines": [
-    2791,
-    2840
+    2871,
+    2920
    ],
    "size": 50,
    "body_lines": 22,
@@ -32581,8 +32507,8 @@
    "name": "_validate_wanted_download_identity_before_import",
    "module": "backend/acquisition_service.py",
    "lines": [
-    2843,
-    3026
+    2923,
+    3106
    ],
    "size": 184,
    "body_lines": 164,
@@ -32610,8 +32536,8 @@
    "name": "_separate_deferred_slot_files",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3029,
-    3096
+    3109,
+    3176
    ],
    "size": 68,
    "body_lines": 48,
@@ -32628,8 +32554,8 @@
    "name": "_acq_text_key",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3101,
-    3102
+    3181,
+    3182
    ],
    "size": 2,
    "body_lines": 1,
@@ -32651,8 +32577,8 @@
    "name": "_acq_display_year",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3105,
-    3107
+    3185,
+    3187
    ],
    "size": 3,
    "body_lines": 2,
@@ -32674,8 +32600,8 @@
    "name": "_acq_release_text_key",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3110,
-    3115
+    3190,
+    3195
    ],
    "size": 6,
    "body_lines": 5,
@@ -32698,8 +32624,8 @@
    "name": "_acq_release_identity",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3118,
-    3127
+    3198,
+    3207
    ],
    "size": 10,
    "body_lines": 7,
@@ -32721,8 +32647,8 @@
    "name": "_acq_release_group_url",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3130,
-    3134
+    3210,
+    3214
    ],
    "size": 5,
    "body_lines": 2,
@@ -32746,8 +32672,8 @@
    "name": "_acq_album_has_no_track_rows",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3137,
-    3143
+    3217,
+    3223
    ],
    "size": 7,
    "body_lines": 6,
@@ -32770,8 +32696,8 @@
    "name": "_acq_expected_track_count",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3146,
-    3159
+    3226,
+    3239
    ],
    "size": 14,
    "body_lines": 13,
@@ -32797,8 +32723,8 @@
    "name": "_acq_absent_discs",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3162,
-    3182
+    3242,
+    3262
    ],
    "size": 21,
    "body_lines": 14,
@@ -32819,8 +32745,8 @@
    "name": "_acq_imported_count",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3185,
-    3197
+    3265,
+    3277
    ],
    "size": 13,
    "body_lines": 12,
@@ -32845,8 +32771,8 @@
    "name": "_acq_track_missing_count",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3200,
-    3203
+    3280,
+    3283
    ],
    "size": 4,
    "body_lines": 3,
@@ -32867,8 +32793,8 @@
    "name": "_acq_is_extra_only_complete",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3206,
-    3216
+    3286,
+    3296
    ],
    "size": 11,
    "body_lines": 10,
@@ -32892,8 +32818,8 @@
    "name": "_acq_is_leftover_only_complete",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3219,
-    3228
+    3299,
+    3308
    ],
    "size": 10,
    "body_lines": 9,
@@ -32917,8 +32843,8 @@
    "name": "_acq_missing_count",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3231,
-    3250
+    3311,
+    3330
    ],
    "size": 20,
    "body_lines": 19,
@@ -32944,8 +32870,8 @@
    "name": "_acq_health",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3253,
-    3303
+    3333,
+    3383
    ],
    "size": 51,
    "body_lines": 50,
@@ -32974,8 +32900,8 @@
    "name": "_acq_needs_acquisition",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3306,
-    3312
+    3386,
+    3392
    ],
    "size": 7,
    "body_lines": 5,
@@ -32998,8 +32924,8 @@
    "name": "_acq_locally_satisfies_wanted",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3315,
-    3326
+    3395,
+    3406
    ],
    "size": 12,
    "body_lines": 10,
@@ -33024,8 +32950,8 @@
    "name": "_acq_local_issue",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3329,
-    3341
+    3409,
+    3421
    ],
    "size": 13,
    "body_lines": 12,
@@ -33048,8 +32974,8 @@
    "name": "_lidarr_wanted_error",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3373,
-    3393
+    3453,
+    3473
    ],
    "size": 21,
    "body_lines": 19,
@@ -33068,8 +32994,8 @@
    "name": "_lidarr_wanted_page",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3396,
-    3412
+    3476,
+    3492
    ],
    "size": 17,
    "body_lines": 14,
@@ -33088,8 +33014,8 @@
    "name": "lidarr_artist_index",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3415,
-    3435
+    3495,
+    3515
    ],
    "size": 21,
    "body_lines": 16,
@@ -33110,8 +33036,8 @@
    "name": "_lidarr_wanted_row",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3438,
-    3476
+    3518,
+    3556
    ],
    "size": 39,
    "body_lines": 34,
@@ -33134,8 +33060,8 @@
    "name": "_acq_widen_to_wanted",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3479,
-    3502
+    3559,
+    3582
    ],
    "size": 24,
    "body_lines": 16,
@@ -33157,8 +33083,8 @@
    "name": "lidarr_wanted_walk_new",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3505,
-    3514
+    3585,
+    3594
    ],
    "size": 10,
    "body_lines": 7,
@@ -33178,8 +33104,8 @@
    "name": "_lidarr_walk_load",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3517,
-    3539
+    3597,
+    3619
    ],
    "size": 23,
    "body_lines": 20,
@@ -33200,8 +33126,8 @@
    "name": "_lidarr_walk_save",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3542,
-    3548
+    3622,
+    3628
    ],
    "size": 7,
    "body_lines": 6,
@@ -33220,8 +33146,8 @@
    "name": "_lidarr_walk_clear",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3551,
-    3553
+    3631,
+    3633
    ],
    "size": 3,
    "body_lines": 2,
@@ -33240,8 +33166,8 @@
    "name": "lidarr_wanted_walk_pending",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3556,
-    3561
+    3636,
+    3641
    ],
    "size": 6,
    "body_lines": 4,
@@ -33260,8 +33186,8 @@
    "name": "fetch_lidarr_wanted",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3564,
-    3715
+    3644,
+    3795
    ],
    "size": 152,
    "body_lines": 112,
@@ -33286,8 +33212,8 @@
    "name": "_acq_fetch_lidarr_wanted",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3718,
-    3725
+    3798,
+    3805
    ],
    "size": 8,
    "body_lines": 5,
@@ -33311,8 +33237,8 @@
    "name": "_acq_item_mbid",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3727,
-    3731
+    3807,
+    3811
    ],
    "size": 5,
    "body_lines": 4,
@@ -33337,8 +33263,8 @@
    "name": "_acq_can_download",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3734,
-    3750
+    3814,
+    3830
    ],
    "size": 17,
    "body_lines": 16,
@@ -33360,8 +33286,8 @@
    "name": "_acq_action_flags",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3753,
-    3775
+    3833,
+    3855
    ],
    "size": 23,
    "body_lines": 22,
@@ -33384,8 +33310,8 @@
    "name": "_acq_queue_counts",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3778,
-    3791
+    3858,
+    3871
    ],
    "size": 14,
    "body_lines": 13,
@@ -33408,8 +33334,8 @@
    "name": "_build_acquisition_queue_payload",
    "module": "backend/acquisition_service.py",
    "lines": [
-    3794,
-    4025
+    3874,
+    4105
    ],
    "size": 232,
    "body_lines": 224,
@@ -33451,8 +33377,8 @@
    "name": "_download_sources_status",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4032,
-    4049
+    4112,
+    4129
    ],
    "size": 18,
    "body_lines": 13,
@@ -33475,8 +33401,8 @@
    "name": "_acq_queue_load",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4077,
-    4096
+    4157,
+    4176
    ],
    "size": 20,
    "body_lines": 17,
@@ -33499,8 +33425,8 @@
    "name": "_acq_queue_save",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4099,
-    4105
+    4179,
+    4185
    ],
    "size": 7,
    "body_lines": 6,
@@ -33519,8 +33445,8 @@
    "name": "_acq_queue_persist",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4111,
-    4118
+    4191,
+    4198
    ],
    "size": 8,
    "body_lines": 5,
@@ -33542,8 +33468,8 @@
    "name": "acquisition_queue_snapshot",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4121,
-    4148
+    4201,
+    4228
    ],
    "size": 28,
    "body_lines": 26,
@@ -33567,8 +33493,8 @@
    "name": "_acq_queue_build_job",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4151,
-    4241
+    4231,
+    4321
    ],
    "size": 91,
    "body_lines": 89,
@@ -33595,8 +33521,8 @@
    "name": "_acq_partial_outcome",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4244,
-    4262
+    4324,
+    4342
    ],
    "size": 19,
    "body_lines": 16,
@@ -33615,8 +33541,8 @@
    "name": "_acq_publish_build",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4265,
-    4289
+    4345,
+    4369
    ],
    "size": 25,
    "body_lines": 20,
@@ -33640,8 +33566,8 @@
    "name": "_acq_lidarr_snapshot_fields",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4292,
-    4304
+    4372,
+    4384
    ],
    "size": 13,
    "body_lines": 10,
@@ -33660,8 +33586,8 @@
    "name": "_acq_cached_lidarr_rows",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4307,
-    4325
+    4387,
+    4405
    ],
    "size": 19,
    "body_lines": 13,
@@ -33681,8 +33607,8 @@
    "name": "lidarr_wanted_from_snapshot",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4328,
-    4340
+    4408,
+    4420
    ],
    "size": 13,
    "body_lines": 8,
@@ -33705,8 +33631,8 @@
    "name": "acquisition_lidarr_status",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4343,
-    4360
+    4423,
+    4440
    ],
    "size": 18,
    "body_lines": 16,
@@ -33728,8 +33654,8 @@
    "name": "retry_lidarr_wanted",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4363,
-    4371
+    4443,
+    4451
    ],
    "size": 9,
    "body_lines": 5,
@@ -33751,8 +33677,8 @@
    "name": "start_acquisition_queue_build",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4374,
-    4391
+    4454,
+    4471
    ],
    "size": 18,
    "body_lines": 14,
@@ -33776,8 +33702,8 @@
    "name": "_acq_row_complete_now",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4394,
-    4408
+    4474,
+    4488
    ],
    "size": 15,
    "body_lines": 11,
@@ -33800,8 +33726,8 @@
    "name": "_acq_done_matches",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4411,
-    4415
+    4491,
+    4495
    ],
    "size": 5,
    "body_lines": 4,
@@ -33824,8 +33750,8 @@
    "name": "acquisition_queue_mark_done",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4418,
-    4444
+    4498,
+    4524
    ],
    "size": 27,
    "body_lines": 23,
@@ -33852,8 +33778,8 @@
    "name": "download_entered_library",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4447,
-    4455
+    4527,
+    4535
    ],
    "size": 9,
    "body_lines": 4,
@@ -33873,8 +33799,8 @@
    "name": "_mark_queue_done_after",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4458,
-    4466
+    4538,
+    4546
    ],
    "size": 9,
    "body_lines": 6,
@@ -33897,8 +33823,8 @@
    "name": "_download_completed_album",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4469,
-    4480
+    4549,
+    4560
    ],
    "size": 12,
    "body_lines": 8,
@@ -33921,8 +33847,8 @@
    "name": "refresh_acquisition_queue",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4483,
-    4500
+    4563,
+    4580
    ],
    "size": 18,
    "body_lines": 11,
@@ -33944,8 +33870,8 @@
    "name": "ensure_acquisition_queue_fresh",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4503,
-    4518
+    4583,
+    4598
    ],
    "size": 16,
    "body_lines": 12,
@@ -33969,8 +33895,8 @@
    "name": "_acq_row_album_type",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4524,
-    4528
+    4604,
+    4608
    ],
    "size": 5,
    "body_lines": 3,
@@ -33991,8 +33917,8 @@
    "name": "_acq_row_unmonitored",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4531,
-    4533
+    4611,
+    4613
    ],
    "size": 3,
    "body_lines": 2,
@@ -34011,8 +33937,8 @@
    "name": "acquisition_queue_page",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4536,
-    4565
+    4616,
+    4645
    ],
    "size": 30,
    "body_lines": 25,
@@ -34036,8 +33962,8 @@
    "name": "_acq_download_payload",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4571,
-    4592
+    4651,
+    4672
    ],
    "size": 22,
    "body_lines": 20,
@@ -34058,8 +33984,8 @@
    "name": "_acq_start_download_job",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4595,
-    4600
+    4675,
+    4680
    ],
    "size": 6,
    "body_lines": 5,
@@ -34082,8 +34008,8 @@
    "name": "_acq_trim_batch_log",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4603,
-    4609
+    4683,
+    4689
    ],
    "size": 7,
    "body_lines": 6,
@@ -34102,8 +34028,8 @@
    "name": "_acq_download_all_record",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4612,
-    4634
+    4692,
+    4714
    ],
    "size": 23,
    "body_lines": 15,
@@ -34122,8 +34048,8 @@
    "name": "_save_acq_download_all_last",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4637,
-    4644
+    4717,
+    4724
    ],
    "size": 8,
    "body_lines": 7,
@@ -34142,8 +34068,8 @@
    "name": "_load_acq_download_all_last",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4647,
-    4654
+    4727,
+    4734
    ],
    "size": 8,
    "body_lines": 7,
@@ -34163,8 +34089,8 @@
    "name": "_acq_parent_job_id",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4665,
-    4667
+    4745,
+    4747
    ],
    "size": 3,
    "body_lines": 2,
@@ -34185,8 +34111,8 @@
    "name": "acq_batch_entry",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4670,
-    4685
+    4750,
+    4765
    ],
    "size": 16,
    "body_lines": 14,
@@ -34209,8 +34135,8 @@
    "name": "_acq_verify_in_library",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4688,
-    4707
+    4768,
+    4787
    ],
    "size": 20,
    "body_lines": 16,
@@ -34236,8 +34162,8 @@
    "name": "_acq_positive_album_id",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4710,
-    4716
+    4790,
+    4796
    ],
    "size": 7,
    "body_lines": 4,
@@ -34258,8 +34184,8 @@
    "name": "acq_retry_library_state",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4719,
-    4767
+    4799,
+    4847
    ],
    "size": 49,
    "body_lines": 36,
@@ -34285,8 +34211,8 @@
    "name": "_acq_finish_pre_start_skip",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4770,
-    4786
+    4850,
+    4866
    ],
    "size": 17,
    "body_lines": 13,
@@ -34308,8 +34234,8 @@
    "name": "_acq_recheck_retry_row",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4789,
-    4811
+    4869,
+    4891
    ],
    "size": 23,
    "body_lines": 18,
@@ -34331,8 +34257,8 @@
    "name": "_acq_pending_review_for",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4814,
-    4840
+    4894,
+    4920
    ],
    "size": 27,
    "body_lines": 25,
@@ -34354,8 +34280,8 @@
    "name": "_acq_child_failure",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4847,
-    4861
+    4927,
+    4941
    ],
    "size": 15,
    "body_lines": 12,
@@ -34377,8 +34303,8 @@
    "name": "lidarr_album_search",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4864,
-    4982
+    4944,
+    5062
    ],
    "size": 119,
    "body_lines": 108,
@@ -34402,8 +34328,8 @@
    "name": "_acq_classify_result",
    "module": "backend/acquisition_service.py",
    "lines": [
-    4985,
-    5043
+    5065,
+    5123
    ],
    "size": 59,
    "body_lines": 57,
@@ -34425,8 +34351,8 @@
    "name": "run_download_batch",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5046,
-    5253
+    5126,
+    5333
    ],
    "size": 208,
    "body_lines": 201,
@@ -34464,8 +34390,8 @@
    "name": "present_download_batch",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5256,
-    5265
+    5336,
+    5345
    ],
    "size": 10,
    "body_lines": 8,
@@ -34485,8 +34411,8 @@
    "name": "_qbit_status_payload",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5268,
-    5282
+    5348,
+    5362
    ],
    "size": 15,
    "body_lines": 14,
@@ -34506,8 +34432,8 @@
    "name": "_qbit_login_cookie",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5285,
-    5317
+    5365,
+    5397
    ],
    "size": 33,
    "body_lines": 32,
@@ -34527,8 +34453,8 @@
    "name": "_qbit_request_json",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5320,
-    5328
+    5400,
+    5408
    ],
    "size": 9,
    "body_lines": 7,
@@ -34548,8 +34474,8 @@
    "name": "_qbit_post",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5331,
-    5338
+    5411,
+    5418
    ],
    "size": 8,
    "body_lines": 7,
@@ -34568,8 +34494,8 @@
    "name": "_qbit_path_alias_pairs",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5341,
-    5351
+    5421,
+    5431
    ],
    "size": 11,
    "body_lines": 10,
@@ -34588,8 +34514,8 @@
    "name": "_qbit_map_path",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5354,
-    5370
+    5434,
+    5450
    ],
    "size": 17,
    "body_lines": 8,
@@ -34611,8 +34537,8 @@
    "name": "_qbit_allowed_repair_path",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5373,
-    5380
+    5453,
+    5460
    ],
    "size": 8,
    "body_lines": 7,
@@ -34633,8 +34559,8 @@
    "name": "_qbit_candidate_target_paths",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5383,
-    5415
+    5463,
+    5495
    ],
    "size": 33,
    "body_lines": 31,
@@ -34657,8 +34583,8 @@
    "name": "qbit_import_filter",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5423,
-    5427
+    5503,
+    5507
    ],
    "size": 5,
    "body_lines": 1,
@@ -34677,8 +34603,8 @@
    "name": "qbit_import_inventory",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5430,
-    5470
+    5510,
+    5550
    ],
    "size": 41,
    "body_lines": 29,
@@ -34702,8 +34628,8 @@
    "name": "_library_file_candidates_for_qbit",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5473,
-    5519
+    5553,
+    5599
    ],
    "size": 47,
    "body_lines": 46,
@@ -34725,8 +34651,8 @@
    "name": "_qbit_scene_text",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5528,
-    5532
+    5608,
+    5612
    ],
    "size": 5,
    "body_lines": 4,
@@ -34748,8 +34674,8 @@
    "name": "_qbit_torrent_scene_artist_slug",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5535,
-    5537
+    5615,
+    5617
    ],
    "size": 3,
    "body_lines": 2,
@@ -34770,8 +34696,8 @@
    "name": "_qbit_torrent_album_guess",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5540,
-    5550
+    5620,
+    5630
    ],
    "size": 11,
    "body_lines": 10,
@@ -34793,8 +34719,8 @@
    "name": "_qbit_track_guess_from_scene_file",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5553,
-    5575
+    5633,
+    5655
    ],
    "size": 23,
    "body_lines": 22,
@@ -34817,8 +34743,8 @@
    "name": "_library_file_candidates_for_qbit_metadata",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5578,
-    5667
+    5658,
+    5747
    ],
    "size": 90,
    "body_lines": 87,
@@ -34845,8 +34771,8 @@
    "name": "_qbit_hardlink_public_error",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5685,
-    5699
+    5765,
+    5779
    ],
    "size": 15,
    "body_lines": 6,
@@ -34865,8 +34791,8 @@
    "name": "_qbit_hardlink_missing_impl",
    "module": "backend/acquisition_service.py",
    "lines": [
-    5702,
-    5938
+    5782,
+    6018
    ],
    "size": 237,
    "body_lines": 231,
@@ -41090,10 +41016,10 @@
    "module": "routes_library.py",
    "lines": [
     2084,
-    2180
+    2167
    ],
-   "size": 97,
-   "body_lines": 95,
+   "size": 84,
+   "body_lines": 82,
    "route": {
     "method": "POST",
     "path": "/api/rebuild-album-art"
@@ -41120,8 +41046,8 @@
    "name": "library_missing_mb_ids",
    "module": "routes_library.py",
    "lines": [
-    2184,
-    2208
+    2171,
+    2195
    ],
    "size": 25,
    "body_lines": 22,
@@ -41146,8 +41072,8 @@
    "name": "_batch_write_album",
    "module": "routes_library.py",
    "lines": [
-    2216,
-    2241
+    2203,
+    2228
    ],
    "size": 26,
    "body_lines": 22,
@@ -41168,8 +41094,8 @@
    "name": "_batch_write_item",
    "module": "routes_library.py",
    "lines": [
-    2244,
-    2264
+    2231,
+    2251
    ],
    "size": 21,
    "body_lines": 18,
@@ -41191,8 +41117,8 @@
    "name": "library_missing_mb_ids_batch_preview",
    "module": "routes_library.py",
    "lines": [
-    2268,
-    2288
+    2255,
+    2275
    ],
    "size": 21,
    "body_lines": 19,
@@ -41216,8 +41142,8 @@
    "name": "library_missing_mb_ids_batch_apply",
    "module": "routes_library.py",
    "lines": [
-    2292,
-    2309
+    2279,
+    2296
    ],
    "size": 18,
    "body_lines": 16,
@@ -41242,8 +41168,8 @@
    "name": "library_full",
    "module": "routes_library.py",
    "lines": [
-    2313,
-    2376
+    2300,
+    2363
    ],
    "size": 64,
    "body_lines": 52,
@@ -41267,8 +41193,8 @@
    "name": "ai_suggest_album",
    "module": "routes_library.py",
    "lines": [
-    2381,
-    2387
+    2368,
+    2374
    ],
    "size": 7,
    "body_lines": 6,
@@ -41291,8 +41217,8 @@
    "name": "batch_ai_suggest",
    "module": "routes_library.py",
    "lines": [
-    2391,
-    2481
+    2378,
+    2468
    ],
    "size": 91,
    "body_lines": 90,
@@ -41318,8 +41244,8 @@
    "name": "album_mb_format",
    "module": "routes_library.py",
    "lines": [
-    2485,
-    2514
+    2472,
+    2501
    ],
    "size": 30,
    "body_lines": 28,
@@ -41339,8 +41265,8 @@
    "name": "album_tracks",
    "module": "routes_library.py",
    "lines": [
-    2518,
-    2527
+    2505,
+    2514
    ],
    "size": 10,
    "body_lines": 9,
@@ -41362,8 +41288,8 @@
    "name": "album_merge_split_album",
    "module": "routes_library.py",
    "lines": [
-    2531,
-    2640
+    2518,
+    2627
    ],
    "size": 110,
    "body_lines": 108,
@@ -41389,8 +41315,8 @@
    "name": "albums",
    "module": "routes_library.py",
    "lines": [
-    2644,
-    2652
+    2631,
+    2639
    ],
    "size": 9,
    "body_lines": 8,
@@ -41430,8 +41356,8 @@
    "name": "recent",
    "module": "routes_library.py",
    "lines": [
-    2658,
-    2670
+    2645,
+    2657
    ],
    "size": 13,
    "body_lines": 12,
@@ -41454,8 +41380,8 @@
    "name": "library_mbid_status",
    "module": "routes_library.py",
    "lines": [
-    2674,
-    2680
+    2661,
+    2667
    ],
    "size": 7,
    "body_lines": 5,
@@ -41477,8 +41403,8 @@
    "name": "reimport_disk",
    "module": "routes_library.py",
    "lines": [
-    2684,
-    2687
+    2671,
+    2674
    ],
    "size": 4,
    "body_lines": 2,
@@ -41501,8 +41427,8 @@
    "name": "_import_all_discovery_accepted",
    "module": "routes_library.py",
    "lines": [
-    2690,
-    2712
+    2677,
+    2699
    ],
    "size": 23,
    "body_lines": 12,
@@ -41521,8 +41447,8 @@
    "name": "library_import_all",
    "module": "routes_library.py",
    "lines": [
-    2716,
-    2922
+    2703,
+    2909
    ],
    "size": 207,
    "body_lines": 200,
@@ -41557,8 +41483,8 @@
    "name": "library_import_all_last",
    "module": "routes_library.py",
    "lines": [
-    2926,
-    2932
+    2913,
+    2919
    ],
    "size": 7,
    "body_lines": 6,
@@ -41580,8 +41506,8 @@
    "name": "library_import_all_retry_failed",
    "module": "routes_library.py",
    "lines": [
-    2936,
-    2953
+    2923,
+    2940
    ],
    "size": 18,
    "body_lines": 17,
@@ -41606,8 +41532,8 @@
    "name": "library_snapshot_status_route",
    "module": "routes_library.py",
    "lines": [
-    2957,
-    2961
+    2944,
+    2948
    ],
    "size": 5,
    "body_lines": 1,
@@ -41629,8 +41555,8 @@
    "name": "library_snapshot_rescan_route",
    "module": "routes_library.py",
    "lines": [
-    2965,
-    2969
+    2952,
+    2956
    ],
    "size": 5,
    "body_lines": 1,
@@ -41652,8 +41578,8 @@
    "name": "library_scan",
    "module": "routes_library.py",
    "lines": [
-    2973,
-    2980
+    2960,
+    2967
    ],
    "size": 8,
    "body_lines": 7,
@@ -41677,8 +41603,8 @@
    "name": "library_scan_status",
    "module": "routes_library.py",
    "lines": [
-    2984,
-    2997
+    2971,
+    2984
    ],
    "size": 14,
    "body_lines": 13,
@@ -41700,8 +41626,8 @@
    "name": "library_merge_artist",
    "module": "routes_library.py",
    "lines": [
-    3001,
-    3061
+    2988,
+    3048
    ],
    "size": 61,
    "body_lines": 58,
@@ -41724,8 +41650,8 @@
    "name": "library_sync_deleted",
    "module": "routes_library.py",
    "lines": [
-    3065,
-    3164
+    3052,
+    3151
    ],
    "size": 100,
    "body_lines": 97,
@@ -41748,8 +41674,8 @@
    "name": "create_unmatched_draft",
    "module": "routes_library.py",
    "lines": [
-    3168,
-    3289
+    3155,
+    3276
    ],
    "size": 122,
    "body_lines": 106,
@@ -41775,8 +41701,8 @@
    "name": "library_move_all",
    "module": "routes_library.py",
    "lines": [
-    3293,
-    3446
+    3280,
+    3433
    ],
    "size": 154,
    "body_lines": 152,
@@ -41800,8 +41726,8 @@
    "name": "library_mbsync_all",
    "module": "routes_library.py",
    "lines": [
-    3450,
-    3470
+    3437,
+    3457
    ],
    "size": 21,
    "body_lines": 17,
@@ -41824,8 +41750,8 @@
    "name": "library_genre_stats",
    "module": "routes_library.py",
    "lines": [
-    3474,
-    3489
+    3461,
+    3476
    ],
    "size": 16,
    "body_lines": 14,
@@ -41848,8 +41774,8 @@
    "name": "library_fix_genres",
    "module": "routes_library.py",
    "lines": [
-    3493,
-    3496
+    3480,
+    3483
    ],
    "size": 4,
    "body_lines": 2,
@@ -41872,8 +41798,8 @@
    "name": "album_fix_genre",
    "module": "routes_library.py",
    "lines": [
-    3500,
-    3544
+    3487,
+    3531
    ],
    "size": 45,
    "body_lines": 42,
@@ -41900,8 +41826,8 @@
    "name": "library_normalize_artists",
    "module": "routes_library.py",
    "lines": [
-    3548,
-    3613
+    3535,
+    3600
    ],
    "size": 66,
    "body_lines": 63,
@@ -41925,8 +41851,8 @@
    "name": "_start_artist_consolidation_preview",
    "module": "routes_library.py",
    "lines": [
-    3616,
-    3631
+    3603,
+    3618
    ],
    "size": 16,
    "body_lines": 11,
@@ -41949,8 +41875,8 @@
    "name": "library_artist_id_groups",
    "module": "routes_library.py",
    "lines": [
-    3635,
-    3667
+    3622,
+    3654
    ],
    "size": 33,
    "body_lines": 27,
@@ -41972,8 +41898,8 @@
    "name": "library_merge_artist_id",
    "module": "routes_library.py",
    "lines": [
-    3671,
-    3679
+    3658,
+    3666
    ],
    "size": 9,
    "body_lines": 5,
@@ -41995,8 +41921,8 @@
    "name": "library_confirm_artist_alias",
    "module": "routes_library.py",
    "lines": [
-    3683,
-    3691
+    3670,
+    3678
    ],
    "size": 9,
    "body_lines": 6,
@@ -42018,8 +41944,8 @@
    "name": "browse",
    "module": "routes_library.py",
    "lines": [
-    3695,
-    3711
+    3682,
+    3698
    ],
    "size": 17,
    "body_lines": 13,
@@ -42041,8 +41967,8 @@
    "name": "_album_mb_error_response",
    "module": "routes_library.py",
    "lines": [
-    3726,
-    3731
+    3713,
+    3718
    ],
    "size": 6,
    "body_lines": 5,
@@ -42062,8 +41988,8 @@
    "name": "album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3735,
-    3741
+    3722,
+    3728
    ],
    "size": 7,
    "body_lines": 6,
@@ -42086,8 +42012,8 @@
    "name": "apply_album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3745,
-    4015
+    3732,
+    4002
    ],
    "size": 271,
    "body_lines": 270,
@@ -42115,8 +42041,8 @@
    "name": "album_mb_completeness",
    "module": "routes_library.py",
    "lines": [
-    4019,
-    4026
+    4006,
+    4013
    ],
    "size": 8,
    "body_lines": 7,
@@ -42139,8 +42065,8 @@
    "name": "repair_album_mb_tracks",
    "module": "routes_library.py",
    "lines": [
-    4030,
-    4109
+    4017,
+    4096
    ],
    "size": 80,
    "body_lines": 79,
@@ -42165,8 +42091,8 @@
    "name": "library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4113,
-    4120
+    4100,
+    4107
    ],
    "size": 8,
    "body_lines": 7,
@@ -42188,8 +42114,8 @@
    "name": "library_mb_full_sync",
    "module": "routes_library.py",
    "lines": [
-    4124,
-    4131
+    4111,
+    4118
    ],
    "size": 8,
    "body_lines": 7,
@@ -42211,8 +42137,8 @@
    "name": "_db_path_value",
    "module": "routes_library.py",
    "lines": [
-    4134,
-    4137
+    4121,
+    4124
    ],
    "size": 4,
    "body_lines": 3,
@@ -42231,8 +42157,8 @@
    "name": "library_template_token_cleanup",
    "module": "routes_library.py",
    "lines": [
-    4141,
-    4177
+    4128,
+    4164
    ],
    "size": 37,
    "body_lines": 36,
@@ -42258,8 +42184,8 @@
    "name": "scan_leaked_db_paths_job",
    "module": "routes_library.py",
    "lines": [
-    4181,
-    4230
+    4168,
+    4217
    ],
    "size": 50,
    "body_lines": 45,
@@ -42283,8 +42209,8 @@
    "name": "fix_leaked_db_paths",
    "module": "routes_library.py",
    "lines": [
-    4234,
-    4382
+    4221,
+    4369
    ],
    "size": 149,
    "body_lines": 144,
@@ -42309,8 +42235,8 @@
    "name": "scan_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4386,
-    4442
+    4373,
+    4429
    ],
    "size": 57,
    "body_lines": 55,
@@ -42333,8 +42259,8 @@
    "name": "apply_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4446,
-    4526
+    4433,
+    4513
    ],
    "size": 81,
    "body_lines": 67,
@@ -42357,8 +42283,8 @@
    "name": "rollback_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4530,
-    4571
+    4517,
+    4558
    ],
    "size": 42,
    "body_lines": 35,
@@ -42381,8 +42307,8 @@
    "name": "apply_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4575,
-    4673
+    4562,
+    4660
    ],
    "size": 99,
    "body_lines": 76,
@@ -42405,8 +42331,8 @@
    "name": "rollback_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4677,
-    4718
+    4664,
+    4705
    ],
    "size": 42,
    "body_lines": 33,
@@ -42429,8 +42355,8 @@
    "name": "item_replacement_plan",
    "module": "routes_library.py",
    "lines": [
-    4722,
-    4757
+    4709,
+    4744
    ],
    "size": 36,
    "body_lines": 29,
@@ -42452,8 +42378,8 @@
    "name": "item_replacement_apply",
    "module": "routes_library.py",
    "lines": [
-    4761,
-    4782
+    4748,
+    4769
    ],
    "size": 22,
    "body_lines": 16,
@@ -42475,8 +42401,8 @@
    "name": "_start_library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4785,
-    5062
+    4772,
+    5049
    ],
    "size": 278,
    "body_lines": 270,
