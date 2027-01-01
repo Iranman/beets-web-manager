@@ -305,7 +305,7 @@ class RecordingCheckTests(_Case):
 
     def setUp(self):
         super().setUp()
-        self.release = [{"disc": 1, "track": n, "title": f"T{n}", "mb_trackid": r}
+        self.release = [{"disc": 1, "track": n, "title": f"T{n}", "mb_trackid": r, "disambiguation": ""}
                         for n, r in enumerate((R1, R2, R3), 1)]
         self.lidarr_album = _lidarr_album(files=1)
         resolve = self.acq._AlbumDownloadRun._resolve_release
@@ -432,6 +432,32 @@ class RecordingCheckTests(_Case):
         job = self.finish(self.start())
         self.assertEqual((job.status, self.wanted), ("success", [[]]))
         self.assertTrue(any("by recording id only" in line for line in job.log), job.log)
+
+    def test_a_held_recording_missing_from_lidarrs_tracklist_downloads(self):
+        """QA #1055 N-B: its disambiguation is unknown, so it is not equivalent."""
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        self.mb_tracklists[self.LREL]["tracks"].pop(0)
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R1]]))
+
+    def test_a_wanted_recording_missing_from_the_resolved_release_downloads(self):
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        job = self.finish(self.start(missing_tracks=[{"disc": 1, "track": 1, "title": "T1", "mb_trackid": CLEAN}]))
+        self.assertEqual((job.status, self.wanted), ("success", [[CLEAN]]))
+
+    def test_tracklist_rows_without_a_disambiguation_key_are_unknown(self):
+        """QA #1055 N-A: an old cached tracklist (no key) cannot clear a clean edition."""
+        for t in self.release:
+            del t["disambiguation"]
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+        self.release = [dict(t, disambiguation="") for t in self.release]
+        for t in self.mb_tracklists[self.LREL]["tracks"]:
+            del t["disambiguation"]
+        self.block.clear(), self.runs.clear(), self.wanted.clear()
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
 
     def test_the_same_marker_on_both_sides_still_downloads(self):
         """QA #1055 N4: two live recordings of a song are not the same version."""

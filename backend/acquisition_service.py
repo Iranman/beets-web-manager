@@ -1509,10 +1509,13 @@ class _AlbumDownloadRun:
             self.log.append(f"[coordination] Lidarr album {self.lidarr_album_id}: the MusicBrainz tracklist of its "
                             "release could not be read, so its files are compared by recording id only.")
             return []
-        held_disambiguation = {_s(t.get("mb_trackid")).lower(): _s(t.get("disambiguation"))
+        # A row without the key (a tracklist cached before it carried one) is unknown: not equivalent.
+        held_disambiguation = {_s(t.get("mb_trackid")).lower(): (_s(t["disambiguation"]) if "disambiguation" in t
+                                                                  else None)
                                for t in lidarr_mb.get("tracks") or []}
         # The wanted side's from the resolved release's MusicBrainz tracklist.
-        wanted_disambiguation = {_s(t.get("mb_trackid")).lower(): _s(t.get("disambiguation"))
+        wanted_disambiguation = {_s(t.get("mb_trackid")).lower(): (_s(t["disambiguation"]) if "disambiguation" in t
+                                                                    else None)
                                  for t in self.release_tracks or []}
 
         def unmarked(title: Any, disambiguation: Optional[str]) -> bool:
