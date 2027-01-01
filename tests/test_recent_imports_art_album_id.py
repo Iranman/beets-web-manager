@@ -89,10 +89,11 @@ class RecentImportsArtAlbumIdTests(unittest.TestCase):
             folder.mkdir(parents=True)
             rows = [{"id": 1, "mb_albumid": A, "artpath": str(folder / "albumart.jpg")},
                     {"id": 2, "mb_albumid": A, "artpath": "/elsewhere/cover.jpg"},
-                    {"id": 3, "mb_albumid": B, "artpath": ""}, {"id": 4, "mb_albumid": B, "artpath": ""}]
+                    {"id": 3, "mb_albumid": B, "artpath": ""}, {"id": 4, "mb_albumid": B, "artpath": ""},
+                    {"id": 5, "mb_albumid": C, "artpath": ""}, {"id": 6, "mb_albumid": C, "artpath": ""}]
             entries = [{"album": "x", "mb_albumid": A, "aldir": str(folder)},
                        {"album": "y", "mb_albumid": B, "aldir": str(folder)},
-                       {"album": "z", "mb_albumid": B, "aldir": "/outside/root"}]
+                       {"album": "z", "mb_albumid": C, "aldir": "/outside/root"}]
             with mock.patch.object(routes_import, "MUSIC_ROOT", Path(root)):
                 out, _ = self._get(entries, rows)  # no cover file yet
                 for e in out:
@@ -106,6 +107,26 @@ class RecentImportsArtAlbumIdTests(unittest.TestCase):
             self.assertEqual(out[0]["art_disk_path"], str(folder / "cover.jpg"))
             self.assertEqual(out[1]["art_disk_path"], str(folder / "cover.jpg"))  # no artpath at all: ambiguous
             self.assertNotIn("art_disk_path", out[2])  # folder outside the music root
+
+    def test_reimported_release_is_listed_once_keeping_the_transaction_row(self):
+        # Production 2026-12-31: four 2 Chainz albums imported in November
+        # (rows with no album_id/transaction), re-imported through a
+        # transaction and merged into the same album; each was listed twice.
+        albums = [("Saks Fifth: The Clearance", 2242), ("Hot Wings Are A Girl\u2019s Best Friend", 2255),
+                  ("GOATED: 2 Chainz", 2259), ("FreeBase", 2258)]
+        mbid = {name: f"{i:08d}-0000-0000-0000-00000000000{i}" for i, (name, _) in enumerate(albums)}
+        new = [{"artist": "2 Chainz", "album": n, "album_id": aid, "mb_albumid": mbid[n],
+                "mb_releasegroupid": f"rg-{aid}", "transaction_id": f"txn_{aid}", "imported_at": 1798700000 + aid}
+               for n, aid in albums]
+        other_edition = {"artist": "2 Chainz", "album": "FreeBase", "album_id": 9, "mb_albumid": B,
+                         "mb_releasegroupid": "rg-2258", "imported_at": 1795748305}
+        old = [{"artist": "2 Chainz", "album": n, "album_id": None, "mb_albumid": mbid[n].upper(),
+                "mb_releasegroupid": None, "transaction_id": None, "imported_at": 1795748000}
+               for n, _ in albums]
+        no_release = [{"album": "loose", "mb_albumid": ""}, {"album": "loose", "mb_albumid": ""}]
+        rows = [{"id": aid, "mb_albumid": mbid[n], "artpath": ""} for n, aid in albums]
+        out, _ = self._get(new + [other_edition] + old + no_release, rows)
+        self.assertEqual(out, new + [other_edition] + no_release)
 
 
 if __name__ == "__main__":

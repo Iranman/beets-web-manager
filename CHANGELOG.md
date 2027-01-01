@@ -10,6 +10,14 @@ The project uses Semantic Versioning.
 
 - **Album art is found by MusicBrainz ID only, so an album no longer gets another release's cover (#1009 QA M-B3).** 112 "Forever" showed Anna & Kittin "Speicher 112": Fetch Art, Fetch Missing Art, Rebuild Album Art, the art fetch after an import and `POST /api/save-album-art` all searched Discogs for the text "112 Forever" and saved the first result into the album folder. `/api/release-art` (and step 4 of `/api/albums/<id>/art`) did the same when the Cover Art Archive had no art. Every path now asks only the Cover Art Archive, for the album's own release (`mb_albumid`, edition art) and then its release group (`mb_releasegroupid`); an album with neither ID gets no art instead of a guess. `/api/albums/<id>/art` now sends a release ID to the CAA release endpoint instead of the release-group one, where it always failed. Covers in the `release-art` cache that came from the old Discogs search are no longer served and are fetched again from the Cover Art Archive on the next request. `GET /api/album-art-url` (artist + album text only, unused by the UI) is retired and returns no URL. Art that the old search already saved in album folders is not changed automatically; each of those saves is a recorded artwork transaction with source `discogs`, so it can be found and rolled back or replaced with **Rebuild Album Art**.
 
+## v0.32.2 - 2026-12-31
+
+### Fixed
+
+- **Cover Flow's "Flip to cover" button on a small phone sleeve is icon only with a 44px touch target.** Desktops and tablets, touch tablets in landscape included, keep the "Flip to cover" text. On a phone's back cover (a viewport under 40rem wide, or a touch screen under 30rem tall, such as a phone held sideways) the button shows only its ↺ icon, keeps the "Flip to cover" tooltip and accessible name, and is now at least 44×44px (it was 32px tall). The carousel geometry is unchanged.
+- **The rollback dialog never shows or confirms a preview for another transaction.** It stays mounted while closed, so on reopen the previous preview could paint for a frame. It now clears on close and only shows, and enables Confirm for, a preview whose `transaction_id` is the transaction being rolled back.
+- **Recently Imported lists each album once.** The History file is an append-only log, so an album imported again (for example a re-import later merged into the existing album) also kept its older row, and four 2 Chainz albums showed twice. `GET /api/recent-imports` now returns only the newest row per release (`mb_albumid`), which is the transaction-backed one, so its Undo still works. Different editions of one release group stay separate rows, and rows without a release id are all kept. The file itself is not rewritten.
+
 ## v0.32.1 - 2026-12-31
 
 ### Changed
