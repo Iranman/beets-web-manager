@@ -49,14 +49,16 @@ class RepairAlbumArtTests(unittest.TestCase):
     def _repair(self, album, saved=""):
         calls = []
 
-        def save(url, aid, **kw):
+        def save(aid, url, **kw):
             calls.append((url, kw.get("source")))
-            return saved
+            if not saved:
+                raise aws.AlbumArtRequestError("No image at that URL (HTTP 404)", 400)
+            return {"artpath": saved}
         entry = {"album_id": album.id, "has_local_art": False, "actionable": True}
         with mock.patch.object(aws.lib, "get_album", return_value=album), \
                 mock.patch.object(aws, "_album_art_repair_entry", return_value=entry), \
                 mock.patch.object(aws, "_album_art_status", return_value={}), \
-                mock.patch.object(aws, "_save_art_to_disk", side_effect=save), \
+                mock.patch.object(aws, "_replace_album_art_from_url", side_effect=save), \
                 mock.patch.object(aws.provider_boundary, "opened", side_effect=_no_text_search):
             return aws._repair_album_art(album.id, []), calls
 

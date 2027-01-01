@@ -1679,8 +1679,6 @@ export interface ArtRepairLastRun {
   finished_at?: number;
   missing?: number;
   saved?: number;
-  fetchart_saved?: number;
-  fallback_saved?: number;
   failed?: number;
   skipped?: number;
   unresolved?: number;

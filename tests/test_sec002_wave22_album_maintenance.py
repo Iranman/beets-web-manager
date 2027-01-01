@@ -70,8 +70,7 @@ class Wave22AlbumMaintenanceTests(unittest.TestCase):
 
         target_func_names = {
             "_remove_album_track_items",
-            "_album_art_quarantine_current",
-            "_album_art_restore_quarantine",
+            "_repair_album_art",
         }
 
         class MutationVisitor(ast.NodeVisitor):

@@ -119,19 +119,10 @@ class _FakeEngineClient:
         return {"ok": True, "operation_id": self._new_op("album_artwork", payload)}
 
     def apply_album_artwork(self, op_id: str) -> Dict[str, Any]:
-        op = self._ops.pop(op_id, None)
-        if not op:
-            return {"ok": False, "error": "unknown operation"}
-        payload = op["payload"]
-        target_dir = Path(payload["target_dir"])
-        target_dir.mkdir(parents=True, exist_ok=True)
-        for cand in payload.get("candidates") or []:
-            src = Path(cand["source"])
-            dest = target_dir / src.name
-            if dest.exists():
-                dest = _test_unique_dest(dest)
-            src.rename(dest)
-        return {"ok": True}
+        # Production refuses every mode (composite_workflows.apply_album_artwork):
+        # the engine has no artwork move.
+        self._ops.pop(op_id, None)
+        return {"ok": False, "code": "not_applicable", "mutated": False, "error": "unsupported mode"}
 
 
 def _load_album_cleanup_helpers() -> Dict[str, Any]:
@@ -819,35 +810,32 @@ class AlbumFolderCleanupPlannerTests(unittest.TestCase):
             self.assertFalse(plan["safe"])
             self.assertIn("target file exists but differs", plan["blockers"][0])
 
-    def test_album_art_moves_into_canonical_folder(self):
+    def test_artwork_move_blocks_the_whole_issue_before_anything_runs(self):
+        # #1060 QA N1: the engine cannot move artwork, so an issue that would
+        # move art is blocked up front -- never audio moved and art left behind.
         apply_issue = self.helpers["_album_cleanup_apply_issue"]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "music"
-            source = root / "Artist" / "Album (2024)"
-            target = root / "Artist" / "Album (2024) {11111111-1111-1111-1111-111111111111}"
-            source.mkdir(parents=True)
-            target.mkdir(parents=True)
-            (source / "cover.jpg").write_bytes(b"art")
-            summary = self._summary()
-            result = apply_issue(self._issue(source, target), root, Path(tmp) / "trash", [], summary, [])
-            self.assertEqual(result["status"], "Completed")
-            self.assertTrue((target / "cover.jpg").exists())
-            self.assertEqual(summary["artwork_moved"], 1)
-
-    def test_different_artwork_conflict_uses_safe_renamed_target(self):
-        apply_issue = self.helpers["_album_cleanup_apply_issue"]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "music"
-            source = root / "Artist" / "Album (2024)"
-            target = root / "Artist" / "Album (2024) {11111111-1111-1111-1111-111111111111}"
-            source.mkdir(parents=True)
-            target.mkdir(parents=True)
-            (source / "cover.jpg").write_bytes(b"new-art")
-            (target / "cover.jpg").write_bytes(b"old-art")
-            result = apply_issue(self._issue(source, target), root, Path(tmp) / "trash", [], self._summary(), [])
-            self.assertEqual(result["status"], "Completed")
-            self.assertTrue((target / "cover-1.jpg").exists())
-            self.assertEqual((target / "cover.jpg").read_bytes(), b"old-art")
+        for layout in ("flat", "multidisc", "conflict"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "music"
+                source = root / "Artist" / "Album (2024)"
+                target = root / "Artist" / "Album (2024) {11111111-1111-1111-1111-111111111111}"
+                source.mkdir(parents=True)
+                target.mkdir(parents=True)
+                if layout == "multidisc":
+                    (source / "Disc 1").mkdir()
+                    (source / "Disc 1" / "01 A.flac").write_bytes(b"a")
+                else:
+                    (source / "01 A.flac").write_bytes(b"a")
+                (source / "cover.jpg").write_bytes(b"new-art")
+                if layout == "conflict":
+                    (target / "cover.jpg").write_bytes(b"old-art")
+                before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+                summary = self._summary()
+                result = apply_issue(self._issue(source, target), root, Path(tmp) / "trash", [], summary, [])
+                self.assertEqual(result["status"], "Blocked")
+                self.assertIn("artwork would need moving", result["blocking_reasons"][0])
+                self.assertEqual(sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()), before)
+                self.assertEqual((summary["files_moved"], summary["artwork_moved"]), (0, 0))
 
     def test_unknown_leftover_files_block_folder_removal(self):
         apply_plan = self.helpers["_album_cleanup_apply_plan"]

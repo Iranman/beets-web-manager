@@ -3328,7 +3328,8 @@ def finish_album_art_replace(
              + ([f"Verification mismatch: {', '.join(problems)}"] if problems else []),
     )
     return {"ok": not problems, "operation_id": operation_id, "status": status, "album_id": int(meta["album_id"]),
-            "artpath": artpath, "embedded_items": engine.get("embedded_items", 0),
+            "artpath": artpath, "art_id": _s(engine.get("art_id")),
+            "previous_artpath": _s(engine.get("old_artpath")), "embedded_items": engine.get("embedded_items", 0),
             "verification_problems": problems}
 
 
@@ -3470,6 +3471,13 @@ def apply_album_artwork(
         return {"ok": False, "code": "not_applicable", "operation_id": operation_id,
                 "status": tx.get("status"), "mutated": False,
                 "error": "This transaction names no album; nothing was fetched."}
+    if meta.get("mode"):
+        # The engine op is fetchart+embedart (any configured source, name
+        # searches included); it cannot move or quarantine files. A "move" or
+        # "quarantine" request used to run it anyway -- refuse, writing nothing.
+        return {"ok": False, "code": "not_applicable", "operation_id": operation_id,
+                "status": tx.get("status"), "mutated": False,
+                "error": f"Artwork mode {_s(meta.get('mode'))!r} is not supported; nothing was changed."}
 
     def write() -> Dict[str, Any]:
         res = ad.fetch_album_art(int(aid), idempotency_key=f"{operation_id}:fetch")

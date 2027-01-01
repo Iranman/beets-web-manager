@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Rebuild Album Art no longer runs Beets fetchart before the Cover Art Archive replacement, and its summary reports what really happened.** The "quarantine current art" step ran the artwork-fetch transaction, whose engine op is fetchart with force plus embedart, so any configured fetchart source, name searches included, could write a cover first. It never wrote the `album-art-rebuild-trash` folder the job named, and it always reported 0 restored. Rebuild and every force repair now replace the cover only through the album-art-replace transaction, by the album's own MusicBrainz IDs. That transaction keeps the previous cover in the engine quarantine before Beets sets the new one, and the quarantine id is logged for each album that had a previous cover. An album with no CAA art keeps its current art untouched. If Beets may have written but the result cannot be verified, the repair stops there: it makes no second attempt, reports the outcome as unknown with the transaction id, and never claims the old art was kept. The summary drops `trash_root`, `restored`, `removed_existing` and the always-zero `fetchart_saved`/`fallback_saved`, and adds `quarantined` and `unknown`. The artwork family also refuses a `move` or `quarantine` request instead of running fetchart for it. Import artwork relocation now fails closed: the artwork is left in place and the refusal is logged. An album-folder cleanup issue that would have to move artwork is blocked before anything runs, with the reason shown, so a merge never moves the audio and leaves the art behind. Before, both ran fetchart and reported a move.
+
 ## v0.33.0 - 2027-01-01
 
 ### Upgrade Notes
