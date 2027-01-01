@@ -316,6 +316,11 @@ class RecordingCheckTests(_Case):
         patcher = mock.patch.object(self.acq._AlbumDownloadRun, "_resolve_release", with_tracks)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.mb_tracklists = {}  # MusicBrainz tracklists by release id (Lidarr's release, no-overlap case)
+        patcher = mock.patch.object(self.acq, "_fetch_mb_release_tracklist", side_effect=lambda rel, log=None:
+                                    self.mb_tracklists.get(rel) or {"ok": False, "tracks": []})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_lidarr_has_every_recording_of_the_album(self):
         self.lidarr_tracks = _tracks(R1, R2, R3)
@@ -364,12 +369,19 @@ class RecordingCheckTests(_Case):
         job = self.finish(self.start())
         self.assertEqual((job.status, self.wanted), ("success", [[R3]]))
 
-    def _other_ids(self, *titles, duration_ms=0):
-        """Lidarr's files under other recording ids (unmerged MB duplicates)."""
-        ids = ("d1111111-1111-4111-8111-111111111111", "d2222222-2222-4222-8222-222222222222",
-               "d3333333-3333-4333-8333-333333333333")
+    LREL = "77777777-0000-4000-8000-000000000001"  # the release Lidarr monitors
+    D = ("d1111111-1111-4111-8111-111111111111", "d2222222-2222-4222-8222-222222222222",
+         "d3333333-3333-4333-8333-333333333333")
+
+    def _other_ids(self, *titles, duration_ms=0, disambiguation=""):
+        """Lidarr's files under other recording ids (unmerged MB duplicates),
+        and the MusicBrainz tracklist of Lidarr's monitored release."""
+        self.lidarr_album = ProviderResult("lidarr", O.CONFIRMED, data=dict(
+            _lidarr_album(files=1).data, releases=[{"id": 1, "foreign_release_id": self.LREL, "monitored": True}]))
+        self.mb_tracklists[self.LREL] = {"ok": True, "tracks": [
+            {"mb_trackid": r, "title": t, "disambiguation": disambiguation} for r, t in zip(self.D, titles)]}
         return ProviderResult("lidarr", O.CONFIRMED, data=[
-            {"recording_id": r, "has_file": True, "title": t, "duration_ms": duration_ms} for r, t in zip(ids, titles)])
+            {"recording_id": r, "has_file": True, "title": t, "duration_ms": duration_ms} for r, t in zip(self.D, titles)])
 
     def test_lidarr_files_under_other_recording_ids_are_not_downloaded_again(self):
         """QA N1 on #1050: no held id is wanted, but the files are the same
@@ -397,6 +409,43 @@ class RecordingCheckTests(_Case):
             {"disc": 1, "track": 2, "title": "T2 (Remix)", "mb_trackid": R2},
             {"disc": 1, "track": 3, "title": "T3", "mb_trackid": R3, "duration_ms": 260000}]))
         self.assertEqual((job.status, self.wanted), ("success", [[CLEAN, R2, R3]]))
+
+    def test_a_clean_edition_marked_only_by_disambiguation_downloads(self):
+        """QA #1055 B1: the wanted clean edition has the explicit songs'
+        titles and lengths; its MusicBrainz disambiguation says "clean"."""
+        for t in self.release:
+            t["disambiguation"], t["duration_ms"] = "clean", 200000
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3", duration_ms=200000)
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))  # the whole album
+
+    def test_lidarr_holding_the_clean_edition_does_not_stand_for_the_explicit(self):
+        """QA #1055 N1: Lidarr's files are the clean edition (its release's
+        MusicBrainz disambiguation), the explicit one is wanted."""
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3", disambiguation="clean")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+
+    def test_an_unreadable_lidarr_release_compares_by_recording_id_only(self):
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        self.mb_tracklists.clear()
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+        self.assertTrue(any("by recording id only" in line for line in job.log), job.log)
+
+    def test_the_same_marker_on_both_sides_still_downloads(self):
+        """QA #1055 N4: two live recordings of a song are not the same version."""
+        self.release[0]["title"] = "T1 (Live)"
+        self.lidarr_tracks = self._other_ids("T1 (Live)")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+
+    def test_one_held_file_stands_for_one_wanted_track(self):
+        """QA #1055 N2: two wanted tracks titled T1, one held T1 file."""
+        self.release[1]["title"] = "T1"
+        self.lidarr_tracks = self._other_ids("T1")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R2, R3]]))
 
     def test_an_untitled_lidarr_file_under_another_id_refuses(self):
         self.lidarr_tracks = self._other_ids("", "T9")
