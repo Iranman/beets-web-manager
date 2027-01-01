@@ -256,6 +256,10 @@ def install_network_stubs(root: Path, fixture) -> None:
     urllib.request.urlopen = stub_urlopen
     from backend import provider_boundary
     provider_boundary.open_public_url = lambda url, **kw: stub_urlopen(url)
+    # Album-art downloads pre-check the image host with a DNS lookup before
+    # opened_public; the stub above answers for the host, so skip the lookup.
+    from backend import artwork_service
+    artwork_service.resolve_public_target = lambda url, **kw: None
 
     # Embedded Beets' own MusicBrainz client uses requests, not provider_boundary.
     import requests

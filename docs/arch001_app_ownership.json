@@ -552,7 +552,7 @@
     "_acq_request_release_group",
     "_acq_resolve_release_rgid"
    ],
-   "caller_count": 791,
+   "caller_count": 792,
    "dependencies": []
   },
   {
@@ -7028,10 +7028,10 @@
    "module": "backend/artwork_service.py",
    "lines": [
     730,
-    770
+    774
    ],
-   "size": 41,
-   "body_lines": 40,
+   "size": 45,
+   "body_lines": 44,
    "route": null,
    "mutation_capable": false,
    "domain": "ARTWORK",
@@ -7054,8 +7054,8 @@
    "name": "_release_art_save_miss",
    "module": "backend/artwork_service.py",
    "lines": [
-    773,
-    781
+    777,
+    785
    ],
    "size": 9,
    "body_lines": 8,
@@ -7074,8 +7074,8 @@
    "name": "_move_artwork_to_target",
    "module": "backend/artwork_service.py",
    "lines": [
-    798,
-    903
+    802,
+    907
    ],
    "size": 106,
    "body_lines": 96,
@@ -7096,8 +7096,8 @@
    "name": "_album_dir_for_art",
    "module": "backend/artwork_service.py",
    "lines": [
-    906,
-    932
+    910,
+    936
    ],
    "size": 27,
    "body_lines": 25,
@@ -7125,8 +7125,8 @@
    "name": "_album_stored_art_path",
    "module": "backend/artwork_service.py",
    "lines": [
-    935,
-    942
+    939,
+    946
    ],
    "size": 8,
    "body_lines": 7,
@@ -7150,8 +7150,8 @@
    "name": "_album_path_repair_summary",
    "module": "backend/artwork_service.py",
    "lines": [
-    945,
-    981
+    949,
+    985
    ],
    "size": 37,
    "body_lines": 36,
@@ -7174,8 +7174,8 @@
    "name": "_album_art_candidates",
    "module": "backend/artwork_service.py",
    "lines": [
-    984,
-    1001
+    988,
+    1005
    ],
    "size": 18,
    "body_lines": 17,
@@ -7200,8 +7200,8 @@
    "name": "_usable_album_art_file",
    "module": "backend/artwork_service.py",
    "lines": [
-    1009,
-    1021
+    1013,
+    1025
    ],
    "size": 13,
    "body_lines": 12,
@@ -7224,8 +7224,8 @@
    "name": "_album_art_status",
    "module": "backend/artwork_service.py",
    "lines": [
-    1024,
-    1055
+    1028,
+    1059
    ],
    "size": 32,
    "body_lines": 31,
@@ -7256,8 +7256,8 @@
    "name": "_album_art_repair_entry",
    "module": "backend/artwork_service.py",
    "lines": [
-    1058,
-    1114
+    1062,
+    1118
    ],
    "size": 57,
    "body_lines": 55,
@@ -7283,8 +7283,8 @@
    "name": "_art_repair_load_last",
    "module": "backend/artwork_service.py",
    "lines": [
-    1117,
-    1118
+    1121,
+    1122
    ],
    "size": 2,
    "body_lines": 1,
@@ -7303,8 +7303,8 @@
    "name": "_art_repair_save_last",
    "module": "backend/artwork_service.py",
    "lines": [
-    1121,
-    1125
+    1125,
+    1129
    ],
    "size": 5,
    "body_lines": 4,
@@ -7324,8 +7324,8 @@
    "name": "_art_repair_build_report",
    "module": "backend/artwork_service.py",
    "lines": [
-    1128,
-    1157
+    1132,
+    1161
    ],
    "size": 30,
    "body_lines": 29,
@@ -7351,8 +7351,8 @@
    "name": "_art_repair_attach_last_run",
    "module": "backend/artwork_service.py",
    "lines": [
-    1160,
-    1188
+    1164,
+    1192
    ],
    "size": 29,
    "body_lines": 27,
@@ -7375,8 +7375,8 @@
    "name": "_album_art_quarantine_current",
    "module": "backend/artwork_service.py",
    "lines": [
-    1191,
-    1240
+    1195,
+    1244
    ],
    "size": 50,
    "body_lines": 49,
@@ -7401,8 +7401,8 @@
    "name": "_album_art_restore_quarantine",
    "module": "backend/artwork_service.py",
    "lines": [
-    1243,
-    1254
+    1247,
+    1258
    ],
    "size": 12,
    "body_lines": 11,
@@ -7421,11 +7421,11 @@
    "name": "_repair_album_art",
    "module": "backend/artwork_service.py",
    "lines": [
-    1257,
-    1323
+    1261,
+    1324
    ],
-   "size": 67,
-   "body_lines": 63,
+   "size": 64,
+   "body_lines": 60,
    "route": null,
    "mutation_capable": false,
    "domain": "ARTWORK",
@@ -7435,48 +7435,48 @@
     "_fetch_artwork_after_retag",
     "album_fetch_art",
     "rebuild_album_art",
+    "save_album_art",
     "start_fetch_missing_art"
    ],
-   "caller_count": 4,
+   "caller_count": 5,
    "dependencies": [
     "_album_art_expected_release_group",
     "_album_art_quarantine_current",
     "_album_art_repair_entry",
     "_album_art_restore_quarantine",
     "_album_art_status",
-    "_fetch_album_art",
-    "_s",
+    "_album_caa_front_urls",
     "_save_art_to_disk"
    ]
   },
   {
-   "name": "_fetch_album_art",
+   "name": "_album_caa_front_urls",
    "module": "backend/artwork_service.py",
    "lines": [
-    1333,
-    1353
+    1328,
+    1338
    ],
-   "size": 21,
-   "body_lines": 18,
+   "size": 11,
+   "body_lines": 6,
    "route": null,
    "mutation_capable": false,
-   "domain": "ARTWORK",
-   "desired_owner": "backend/artwork_service.py",
-   "migration_status": "EXTRACTED",
+   "domain": "LIBRARY",
+   "desired_owner": "backend/library_service.py",
+   "migration_status": "EXTRACTED_SHARED",
    "callers": [
-    "_repair_album_art",
-    "album_art_url_api",
-    "save_album_art"
+    "_repair_album_art"
    ],
-   "caller_count": 3,
-   "dependencies": []
+   "caller_count": 1,
+   "dependencies": [
+    "_s"
+   ]
   },
   {
    "name": "_validate_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1373,
-    1414
+    1358,
+    1399
    ],
    "size": 42,
    "body_lines": 41,
@@ -7497,8 +7497,8 @@
    "name": "_album_art_download_error",
    "module": "backend/artwork_service.py",
    "lines": [
-    1417,
-    1435
+    1402,
+    1420
    ],
    "size": 19,
    "body_lines": 15,
@@ -7517,8 +7517,8 @@
    "name": "_download_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1438,
-    1460
+    1423,
+    1445
    ],
    "size": 23,
    "body_lines": 22,
@@ -7541,8 +7541,8 @@
    "name": "_album_art_path_text",
    "module": "backend/artwork_service.py",
    "lines": [
-    1463,
-    1464
+    1448,
+    1449
    ],
    "size": 2,
    "body_lines": 1,
@@ -7563,8 +7563,8 @@
    "name": "_album_art_album_id",
    "module": "backend/artwork_service.py",
    "lines": [
-    1467,
-    1471
+    1452,
+    1456
    ],
    "size": 5,
    "body_lines": 4,
@@ -7583,8 +7583,8 @@
    "name": "_resolve_album_art_request_album",
    "module": "backend/artwork_service.py",
    "lines": [
-    1474,
-    1508
+    1459,
+    1493
    ],
    "size": 35,
    "body_lines": 34,
@@ -7608,8 +7608,8 @@
    "name": "_album_art_expected_release_group",
    "module": "backend/artwork_service.py",
    "lines": [
-    1511,
-    1512
+    1496,
+    1497
    ],
    "size": 2,
    "body_lines": 1,
@@ -7621,10 +7621,9 @@
    "callers": [
     "_repair_album_art",
     "album_replace_art_from_url",
-    "album_upload_art",
-    "save_album_art"
+    "album_upload_art"
    ],
-   "caller_count": 4,
+   "caller_count": 3,
    "dependencies": [
     "_s"
    ]
@@ -7633,8 +7632,8 @@
    "name": "_replace_album_art_bytes",
    "module": "backend/artwork_service.py",
    "lines": [
-    1515,
-    1536
+    1500,
+    1521
    ],
    "size": 22,
    "body_lines": 19,
@@ -7657,8 +7656,8 @@
    "name": "_replace_album_art_from_url",
    "module": "backend/artwork_service.py",
    "lines": [
-    1539,
-    1549
+    1524,
+    1534
    ],
    "size": 11,
    "body_lines": 8,
@@ -7681,8 +7680,8 @@
    "name": "_save_art_to_disk",
    "module": "backend/artwork_service.py",
    "lines": [
-    1552,
-    1565
+    1537,
+    1550
    ],
    "size": 14,
    "body_lines": 11,
@@ -7692,10 +7691,9 @@
    "desired_owner": "backend/artwork_service.py",
    "migration_status": "EXTRACTED",
    "callers": [
-    "_repair_album_art",
-    "save_album_art"
+    "_repair_album_art"
    ],
-   "caller_count": 2,
+   "caller_count": 1,
    "dependencies": [
     "_replace_album_art_from_url",
     "_s"
@@ -7705,8 +7703,8 @@
    "name": "_fetch_artwork_after_retag",
    "module": "backend/artwork_service.py",
    "lines": [
-    1568,
-    1623
+    1553,
+    1608
    ],
    "size": 56,
    "body_lines": 40,
@@ -7729,8 +7727,8 @@
    "name": "_get_album_item_dir",
    "module": "backend/artwork_service.py",
    "lines": [
-    1626,
-    1644
+    1611,
+    1629
    ],
    "size": 19,
    "body_lines": 17,
@@ -10539,31 +10537,11 @@
    ]
   },
   {
-   "name": "_fetch_release_group_art_discogs",
-   "module": "backend/musicbrainz_service.py",
-   "lines": [
-    577,
-    596
-   ],
-   "size": 20,
-   "body_lines": 18,
-   "route": null,
-   "mutation_capable": false,
-   "domain": "MUSICBRAINZ",
-   "desired_owner": "backend/musicbrainz_service.py",
-   "migration_status": "EXTRACTED",
-   "callers": [
-    "_ensure_release_group_art_locked"
-   ],
-   "caller_count": 1,
-   "dependencies": []
-  },
-  {
    "name": "_release_art_level",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    605,
-    606
+    583,
+    584
    ],
    "size": 2,
    "body_lines": 1,
@@ -10583,10 +10561,10 @@
    "name": "_ensure_release_group_art",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    609,
-    627
+    587,
+    606
    ],
-   "size": 19,
+   "size": 20,
    "body_lines": 9,
    "route": null,
    "mutation_capable": false,
@@ -10607,11 +10585,11 @@
    "name": "_ensure_release_group_art_locked",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    630,
-    658
+    609,
+    630
    ],
-   "size": 29,
-   "body_lines": 26,
+   "size": 22,
+   "body_lines": 19,
    "route": null,
    "mutation_capable": false,
    "domain": "MUSICBRAINZ",
@@ -10622,7 +10600,6 @@
    ],
    "caller_count": 1,
    "dependencies": [
-    "_fetch_release_group_art_discogs",
     "_release_art_cache_info",
     "_release_art_download",
     "_release_art_level",
@@ -10633,8 +10610,8 @@
    "name": "_parse_manual_musicbrainz_identifier",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    669,
-    684
+    641,
+    656
    ],
    "size": 16,
    "body_lines": 15,
@@ -10655,8 +10632,8 @@
    "name": "_artist_folder_key",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    689,
-    697
+    661,
+    669
    ],
    "size": 9,
    "body_lines": 7,
@@ -10680,8 +10657,8 @@
    "name": "_mb_artist_search_one",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    703,
-    764
+    675,
+    736
    ],
    "size": 62,
    "body_lines": 57,
@@ -10705,8 +10682,8 @@
    "name": "_mb_artist_lookup_by_id",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    767,
-    794
+    739,
+    766
    ],
    "size": 28,
    "body_lines": 26,
@@ -10727,8 +10704,8 @@
    "name": "_mb_canonical_for_artist_entries",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    797,
-    833
+    769,
+    805
    ],
    "size": 37,
    "body_lines": 36,
@@ -10750,8 +10727,8 @@
    "name": "_clean_malformed_release_group_stamps",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    836,
-    837
+    808,
+    809
    ],
    "size": 2,
    "body_lines": 1,
@@ -10773,8 +10750,8 @@
    "name": "_folder_cleanup_known_release_group_id",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    840,
-    853
+    812,
+    825
    ],
    "size": 14,
    "body_lines": 13,
@@ -10796,8 +10773,8 @@
    "name": "_folder_cleanup_release_group_from_name",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    856,
-    863
+    828,
+    835
    ],
    "size": 8,
    "body_lines": 5,
@@ -10819,8 +10796,8 @@
    "name": "_album_cleanup_valid_rgid",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    866,
-    868
+    838,
+    840
    ],
    "size": 3,
    "body_lines": 2,
@@ -10845,8 +10822,8 @@
    "name": "_album_cleanup_embedded_musicbrainz_tags",
    "module": "backend/musicbrainz_service.py",
    "lines": [
-    871,
-    912
+    843,
+    884
    ],
    "size": 42,
    "body_lines": 41,
@@ -26909,10 +26886,10 @@
    "module": "backend/library_service.py",
    "lines": [
     6038,
-    6109
+    6108
    ],
-   "size": 72,
-   "body_lines": 70,
+   "size": 71,
+   "body_lines": 69,
    "route": null,
    "mutation_capable": true,
    "domain": "ARTWORK",
@@ -26935,8 +26912,8 @@
    "name": "_missing_mb_album_row",
    "module": "backend/library_service.py",
    "lines": [
-    6125,
-    6153
+    6124,
+    6152
    ],
    "size": 29,
    "body_lines": 28,
@@ -26958,8 +26935,8 @@
    "name": "_missing_mb_item_row",
    "module": "backend/library_service.py",
    "lines": [
-    6156,
-    6213
+    6155,
+    6212
    ],
    "size": 58,
    "body_lines": 57,
@@ -26981,8 +26958,8 @@
    "name": "_missing_mb_rows",
    "module": "backend/library_service.py",
    "lines": [
-    6224,
-    6278
+    6223,
+    6277
    ],
    "size": 55,
    "body_lines": 52,
@@ -27008,8 +26985,8 @@
    "name": "library_missing_mb_payload",
    "module": "backend/library_service.py",
    "lines": [
-    6281,
-    6302
+    6280,
+    6301
    ],
    "size": 22,
    "body_lines": 12,
@@ -27032,8 +27009,8 @@
    "name": "library_mbid_status_payload",
    "module": "backend/library_service.py",
    "lines": [
-    6309,
-    6425
+    6308,
+    6424
    ],
    "size": 117,
    "body_lines": 115,
@@ -27056,8 +27033,8 @@
    "name": "album_tracks_with_disk_files",
    "module": "backend/library_service.py",
    "lines": [
-    6431,
-    6548
+    6430,
+    6547
    ],
    "size": 118,
    "body_lines": 115,
@@ -40615,10 +40592,10 @@
    "module": "routes_library.py",
    "lines": [
     1217,
-    1302
+    1301
    ],
-   "size": 86,
-   "body_lines": 83,
+   "size": 85,
+   "body_lines": 82,
    "route": {
     "method": "GET",
     "path": "/api/albums/<int:aid>/art"
@@ -40640,8 +40617,8 @@
    "name": "album_art_status",
    "module": "routes_library.py",
    "lines": [
-    1306,
-    1310
+    1305,
+    1309
    ],
    "size": 5,
    "body_lines": 4,
@@ -40663,8 +40640,8 @@
    "name": "album_fetch_art",
    "module": "routes_library.py",
    "lines": [
-    1314,
-    1340
+    1313,
+    1339
    ],
    "size": 27,
    "body_lines": 25,
@@ -40689,8 +40666,8 @@
    "name": "album_fetch_embed_artwork",
    "module": "routes_library.py",
    "lines": [
-    1344,
-    1371
+    1343,
+    1370
    ],
    "size": 28,
    "body_lines": 12,
@@ -40713,8 +40690,8 @@
    "name": "album_replace_art_from_url",
    "module": "routes_library.py",
    "lines": [
-    1375,
-    1420
+    1374,
+    1419
    ],
    "size": 46,
    "body_lines": 44,
@@ -40740,8 +40717,8 @@
    "name": "album_upload_art",
    "module": "routes_library.py",
    "lines": [
-    1424,
-    1466
+    1423,
+    1465
    ],
    "size": 43,
    "body_lines": 41,
@@ -40768,8 +40745,8 @@
    "name": "album_delete_art",
    "module": "routes_library.py",
    "lines": [
-    1470,
-    1493
+    1469,
+    1492
    ],
    "size": 24,
    "body_lines": 22,
@@ -40791,8 +40768,8 @@
    "name": "album_remove",
    "module": "routes_library.py",
    "lines": [
-    1497,
-    1525
+    1496,
+    1524
    ],
    "size": 29,
    "body_lines": 27,
@@ -40814,8 +40791,8 @@
    "name": "album_rename",
    "module": "routes_library.py",
    "lines": [
-    1529,
-    1546
+    1528,
+    1545
    ],
    "size": 18,
    "body_lines": 16,
@@ -40838,8 +40815,8 @@
    "name": "album_move_to_library",
    "module": "routes_library.py",
    "lines": [
-    1550,
-    1570
+    1549,
+    1569
    ],
    "size": 21,
    "body_lines": 19,
@@ -40862,8 +40839,8 @@
    "name": "album_fix_metadata",
    "module": "routes_library.py",
    "lines": [
-    1574,
-    1675
+    1573,
+    1674
    ],
    "size": 102,
    "body_lines": 100,
@@ -40887,8 +40864,8 @@
    "name": "album_deduplicate",
    "module": "routes_library.py",
    "lines": [
-    1679,
-    1809
+    1678,
+    1808
    ],
    "size": 131,
    "body_lines": 105,
@@ -40915,8 +40892,8 @@
    "name": "disk_art_serve",
    "module": "routes_library.py",
    "lines": [
-    1820,
-    1837
+    1819,
+    1836
    ],
    "size": 18,
    "body_lines": 15,
@@ -40938,8 +40915,8 @@
    "name": "match_album",
    "module": "routes_library.py",
    "lines": [
-    1841,
-    1858
+    1840,
+    1857
    ],
    "size": 18,
    "body_lines": 14,
@@ -40962,8 +40939,8 @@
    "name": "_match_album_run",
    "module": "routes_library.py",
    "lines": [
-    1861,
-    1979
+    1860,
+    1978
    ],
    "size": 119,
    "body_lines": 111,
@@ -40993,8 +40970,8 @@
    "name": "plan_album_cleanup_route",
    "module": "routes_library.py",
    "lines": [
-    1984,
-    2008
+    1983,
+    2007
    ],
    "size": 25,
    "body_lines": 24,
@@ -41016,8 +40993,8 @@
    "name": "apply_album_cleanup_route",
    "module": "routes_library.py",
    "lines": [
-    2012,
-    2042
+    2011,
+    2041
    ],
    "size": 31,
    "body_lines": 30,
@@ -41040,11 +41017,11 @@
    "name": "album_art_url_api",
    "module": "routes_library.py",
    "lines": [
-    2046,
-    2059
+    2045,
+    2049
    ],
-   "size": 14,
-   "body_lines": 12,
+   "size": 5,
+   "body_lines": 1,
    "route": {
     "method": "GET",
     "path": "/api/album-art-url"
@@ -41055,19 +41032,17 @@
    "migration_status": "EXTRACTED",
    "callers": [],
    "caller_count": 0,
-   "dependencies": [
-    "_fetch_album_art"
-   ]
+   "dependencies": []
   },
   {
    "name": "save_album_art",
    "module": "routes_library.py",
    "lines": [
-    2063,
-    2104
+    2053,
+    2073
    ],
-   "size": 42,
-   "body_lines": 40,
+   "size": 21,
+   "body_lines": 19,
    "route": {
     "method": "POST",
     "path": "/api/save-album-art"
@@ -41079,21 +41054,19 @@
    "callers": [],
    "caller_count": 0,
    "dependencies": [
-    "_album_art_expected_release_group",
     "_album_art_status",
-    "_fetch_album_art",
     "_invalidate_lib_cache",
+    "_repair_album_art",
     "_resolve_album_art_request_album",
-    "_s",
-    "_save_art_to_disk"
+    "_s"
    ]
   },
   {
    "name": "fetch_missing_art",
    "module": "routes_library.py",
    "lines": [
-    2108,
-    2111
+    2077,
+    2080
    ],
    "size": 4,
    "body_lines": 2,
@@ -41116,8 +41089,8 @@
    "name": "rebuild_album_art",
    "module": "routes_library.py",
    "lines": [
-    2115,
-    2211
+    2084,
+    2180
    ],
    "size": 97,
    "body_lines": 95,
@@ -41147,8 +41120,8 @@
    "name": "library_missing_mb_ids",
    "module": "routes_library.py",
    "lines": [
-    2215,
-    2239
+    2184,
+    2208
    ],
    "size": 25,
    "body_lines": 22,
@@ -41173,8 +41146,8 @@
    "name": "_batch_write_album",
    "module": "routes_library.py",
    "lines": [
-    2247,
-    2272
+    2216,
+    2241
    ],
    "size": 26,
    "body_lines": 22,
@@ -41195,8 +41168,8 @@
    "name": "_batch_write_item",
    "module": "routes_library.py",
    "lines": [
-    2275,
-    2295
+    2244,
+    2264
    ],
    "size": 21,
    "body_lines": 18,
@@ -41218,8 +41191,8 @@
    "name": "library_missing_mb_ids_batch_preview",
    "module": "routes_library.py",
    "lines": [
-    2299,
-    2319
+    2268,
+    2288
    ],
    "size": 21,
    "body_lines": 19,
@@ -41243,8 +41216,8 @@
    "name": "library_missing_mb_ids_batch_apply",
    "module": "routes_library.py",
    "lines": [
-    2323,
-    2340
+    2292,
+    2309
    ],
    "size": 18,
    "body_lines": 16,
@@ -41269,8 +41242,8 @@
    "name": "library_full",
    "module": "routes_library.py",
    "lines": [
-    2344,
-    2407
+    2313,
+    2376
    ],
    "size": 64,
    "body_lines": 52,
@@ -41294,8 +41267,8 @@
    "name": "ai_suggest_album",
    "module": "routes_library.py",
    "lines": [
-    2412,
-    2418
+    2381,
+    2387
    ],
    "size": 7,
    "body_lines": 6,
@@ -41318,8 +41291,8 @@
    "name": "batch_ai_suggest",
    "module": "routes_library.py",
    "lines": [
-    2422,
-    2512
+    2391,
+    2481
    ],
    "size": 91,
    "body_lines": 90,
@@ -41345,8 +41318,8 @@
    "name": "album_mb_format",
    "module": "routes_library.py",
    "lines": [
-    2516,
-    2545
+    2485,
+    2514
    ],
    "size": 30,
    "body_lines": 28,
@@ -41366,8 +41339,8 @@
    "name": "album_tracks",
    "module": "routes_library.py",
    "lines": [
-    2549,
-    2558
+    2518,
+    2527
    ],
    "size": 10,
    "body_lines": 9,
@@ -41389,8 +41362,8 @@
    "name": "album_merge_split_album",
    "module": "routes_library.py",
    "lines": [
-    2562,
-    2671
+    2531,
+    2640
    ],
    "size": 110,
    "body_lines": 108,
@@ -41416,8 +41389,8 @@
    "name": "albums",
    "module": "routes_library.py",
    "lines": [
-    2675,
-    2683
+    2644,
+    2652
    ],
    "size": 9,
    "body_lines": 8,
@@ -41457,8 +41430,8 @@
    "name": "recent",
    "module": "routes_library.py",
    "lines": [
-    2689,
-    2701
+    2658,
+    2670
    ],
    "size": 13,
    "body_lines": 12,
@@ -41481,8 +41454,8 @@
    "name": "library_mbid_status",
    "module": "routes_library.py",
    "lines": [
-    2705,
-    2711
+    2674,
+    2680
    ],
    "size": 7,
    "body_lines": 5,
@@ -41504,8 +41477,8 @@
    "name": "reimport_disk",
    "module": "routes_library.py",
    "lines": [
-    2715,
-    2718
+    2684,
+    2687
    ],
    "size": 4,
    "body_lines": 2,
@@ -41528,8 +41501,8 @@
    "name": "_import_all_discovery_accepted",
    "module": "routes_library.py",
    "lines": [
-    2721,
-    2743
+    2690,
+    2712
    ],
    "size": 23,
    "body_lines": 12,
@@ -41548,8 +41521,8 @@
    "name": "library_import_all",
    "module": "routes_library.py",
    "lines": [
-    2747,
-    2953
+    2716,
+    2922
    ],
    "size": 207,
    "body_lines": 200,
@@ -41584,8 +41557,8 @@
    "name": "library_import_all_last",
    "module": "routes_library.py",
    "lines": [
-    2957,
-    2963
+    2926,
+    2932
    ],
    "size": 7,
    "body_lines": 6,
@@ -41607,8 +41580,8 @@
    "name": "library_import_all_retry_failed",
    "module": "routes_library.py",
    "lines": [
-    2967,
-    2984
+    2936,
+    2953
    ],
    "size": 18,
    "body_lines": 17,
@@ -41633,8 +41606,8 @@
    "name": "library_snapshot_status_route",
    "module": "routes_library.py",
    "lines": [
-    2988,
-    2992
+    2957,
+    2961
    ],
    "size": 5,
    "body_lines": 1,
@@ -41656,8 +41629,8 @@
    "name": "library_snapshot_rescan_route",
    "module": "routes_library.py",
    "lines": [
-    2996,
-    3000
+    2965,
+    2969
    ],
    "size": 5,
    "body_lines": 1,
@@ -41679,8 +41652,8 @@
    "name": "library_scan",
    "module": "routes_library.py",
    "lines": [
-    3004,
-    3011
+    2973,
+    2980
    ],
    "size": 8,
    "body_lines": 7,
@@ -41704,8 +41677,8 @@
    "name": "library_scan_status",
    "module": "routes_library.py",
    "lines": [
-    3015,
-    3028
+    2984,
+    2997
    ],
    "size": 14,
    "body_lines": 13,
@@ -41727,8 +41700,8 @@
    "name": "library_merge_artist",
    "module": "routes_library.py",
    "lines": [
-    3032,
-    3092
+    3001,
+    3061
    ],
    "size": 61,
    "body_lines": 58,
@@ -41751,8 +41724,8 @@
    "name": "library_sync_deleted",
    "module": "routes_library.py",
    "lines": [
-    3096,
-    3195
+    3065,
+    3164
    ],
    "size": 100,
    "body_lines": 97,
@@ -41775,8 +41748,8 @@
    "name": "create_unmatched_draft",
    "module": "routes_library.py",
    "lines": [
-    3199,
-    3320
+    3168,
+    3289
    ],
    "size": 122,
    "body_lines": 106,
@@ -41802,8 +41775,8 @@
    "name": "library_move_all",
    "module": "routes_library.py",
    "lines": [
-    3324,
-    3477
+    3293,
+    3446
    ],
    "size": 154,
    "body_lines": 152,
@@ -41827,8 +41800,8 @@
    "name": "library_mbsync_all",
    "module": "routes_library.py",
    "lines": [
-    3481,
-    3501
+    3450,
+    3470
    ],
    "size": 21,
    "body_lines": 17,
@@ -41851,8 +41824,8 @@
    "name": "library_genre_stats",
    "module": "routes_library.py",
    "lines": [
-    3505,
-    3520
+    3474,
+    3489
    ],
    "size": 16,
    "body_lines": 14,
@@ -41875,8 +41848,8 @@
    "name": "library_fix_genres",
    "module": "routes_library.py",
    "lines": [
-    3524,
-    3527
+    3493,
+    3496
    ],
    "size": 4,
    "body_lines": 2,
@@ -41899,8 +41872,8 @@
    "name": "album_fix_genre",
    "module": "routes_library.py",
    "lines": [
-    3531,
-    3575
+    3500,
+    3544
    ],
    "size": 45,
    "body_lines": 42,
@@ -41927,8 +41900,8 @@
    "name": "library_normalize_artists",
    "module": "routes_library.py",
    "lines": [
-    3579,
-    3644
+    3548,
+    3613
    ],
    "size": 66,
    "body_lines": 63,
@@ -41952,8 +41925,8 @@
    "name": "_start_artist_consolidation_preview",
    "module": "routes_library.py",
    "lines": [
-    3647,
-    3662
+    3616,
+    3631
    ],
    "size": 16,
    "body_lines": 11,
@@ -41976,8 +41949,8 @@
    "name": "library_artist_id_groups",
    "module": "routes_library.py",
    "lines": [
-    3666,
-    3698
+    3635,
+    3667
    ],
    "size": 33,
    "body_lines": 27,
@@ -41999,8 +41972,8 @@
    "name": "library_merge_artist_id",
    "module": "routes_library.py",
    "lines": [
-    3702,
-    3710
+    3671,
+    3679
    ],
    "size": 9,
    "body_lines": 5,
@@ -42022,8 +41995,8 @@
    "name": "library_confirm_artist_alias",
    "module": "routes_library.py",
    "lines": [
-    3714,
-    3722
+    3683,
+    3691
    ],
    "size": 9,
    "body_lines": 6,
@@ -42045,8 +42018,8 @@
    "name": "browse",
    "module": "routes_library.py",
    "lines": [
-    3726,
-    3742
+    3695,
+    3711
    ],
    "size": 17,
    "body_lines": 13,
@@ -42068,8 +42041,8 @@
    "name": "_album_mb_error_response",
    "module": "routes_library.py",
    "lines": [
-    3757,
-    3762
+    3726,
+    3731
    ],
    "size": 6,
    "body_lines": 5,
@@ -42089,8 +42062,8 @@
    "name": "album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3766,
-    3772
+    3735,
+    3741
    ],
    "size": 7,
    "body_lines": 6,
@@ -42113,8 +42086,8 @@
    "name": "apply_album_duplicate_resolver",
    "module": "routes_library.py",
    "lines": [
-    3776,
-    4046
+    3745,
+    4015
    ],
    "size": 271,
    "body_lines": 270,
@@ -42142,8 +42115,8 @@
    "name": "album_mb_completeness",
    "module": "routes_library.py",
    "lines": [
-    4050,
-    4057
+    4019,
+    4026
    ],
    "size": 8,
    "body_lines": 7,
@@ -42166,8 +42139,8 @@
    "name": "repair_album_mb_tracks",
    "module": "routes_library.py",
    "lines": [
-    4061,
-    4140
+    4030,
+    4109
    ],
    "size": 80,
    "body_lines": 79,
@@ -42192,8 +42165,8 @@
    "name": "library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4144,
-    4151
+    4113,
+    4120
    ],
    "size": 8,
    "body_lines": 7,
@@ -42215,8 +42188,8 @@
    "name": "library_mb_full_sync",
    "module": "routes_library.py",
    "lines": [
-    4155,
-    4162
+    4124,
+    4131
    ],
    "size": 8,
    "body_lines": 7,
@@ -42238,8 +42211,8 @@
    "name": "_db_path_value",
    "module": "routes_library.py",
    "lines": [
-    4165,
-    4168
+    4134,
+    4137
    ],
    "size": 4,
    "body_lines": 3,
@@ -42258,8 +42231,8 @@
    "name": "library_template_token_cleanup",
    "module": "routes_library.py",
    "lines": [
-    4172,
-    4208
+    4141,
+    4177
    ],
    "size": 37,
    "body_lines": 36,
@@ -42285,8 +42258,8 @@
    "name": "scan_leaked_db_paths_job",
    "module": "routes_library.py",
    "lines": [
-    4212,
-    4261
+    4181,
+    4230
    ],
    "size": 50,
    "body_lines": 45,
@@ -42310,8 +42283,8 @@
    "name": "fix_leaked_db_paths",
    "module": "routes_library.py",
    "lines": [
-    4265,
-    4413
+    4234,
+    4382
    ],
    "size": 149,
    "body_lines": 144,
@@ -42336,8 +42309,8 @@
    "name": "scan_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4417,
-    4473
+    4386,
+    4442
    ],
    "size": 57,
    "body_lines": 55,
@@ -42360,8 +42333,8 @@
    "name": "apply_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4477,
-    4557
+    4446,
+    4526
    ],
    "size": 81,
    "body_lines": 67,
@@ -42384,8 +42357,8 @@
    "name": "rollback_folder_placeholders_job",
    "module": "routes_library.py",
    "lines": [
-    4561,
-    4602
+    4530,
+    4571
    ],
    "size": 42,
    "body_lines": 35,
@@ -42408,8 +42381,8 @@
    "name": "apply_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4606,
-    4704
+    4575,
+    4673
    ],
    "size": 99,
    "body_lines": 76,
@@ -42432,8 +42405,8 @@
    "name": "rollback_folder_mbid_names_job",
    "module": "routes_library.py",
    "lines": [
-    4708,
-    4749
+    4677,
+    4718
    ],
    "size": 42,
    "body_lines": 33,
@@ -42456,8 +42429,8 @@
    "name": "item_replacement_plan",
    "module": "routes_library.py",
    "lines": [
-    4753,
-    4788
+    4722,
+    4757
    ],
    "size": 36,
    "body_lines": 29,
@@ -42479,8 +42452,8 @@
    "name": "item_replacement_apply",
    "module": "routes_library.py",
    "lines": [
-    4792,
-    4813
+    4761,
+    4782
    ],
    "size": 22,
    "body_lines": 16,
@@ -42502,8 +42475,8 @@
    "name": "_start_library_mbid_sticking_repair",
    "module": "routes_library.py",
    "lines": [
-    4816,
-    5093
+    4785,
+    5062
    ],
    "size": 278,
    "body_lines": 270,
@@ -44343,15 +44316,38 @@
    "callers": [],
    "caller_count": 0,
    "dependencies": [
+    "_newest_row_per_release",
     "_with_art_album_ids"
+   ]
+  },
+  {
+   "name": "_newest_row_per_release",
+   "module": "routes_import.py",
+   "lines": [
+    397,
+    414
+   ],
+   "size": 18,
+   "body_lines": 11,
+   "route": null,
+   "mutation_capable": false,
+   "domain": "UNCLASSIFIED",
+   "desired_owner": "UNCLASSIFIED",
+   "migration_status": "EXTRACTED_SHARED",
+   "callers": [
+    "get_recent_imports"
+   ],
+   "caller_count": 1,
+   "dependencies": [
+    "_s"
    ]
   },
   {
    "name": "_art_album_ids_by_release",
    "module": "routes_import.py",
    "lines": [
-    401,
-    423
+    421,
+    443
    ],
    "size": 23,
    "body_lines": 16,
@@ -44372,8 +44368,8 @@
    "name": "_shared_art_album_id",
    "module": "routes_import.py",
    "lines": [
-    426,
-    435
+    446,
+    455
    ],
    "size": 10,
    "body_lines": 6,
@@ -44392,8 +44388,8 @@
    "name": "_entry_folder_cover",
    "module": "routes_import.py",
    "lines": [
-    438,
-    456
+    458,
+    476
    ],
    "size": 19,
    "body_lines": 14,
@@ -44415,8 +44411,8 @@
    "name": "_with_art_album_ids",
    "module": "routes_import.py",
    "lines": [
-    459,
-    487
+    479,
+    507
    ],
    "size": 29,
    "body_lines": 22,
@@ -44440,8 +44436,8 @@
    "name": "get_ai_match_history",
    "module": "routes_import.py",
    "lines": [
-    491,
-    500
+    511,
+    520
    ],
    "size": 10,
    "body_lines": 9,
@@ -44464,8 +44460,8 @@
    "name": "clear_recent_imports",
    "module": "routes_import.py",
    "lines": [
-    504,
-    509
+    524,
+    529
    ],
    "size": 6,
    "body_lines": 3,
@@ -44485,8 +44481,8 @@
    "name": "import_log",
    "module": "routes_import.py",
    "lines": [
-    515,
-    521
+    535,
+    541
    ],
    "size": 7,
    "body_lines": 6,
@@ -44510,8 +44506,8 @@
    "name": "import_skipped",
    "module": "routes_import.py",
    "lines": [
-    525,
-    534
+    545,
+    554
    ],
    "size": 10,
    "body_lines": 5,
@@ -44535,8 +44531,8 @@
    "name": "_review_row_search_text",
    "module": "routes_import.py",
    "lines": [
-    537,
-    556
+    557,
+    576
    ],
    "size": 20,
    "body_lines": 19,
@@ -44557,8 +44553,8 @@
    "name": "_review_row_has_evidence",
    "module": "routes_import.py",
    "lines": [
-    559,
-    561
+    579,
+    581
    ],
    "size": 3,
    "body_lines": 2,
@@ -44577,8 +44573,8 @@
    "name": "_review_row_confidence",
    "module": "routes_import.py",
    "lines": [
-    564,
-    580
+    584,
+    600
    ],
    "size": 17,
    "body_lines": 12,
@@ -44600,8 +44596,8 @@
    "name": "_review_rows_for_stuck_recovery_carriers",
    "module": "routes_import.py",
    "lines": [
-    590,
-    670
+    610,
+    690
    ],
    "size": 81,
    "body_lines": 59,
@@ -44623,8 +44619,8 @@
    "name": "import_review_queue",
    "module": "routes_import.py",
    "lines": [
-    674,
-    866
+    694,
+    886
    ],
    "size": 193,
    "body_lines": 189,
@@ -44667,8 +44663,8 @@
    "name": "_review_row_year",
    "module": "routes_import.py",
    "lines": [
-    869,
-    874
+    889,
+    894
    ],
    "size": 6,
    "body_lines": 5,
@@ -44689,8 +44685,8 @@
    "name": "_review_row_tracks",
    "module": "routes_import.py",
    "lines": [
-    877,
-    881
+    897,
+    901
    ],
    "size": 5,
    "body_lines": 4,
@@ -44709,8 +44705,8 @@
    "name": "import_cleanup_stale",
    "module": "routes_import.py",
    "lines": [
-    885,
-    933
+    905,
+    953
    ],
    "size": 49,
    "body_lines": 48,
@@ -44738,8 +44734,8 @@
    "name": "candidate_tracks",
    "module": "routes_import.py",
    "lines": [
-    937,
-    945
+    957,
+    965
    ],
    "size": 9,
    "body_lines": 7,
@@ -44761,8 +44757,8 @@
    "name": "import_review_pending_audio",
    "module": "routes_import.py",
    "lines": [
-    949,
-    1020
+    969,
+    1040
    ],
    "size": 72,
    "body_lines": 63,
@@ -44786,8 +44782,8 @@
    "name": "import_review_manual_id_validate",
    "module": "routes_import.py",
    "lines": [
-    1024,
-    1039
+    1044,
+    1059
    ],
    "size": 16,
    "body_lines": 14,
@@ -44812,8 +44808,8 @@
    "name": "import_target_preview",
    "module": "routes_import.py",
    "lines": [
-    1043,
-    1046
+    1063,
+    1066
    ],
    "size": 4,
    "body_lines": 2,
@@ -44835,8 +44831,8 @@
    "name": "import_review_decision",
    "module": "routes_import.py",
    "lines": [
-    1050,
-    1061
+    1070,
+    1081
    ],
    "size": 12,
    "body_lines": 7,
@@ -44856,8 +44852,8 @@
    "name": "import_review_auto_enqueue_ready",
    "module": "routes_import.py",
    "lines": [
-    1065,
-    1070
+    1085,
+    1090
    ],
    "size": 6,
    "body_lines": 5,
@@ -44881,8 +44877,8 @@
    "name": "import_review_auto_enqueue_ready_job",
    "module": "routes_import.py",
    "lines": [
-    1074,
-    1088
+    1094,
+    1108
    ],
    "size": 15,
    "body_lines": 14,
@@ -44906,8 +44902,8 @@
    "name": "import_recovery_advance_job",
    "module": "routes_import.py",
    "lines": [
-    1092,
-    1104
+    1112,
+    1124
    ],
    "size": 13,
    "body_lines": 7,
@@ -44930,8 +44926,8 @@
    "name": "import_recovery_advance_status",
    "module": "routes_import.py",
    "lines": [
-    1108,
-    1117
+    1128,
+    1137
    ],
    "size": 10,
    "body_lines": 3,
@@ -44951,8 +44947,8 @@
    "name": "import_reconciliation_reviews",
    "module": "routes_import.py",
    "lines": [
-    1121,
-    1127
+    1141,
+    1147
    ],
    "size": 7,
    "body_lines": 5,
@@ -44974,8 +44970,8 @@
    "name": "import_reconciliation_resolve",
    "module": "routes_import.py",
    "lines": [
-    1131,
-    1145
+    1151,
+    1165
    ],
    "size": 15,
    "body_lines": 13,
@@ -44998,8 +44994,8 @@
    "name": "import_review_auto_enqueue",
    "module": "routes_import.py",
    "lines": [
-    1149,
-    1205
+    1169,
+    1225
    ],
    "size": 57,
    "body_lines": 54,
@@ -45033,8 +45029,8 @@
    "name": "import_review_auto_enqueue_reconcile",
    "module": "routes_import.py",
    "lines": [
-    1214,
-    1328
+    1234,
+    1348
    ],
    "size": 115,
    "body_lines": 112,
@@ -45068,8 +45064,8 @@
    "name": "import_reconcile_job",
    "module": "routes_import.py",
    "lines": [
-    1332,
-    1426
+    1352,
+    1446
    ],
    "size": 95,
    "body_lines": 94,
@@ -45097,8 +45093,8 @@
    "name": "import_review_revalidate",
    "module": "routes_import.py",
    "lines": [
-    1430,
-    1473
+    1450,
+    1493
    ],
    "size": 44,
    "body_lines": 43,
@@ -45124,8 +45120,8 @@
    "name": "ai_suggest_folder",
    "module": "routes_import.py",
    "lines": [
-    1478,
-    1486
+    1498,
+    1506
    ],
    "size": 9,
    "body_lines": 4,
@@ -45149,8 +45145,8 @@
    "name": "import_folder_with_id",
    "module": "routes_import.py",
    "lines": [
-    1490,
-    1494
+    1510,
+    1514
    ],
    "size": 5,
    "body_lines": 3,
@@ -45173,8 +45169,8 @@
    "name": "get_ai_pending_review",
    "module": "routes_import.py",
    "lines": [
-    1501,
-    1502
+    1521,
+    1522
    ],
    "size": 2,
    "body_lines": 1,
@@ -45196,8 +45192,8 @@
    "name": "get_ai_review_decisions",
    "module": "routes_import.py",
    "lines": [
-    1506,
-    1519
+    1526,
+    1539
    ],
    "size": 14,
    "body_lines": 13,
@@ -45220,8 +45216,8 @@
    "name": "add_ai_pending_review",
    "module": "routes_import.py",
    "lines": [
-    1527,
-    1551
+    1547,
+    1571
    ],
    "size": 25,
    "body_lines": 24,
@@ -45248,8 +45244,8 @@
    "name": "clear_ai_pending_review",
    "module": "routes_import.py",
    "lines": [
-    1555,
-    1585
+    1575,
+    1605
    ],
    "size": 31,
    "body_lines": 30,
@@ -45275,8 +45271,8 @@
    "name": "ai_batch_reconcile_artwork",
    "module": "routes_import.py",
    "lines": [
-    1589,
-    1683
+    1609,
+    1703
    ],
    "size": 95,
    "body_lines": 77,
@@ -45304,8 +45300,8 @@
    "name": "ai_batch_skip",
    "module": "routes_import.py",
    "lines": [
-    1687,
-    1709
+    1707,
+    1729
    ],
    "size": 23,
    "body_lines": 22,
@@ -45330,8 +45326,8 @@
    "name": "ai_batch_pause",
    "module": "routes_import.py",
    "lines": [
-    1713,
-    1724
+    1733,
+    1744
    ],
    "size": 12,
    "body_lines": 11,
@@ -45358,8 +45354,8 @@
    "name": "ai_batch_stop",
    "module": "routes_import.py",
    "lines": [
-    1728,
-    1752
+    1748,
+    1772
    ],
    "size": 25,
    "body_lines": 24,
@@ -45387,8 +45383,8 @@
    "name": "ai_batch_import_status",
    "module": "routes_import.py",
    "lines": [
-    1756,
-    1782
+    1776,
+    1802
    ],
    "size": 27,
    "body_lines": 26,
@@ -45414,8 +45410,8 @@
    "name": "ai_batch_import_recover",
    "module": "routes_import.py",
    "lines": [
-    1786,
-    1824
+    1806,
+    1844
    ],
    "size": 39,
    "body_lines": 38,
@@ -45445,8 +45441,8 @@
    "name": "start_ai_batch_import",
    "module": "routes_import.py",
    "lines": [
-    1831,
-    1884
+    1851,
+    1904
    ],
    "size": 54,
    "body_lines": 52,
@@ -45475,8 +45471,8 @@
    "name": "start_import",
    "module": "routes_import.py",
    "lines": [
-    1891,
-    2002
+    1911,
+    2022
    ],
    "size": 112,
    "body_lines": 111,
@@ -45506,8 +45502,8 @@
    "name": "import_preflight",
    "module": "routes_import.py",
    "lines": [
-    2006,
-    2177
+    2026,
+    2197
    ],
    "size": 172,
    "body_lines": 171,
@@ -45535,8 +45531,8 @@
    "name": "_ai_batch_reconnect_response",
    "module": "routes_import.py",
    "lines": [
-    2180,
-    2255
+    2200,
+    2275
    ],
    "size": 76,
    "body_lines": 45,
@@ -45562,8 +45558,8 @@
    "name": "_start_ai_batch_job",
    "module": "routes_import.py",
    "lines": [
-    2258,
-    2434
+    2278,
+    2454
    ],
    "size": 177,
    "body_lines": 167,

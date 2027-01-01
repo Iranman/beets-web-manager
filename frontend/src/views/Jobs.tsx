@@ -723,7 +723,7 @@ function ArtworkPanel({ onStarted }: { onStarted: () => Promise<void> }) {
   const { run, busy, err } = useWorkflowRunner(onStarted);
 
   const actions: WorkflowAction[] = [
-    { value: 'fetch-missing', label: 'Fetch missing art', description: 'Run fetchart for albums without a local cover image, with Discogs as fallback.' },
+    { value: 'fetch-missing', label: 'Fetch missing art', description: "Fetch Cover Art Archive art, by each album's own MusicBrainz release or release-group ID, for albums without a local cover image." },
     {
       value: 'full-rebuild',
       label: 'Full rebuild',

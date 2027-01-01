@@ -1148,7 +1148,9 @@ function SleeveBack({
               Remove from Library…
             </button>
           ) : null}
-          <button className="sleeve-print-button sleeve-flip-button" title="Flip to cover" type="button" onClick={() => onClose()}>
+          {/* Text on desktop and tablet; on a small phone sleeve the CSS shows only the icon, so the name and
+              tooltip are set here and never depend on the visible label. */}
+          <button aria-label="Flip to cover" className="sleeve-print-button sleeve-flip-button" title="Flip to cover" type="button" onClick={() => onClose()}>
             <span aria-hidden="true" className="sleeve-flip-icon">↺</span>
             <span className="sleeve-flip-label">Flip to cover</span>
           </button>
