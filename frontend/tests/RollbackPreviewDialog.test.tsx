@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LibraryChanges from '../src/views/LibraryChanges';
 import { getTransaction, getTransactionRollbackPreview, getTransactions, rollbackTransaction } from '../src/api/client';
@@ -191,6 +191,40 @@ describe('QA probes: rollback preview gating', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rollback' }));
     const d2 = within(screen.getByRole('dialog', { name: /Roll back/ }));
     expect(confirmBtn(d2).disabled).toBe(true);
+  });
+
+  // Behavioural guard: jsdom flushes the effect before the query, so this passes without the gate too; the
+  // transaction_id test below is the decisive one.
+  it('switching to another transaction shows only that transaction\'s loading state (#895 NB1)', async () => {
+    const tx2 = { ...tx, id: 'tx-2', summary: 'Import other album' };
+    vi.mocked(getTransactions).mockResolvedValue({ ok: true, transactions: [tx, tx2], total: 2 });
+    vi.mocked(getTransaction).mockImplementation(async (id: string) => ({ ok: true, transaction: id === 'tx-2' ? tx2 : tx }));
+    vi.mocked(getTransactionRollbackPreview).mockResolvedValueOnce(importPreview({ refusal_code: '', refusal_message: '' }))
+      .mockReturnValueOnce(new Promise(() => {}));
+    render(<LibraryChanges />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rollback' }));
+    const d = within(await screen.findByRole('dialog', { name: /Roll back/ }));
+    await d.findByText(/Artist A — Album B/);
+    fireEvent.click(d.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The other transaction's dialog: its preview is still loading, so tx-1's must not paint, not even once.
+    fireEvent.click(screen.getByRole('button', { name: /Import other album/ }));
+    await waitFor(() => expect(getTransaction).toHaveBeenLastCalledWith('tx-2', expect.anything()));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rollback' }));
+    const d2 = within(screen.getByRole('dialog', { name: /Roll back/ }));
+    expect(d2.queryByText(/Artist A — Album B/)).toBeNull();
+    expect(confirmBtn(d2).disabled).toBe(true);
+    expect(getTransactionRollbackPreview).toHaveBeenLastCalledWith('tx-2');
+  });
+
+  it('ignores a response whose transaction_id is not the one asked about', async () => {
+    vi.mocked(getTransactionRollbackPreview).mockResolvedValue({ ...importPreview({ refusal_code: '', refusal_message: '' }), transaction_id: 'tx-other' });
+    const d = within(await openDialog());
+    await waitFor(() => expect(getTransactionRollbackPreview).toHaveBeenCalledWith('tx-1'));
+    await act(async () => {});
+    expect(d.queryByText(/Artist A — Album B/)).toBeNull();
+    expect(d.getByText(/Loading what the rollback would do/)).toBeTruthy();
+    expect(confirmBtn(d).disabled).toBe(true);
   });
 
   it('double-clicking Confirm posts once', async () => {
