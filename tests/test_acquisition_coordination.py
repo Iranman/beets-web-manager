@@ -305,7 +305,7 @@ class RecordingCheckTests(_Case):
 
     def setUp(self):
         super().setUp()
-        self.release = [{"disc": 1, "track": n, "title": f"T{n}", "mb_trackid": r}
+        self.release = [{"disc": 1, "track": n, "title": f"T{n}", "mb_trackid": r, "disambiguation": ""}
                         for n, r in enumerate((R1, R2, R3), 1)]
         self.lidarr_album = _lidarr_album(files=1)
         resolve = self.acq._AlbumDownloadRun._resolve_release
@@ -314,6 +314,11 @@ class RecordingCheckTests(_Case):
             resolve(run)
             run.release_tracks = [dict(t) for t in self.release]
         patcher = mock.patch.object(self.acq._AlbumDownloadRun, "_resolve_release", with_tracks)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.mb_tracklists = {}  # MusicBrainz tracklists by release id (Lidarr's release, no-overlap case)
+        patcher = mock.patch.object(self.acq, "_fetch_mb_release_tracklist", side_effect=lambda rel, log=None:
+                                    self.mb_tracklists.get(rel) or {"ok": False, "tracks": []})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -363,6 +368,114 @@ class RecordingCheckTests(_Case):
             {"recording_id": "", "has_file": True, "title": "T3"}])  # same title, no recording: no match
         job = self.finish(self.start())
         self.assertEqual((job.status, self.wanted), ("success", [[R3]]))
+
+    LREL = "77777777-0000-4000-8000-000000000001"  # the release Lidarr monitors
+    D = ("d1111111-1111-4111-8111-111111111111", "d2222222-2222-4222-8222-222222222222",
+         "d3333333-3333-4333-8333-333333333333")
+
+    def _other_ids(self, *titles, duration_ms=0, disambiguation=""):
+        """Lidarr's files under other recording ids (unmerged MB duplicates),
+        and the MusicBrainz tracklist of Lidarr's monitored release."""
+        self.lidarr_album = ProviderResult("lidarr", O.CONFIRMED, data=dict(
+            _lidarr_album(files=1).data, releases=[{"id": 1, "foreign_release_id": self.LREL, "monitored": True}]))
+        self.mb_tracklists[self.LREL] = {"ok": True, "tracks": [
+            {"mb_trackid": r, "title": t, "disambiguation": disambiguation} for r, t in zip(self.D, titles)]}
+        return ProviderResult("lidarr", O.CONFIRMED, data=[
+            {"recording_id": r, "has_file": True, "title": t, "duration_ms": duration_ms} for r, t in zip(self.D, titles)])
+
+    def test_lidarr_files_under_other_recording_ids_are_not_downloaded_again(self):
+        """QA N1 on #1050: no held id is wanted, but the files are the same
+        songs (equal title and length, no version marker): refuse, nothing
+        downloads next to Lidarr's files."""
+        for n, t in enumerate(self.release):
+            t["duration_ms"] = 200000 + n
+        self.lidarr_tracks = self._other_ids("T1", "t2", "T3", duration_ms=201500)
+        job = self.start()
+        self.refused(job, "lidarr_has_files")
+        self.assertIn("Tag+Import from disk", job.state.get("error_summary"))
+        self.assertTrue(any("same song" in line for line in job.log), job.log)
+
+    def test_other_recording_ids_narrow_a_whole_album_to_the_songs_lidarr_lacks(self):
+        self.lidarr_tracks = self._other_ids("T1")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R2, R3]]))
+
+    def test_a_clean_or_remix_version_under_other_ids_still_downloads(self):
+        """Lidarr holds T2 under another id; the wanted clean and remix
+        versions, and a T3 of another length, are other recordings."""
+        self.lidarr_tracks = self._other_ids("T2", "T3", duration_ms=200000)
+        job = self.finish(self.start(missing_tracks=[
+            {"disc": 1, "track": 2, "title": "T2 (Clean)", "mb_trackid": CLEAN},
+            {"disc": 1, "track": 2, "title": "T2 (Remix)", "mb_trackid": R2},
+            {"disc": 1, "track": 3, "title": "T3", "mb_trackid": R3, "duration_ms": 260000}]))
+        self.assertEqual((job.status, self.wanted), ("success", [[CLEAN, R2, R3]]))
+
+    def test_a_clean_edition_marked_only_by_disambiguation_downloads(self):
+        """QA #1055 B1: the wanted clean edition has the explicit songs'
+        titles and lengths; its MusicBrainz disambiguation says "clean"."""
+        for t in self.release:
+            t["disambiguation"], t["duration_ms"] = "clean", 200000
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3", duration_ms=200000)
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))  # the whole album
+
+    def test_lidarr_holding_the_clean_edition_does_not_stand_for_the_explicit(self):
+        """QA #1055 N1: Lidarr's files are the clean edition (its release's
+        MusicBrainz disambiguation), the explicit one is wanted."""
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3", disambiguation="clean")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+
+    def test_an_unreadable_lidarr_release_compares_by_recording_id_only(self):
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        self.mb_tracklists.clear()
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+        self.assertTrue(any("by recording id only" in line for line in job.log), job.log)
+
+    def test_a_held_recording_missing_from_lidarrs_tracklist_downloads(self):
+        """QA #1055 N-B: its disambiguation is unknown, so it is not equivalent."""
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        self.mb_tracklists[self.LREL]["tracks"].pop(0)
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R1]]))
+
+    def test_a_wanted_recording_missing_from_the_resolved_release_downloads(self):
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        job = self.finish(self.start(missing_tracks=[{"disc": 1, "track": 1, "title": "T1", "mb_trackid": CLEAN}]))
+        self.assertEqual((job.status, self.wanted), ("success", [[CLEAN]]))
+
+    def test_tracklist_rows_without_a_disambiguation_key_are_unknown(self):
+        """QA #1055 N-A: an old cached tracklist (no key) cannot clear a clean edition."""
+        for t in self.release:
+            del t["disambiguation"]
+        self.lidarr_tracks = self._other_ids("T1", "T2", "T3")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+        self.release = [dict(t, disambiguation="") for t in self.release]
+        for t in self.mb_tracklists[self.LREL]["tracks"]:
+            del t["disambiguation"]
+        self.block.clear(), self.runs.clear(), self.wanted.clear()
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+
+    def test_the_same_marker_on_both_sides_still_downloads(self):
+        """QA #1055 N4: two live recordings of a song are not the same version."""
+        self.release[0]["title"] = "T1 (Live)"
+        self.lidarr_tracks = self._other_ids("T1 (Live)")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[]]))
+
+    def test_one_held_file_stands_for_one_wanted_track(self):
+        """QA #1055 N2: two wanted tracks titled T1, one held T1 file."""
+        self.release[1]["title"] = "T1"
+        self.lidarr_tracks = self._other_ids("T1")
+        job = self.finish(self.start())
+        self.assertEqual((job.status, self.wanted), ("success", [[R2, R3]]))
+
+    def test_an_untitled_lidarr_file_under_another_id_refuses(self):
+        self.lidarr_tracks = self._other_ids("", "T9")
+        self.refused(self.start(), "lidarr_has_files")
 
     def test_lidarr_files_with_an_unknown_tracklist_refuse_a_whole_album(self):
         """QA F1: which recordings are missing cannot be told, so Lidarr's files are not downloaded over."""

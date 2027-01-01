@@ -297,8 +297,9 @@ def track_files_for_album(album_id: int) -> ProviderResult:
 def tracks_for_album(album_id: int) -> ProviderResult:
     """The tracks of the album's monitored release, as Lidarr knows them
     (``GET /api/v1/track?albumId=``): CONFIRMED with a list of
-    ``{"recording_id", "has_file", "title"}`` (possibly empty). A track
-    without a valid recording id has ``recording_id`` "": it matches nothing."""
+    ``{"recording_id", "has_file", "title", "duration_ms"}`` (possibly empty).
+    A track without a valid recording id has ``recording_id`` "": it matches
+    nothing. ``duration_ms`` is 0 when Lidarr gives no length."""
     try:
         album_id = _int_id(album_id, "album id")
     except _Malformed as exc:
@@ -309,8 +310,10 @@ def tracks_for_album(album_id: int) -> ProviderResult:
         for raw in _list(data, "tracks"):
             rec = _obj(raw, "track")
             recording = str(rec.get("foreignRecordingId") or "").strip().lower()
+            duration = rec.get("duration")
             out.append({"recording_id": recording if _rt._MB_UUID_RE.match(recording) else "",
-                        "has_file": _flag(rec.get("hasFile"), "hasFile"), "title": str(rec.get("title") or "")})
+                        "has_file": _flag(rec.get("hasFile"), "hasFile"), "title": str(rec.get("title") or ""),
+                        "duration_ms": duration if type(duration) is int and duration > 0 else 0})
         return out
 
     result = lidarr_read("/api/v1/track", {"albumId": album_id}, shape=shape)

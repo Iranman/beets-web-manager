@@ -32,6 +32,8 @@ from helpers_mb import _resolve_release_group_to_release
 import backend.composite_workflows as composite_workflows
 from backend.audio_preferences import AUDIO_INSPECTION_INCOMPLETE, AudioInspectionIncomplete
 from backend.acoustid_service import _album_track_norm
+from backend.matching.normalize import normalize_title
+from backend.matching.recording import DURATION_MATCH_SECONDS, recording_version_markers
 from backend.slskd import SLOT_DEFERRED_SUFFIX, direct_download_folder_name, mark_app_download_dir
 from backend.slskd_service import SLSKD_NOT_CONFIGURED, SoulseekTrackNotShared, slskd_configured, _find_slskd_downloaded_files, _normalise_download_method, _normalise_wanted_tracks, _slskd_cancel_queued_downloads, _slskd_cleanup_failed_candidate_files, _slskd_fallback_methods, _slskd_file_wanted_match_score, _slskd_search_and_queue, _slskd_wait_downloads, _wanted_track_key, _wanted_track_label
 from backend.matching_service import EXISTING_ALBUM_MERGE_FAILED, IMPORT_REFUSAL_REASONS, import_refusal_reason_code, _album_key, _album_mb_completeness, _artist_folder_name_without_mbid, _fetch_mb_release_tracklist, _folder_release_preflight, _invalidate_lib_cache, _normalize_album
@@ -415,7 +417,8 @@ def _lidarr_check_once(group: str) -> Dict[str, Any]:
     (targeted), its queue rows and its tracks' recordings. ``failed``
     (the call, the ProviderResult) when Lidarr did not answer."""
     O = provider_boundary.ProviderOutcome
-    out: Dict[str, Any] = {"refusal": None, "failed": None, "album_id": 0, "on_disk": set()}
+    out: Dict[str, Any] = {"refusal": None, "failed": None, "album_id": 0, "on_disk": set(), "on_disk_tracks": [],
+                           "release_id": ""}
     found = lidarr_service.album_for_release_group(group)
     if found.outcome in (O.NOT_CONFIGURED, O.NO_RESULT):
         return out
@@ -424,6 +427,8 @@ def _lidarr_check_once(group: str) -> Dict[str, Any]:
         return out
     album = found.data
     out["album_id"] = album["id"]
+    out["release_id"] = next((r["foreign_release_id"] for r in album.get("releases") or []
+                              if r.get("monitored") and _MB_UUID_RE.match(r.get("foreign_release_id") or "")), "")
     queue = lidarr_service.queue_for_album(album["id"], album["artist_id"])
     if queue.outcome is not O.CONFIRMED:
         out["failed"] = ("the queue read", queue)
@@ -438,14 +443,18 @@ def _lidarr_check_once(group: str) -> Dict[str, Any]:
         return out
     # By recording id only: release-independent, and never by title.
     out["on_disk"] = {t["recording_id"] for t in tracks.data if t["has_file"] and t["recording_id"]}
+    # Titles and lengths, only for the no-overlap case (_skip_recordings_lidarr_has).
+    out["on_disk_tracks"] = [t for t in tracks.data if t["has_file"]]
     return out
 
 
 def lidarr_coordination(group: str, *, budget: float = LIDARR_CHECK_BUDGET_SECONDS, cancel_event: Any = None,
                         on_wait: Optional[Callable[[str, float], None]] = None) -> Dict[str, Any]:
     """What Lidarr has of release group ``group``: ``refusal`` (reason_code,
-    detail) when nothing may download, else ``album_id`` and ``on_disk``
-    (the recording ids Lidarr holds a file for). Not configured, or an album
+    detail) when nothing may download, else ``album_id``, ``on_disk``
+    (the recording ids Lidarr holds a file for) and ``on_disk_tracks``
+    (those tracks, with title and length) and ``release_id`` (the
+    MusicBrainz release Lidarr monitors, "" when unknown). Not configured, or an album
     Lidarr does not have, is no refusal. A Lidarr that does not answer is
     asked again with backoff for up to ``budget`` seconds (``on_wait`` hears
     each wait: its sentence and the retry time), then refuses
@@ -1246,6 +1255,8 @@ class _AlbumDownloadRun:
         self.prior_carrier: Optional[Dict[str, Any]] = None  # set by _recovery_resume_short_circuit
         self.lidarr_album_id = 0
         self.lidarr_on_disk: set = set()  # recording ids Lidarr holds a file for (_coordination_gate)
+        self.lidarr_on_disk_tracks: List[Dict[str, Any]] = []  # those tracks, with title and length
+        self.lidarr_release_id = ""  # the MusicBrainz release Lidarr monitors for the album
 
     def report(self, stage: str, **fields: Any) -> None:
         """Publish where this download is (WB-01) as ``state["acquisition"]``:
@@ -1424,6 +1435,8 @@ class _AlbumDownloadRun:
                                          budget=LIDARR_HOLD_SECONDS if standalone else LIDARR_CHECK_BUDGET_SECONDS)
             refusal = lidarr["refusal"]
             self.lidarr_album_id, self.lidarr_on_disk = lidarr["album_id"], lidarr["on_disk"]
+            self.lidarr_on_disk_tracks = lidarr.get("on_disk_tracks") or []
+            self.lidarr_release_id = lidarr.get("release_id") or ""
         if refusal:
             self.log.append(f"[coordination] {refusal[1]}")
             raise DownloadRefused(*refusal)
@@ -1434,7 +1447,9 @@ class _AlbumDownloadRun:
         disk, but the library does not track it (the library check already
         dropped what Beets has), so it is imported from disk instead. A whole
         album is wanted as its release's tracks; a track whose recording id
-        is unknown is never skipped. Nothing left to download refuses
+        is unknown is never skipped. When no wanted id is held, the
+        equivalent-recording rule is asked instead (_lidarr_equivalent_tracks,
+        QA N1). Nothing left to download refuses
         ``lidarr_has_files``. A format replacement replaces files on purpose,
         so it is not narrowed."""
         req, held = self.req, self.lidarr_on_disk
@@ -1452,6 +1467,8 @@ class _AlbumDownloadRun:
             return
         on_disk = [t for t in wanted if _s(t.get("mb_trackid")).strip().lower() in held]
         if not on_disk:
+            on_disk = self._lidarr_equivalent_tracks(wanted)
+        if not on_disk:
             return
         rest = [t for t in wanted if t not in on_disk]
         titles = ", ".join(_s(t.get("title")) or _s(t.get("mb_trackid")) for t in on_disk[:10])
@@ -1462,6 +1479,69 @@ class _AlbumDownloadRun:
             raise DownloadRefused("lidarr_has_files", f"Lidarr album {self.lidarr_album_id} already has every "
                                                       "wanted recording on disk; nothing was downloaded.")
         self.job_wanted_tracks = rest
+
+    def _lidarr_equivalent_tracks(self, wanted: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """QA N1 on #1050: Lidarr holds files, but none of its recording ids
+        is wanted. MusicBrainz can hold unmerged duplicate recordings, so its
+        files may be the same songs under other ids. The equivalent-recording
+        rule (owner 2026-12-26) decides per wanted track with a recording id,
+        one held file per wanted track: the same normalized title, no version
+        marker on either recording (title or MusicBrainz disambiguation), and
+        lengths within DURATION_MATCH_SECONDS when both are known, means
+        Lidarr has it. Lidarr gives no disambiguation, so its held
+        recordings' come from the MusicBrainz tracklist of Lidarr's monitored
+        release (one cached read); when that cannot be read, or an id is on
+        neither tracklist, the pair is not equivalent and the track
+        downloads (QA #1055 B1/N1). A
+        held file without a title cannot be compared: refuse."""
+        candidates = [t for t in wanted if _MB_UUID_RE.match(_s(t.get("mb_trackid")).strip().lower())]
+        if not candidates:
+            return []
+        files = [(normalize_title(f.get("title")), f) for f in self.lidarr_on_disk_tracks]
+        if any(not title for title, _ in files):
+            raise DownloadRefused("lidarr_has_files", f"Lidarr album {self.lidarr_album_id} already has files "
+                                                      "under other MusicBrainz recording ids, and one has no "
+                                                      "title to compare; nothing was downloaded. Add Lidarr's "
+                                                      "files with Tag+Import from disk.")
+        lidarr_mb = (_fetch_mb_release_tracklist(self.lidarr_release_id, self.log)
+                     if self.lidarr_release_id else {})
+        if not lidarr_mb.get("ok"):
+            self.log.append(f"[coordination] Lidarr album {self.lidarr_album_id}: the MusicBrainz tracklist of its "
+                            "release could not be read, so its files are compared by recording id only.")
+            return []
+        # A row without the key (a tracklist cached before it carried one) is unknown: not equivalent.
+        held_disambiguation = {_s(t.get("mb_trackid")).lower(): (_s(t["disambiguation"]) if "disambiguation" in t
+                                                                  else None)
+                               for t in lidarr_mb.get("tracks") or []}
+        # The wanted side's from the resolved release's MusicBrainz tracklist.
+        wanted_disambiguation = {_s(t.get("mb_trackid")).lower(): (_s(t["disambiguation"]) if "disambiguation" in t
+                                                                    else None)
+                                 for t in self.release_tracks or []}
+
+        def unmarked(title: Any, disambiguation: Optional[str]) -> bool:
+            return disambiguation is not None and not recording_version_markers(_s(title), disambiguation)
+
+        def seconds(row: Dict[str, Any]) -> float:
+            return int(row.get("duration_ms") or 0) / 1000
+
+        free = [(title, f) for title, f in files
+                if unmarked(f.get("title"), held_disambiguation.get(_s(f.get("recording_id")).lower()))]
+        out = []
+        for t in candidates:
+            rid = _s(t.get("mb_trackid")).strip().lower()
+            if not unmarked(t.get("title"), wanted_disambiguation.get(rid)):  # unknown: downloads
+                continue
+            match = next((pair for pair in free if pair[0] == normalize_title(t.get("title"))
+                          and not (seconds(t) and seconds(pair[1])
+                                   and abs(seconds(t) - seconds(pair[1])) > DURATION_MATCH_SECONDS)), None)
+            if match:
+                free.remove(match)  # one held file stands for one wanted track
+                out.append(t)
+        if out:
+            self.log.append(f"[coordination] Lidarr album {self.lidarr_album_id} holds none of the wanted "
+                            f"recording ids, but {len(out)} of its files are the same song (equal title and "
+                            "length, no version marker) under another MusicBrainz recording id.")
+        return out
 
     def _replacement_items_gate(self, existing: int) -> None:
         """A format replacement (round 11, QA F4): under the lock, the tracks
