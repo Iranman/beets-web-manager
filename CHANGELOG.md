@@ -4,7 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
-## Unreleased
+## v0.33.0 - 2027-01-01
+
+### Upgrade Notes
+
+- **Album art no longer falls back to a Discogs text search.** Album art now comes only from the Cover Art Archive, by the album's MusicBrainz release ID and then its release-group ID. An album with neither ID gets no art instead of a guess. `GET /api/album-art-url` is retired and returns no URL; the web UI never called it, but a script or integration that did should switch to `/api/albums/<id>/art`. Art that the old search already saved into album folders is left as it is. To replace it, run **Rebuild Album Art** on those albums. Each old save is a recorded artwork transaction with source `discogs`.
+- **Missing-track downloads are refused in one more case.** When Lidarr already holds a song under a different (duplicate) MusicBrainz recording ID, that track is no longer downloaded. If nothing else is missing, the download stops with `lidarr_has_files` and points to Tag+Import from disk. No configuration change is needed.
 
 ### Fixed
 
