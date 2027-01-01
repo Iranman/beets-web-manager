@@ -3328,7 +3328,8 @@ def finish_album_art_replace(
              + ([f"Verification mismatch: {', '.join(problems)}"] if problems else []),
     )
     return {"ok": not problems, "operation_id": operation_id, "status": status, "album_id": int(meta["album_id"]),
-            "artpath": artpath, "art_id": _s(engine.get("art_id")), "embedded_items": engine.get("embedded_items", 0),
+            "artpath": artpath, "art_id": _s(engine.get("art_id")),
+            "previous_artpath": _s(engine.get("old_artpath")), "embedded_items": engine.get("embedded_items", 0),
             "verification_problems": problems}
 
 

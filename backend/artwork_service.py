@@ -1227,11 +1227,23 @@ def _repair_album_art(aid: int, log: List[str], cancel_event=None,
                 aid, url, source="coverartarchive",
                 expected_mb_releasegroupid=expected_rgid, log=log,
             )
-        except Exception:
-            replaced = {}
-        if _s(replaced.get("artpath")):
             break
-    if not _s(replaced.get("artpath")):
+        except AlbumArtRequestError:
+            continue  # no image, or refused before anything was written: try the next URL
+        except Exception as exc:
+            # Beets may have written (verification mismatch, engine failure):
+            # never try a second write or claim the old art is still there.
+            op_id = _s(getattr(exc, "operation_id", ""))
+            where = f"transaction {op_id}" if op_id else "the Transactions page"
+            log.append(f"  outcome unknown: Beets may have changed the art; check {where}")
+            return {
+                **entry,
+                "status": "unknown",
+                "source": "coverartarchive",
+                "error": f"The artwork change could not be verified; check {where}.",
+                "operation_id": op_id,
+            }
+    if not replaced:
         error = ("No Cover Art Archive art for this release" if urls
                  else "Album has no MusicBrainz release or release-group ID")
         if force:
@@ -1243,7 +1255,7 @@ def _repair_album_art(aid: int, log: List[str], cancel_event=None,
             "error": error,
         }
 
-    art_id = _s(replaced.get("art_id"))
+    art_id = _s(replaced.get("art_id")) if _s(replaced.get("previous_artpath")) else ""
     if force and art_id:
         log.append(f"  previous art kept in engine quarantine {art_id} (transaction {replaced.get('operation_id')})")
     return {
@@ -1448,7 +1460,9 @@ def _replace_album_art_bytes(album_id: int, data: bytes, *, source: str,
         # A refusal carries our own fixed text (composite_workflows), never engine text.
         if result.get("mutated") is False or result.get("code") in {"identity_changed", "not_found", "invalid_image"}:
             raise AlbumArtRequestError(_s(result.get("error")) or "Could not update album artwork", 409)
-        raise RuntimeError("Could not update album artwork")
+        exc = RuntimeError("Could not update album artwork")
+        exc.operation_id = _s(result.get("operation_id"))  # type: ignore[attr-defined]
+        raise exc
     if log is not None:
         log.append(f"Saved cover art: {Path(_s(result.get('artpath') or '')).name or 'albumart.jpg'}")
     return result

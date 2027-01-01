@@ -2092,6 +2092,7 @@ def rebuild_album_art():
         albums = list(lib.albums([]))
         rebuilt_items: List[Dict[str, Any]] = []
         failed_items: List[Dict[str, Any]] = []
+        unknown_items: List[Dict[str, Any]] = []
         unresolved_items: List[Dict[str, Any]] = []
         skipped = 0
 
@@ -2121,9 +2122,11 @@ def rebuild_album_art():
                 continue
             try:
                 result = _repair_album_art(aid, log, cancel_event, force=True)
-                if result.get("status") == "saved" and result.get("saved_path"):
-                    log.append(f"  confirmed fresh art: {Path(_s(result.get('saved_path'))).name}")
+                if result.get("status") == "saved":
+                    log.append(f"  confirmed fresh art: {Path(_s(result.get('saved_path'))).name or '(embedded only)'}")
                     rebuilt_items.append(result)
+                elif result.get("status") == "unknown":
+                    unknown_items.append(result)
                 else:
                     log.append(f"  failed: {result.get('error') or 'unknown error'}")
                     failed_items.append(result)
@@ -2140,23 +2143,26 @@ def rebuild_album_art():
             "started_at": started_at,
             "finished_at": time.time(),
             "total_albums": len(albums),
-            "attempted": len(rebuilt_items) + len(failed_items) + len(unresolved_items),
+            "attempted": len(rebuilt_items) + len(failed_items) + len(unknown_items) + len(unresolved_items),
             "rebuilt": len(rebuilt_items),
             "saved": len(rebuilt_items),
             "failed": len(failed_items),
+            "unknown": len(unknown_items),
             "unresolved": len(unresolved_items),
             "skipped": skipped,
             "quarantined": sum(1 for item in rebuilt_items if item.get("quarantine_art_id")),
             "saved_items": rebuilt_items,
             "failed_items": failed_items,
+            "unknown_items": unknown_items,
             "unresolved_items": unresolved_items,
             "remaining_items": refreshed.get("items") or [],
             "counts": refreshed.get("counts") or {},
         }
         _art_repair_save_last(summary)
         log.append(
-            f"Done - {len(rebuilt_items)} rebuilt (previous art in the engine quarantine), "
-            f"{len(failed_items)} kept their current art, {len(unresolved_items)} unresolved"
+            f"Done - {len(rebuilt_items)} rebuilt ({summary['quarantined']} previous cover(s) in the engine quarantine), "
+            f"{len(failed_items)} kept their current art, {len(unknown_items)} outcome unknown (check Transactions), "
+            f"{len(unresolved_items)} unresolved"
         )
         return summary
 

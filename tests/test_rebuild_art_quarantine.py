@@ -48,7 +48,8 @@ class ForceRepairTests(unittest.TestCase):
 
     def test_force_replaces_through_album_art_replace_only(self):
         result, rep, log = self._repair(lambda *a, **k: {
-            "ok": True, "artpath": "/music/112/Forever/cover.jpg", "art_id": "q1", "operation_id": "tx1"})
+            "ok": True, "artpath": "/music/112/Forever/cover.jpg", "art_id": "q1", "operation_id": "tx1",
+            "previous_artpath": "/music/112/Forever/cover.jpg"})
         self.assertEqual(result["status"], "saved")
         self.assertEqual(result["quarantine_art_id"], "q1")
         self.assertEqual(result["operation_id"], "tx1")
@@ -65,6 +66,27 @@ class ForceRepairTests(unittest.TestCase):
         for key in ("restored_current_art", "quarantined_count", "quarantine_art_id"):
             self.assertNotIn(key, result)
         self.assertIn("  current art kept (nothing was replaced)", log)
+
+
+    def test_unverified_write_stops_and_reports_unknown(self):
+        # #1060 QA B2: Beets wrote but the artpath did not verify. No second
+        # write, and never "current art kept".
+        result, rep, log = self._repair(lambda *a, **k: {
+            "ok": False, "status": "Recovery Required", "operation_id": "tx7",
+            "artpath": "/music/x/cover.jpg", "verification_problems": ["artpath"]})
+        self.assertEqual(rep.call_count, 1)
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["operation_id"], "tx7")
+        self.assertIn("tx7", result["error"])
+        self.assertNotIn("  current art kept (nothing was replaced)", log)
+
+    def test_no_previous_cover_claims_no_quarantine(self):
+        result, _rep, log = self._repair(lambda *a, **k: {
+            "ok": True, "artpath": "/music/112/Forever/cover.jpg", "art_id": "q2", "operation_id": "tx2",
+            "previous_artpath": ""})
+        self.assertEqual(result["status"], "saved")
+        self.assertEqual(result["quarantine_art_id"], "")
+        self.assertFalse(any("engine quarantine" in line for line in log), log)
 
 
 class ArtworkFamilyModeTests(unittest.TestCase):
@@ -88,10 +110,12 @@ class ArtworkFamilyModeTests(unittest.TestCase):
     def test_replace_result_names_the_engine_quarantine(self):
         ad = mock.Mock()
         ad.get_album.return_value = {"id": 7, "artpath": "/music/a/cover.jpg", "mb_releasegroupid": RG}
-        ad.set_album_art.return_value = {"result": {"art_id": "q9", "artpath": "/music/a/cover.jpg"}}
+        ad.set_album_art.return_value = {"result": {"art_id": "q9", "artpath": "/music/a/cover.jpg",
+                                                    "old_artpath": "/music/a/old.jpg"}}
         res = cw.replace_album_art(7, b"img", adapter=ad, store=self.store, source="coverartarchive")
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["art_id"], "q9")
+        self.assertEqual(res["previous_artpath"], "/music/a/old.jpg")
 
 
 class RebuildSummaryTests(unittest.TestCase):
@@ -100,8 +124,9 @@ class RebuildSummaryTests(unittest.TestCase):
         results = [
             {"status": "saved", "saved_path": "/music/a/cover.jpg", "quarantine_art_id": "q1", "source": "coverartarchive"},
             {"status": "failed", "error": "No Cover Art Archive art for this release"},
+            {"status": "unknown", "error": "check transaction tx7", "operation_id": "tx7"},
         ]
-        albums = [SimpleNamespace(id=1), SimpleNamespace(id=2)]
+        albums = [SimpleNamespace(id=1), SimpleNamespace(id=2), SimpleNamespace(id=3)]
         with app_module.app.test_request_context("/api/rebuild-album-art", method="POST", json={"confirmed": True}), \
                 mock.patch.object(routes_library, "_start_job", side_effect=lambda fn, **kw: jobs.append(fn) or ("", 202)), \
                 mock.patch.object(routes_library.lib, "albums", return_value=albums), \
@@ -116,7 +141,8 @@ class RebuildSummaryTests(unittest.TestCase):
             log = []
             summary = jobs[0](log)
         self.assertEqual(repair.call_args.kwargs, {"force": True})
-        self.assertEqual((summary["rebuilt"], summary["failed"], summary["quarantined"]), (1, 1, 1))
+        self.assertEqual((summary["rebuilt"], summary["failed"], summary["unknown"], summary["quarantined"]),
+                         (1, 1, 1, 1))
         for key in ("trash_root", "restored", "restored_items", "removed_existing"):
             self.assertNotIn(key, summary)
         self.assertIn("1 kept their current art", log[-1])

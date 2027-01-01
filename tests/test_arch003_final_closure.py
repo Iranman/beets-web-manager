@@ -112,14 +112,15 @@ class TestArch003FinalClosure(unittest.TestCase):
         src = self._function_source("_album_cleanup_apply_issue")
         self.assertNotIn('"item_id": 0', src)
 
-    def test_album_cleanup_artwork_move_includes_target_dir(self):
-        """SEC-002 / ARCH-003 final closure review, finding #10:
-        album_artwork_v1's move mode requires target_dir (enforced since
-        the Wave 22 review); the cleanup-issue caller never sent it, so
-        Plan always rejected the request and execution fell through to
-        the local shutil.move fallback."""
+    def test_album_cleanup_never_asks_the_engine_to_move_artwork(self):
+        """Finding #10 sent target_dir to album_artwork_v1's "move" mode, but
+        that family's apply only ever ran fetchart (#1060). The planner now
+        blocks an issue that would move artwork, and the apply has no
+        artwork-move call (and no local fallback) at all."""
         src = self._function_source("_album_cleanup_apply_issue")
-        self.assertIn('"target_dir": str(canonical)', src)
+        self.assertNotIn("plan_album_artwork", src)
+        plan_src = self._function_source("_album_cleanup_apply_plan")
+        self.assertNotIn('"move_artwork"', plan_src)
 
     def test_album_cleanup_never_calls_apply_with_none_operation_id(self):
         """SEC-002 / ARCH-003 final closure review, finding #9: a Plan

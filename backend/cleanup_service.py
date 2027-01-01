@@ -2591,11 +2591,10 @@ def _album_cleanup_apply_plan(issue: Dict[str, Any], scan_root: Path) -> Dict[st
                             "reason": "verified duplicate artwork",
                         })
                         continue
-                    target_rel = _album_cleanup_safe_artwork_relative(rel_text, reserved)
-                    dst = canonical / Path(target_rel)
-                else:
-                    reserved.add(rel_text)
-                actions.append({"action": "move_artwork", "source": str(src_file), "target": str(dst), "relative_path": rel_text})
+                # The engine has no artwork move (album_artwork_v1 refuses
+                # "move"), so block the whole issue before anything runs
+                # rather than moving the audio and leaving the art behind.
+                blockers.append(f"artwork would need moving, which the engine cannot do yet: {rel_text}")
                 continue
             blockers.append(f"unknown leftover files: {rel_text}")
 
@@ -2805,47 +2804,6 @@ def _album_cleanup_apply_issue(issue: Dict[str, Any], scan_root: Path, trash_roo
                 if _path_has_symlink_component_under(dst, canonical, include_leaf=False):
                     raise RuntimeError("target parent contains symlink components")
 
-                is_artwork = (kind == "move_artwork" or dst.suffix.lower() in _ART_EXTS)
-                aid = int(issue.get("album_id") or 0)
-                # SEC-002 / ARCH-003 final closure review, findings
-                # #8/#10/#11/#12: filename_cleanup was called with
-                # item_id=0 (cannot bind to any row, so Apply never
-                # moved anything) and artwork "move" was called without
-                # the now-required `target_dir`, so Plan always rejected
-                # it -- both meant `engine_handled` stayed False and the
-                # local shutil.move + `_album_cleanup_update_db_path`
-                # path below always ran in practice. Fixed: artwork gets
-                # the real target directory (`canonical`, already
-                # resolved above); filename_cleanup resolves the real
-                # item id. Engine failure now fails closed -- no local
-                # fallback.
-                if is_artwork and aid > 0:
-                    try:
-                        plan_res = composite_workflows.plan_album_artwork({
-                            "mode": "move",
-                            "album_id": aid,
-                            "target_dir": str(canonical),
-                            "candidates": [{"source": str(src)}],
-                        })
-                    except (BeetsUnavailableError, BeetsError) as ex:
-                        raise RuntimeError(f"engine unreachable: {ex}")
-                    if not plan_res.get("ok"):
-                        raise RuntimeError(plan_res.get("error") or "artwork move plan rejected")
-                    op_id = plan_res.get("operation_id")
-                    if not op_id:
-                        raise RuntimeError("artwork move plan produced nothing actionable")
-                    try:
-                        apply_res = composite_workflows.apply_album_artwork(op_id)
-                    except (BeetsUnavailableError, BeetsError) as ex:
-                        raise RuntimeError(f"engine unreachable: {ex}")
-                    if not apply_res.get("ok"):
-                        raise RuntimeError(apply_res.get("error") or "artwork move apply failed")
-                    summary["files_moved"] += 1
-                    summary["artwork_moved"] += 1
-                    changed += 1
-                    operations.append({"action": kind, "source": str(src), "target": str(dst)})
-                    continue
-
                 src_item_id = _album_cleanup_item_id_for_path(src)
                 if src_item_id <= 0:
                     raise RuntimeError("file is not a tracked Beets item")
@@ -2868,8 +2826,6 @@ def _album_cleanup_apply_issue(issue: Dict[str, Any], scan_root: Path, trash_roo
                 if not apply_res.get("ok"):
                     raise RuntimeError(apply_res.get("error") or "filename cleanup apply failed")
                 summary["files_moved"] += 1
-                if is_artwork:
-                    summary["artwork_moved"] += 1
                 changed += 1
                 if verbose_files:
                     log.append(f"  Moved (engine controlled): {src} -> {dst}")

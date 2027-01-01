@@ -51,6 +51,8 @@ class RepairAlbumArtTests(unittest.TestCase):
 
         def save(aid, url, **kw):
             calls.append((url, kw.get("source")))
+            if not saved:
+                raise aws.AlbumArtRequestError("No image at that URL (HTTP 404)", 400)
             return {"artpath": saved}
         entry = {"album_id": album.id, "has_local_art": False, "actionable": True}
         with mock.patch.object(aws.lib, "get_album", return_value=album), \
