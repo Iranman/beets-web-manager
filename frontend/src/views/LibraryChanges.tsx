@@ -334,7 +334,7 @@ function statusTone(status: string) {
   if (status === 'Completed' || status === 'Rolled Back') return 'text-success';
   if (status === 'Running' || status === 'Approved') return 'text-info';
   if (status === 'Preview' || status === 'Pending' || status === 'Partially Rolled Back') return 'text-warning';
-  if (status === 'Failed' || status === 'Cancelled' || status === 'Recovery Required') return 'text-danger-text';
+  if (status === 'Failed' || status === 'Recovery Required') return 'text-danger-text';
   return 'text-zinc-300';
 }
 
