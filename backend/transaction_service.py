@@ -456,6 +456,12 @@ def _install_transaction_job_hooks() -> None:
                     with parent_transaction(tx_id):  # Q1b-D07: link what the job records
                         result = _call_job_fn(fn, log, cancel, tracked_state)
                 except Exception as ex:
+                    if getattr(ex, "library_untouched", False) and not progress["mutated"]:
+                        # Refused before any change (a download another app already
+                        # has, a busy workflow): not a failed library change.
+                        finish("Cancelled")
+                        transactions.append_log(tx_id, f"Not started: {ex} Nothing in the library was changed.")
+                        raise
                     finish(settle("Cancelled" if cancel_honoured(cancel, ex) else "Failed"))
                     transactions.append_log(tx_id, f"ERROR: {ex}")
                     raise
