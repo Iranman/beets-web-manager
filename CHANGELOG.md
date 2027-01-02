@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A download refused before it started no longer shows as a failed library change.** When Web Manager refuses a Get because Lidarr already has the files, a Review or staging copy exists, or the album changed in the library, nothing is downloaded or imported. The job still reports why, but its entry in Library Changes now ends Cancelled with a "Not started: ..., Nothing in the library was changed." note instead of an empty Failed Import. A refusal after the job reported that it started changing the library is still recorded as Failed. Existing records are unchanged.
+
 ## v0.35.0 - 2027-01-02
 
 ### Upgrade Notes
@@ -12,7 +18,6 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- **A download refused before it started no longer shows as a failed library change.** When Web Manager refuses a Get because Lidarr already has the files, a Review or staging copy exists, or the album changed in the library, nothing is downloaded or imported. The job still reports why, but its entry in Library Changes now ends Cancelled with a "Not started: ..., Nothing in the library was changed." note instead of an empty Failed Import. A refusal after the job reported that it started changing the library is still recorded as Failed. Existing records are unchanged.
 - **The album-folder cleanup scan now marks an issue Blocked when it would have to move artwork, matching what apply does.** The engine has no artwork move, so apply already blocked these issues. The scan still called them Safe, offered them to Auto-fix, and counted their artwork in `files_to_move`, `artwork_to_move` and the report's `artwork_moved` total. Now the scan gives the same reason as apply (`artwork would need moving, which the engine cannot do yet: <file>`), Auto-fix skips these issues, and their artwork is no longer counted as a planned move. Verified-duplicate artwork is still quarantined as before.
 
 ## v0.34.0 - 2027-01-01
