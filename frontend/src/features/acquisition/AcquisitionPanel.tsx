@@ -187,6 +187,20 @@ function lidarrStatusText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr']
   );
 }
 
+/** Shown instead of the Lidarr error while a build (which reads Lidarr again) is running. */
+function lidarrRetryingText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr']>, hasList: boolean) {
+  if (!hasList) return 'Reading the Lidarr wanted list… Wanted albums appear when it is ready.';
+  if (lidarr.partial) {
+    const { rows, total } = lidarr.partial;
+    const read = total ? `${rows.toLocaleString()} of ${total.toLocaleString()}` : rows.toLocaleString();
+    return `Retrying Lidarr… ${read} wanted albums read so far. The list shows those, plus albums kept from the last good list.`;
+  }
+  const lastGood = lidarr.last_good ? ` (last good list from ${formatAge(lidarr.last_good.age_seconds)})` : '';
+  return `Retrying Lidarr…${lastGood} ${lidarr.rows_from_last_good
+    ? 'The Lidarr albums shown come from that list until the retry finishes.'
+    : 'Wanted albums are unknown, not zero, until the retry finishes.'}`;
+}
+
 /** A batch with no per-album record (from before schema 1): its status and job, no counts. */
 function LegacyBatchNote({ jobId, status, finishedAt }: { jobId: string; status?: string; finishedAt?: number | string | null }) {
   const time = formatBatchTimestamp(finishedAt);
@@ -673,7 +687,7 @@ export function AcquisitionPanel({
   const lidarrCount = queue?.counts ? queue.counts.lidarr : 0;
   const lidarrCached = Boolean(lidarr?.state === 'unavailable' && lidarr.rows_from_last_good);
   const mergedCount = queue?.counts?.merged ?? 0;
-  const hidden = lidarr?.state === 'available' ? queue?.wanted_hidden : null;
+  const hidden = lidarr?.state === 'available' || lidarr?.state === 'stale' ? queue?.wanted_hidden : null;
   const hiddenParts = hidden ? ([
     [hidden.in_library, 'already in the library'],
     [hidden.awaiting_import, 'on disk, waiting in Review to be imported'],
@@ -1036,24 +1050,30 @@ export function AcquisitionPanel({
           Download All will run SLSKD only. Fallback unavailable: {ytdlpMessage}
         </Alert>
       ) : null}
-      {lidarr && lidarr.state !== 'available' ? (
-        <Alert
-          severity={lidarr.state === 'not_configured' ? 'info' : 'warning'}
-          action={lidarr.retryable ? (
-            <Button color="inherit" disabled={lidarrRetrying} size="small" onClick={() => void retryLidarr()}>
-              {lidarrRetrying ? 'Retrying…' : 'Retry Lidarr'}
-            </Button>
-          ) : undefined}
-        >
-          {lidarrStatusText(lidarr)}
-        </Alert>
-      ) : !lidarr && wantedError ? (
-        <Alert severity={wantedError.includes('not configured') ? 'warning' : 'error'}>
-          {wantedError.includes('not configured')
-            ? 'Lidarr API key is not configured. Set LIDARR_API_KEY and LIDARR_URL in the container environment.'
-            : 'The Lidarr wanted list could not be loaded, so wanted albums are not listed. Check Lidarr on the System page, then click Retry Lidarr.'}
-        </Alert>
-      ) : null}
+      {/* Polite live region: the Lidarr error, retry and recovery changes are announced. */}
+      <div aria-live="polite" className="empty:hidden">
+        {lidarr?.state === 'unavailable' && cacheRefreshing ? (
+          <Alert role="presentation" severity="info">{lidarrRetryingText(lidarr, hasList)}</Alert>
+        ) : lidarr && lidarr.state !== 'available' ? (
+          <Alert
+            role="presentation"
+            severity={lidarr.state === 'not_configured' ? 'info' : 'warning'}
+            action={lidarr.retryable ? (
+              <Button color="inherit" disabled={lidarrRetrying} size="small" onClick={() => void retryLidarr()}>
+                {lidarrRetrying ? 'Retrying…' : 'Retry Lidarr'}
+              </Button>
+            ) : undefined}
+          >
+            {lidarrStatusText(lidarr)}
+          </Alert>
+        ) : !lidarr && wantedError ? (
+          <Alert role="presentation" severity={wantedError.includes('not configured') ? 'warning' : 'error'}>
+            {wantedError.includes('not configured')
+              ? 'Lidarr API key is not configured. Set LIDARR_API_KEY and LIDARR_URL in the container environment.'
+              : 'The Lidarr wanted list could not be loaded, so wanted albums are not listed. Check Lidarr on the System page, then click Retry Lidarr.'}
+          </Alert>
+        ) : null}
+      </div>
       {batchStatusUnknown ? (
         <Alert
           severity="warning"

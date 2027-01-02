@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **Find Music now says when it is already retrying Lidarr.** While the list is being rebuilt after a Lidarr failure, the screen showed the old "unavailable" error with a Retry button, even though a retry was running. It now shows "Retrying Lidarr…" with the age of the last good list, or how much of a long wanted list has been read, and offers Retry again only if the new attempt fails.
+- **The "Lidarr wanted albums not listed" count is no longer hidden when the Lidarr list is merely old.**
+
 ## v0.35.0 - 2027-01-02
 
 ### Upgrade Notes

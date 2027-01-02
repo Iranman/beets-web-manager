@@ -21,7 +21,7 @@ vi.mock('../src/api/client', async (importOriginal) => {
 
 import * as client from '../src/api/client';
 import type { AcquisitionQueueResponse } from '../src/api/types';
-import { AcquisitionPanel, PAGE_SIZE } from '../src/features/acquisition/AcquisitionPanel';
+import { AcquisitionPanel, PAGE_SIZE, REFRESH_POLL_MS } from '../src/features/acquisition/AcquisitionPanel';
 import { acquireSummaryFields, importNextAction } from '../src/views/Import';
 
 const mocked = vi.mocked(client);
@@ -85,6 +85,53 @@ describe('Find Music while Lidarr is unavailable', () => {
     expect(screen.queryByText(/come from its last good list/)).toBeNull();
     expect(screen.queryByText('Wanted (last known)')).toBeNull();
     expect(screen.getByText('Showing 1-1 of 1')).toBeTruthy();
+  });
+});
+
+describe('Find Music while a Lidarr retry is running', () => {
+  const retrying = () => {
+    const queue = unavailable(true);
+    queue.cache = { ...queue.cache!, refreshing: true, job_id: 'job-9' };
+    return queue;
+  };
+
+  it('says it is retrying, from which list, and offers no second Retry', async () => {
+    mocked.getAcquisitionQueue.mockResolvedValue(retrying());
+    renderPanel();
+    const text = await screen.findByText(/Retrying Lidarr… \(last good list from 2 h ago\)/);
+    expect(text.closest('[aria-live="polite"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry Lidarr' })).toBeNull();
+    expect(screen.queryByText(/Lidarr is unavailable/)).toBeNull();
+  });
+
+  it('shows how far a long wanted-list read has got', async () => {
+    const queue = retrying();
+    queue.lidarr!.partial = { rows: 20000, total: 50000 };
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    renderPanel();
+    expect(await screen.findByText(/Retrying Lidarr… 20,000 of 50,000 wanted albums read so far/)).toBeTruthy();
+  });
+
+  it('shows the new error and Retry once the retry finishes', async () => {
+    let done = false;
+    mocked.getAcquisitionQueue.mockImplementation(async () => (done ? unavailable(true) : retrying()));
+    renderPanel();
+    await screen.findByText(/Retrying Lidarr…/);
+    done = true;
+    expect(await screen.findByText(/Lidarr is unavailable\./, {}, { timeout: REFRESH_POLL_MS * 2 })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry Lidarr' })).toBeTruthy();
+    expect(screen.queryByText(/Retrying Lidarr…/)).toBeNull();
+  }, REFRESH_POLL_MS * 3);
+});
+
+describe('Lidarr wanted albums not listed', () => {
+  it.each(['available', 'stale'] as const)('is shown while the Lidarr list is %s', async (state) => {
+    const queue = unavailable(false);
+    queue.lidarr = { ...queue.lidarr!, state, wanted_count: 5, error: null, retryable: false };
+    queue.wanted_hidden = { in_library: 3, awaiting_import: 0, combined: 0, no_release_group: 0 } as never;
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    renderPanel();
+    expect(await screen.findByText('3 Lidarr wanted albums not listed: 3 already in the library')).toBeTruthy();
   });
 });
 
