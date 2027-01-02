@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Upgrade Notes
+
+- **Two more job-summary fields changed in v0.34.0, missing from its notes.** The Rebuild Album Art summary also dropped `restored_items` and added `unknown_items`, the albums whose artwork change could not be verified, each with its transaction id. The Fetch Missing Art summary dropped `fetchart_saved` and `fallback_saved`, which have been 0 since art became Cover Art Archive only. Update any script that reads these fields.
+
+### Fixed
+
+- **The album-folder cleanup scan now marks an issue Blocked when it would have to move artwork, matching what apply does.** The engine has no artwork move, so apply already blocked these issues. The scan still called them Safe, offered them to Auto-fix, and counted their artwork in `files_to_move`, `artwork_to_move` and the report's `artwork_moved` total. Now the scan gives the same reason as apply (`artwork would need moving, which the engine cannot do yet: <file>`), Auto-fix skips these issues, and their artwork is no longer counted as a planned move. Verified-duplicate artwork is still quarantined as before.
+
 ## v0.34.0 - 2027-01-01
 
 ### Upgrade Notes

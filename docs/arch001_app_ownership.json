@@ -12342,11 +12342,11 @@
    "name": "_album_cleanup_build_issue",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2027,
-    2166
+    2030,
+    2172
    ],
-   "size": 140,
-   "body_lines": 139,
+   "size": 143,
+   "body_lines": 142,
    "route": null,
    "mutation_capable": false,
    "domain": "CLEANUP",
@@ -12374,8 +12374,8 @@
    "name": "_album_folder_cleanup_plan",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2169,
-    2383
+    2175,
+    2389
    ],
    "size": 215,
    "body_lines": 212,
@@ -12404,8 +12404,8 @@
    "name": "_album_cleanup_quality_tuple",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2386,
-    2395
+    2392,
+    2401
    ],
    "size": 10,
    "body_lines": 9,
@@ -12426,8 +12426,8 @@
    "name": "_album_cleanup_remove_empty_tree",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2398,
-    2443
+    2404,
+    2449
    ],
    "size": 46,
    "body_lines": 45,
@@ -12448,8 +12448,8 @@
    "name": "_album_cleanup_file_info",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2446,
-    2459
+    2452,
+    2465
    ],
    "size": 14,
    "body_lines": 13,
@@ -12471,8 +12471,8 @@
    "name": "_album_cleanup_apply_plan",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2462,
-    2601
+    2468,
+    2607
    ],
    "size": 140,
    "body_lines": 139,
@@ -12500,8 +12500,8 @@
    "name": "_album_cleanup_issue_identity_blockers",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2604,
-    2620
+    2610,
+    2626
    ],
    "size": 17,
    "body_lines": 16,
@@ -12524,8 +12524,8 @@
    "name": "_album_cleanup_item_id_for_path",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2623,
-    2638
+    2629,
+    2644
    ],
    "size": 16,
    "body_lines": 5,
@@ -12544,8 +12544,8 @@
    "name": "_album_cleanup_apply_issue",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2641,
-    2903
+    2647,
+    2909
    ],
    "size": 263,
    "body_lines": 259,
@@ -12576,8 +12576,8 @@
    "name": "_album_folder_cleanup_apply_safe",
    "module": "backend/cleanup_service.py",
    "lines": [
-    2912,
-    3049
+    2918,
+    3055
    ],
    "size": 138,
    "body_lines": 125,
