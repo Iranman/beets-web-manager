@@ -170,13 +170,13 @@ function lidarrStatusText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr']
     const read = total ? `${rows.toLocaleString()} of ${total.toLocaleString()}` : rows.toLocaleString();
     return sentences(
       `Lidarr's wanted list is only partly read: ${read} wanted albums so far`,
-      'The list shows those, plus albums kept from the last good list; reading resumes in the background where it stopped. Lidarr totals stay unknown until it finishes.',
+      `The list shows those${lidarr.last_good ? ', plus albums kept from the last good list' : ''}; reading resumes in the background where it stopped. Lidarr totals stay unknown until it finishes.`,
     );
   }
   if (lidarr.rows_from_last_good) {
-    const when = lidarr.last_good ? `, ${formatAge(lidarr.last_good.age_seconds)},` : '';
+    const source = lidarr.last_good ? `its last good list, ${formatAge(lidarr.last_good.age_seconds)},` : 'an earlier, incomplete read';
     return sentences(
-      `Lidarr is unavailable. The Lidarr albums shown come from its last good list${when} and may be out of date`,
+      `Lidarr is unavailable. The Lidarr albums shown come from ${source} and may be out of date`,
       'Retry Lidarr fetches the wanted list again without rescanning the library.',
     );
   }
@@ -193,12 +193,12 @@ function lidarrRetryingText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr
   if (lidarr.partial) {
     const { rows, total } = lidarr.partial;
     const read = total ? `${rows.toLocaleString()} of ${total.toLocaleString()}` : rows.toLocaleString();
-    const kept = lidarr.last_good || lidarr.rows_from_last_good ? ', plus albums kept from the last good list' : '';
+    const kept = lidarr.last_good ? ', plus albums kept from the last good list' : '';
     return `Retrying Lidarr… ${read} wanted albums read so far. The list shows those${kept}.`;
   }
   const lastGood = lidarr.last_good ? ` (last good list from ${formatAge(lidarr.last_good.age_seconds)})` : '';
   return `Retrying Lidarr…${lastGood} ${lidarr.rows_from_last_good
-    ? 'The Lidarr albums shown come from that list until the retry finishes.'
+    ? `The Lidarr albums shown come from ${lidarr.last_good ? 'that list' : 'an earlier, incomplete read'} until the retry finishes.`
     : 'Wanted albums are unknown, not zero, until the retry finishes.'}`;
 }
 

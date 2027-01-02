@@ -88,6 +88,28 @@ describe('Find Music while Lidarr is unavailable', () => {
   });
 });
 
+describe('Find Music with Lidarr rows but no last good list', () => {
+  it.each([
+    [{ rows: 100, total: null }, /The list shows those; reading resumes/],
+    [null, /The Lidarr albums shown come from an earlier, incomplete read and may be out of date/],
+  ] as const)('names no last good list (partial: %o)', async (partial, copy) => {
+    const queue = unavailable(true);
+    queue.lidarr = { ...queue.lidarr!, partial, last_good: null };
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    renderPanel();
+    expect((await screen.findByText(copy)).textContent).not.toMatch(/last good/);
+  });
+
+  it('says the same while retrying', async () => {
+    const queue = unavailable(true);
+    queue.lidarr = { ...queue.lidarr!, last_good: null };
+    queue.cache = { ...queue.cache!, refreshing: true };
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    renderPanel();
+    expect(await screen.findByText('Retrying Lidarr… The Lidarr albums shown come from an earlier, incomplete read until the retry finishes.')).toBeTruthy();
+  });
+});
+
 describe('Find Music while a Lidarr retry is running', () => {
   const retrying = () => {
     const queue = unavailable(true);
@@ -114,7 +136,7 @@ describe('Find Music while a Lidarr retry is running', () => {
 
   it('claims no last good list when there is none', async () => {
     const queue = retrying();
-    queue.lidarr = { ...queue.lidarr!, partial: { rows: 100, total: null }, last_good: null, rows_from_last_good: false };
+    queue.lidarr = { ...queue.lidarr!, partial: { rows: 100, total: null }, last_good: null, rows_from_last_good: true };
     mocked.getAcquisitionQueue.mockResolvedValue(queue);
     renderPanel();
     expect(await screen.findByText('Retrying Lidarr… 100 wanted albums read so far. The list shows those.')).toBeTruthy();
