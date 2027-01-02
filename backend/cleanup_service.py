@@ -2024,6 +2024,9 @@ def _album_cleanup_classification_reason(safety: str, blockers: List[str],
     return f"Needs review: {reason}." if reason else "Needs review."
 
 
+_ARTWORK_MOVE_BLOCKER = "artwork would need moving, which the engine cannot do yet"
+
+
 def _album_cleanup_build_issue(artist_dir: Path, records: List[Dict[str, Any]], issue_types: List[str]) -> Optional[Dict[str, Any]]:
     if not records:
         return None
@@ -2099,7 +2102,11 @@ def _album_cleanup_build_issue(artist_dir: Path, records: List[Dict[str, Any]], 
             blockers.append("target file exists but audio differs")
         if merge_plan.get("unknown_files"):
             blockers.append("unknown leftover files")
-        hard_blockers = {
+        # Same block as the apply planner: the engine has no artwork move.
+        art_blockers = [f"{_ARTWORK_MOVE_BLOCKER}: {_s(item.get('relative_path'))}"
+                        for item in merge_plan.get("artwork_files_to_move") or []]
+        blockers.extend(art_blockers)
+        hard_blockers = {*art_blockers,
             "target file exists but audio differs",
             "unknown leftover files",
             "canonical target is outside the artist folder",
@@ -2117,12 +2124,11 @@ def _album_cleanup_build_issue(artist_dir: Path, records: List[Dict[str, Any]], 
             action = "Rename album folder to the canonical Release Group ID folder"
 
     duplicate_tracks = len(merge_plan.get("duplicate_files_to_quarantine") or []) if canonical_path else 0
-    artwork_to_move = len(merge_plan.get("artwork_files_to_move") or []) if canonical_path else 0
     source_audio_count = (
         len(merge_plan.get("audio_files_to_move") or []) +
         sum(1 for item in merge_plan.get("duplicate_files_to_quarantine") or [] if "audio" in _s(item.get("reason")))
     ) if canonical_path else 0
-    files_to_move_count = len(merge_plan.get("audio_files_to_move") or []) + artwork_to_move
+    files_to_move_count = len(merge_plan.get("audio_files_to_move") or [])
     risk_reason = _album_cleanup_classification_reason(safety, blockers, records, inference)
     return {
         "id": _album_cleanup_issue_id(current_paths, canonical_path, issue_types),
@@ -2160,7 +2166,7 @@ def _album_cleanup_build_issue(artist_dir: Path, records: List[Dict[str, Any]], 
         "files_to_safe_delete": duplicate_tracks,
         "folders_to_remove": [path for path in current_paths if path and path != canonical_path],
         "duplicate_tracks": duplicate_tracks,
-        "artwork_to_move": artwork_to_move,
+        "artwork_to_move": 0,  # never a safe move: an issue with artwork to move is Blocked
         "source_audio_count": source_audio_count,
         "unproven_source_audio": len(merge_plan.get("conflicts") or []),
     }
@@ -2594,7 +2600,7 @@ def _album_cleanup_apply_plan(issue: Dict[str, Any], scan_root: Path) -> Dict[st
                 # The engine has no artwork move (album_artwork_v1 refuses
                 # "move"), so block the whole issue before anything runs
                 # rather than moving the audio and leaving the art behind.
-                blockers.append(f"artwork would need moving, which the engine cannot do yet: {rel_text}")
+                blockers.append(f"{_ARTWORK_MOVE_BLOCKER}: {rel_text}")
                 continue
             blockers.append(f"unknown leftover files: {rel_text}")
 

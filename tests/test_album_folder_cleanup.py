@@ -151,6 +151,7 @@ def _load_album_cleanup_helpers() -> Dict[str, Any]:
         "_album_cleanup_safe_reason",
         "_album_cleanup_classification_reason",
         "_album_cleanup_build_issue",
+        "_ARTWORK_MOVE_BLOCKER",
         "_album_cleanup_quality_tuple",
         "_album_cleanup_duplicate_file_choice",
         "_album_cleanup_file_info",
@@ -475,6 +476,28 @@ class AlbumFolderCleanupPlannerTests(unittest.TestCase):
         self.assertTrue(issue["safe"])
         self.assertEqual(issue["safety"], "Safe")
         self.assertEqual(issue["canonical_folder"], str(artist_dir / f"Album (2024) {{{rgid}}}"))
+
+    def test_scan_blocks_an_issue_with_artwork_to_move_like_apply(self):
+        # The apply planner blocks artwork moves (#1060 N1); the scan used to
+        # call the same issue Safe and count the art as a safe move.
+        build = self.helpers["_album_cleanup_build_issue"]
+        rgid = "33333333-3333-3333-3333-333333333333"
+        artist_dir = Path("/music/Artist")
+        records = [
+            {"path": str(artist_dir / "Album (2024)"), "name": "Album (2024)", "album": "Album", "year": "2024",
+             "effective_rgid": rgid, "folder_uuid": "",
+             "files": {"02 Song.flac": {"is_audio": True, "is_artwork": False, "size": 6, "sha1": "move"},
+                       "cover.jpg": {"is_audio": False, "is_artwork": True, "size": 3, "sha1": "art"}}},
+            {"path": str(artist_dir / f"Album (2024) {{{rgid}}}"), "name": f"Album (2024) {{{rgid}}}",
+             "album": "Album", "year": "2024", "effective_rgid": rgid, "folder_uuid": rgid,
+             "files": {"01 Intro.flac": {"is_audio": True, "is_artwork": False, "size": 5, "sha1": "intro"}}},
+        ]
+        issue = build(artist_dir, records, ["duplicate_album_folders", "same_release_group_id"])
+        reason = "artwork would need moving, which the engine cannot do yet: cover.jpg"
+        self.assertEqual((issue["safety"], issue["safe"]), ("Blocked", False))
+        self.assertIn(reason, issue["blocking_reasons"])
+        self.assertEqual(issue["risk_reason"], f"Blocked: {reason}.")
+        self.assertEqual((issue["artwork_to_move"], issue["files_to_move"]), (0, 1))
 
     def test_missing_source_rgid_with_obvious_canonical_target_is_safe(self):
         build = self.helpers["_album_cleanup_build_issue"]
