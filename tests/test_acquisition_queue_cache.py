@@ -278,6 +278,7 @@ class LidarrRetryProgressTests(_CacheCase):  # F6 (v0.19.0 production acceptance
         self.assertIn("stopped at the 10-minute limit after 68 page(s) (17,000 of 40,000 wanted albums)",
                       r["partial_summary"])
         self.assertIn("the last complete Lidarr list is from", r["partial_summary"])
+        self.assertIn("read so far or kept from the last good list", r["partial_summary"])
         self.assertTrue(any(line.startswith("Partial: ") for line in job.log))
         # The job list (result_summary scalars) keeps what the UI needs.
         scalars = job.to_dict(include_result=False)["result_summary"]["scalars"]
@@ -287,6 +288,13 @@ class LidarrRetryProgressTests(_CacheCase):  # F6 (v0.19.0 production acceptance
         self.assertEqual((status, body["lidarr"]["state"]), (200, "unavailable"))
         self.assertEqual(body["lidarr"]["error"], acq.LIDARR_WANTED_OVER_BUDGET)
         self.assertEqual(body["lidarr"]["last_good"]["wanted_count"], 250)
+
+    def test_a_first_ever_partial_read_claims_no_last_good_list(self):
+        row = {"lidarr_id": 1, "artist": "A", "album": "B"}
+        acq._acq_fetch_lidarr_wanted.side_effect = lambda **_kw: ([row], acq.LIDARR_WANTED_OVER_BUDGET)
+        job = self._build()
+        self.assertIn("albums read so far or from an earlier, incomplete read", job.result["partial_summary"])
+        self.assertNotIn("last good", str(job.log))
 
     def test_other_lidarr_failures_are_partial_with_their_reason(self):
         self.wanted_error = "Lidarr rejected the API key"

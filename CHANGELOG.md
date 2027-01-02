@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A partial Find Music job message no longer mentions a last good Lidarr list when there is none.**
+
 ## v0.35.1 - 2027-01-02
 
 ### Fixed

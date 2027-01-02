@@ -4279,8 +4279,12 @@ def _acq_queue_build_job(force: bool, include_unmonitored: bool,
             return {"ok": False, "error": f"Find Music list not updated: {library_error}"}
         if wanted_error and wanted_error != _LIDARR_NOT_CONFIGURED:
             if payload.get("lidarr_rows_cached"):
-                _app_logger.warning("Find Music kept the last good Lidarr wanted list: %s", wanted_error)
-                log.append(f"Lidarr wanted list unavailable ({wanted_error}); keeping the last good Lidarr list "
+                _app_logger.warning("Find Music kept earlier Lidarr wanted rows: %s", wanted_error)
+                with _acq_queue_lock:
+                    good = _acq_lidarr_snapshot_fields(payload, _acq_queue["snapshot"])["lidarr_last_good"]
+                kept = ("keeping the last good Lidarr list" if good
+                        else "listing the albums read so far or from an earlier, incomplete read")
+                log.append(f"Lidarr wanted list unavailable ({wanted_error}); {kept} "
                            f"({len(payload.get('lidarr_rows') or [])} album(s))")
             else:
                 _app_logger.warning("Find Music built from the library side only: %s", wanted_error)
@@ -4334,7 +4338,8 @@ def _acq_partial_outcome(payload: Dict[str, Any], snapshot: Dict[str, Any], want
     text = (f"the Lidarr wanted list stopped at the {LIDARR_WANTED_DEADLINE_SECONDS // 60}-minute limit after "
             f"{pages} page(s) ({rows:,} of {total:,} wanted albums)" if over_budget
             else f"the Lidarr wanted list could not be read ({wanted_error})")
-    text += ("; Find Music lists library albums and the Lidarr albums read so far or kept from the last good list"
+    kept = "kept from the last good list" if snapshot.get("lidarr_last_good") else "from an earlier, incomplete read"
+    text += (f"; Find Music lists library albums and the Lidarr albums read so far or {kept}"
              if payload.get("lidarr_rows_cached") else "; Find Music lists library albums only")
     if good_at:
         text += "; the last complete Lidarr list is from " + time.strftime("%Y-%m-%d %H:%M", time.localtime(good_at))
