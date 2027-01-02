@@ -750,7 +750,10 @@ def _lidarr_send_not_accepted(exc: BaseException) -> bool:
 
 class DownloadRefused(RuntimeError):
     """A download stopped, before any provider call, for a stable reason
-    (acquisition_batch.ACQUISITION_REASON_CODES). The message is the log detail."""
+    (acquisition_batch.ACQUISITION_REASON_CODES). The message is the log detail.
+    ``library_untouched``: its job's transaction ends Cancelled, not Failed."""
+
+    library_untouched = True
 
     def __init__(self, reason_code: str, detail: str = "") -> None:
         if reason_code not in acquisition_batch.ACQUISITION_REASON_CODES:

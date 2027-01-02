@@ -8,6 +8,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
+- **A download refused before it started no longer shows as a failed library change.** When Web Manager refuses a Get because Lidarr already has the files, a Review or staging copy exists, or the album changed in the library, nothing is downloaded or imported. The job still reports why, but its entry in Library Changes now ends Cancelled with a "Not started: ..., Nothing in the library was changed." note instead of an empty Failed Import. A refusal after the job reported that it started changing the library is still recorded as Failed. Existing records are unchanged.
 - **Find Music now says when it is already retrying Lidarr.** While the list is being rebuilt after a Lidarr failure, the screen showed the old "unavailable" error with a Retry button, even though a retry was running. It now shows "Retrying Lidarr…" with the age of the last good list, or how much of a long wanted list has been read, and offers Retry again only if the new attempt fails.
 - **The "Lidarr wanted albums not listed" count is no longer hidden when the Lidarr list is merely old.**
 

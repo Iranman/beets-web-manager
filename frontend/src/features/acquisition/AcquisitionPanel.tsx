@@ -193,7 +193,8 @@ function lidarrRetryingText(lidarr: NonNullable<AcquisitionQueueResponse['lidarr
   if (lidarr.partial) {
     const { rows, total } = lidarr.partial;
     const read = total ? `${rows.toLocaleString()} of ${total.toLocaleString()}` : rows.toLocaleString();
-    return `Retrying Lidarr… ${read} wanted albums read so far. The list shows those, plus albums kept from the last good list.`;
+    const kept = lidarr.last_good || lidarr.rows_from_last_good ? ', plus albums kept from the last good list' : '';
+    return `Retrying Lidarr… ${read} wanted albums read so far. The list shows those${kept}.`;
   }
   const lastGood = lidarr.last_good ? ` (last good list from ${formatAge(lidarr.last_good.age_seconds)})` : '';
   return `Retrying Lidarr…${lastGood} ${lidarr.rows_from_last_good
@@ -1051,7 +1052,7 @@ export function AcquisitionPanel({
         </Alert>
       ) : null}
       {/* Polite live region: the Lidarr error, retry and recovery changes are announced. */}
-      <div aria-live="polite" className="empty:hidden">
+      <div aria-live="polite" className="empty:sr-only">
         {lidarr?.state === 'unavailable' && cacheRefreshing ? (
           <Alert role="presentation" severity="info">{lidarrRetryingText(lidarr, hasList)}</Alert>
         ) : lidarr && lidarr.state !== 'available' ? (

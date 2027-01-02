@@ -112,6 +112,14 @@ describe('Find Music while a Lidarr retry is running', () => {
     expect(await screen.findByText(/Retrying Lidarr… 20,000 of 50,000 wanted albums read so far/)).toBeTruthy();
   });
 
+  it('claims no last good list when there is none', async () => {
+    const queue = retrying();
+    queue.lidarr = { ...queue.lidarr!, partial: { rows: 100, total: null }, last_good: null, rows_from_last_good: false };
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    renderPanel();
+    expect(await screen.findByText('Retrying Lidarr… 100 wanted albums read so far. The list shows those.')).toBeTruthy();
+  });
+
   it('shows the new error and Retry once the retry finishes', async () => {
     let done = false;
     mocked.getAcquisitionQueue.mockImplementation(async () => (done ? unavailable(true) : retrying()));
