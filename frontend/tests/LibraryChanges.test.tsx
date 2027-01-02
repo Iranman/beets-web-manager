@@ -251,7 +251,7 @@ describe('LibraryChanges cancel/apply refusals', () => {
     },
   );
 
-  it.each([['Cancelled', 'text-zinc-300'], ['Failed', 'text-danger-text']])('colours the %s status word %s', async (status, tone) => {
+  it.each([['Cancelled', 'text-zinc-300'], ['Failed', 'text-danger-text'], ['Recovery Required', 'text-danger-text']])('colours the %s status word %s', async (status, tone) => {
     await renderWith(tx({}, status));
     const words = screen.getAllByText(status, { selector: 'span' });
     for (const word of words) expect(word.className).toContain(tone);
