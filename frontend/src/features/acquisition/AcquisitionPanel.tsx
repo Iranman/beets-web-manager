@@ -248,14 +248,17 @@ function slskdActionLabel(ytdlpEnabled: boolean) {
 function AcquisitionRow({
   item,
   lidarrCached = false,
+  lidarrSource,
   onChanged,
   ytdlpEnabled,
   ytdlpMessage,
   ytdlpStatus,
 }: {
   item: AcquisitionQueueItem;
-  /** This list's Lidarr rows are its last good list (lidarr.rows_from_last_good). */
+  /** This list's Lidarr rows are cached, not freshly fetched (lidarr.rows_from_last_good). */
   lidarrCached?: boolean;
+  /** Where cached rows came from, in words. */
+  lidarrSource: string;
   onChanged: () => void;
   ytdlpEnabled: boolean;
   ytdlpMessage: string;
@@ -383,7 +386,7 @@ function AcquisitionRow({
               {item.sources.includes('beets') ? <Chip color="info" label="Missing" size="small" variant="outlined" /> : null}
               {item.sources.includes('lidarr') ? (
                 lidarrCached
-                  ? <Chip color="warning" label="Wanted (last known)" size="small" title="From Lidarr's last good list: Lidarr is unavailable now" variant="outlined" />
+                  ? <Chip color="warning" label="Wanted (last known)" size="small" title={`From ${lidarrSource}: Lidarr is unavailable now`} variant="outlined" />
                   : <Chip color="secondary" label="Wanted" size="small" variant="outlined" />
               ) : null}
               {wanted && !wanted.monitored ? <Chip color="warning" label="unmonitored" size="small" variant="outlined" /> : null}
@@ -687,6 +690,8 @@ export function AcquisitionPanel({
   /** null while Lidarr is unavailable: unknown, never shown as 0. */
   const lidarrCount = queue?.counts ? queue.counts.lidarr : 0;
   const lidarrCached = Boolean(lidarr?.state === 'unavailable' && lidarr.rows_from_last_good);
+  // A first, incomplete read leaves cached rows with no last good list behind them.
+  const lidarrSource = lidarr?.last_good ? 'its last good list' : 'an earlier, incomplete read';
   const mergedCount = queue?.counts?.merged ?? 0;
   const hidden = lidarr?.state === 'available' || lidarr?.state === 'stale' ? queue?.wanted_hidden : null;
   const hiddenParts = hidden ? ([
@@ -731,7 +736,7 @@ export function AcquisitionPanel({
     [orderedProcessableItems, parsedBatchLimit],
   );
   const batchCachedNote = batchCachedSkipped
-    ? `${batchCachedSkipped} Lidarr album${batchCachedSkipped === 1 ? '' : 's'} from its last good list won't be included.`
+    ? `${batchCachedSkipped} Lidarr album${batchCachedSkipped === 1 ? '' : 's'} from ${lidarrSource} won't be included.`
     : '';
   const batchHasDownloads = batchItems.some((item) => Boolean(item.actions?.can_download));
   const batchCanStart = Boolean(
@@ -1179,7 +1184,7 @@ export function AcquisitionPanel({
           </div>
 
           <h3 ref={listTopRef} className="text-sm text-zinc-400 outline-none [text-wrap:balance]" tabIndex={-1}>
-            {total ? `Showing ${pageStart}-${pageEnd} of ${total}${lidarrCached ? ', with Lidarr albums from its last good list' : ''}` : 'No rows'}
+            {total ? `Showing ${pageStart}-${pageEnd} of ${total}${lidarrCached ? `, with Lidarr albums from ${lidarrSource}` : ''}` : 'No rows'}
           </h3>
 
           {!visibleItems.length ? (
@@ -1197,6 +1202,7 @@ export function AcquisitionPanel({
                   key={item.key}
                   item={item}
                   lidarrCached={lidarrCached}
+                  lidarrSource={lidarr?.last_good ? "Lidarr's last good list" : lidarrSource}
                   onChanged={onRowChanged}
                   ytdlpEnabled={ytdlpEnabled}
                   ytdlpMessage={ytdlpMessage}

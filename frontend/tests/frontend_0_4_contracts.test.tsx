@@ -251,7 +251,9 @@ describe('a job whose result waits in Review is not "completed" (#889 round 12)'
     const failed = buildJobFeed({ ...base, result: { outcome: 'partial', reason_code: 'lidarr_wanted_failed' } });
     expect(failed.summary.resultTitle).toBe('Partial: the Lidarr wanted list could not be read. Find Music lists library albums only.');
     const shown = buildJobFeed({ ...base, result: { outcome: 'partial', reason_code: 'lidarr_wanted_failed', lidarr_rows_shown: 1200 } });
-    expect(shown.summary.resultTitle).toBe(`Partial: the Lidarr wanted list could not be read. Find Music lists library albums and ${(1200).toLocaleString()} Lidarr albums read so far or kept from the last good list.`);
+    expect(shown.summary.resultTitle).toBe(`Partial: the Lidarr wanted list could not be read. Find Music lists library albums and ${(1200).toLocaleString()} Lidarr albums from an earlier, incomplete read.`);
+    const kept = buildJobFeed({ ...base, result: { outcome: 'partial', reason_code: 'lidarr_wanted_failed', lidarr_rows_shown: 1200, lidarr_last_good_at: 1_700_000_000 } });
+    expect(kept.summary.resultTitle).toContain('Lidarr albums read so far or kept from the last good list; the last complete Lidarr list is from ');
   });
 
   it('a running Lidarr fetch shows its page progress (F6)', () => {

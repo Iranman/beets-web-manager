@@ -93,7 +93,7 @@ function partialTitle(job: Pick<Job, 'result' | 'result_summary'>) {
   const tail = lastGood ? `; the last complete Lidarr list is from ${new Date(lastGood * 1000).toLocaleString()}` : '';
   const shown = n('lidarr_rows_shown') ?? 0;
   const body = shown > 0
-    ? `Find Music lists library albums and ${numberFmt.format(shown)} Lidarr album${shown === 1 ? '' : 's'} read so far or kept from the last good list`
+    ? `Find Music lists library albums and ${numberFmt.format(shown)} Lidarr album${shown === 1 ? '' : 's'} ${lastGood ? 'read so far or kept from the last good list' : pages > 0 ? 'read so far' : 'from an earlier, incomplete read'}`
     : 'Find Music lists library albums only';
   return `${head}. ${body}${tail}.`;
 }

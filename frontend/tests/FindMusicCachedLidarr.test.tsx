@@ -134,6 +134,18 @@ describe('Find Music while a Lidarr retry is running', () => {
     expect(await screen.findByText(/Retrying Lidarr… 20,000 of 50,000 wanted albums read so far/)).toBeTruthy();
   });
 
+  it('names no last good list on the row, the total or the Download All note', async () => {
+    const queue = unavailable(true);
+    queue.lidarr = { ...queue.lidarr!, last_good: null };
+    queue.items = [{ ...queue.items[0], lidarr_cached: true }];
+    mocked.getAcquisitionQueue.mockResolvedValue(queue);
+    renderPanel();
+    expect(await screen.findByText('Showing 1-1 of 1, with Lidarr albums from an earlier, incomplete read')).toBeTruthy();
+    expect(screen.getByTitle('From an earlier, incomplete read: Lidarr is unavailable now')).toBeTruthy();
+    expect(screen.getByText("1 Lidarr album from an earlier, incomplete read won't be included.")).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/last good/);
+  });
+
   it('claims no last good list when there is none', async () => {
     const queue = retrying();
     queue.lidarr = { ...queue.lidarr!, partial: { rows: 100, total: null }, last_good: null, rows_from_last_good: true };

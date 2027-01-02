@@ -8,7 +8,7 @@ The project uses Semantic Versioning.
 
 ### Fixed
 
-- **Find Music no longer mentions a last good Lidarr list when there is none.** After a first, incomplete read of Lidarr's wanted list, the albums shown are now described as coming from that incomplete read.
+- **Find Music no longer mentions a last good Lidarr list when there is none.** After a first, incomplete read of Lidarr's wanted list, the albums shown are now described as coming from that incomplete read. The same applies to the row label's tooltip, the list total, the Download All note and the Jobs summary of a partial build.
 - **Library Changes no longer shows a Cancelled entry in the red used for Failed.** A refused download, where nothing changed, is recorded as Cancelled, so it now has the neutral status colour.
 
 ## v0.35.1 - 2027-01-02
