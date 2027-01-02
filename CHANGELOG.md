@@ -4,7 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
-## Unreleased
+## v0.34.0 - 2027-01-01
+
+### Upgrade Notes
+
+- **Album-folder cleanup no longer applies an issue that would have to move artwork.** Such an issue is now blocked before anything runs, and the reason is shown. Before, cleanup ran fetchart and reported the artwork as moved. It could leave the art behind while the audio moved. Import artwork relocation fails closed in the same way: the artwork stays where it is and the refusal is logged.
+- **Rebuild Album Art and force repairs replace art only from the Cover Art Archive, by the album's MusicBrainz IDs.** They no longer run Beets fetchart first. An album with no Cover Art Archive art keeps its current art. An artwork request to `move` or `quarantine` is refused.
+- **The Rebuild Album Art job summary changed.** `trash_root`, `restored`, `removed_existing`, `fetchart_saved` and `fallback_saved` are gone. `quarantined` and `unknown` are new. A script that reads the old fields must switch to the new ones.
 
 ### Fixed
 
