@@ -251,6 +251,12 @@ describe('LibraryChanges cancel/apply refusals', () => {
     },
   );
 
+  it.each([['Cancelled', 'text-zinc-300'], ['Failed', 'text-danger-text']])('colours the %s status word %s', async (status, tone) => {
+    await renderWith(tx({}, status));
+    const words = screen.getAllByText(status, { selector: 'span' });
+    for (const word of words) expect(word.className).toContain(tone);
+  });
+
   it.each(['Pending', 'Preview', 'Approved'])('enables Cancel for %s', async (status) => {
     await renderWith(tx({}, status));
     expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false);
