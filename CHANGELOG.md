@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The project uses Semantic Versioning.
 
+## Unreleased
+
+### Fixed
+
+- **A download refused before it started no longer shows as a failed library change.** When Web Manager refuses a Get because Lidarr already has the files, a Review or staging copy exists, or the album changed in the library, nothing is downloaded or imported. The job still reports why, but its entry in Library Changes now ends Cancelled with a "Not started: ..., Nothing in the library was changed." note instead of an empty Failed Import. A refusal after the job reported that it started changing the library is still recorded as Failed. Existing records are unchanged.
+
 ## v0.35.0 - 2027-01-02
 
 ### Upgrade Notes
